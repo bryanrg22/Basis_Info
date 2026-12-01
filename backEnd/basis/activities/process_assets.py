@@ -965,6 +965,14 @@ async def _write(
             # A sum of several photograph groups whose views may overlap: the engineer's to
             # confirm or correct, in this one place.
             extra_reasons.append(counted_items.SUMMED_REASON)
+        sliced = counted_items.slices_in(
+            component.raw.get("room_review_reason") if isinstance(component.raw, dict) else None
+        )
+        if sliced is not None and with_item is None and takeoff.method == "count":
+            # The row's count comes from an outside room read in several slices, the larger
+            # slice kept (EVAL_REPORT 121): it may be low, and the row says so. A row that
+            # is another row's item carries no count of its own.
+            extra_reasons.append(sliced)
         if with_item is not None:
             extra_inputs = {**extra_inputs, site_items.ITEM_INPUT: with_item}
         else:

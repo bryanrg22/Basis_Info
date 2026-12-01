@@ -90,6 +90,29 @@ QUANTITY_SOURCE: Final = "counted_once"
 # The review reason of a carried count that is the sum of several photograph groups of the
 # counted side, whose views may overlap (the catalogue's CHECK_COUNT_SUMMED_OVER_VIEWS).
 SUMMED_REASON: Final = "site:COUNT_SUMMED_OVER_VIEWS"
+# The room step's review reason ``outside_slices:<n>`` (the catalogue's
+# CHECK_OUTSIDE_ROOM_IN_SLICES, EVAL_REPORT 121): a room photographed from outside had more
+# photographs than one call takes, so it was read in ``n`` slices and each label's count is
+# the largest slice's. Outside the slices are different walls, so the count may be low. It
+# is written on the room, and on every counted row of the room at the assets review.
+SLICES_REASON: Final = "outside_slices"
+
+
+def slices_reason(calls: int) -> str:
+    """The reason for an outside room read in ``calls`` slices."""
+    return f"{SLICES_REASON}:{calls}"
+
+
+def slices_in(room_review_reason: object) -> str | None:
+    """The ``outside_slices:<n>`` part of a room's review reason (several reasons are joined
+    with ``"; "``), or None."""
+    if not isinstance(room_review_reason, str):
+        return None
+    for part in room_review_reason.split(";"):
+        text = part.strip()
+        if text.startswith(f"{SLICES_REASON}:"):
+            return text
+    return None
 
 
 def side_of(room_type: str | None) -> Side | None:
@@ -294,6 +317,7 @@ __all__ = [
     "OUTSIDE_ROOMS",
     "QUANTITY_SOURCE",
     "RULE_OPENING",
+    "SLICES_REASON",
     "SUMMED_REASON",
     "Counted",
     "Membership",
@@ -304,4 +328,6 @@ __all__ = [
     "extend",
     "plan",
     "side_of",
+    "slices_in",
+    "slices_reason",
 ]

@@ -35,7 +35,9 @@ mechanical rooms always take the reconcile path. ``evals.replay_rooms`` runs
 ``ROOM_OUTSIDE_MODEL`` (EVAL_REPORT 121, off by default): a multi-photo room photographed
 from outside (exterior, parking) is reconciled by that model with every photograph in one
 call, up to twenty, instead of by the room model in slices of ten whose larger count is
-kept. The photographs of a building's outside show different walls, so the slices are not
+kept (an outside room read in more than one slice, under either setting, is flagged
+``outside_slices:<n>``: its count is the larger slice's and may be low). The photographs of a
+building's outside show different walls, so the slices are not
 two views of one room; on the client property's thirteen outside photographs as one group
 the same prompt in one call on ``gpt-6.1-sol`` counted the outside lights inside the truth's
 range in eleven readings of eleven and the windows in eight (the misses 4 to 12 % under).
@@ -50,7 +52,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final, Literal
 
-from basis.domain.counted_items import OUTSIDE_ROOMS
+from basis.domain.counted_items import OUTSIDE_ROOMS, slices_reason
 from basis.llm import prompts
 from basis.llm.call import CallContext
 from basis.llm.prompts import Prompt
@@ -157,6 +159,13 @@ class RoomStepConfig:
     def reads_outside(self, room_type: str | None) -> bool:
         """Whether a room of ``room_type`` is reconciled by the outside model."""
         return self.outside_model is not None and room_type in OUTSIDE_ROOM_TYPES
+
+    def reconciler(self, room_type: str | None) -> tuple[str, str | None]:
+        """The model and effort that reconcile a room of ``room_type``: the outside model's
+        for an outside room when it is set, else the room model's."""
+        if self.outside_model is not None and self.reads_outside(room_type):
+            return self.outside_model, self.outside_reasoning_effort
+        return self.model, self.reasoning_effort
 
 
 def load_config(
@@ -363,19 +372,29 @@ async def _reconcile_path(
         )
         step: Step = "per_photo"
     else:
-        outside = config.reads_outside(room_type)
+        model, effort = config.reconciler(room_type)
         ctx = ReconcileContext(
             call=call,
             provider=provider,
             prompt=config.room_prompt,
-            model=config.outside_model if outside and config.outside_model else config.model,
+            model=model,
             heartbeat=heartbeat,
-            reasoning_effort=(
-                config.outside_reasoning_effort if outside else config.reasoning_effort
+            reasoning_effort=effort,
+            max_images=(
+                MAX_IMAGES_IN_ONE_CALL if config.reads_outside(room_type) else MAX_IMAGES_PER_CALL
             ),
-            max_images=MAX_IMAGES_IN_ONE_CALL if outside else MAX_IMAGES_PER_CALL,
         )
         result = await reconcile_room(room_id, photos, ctx)
+        if room_type in OUTSIDE_ROOM_TYPES and result.source == "model" and len(result.calls) > 1:
+            # More photographs than one call takes: the room was read in slices and each
+            # label's count is the largest slice's. Outside, the slices are different walls
+            # of the building, so the count may be low (EVAL_REPORT 121). Said on the room,
+            # with or without ROOM_OUTSIDE_MODEL; never a change of the count.
+            sliced = slices_reason(len(result.calls))
+            result.needs_review = True
+            result.review_reason = (
+                f"{result.review_reason}; {sliced}" if result.review_reason else sliced
+            )
         step = "model" if result.source == "model" else "heuristic"
     looks: list[surface_material.SecondLook] = []
     if config.materials != "none" and config.materials_prompt is not None:

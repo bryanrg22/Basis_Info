@@ -646,6 +646,9 @@ def _record_json(
 ) -> bytes:
     outcome = built.step
     result = outcome.result
+    # The model that reconciles this room: ROOM_OUTSIDE_MODEL's for an outside room when
+    # it is set (EVAL_REPORT 121), else ROOM_MODEL's.
+    model, effort = config.reconciler(planned.room.room_type)
     payload: dict[str, Any] = {
         "room_id": str(planned.room.id),
         "revision": revision,
@@ -656,8 +659,8 @@ def _record_json(
         "materials_prompt_version": (
             config.materials_prompt.version_id if config.materials_prompt else None
         ),
-        "model": config.model,
-        "reasoning_effort": config.reasoning_effort,
+        "model": model,
+        "reasoning_effort": effort,
         "needs_review": result.needs_review,
         "review_reason": result.review_reason,
         "objects": [

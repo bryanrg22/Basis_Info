@@ -3503,6 +3503,24 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         "after fix",
         signal="site:COUNT_SUMMED_OVER_VIEWS",
     ),
+    _e(
+        E.CHECK_OUTSIDE_ROOM_IN_SLICES,
+        "flag",
+        "reconcile_rooms; process_assets",
+        "basis.vision.room_step; basis.domain.counted_items",
+        "A room photographed from outside had more photographs than one call takes (ten; "
+        "twenty with `ROOM_OUTSIDE_MODEL`), so the room step read it in `<n>` slices and kept, "
+        "for each label, the largest slice's count. Outside, the slices are different walls "
+        "of the building, so a count can be low by a whole wall's windows, doors or lights "
+        "(EVAL_REPORT 121). The count is not changed.",
+        "room `review_reason` `outside_slices:<n>`, and the same reason on every counted row "
+        "of that room at the assets review.",
+        "Count the label against the room's photographs and type the count on the row "
+        "(`quantity`) at the assets review, or correct the room's inventory at the rooms "
+        "review.",
+        "no",
+        signal="outside_slices:",
+    ),
     # ------------------------------------------------------------------ COST
     _e(
         E.COST_YEAR_INDEX_MISSING,

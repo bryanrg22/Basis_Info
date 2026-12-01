@@ -322,3 +322,17 @@ def test_a_row_the_site_plan_already_folded_is_not_counted_again() -> None:
     assert totals[outside.id].count == 6 and totals[outside.id].outside_rows == 1
     assert extended.followers[also.id].by == "engineer"
     assert extended.followers[bed.id].by == "basis"
+
+
+# --------------------------------------------------------------------------- read in slices
+
+
+def test_the_slices_reason_is_written_and_found_in_a_rooms_review_reason() -> None:
+    """EVAL_REPORT 121: an outside room read in several slices says so on the room, and the
+    assets step finds that part of the room's reason whatever else is joined to it."""
+    assert ci.slices_reason(2) == "outside_slices:2"
+    assert ci.slices_in("outside_slices:3") == "outside_slices:3"
+    assert ci.slices_in("dropped_objects:1; outside_slices:2") == "outside_slices:2"
+    assert ci.slices_in("outside_slices:2 ;dropped_objects:1") == "outside_slices:2"
+    for other in (None, "", "dropped_objects:2", "single_photo", "not outside_slices:2", 7):
+        assert ci.slices_in(other) is None, other

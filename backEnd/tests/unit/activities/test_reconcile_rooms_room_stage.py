@@ -592,4 +592,11 @@ async def test_the_outside_model_reconciles_the_outside_room_and_no_other(
     assert by_room["Exterior"]["step"] == "model"
     # No new field on a row or a record: the model is where it always was.
     assert set(by_room["Exterior"]) - {"second_look"} == RAW_BEFORE
-    assert set(await record_of(step, seeded, "Exterior")) == RECORD_BEFORE
+    exterior = await record_of(step, seeded, "Exterior")
+    kitchen = await record_of(step, seeded, "Kitchen")
+    assert set(exterior) == RECORD_BEFORE
+    # The record names the model that reconciled the room, not the room model for every room.
+    assert (exterior["model"], exterior["reasoning_effort"]) == ("gpt-6.1-sol", "low")
+    assert (kitchen["model"], kitchen["reasoning_effort"]) == ("gpt-6-luna", "low")
+    # Two photographs are one call: the room is not flagged as read in slices.
+    assert by_room["Exterior"]["room_review_reason"] is None

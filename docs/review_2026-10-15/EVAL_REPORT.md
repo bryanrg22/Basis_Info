@@ -19958,9 +19958,9 @@ call on `gpt-6.1-sol`. It was built behind a setting that is off by default,
 `ROOM_OUTSIDE_MODEL` (121.8). The maintainer then approved a replication ($0.62, 121.7): on
 two other per-photo inputs and through the room step itself the same configuration is
 inside on windows in 8 readings of 11 (three are 4 to 12 % under) and on lights in 11 of 11.
-**So it is not inside the range in every repeat**, the bar this work set for building;
-whether the setting stays in the change, off, is put to the maintainer. `COUNTED_ITEMS` is
-as section 120 left it. Paid in all: $3.24.
+**So it is not inside the range in every repeat**, the bar this work set for building.
+Shown that, the maintainer decided on 2026-12-01 to keep the setting in the change, off
+("Keep it, off"). `COUNTED_ITEMS` is as section 120 left it. Paid in all: $3.24 (121.11).
 
 ### 121.1 The standard
 
@@ -20389,8 +20389,10 @@ $0.181 a repeat for the whole room step (67 calls in two repeats: the outside ca
 it names a model, the room step reconciles every multi-photo room photographed from outside
 (a room whose type is exterior or parking, the two types section 120 calls the outside of
 the wall) on that model, with every photograph in one call: up to twenty, the most an
-answer's image list holds; a larger room is split into slices of twenty, the larger count
-kept, as before. Everything else about the room step is the same: the prompt
+answer's image list holds. **A room of twenty-one or more is split into slices of at most
+twenty and the larger slice's count is kept**: the rule the setting exists to replace, on
+the model chosen for one call. The limit is not raised, because no call of more than
+thirteen photographs was measured; instead such a room says so (below). Everything else about the room step is the same: the prompt
 (`ROOM_PROMPT_VERSION`), the one-photo rule, the material second look on its own model, the
 fallback to the largest per-photo count when an answer is unusable, the stored row and
 record (no new field: the model that read a room is where it always was). With the setting
@@ -20399,13 +20401,25 @@ unset no request changes.
 `ROOM_OUTSIDE_MODEL=gpt-6.1-sol` is the measured configuration. It was built after the
 three repeats of 121.6, which met the bar set for building. **On the eleven readings of
 121.7 it does not**: windows inside in 8 of 11 (the misses 4 to 12 % under), lights in 11
-of 11, doors in 8 of 11. It is therefore not the default and is not proposed as one, and
-whether an off-by-default setting that improves a joined outside group without meeting the
-bar belongs in this change is the maintainer's decision; taking it out is the reverse of
-one commit's code, and the measurement stands either way. Two more things about it are not
+of 11, doors in 8 of 11. It is therefore not the default and is not proposed as one. It
+stays in this change, off, by the maintainer's decision of 2026-12-01 with these numbers in
+front of him: it improves a joined outside group without meeting the bar. Two more things about it are not
 measured: it also moves a two-photo outside room (the client property's "Property Front"
 in the live grouping) from `gpt-6-luna` to `gpt-6.1-sol`, and no live study has run with
 it.
+
+**An outside room read in slices is flagged, with or without the setting.** When a room
+photographed from outside is read in more than one call (more than ten photographs today,
+more than twenty with the setting), the room step writes `outside_slices:<n>` as the room's
+review reason (the room is flagged at the components gate) and `process_assets` puts the
+same reason, with its code `BASIS-CHECK-071`, on every counted row of that room that
+carries a count of its own. A measured row, a row that is another row's item, a room read
+in one call and an inside room read in slices (the same room seen twice, where the larger
+slice is the room's count) say nothing. The count is not changed. This is the one change on
+the default path: a joined outside group of more than ten photographs was the silent
+undercount of 120.3 and now says what it is. The room's stored record also names the model
+that reconciled it (the outside model for an outside room), where it named the room model
+for every room.
 
 **What it acts on.** The outside photographs as **one room**. The file-name grouping makes
 one room per outside view (twelve here), and those stay twelve rooms with the setting on.
@@ -20435,6 +20449,16 @@ room step's models when a worker reports it.
   `reads_outside`) from the activity, the worker's start-up configuration and
   `evals.replay_rooms` alike.
 * `ReconcileContext.max_images` (default 10, the pipeline's; at most 20).
+* The review reason `outside_slices:<n>` (`BASIS-CHECK-071`; 070 is taken on an open
+  branch): written by `basis.vision.room_step` on an outside room read in more than one
+  call, and by `process_assets` on that room's counted rows (`basis.domain.counted_items`
+  `slices_reason`, `slices_in`). `docs/ERROR_CODES.md` and the browser's catalogue are
+  regenerated: 394 codes (the browser's copy had stayed at 390 while the catalogue grew).
+* Two prompts are released that the result did not choose, `room_inventory/v4` and
+  `outside_elevations/v1`. Nothing pins them: the pipeline's room prompt is
+  `ROOM_PROMPT_VERSION` (`v3`), no setting names `outside_elevations`, and both are read
+  only by the evaluation runners with `--room-prompt v4` and `--scope outside`. A released
+  prompt is immutable, so they stay as the record of what was measured.
 * For the measurement, none of it on the pipeline's path: `evals/outside_views.py`;
   `basis/prompts/outside_elevations/v1.md` and `room_inventory/v4.md`, released for
   evaluation (`ROOM_PROMPT_VERSION` stays `v3`); the `outside` scope of
@@ -20445,7 +20469,10 @@ room step's models when a worker reports it.
 |---|---|---|
 | `tests/unit/evals/test_outside_views_eval.py` | 12 (new) | The harness on rows, boxes and run directories worked out by hand: which group names are elevation views; the three rules; pricing under `once`; a run's rows by side; verified boxes by file-name group and only for verified labels; a reading merged and with its slices added, one with a single call, one with a call that kept no answer (not added as zero), one with no raw file and one with a call ledger; the table and its percentages; the command and its record |
 | `tests/unit/vision/test_room_step.py` | 7 more | With `ROOM_OUTSIDE_MODEL`: an exterior and a parking room of thirteen photographs take one call on that model at its effort; every other room type and a room of no type stay on the room model in slices; a one-photo outside room stays its photo's analysis and a two-photo one takes the outside model; over twenty photographs, slices of twenty; the second look stays on its own model; the outside types are section 120's and an effort without a model is not kept. **The regression:** without the setting a thirteen-photo outside room is two calls on the room model, the larger count kept |
-| `tests/unit/activities/test_reconcile_rooms_room_stage.py` | 1 more | `reconcile_rooms` on Postgres: with the setting, the exterior room's call is the outside model's and the kitchen's the room model's, and no row or record gains a field |
+| `tests/unit/activities/test_reconcile_rooms_room_stage.py` | 1 more | `reconcile_rooms` on Postgres: with the setting, the exterior room's call is the outside model's and the kitchen's the room model's, each room's record names the model that reconciled it, a two-photo room is not flagged as read in slices, and no row or record gains a field |
+| `tests/unit/vision/test_room_step.py` (slices) | 7 more | With the setting, 20 photographs are one call and not flagged; 21 are slices of 11 and 10, 40 of 20 and 20, 41 of 14, 14 and 13, each on the outside model with the larger count kept and the room flagged `outside_slices:<n>`; an inside room, a mechanical room and a room of no type read in slices are not flagged; the reason joins a dropped-objects reason; a fallback after an unusable slice (the first or the second) does not carry it; the model a room's record names |
+| `tests/unit/activities/test_outside_slices_pipeline.py` | 2 (new) | `process_assets` on Postgres, a made-up property whose joined outside room was read in two slices: every counted row of that room carries `outside_slices:2` once, with `BASIS-CHECK-071`, the room's other reason is not copied, a measured row and rows of rooms read in one call say nothing, the count is unchanged; under `COUNTED_ITEMS=once` the sliced room's folded window row says nothing, its lights and the garage door's carrying row do |
+| `tests/unit/domain/test_counted_items.py`, `tests/unit/errors/test_catalogue.py` | 1 more, 1 case more | The reason written and found in a room's joined review reason, and nothing else taken for it; `outside_slices:2` maps to its code |
 | `tests/unit/config/test_room_stage_settings.py` | 4 more | Unset by default with effort low; both read from the environment with `ROOM_MODEL` untouched; an effort the model does not take refused only when a model is set; the example file and the settings comment name it |
 | `tests/unit/worker/test_worker_parts.py`, `tests/unit/ops/test_services.py`, `tests/unit/evals/test_replay_rooms.py` | 1 changed, 1 more, 1 more | The worker's configuration carries the outside model and lists it among the models that need a provider, and neither when unset; ops health shows it as a route of the room step when a worker reports it; the replay reads it as the activity does |
 | `tests/unit/vision/test_multiview.py` | 5 more | The outside request; entries counted on their elevation and on the site; every drop with its reason; the take-off's labels equal to section 120's and each defined in the prompt; a long place clipped |
@@ -20454,15 +20481,20 @@ room step's models when a worker reports it.
 | `tests/unit/evals/test_predict_rooms.py` | 3 more | `--only-rooms` reconciles the named rooms and refuses an unknown one; the image limit's bounds; the limit reaches the call |
 | `tests/unit/llm/test_prompts.py` | changed | The latest `room_inventory` is v4 and v3 still loads; `outside_elevations/v1` exists |
 
-**Regression.** With the setting unset the room step is unchanged:
+**Regression.** With the setting unset the room step's requests and counts are unchanged
+(an outside room of more than ten photographs gains the review reason, nothing else):
 `test_without_the_setting_an_outside_room_is_split_and_the_larger_slice_kept`,
 `test_the_default_still_splits_at_ten_and_keeps_the_larger_slice`, the room step's golden
 replay (`tests/unit/vision/test_room_step_unchanged.py`) untouched, and the activity's
 existing tests at the defaults (rows and records carry only the fields they had). No
 migration, no workflow patch, no route, no error code.
 
-**Mutation.** 58 deliberate breaks, one at a time, each run against its tests. For the
-setting (20): an outside model applied to every room or to outside rooms with none set,
+**Mutation.** 73 deliberate breaks, one at a time, each run against its tests. For the
+slices reason (15): an inside room flagged, a fallback flagged, one call flagged, the other
+reason overwritten, the room not marked for review, the number of slices wrong, the record
+naming the room model, the joined reason not split or matched anywhere in the text, a
+folded row or a measured row given the reason, the room's reason not read or copied whole,
+the signal misspelt. For the setting (20): an outside model applied to every room or to outside rooms with none set,
 the image limit not raised or raised for every room, the room model or its effort used for
 an outside room, an effort kept without a model, the room type not passed down, mechanical
 rooms taken for outside, the effort check skipped, a default model or another default
@@ -20481,10 +20513,11 @@ the note, the request captioned or given the room call's answer shape; in the ro
 the limit ignored by the split or by the guard, any limit accepted, the default raised; in
 the two runners (9) the room filter not applied, an unknown room accepted, the image limit
 not passed or unbounded, the outside scope run without its group, sent the room call's
-request, or written without its elevations. 56 failed a test as written. Two passed until a
-test was added and fail now: the outside scope sending the room call's request (the runner
-test now asserts the request's answer shape), and the worker's configuration dropping the
-outside model (the worker test now builds that configuration).
+request, or written without its elevations. 70 failed a test as written. Three passed until
+a test was added and fail now: the outside scope sending the room call's request (the runner
+test now asserts the request's answer shape), the worker's configuration dropping the
+outside model (the worker test now builds that configuration), and a fallback flagged as
+read in slices (the room step test now fails the second slice, not only the first).
 
 ### 121.10 Verified, and not
 
@@ -20506,6 +20539,11 @@ scripted models. The private tables are `$BASIS_EVAL_DATA_DIR/reports/OUTSIDE_VI
   input was not inside.
 * **No live study** with the setting; the room step ran with it through
   `evals.replay_rooms`, two repeats.
+* **An outside room of more than twenty photographs.** It is read in slices of at most
+  twenty and the larger slice's count is kept, flagged `outside_slices:<n>` and not fixed.
+  One call of more than thirteen photographs was not measured, so the limit of twenty (what
+  an answer's image list holds) is itself untested above thirteen, and nothing measures how
+  low a sliced outside count is on a property of that size.
 * **A two-photo outside room on the outside model**, which the setting also changes.
 * **One property, and a truth that is one reading of thirteen photographs**, a range of ten
   windows and eight lights wide, not yet checked by the maintainer. Three configurations
@@ -20523,3 +20561,42 @@ scripted models. The private tables are `$BASIS_EVAL_DATA_DIR/reports/OUTSIDE_VI
   is unchanged for every room the setting does not act on.
 * **Found, not fixed:** `.env.example` says `ROOM_MODEL` defaults to `claude-sonnet-5-5`;
   the default has been `gpt-6-luna` since section 31.
+
+### 121.11 What was paid, run by run
+
+Two batches, each approved by the maintainer in this work's session on 2026-12-01 before
+its first call: the plan of 121.4 ("Approve the run"; calls from 07:36 to 07:58 UTC) and the
+replication of 121.7 ("Approve $0.86"; 08:34 to 08:41 UTC). Every figure is the run's own
+call ledger (`llm_calls.jsonl`), which equals its manifest's `calls.cost_usd`. The records
+are under `$BASIS_EVAL_DATA_DIR/predictions/` and linked in the verification tree under the
+component shown.
+
+| Batch | Run record | Verification tree | Model | Calls | Tokens in | Tokens out | Cost |
+|---|---|---|---|---|---|---|---|
+| Plan | `s121_elev_v1_gpt6luna_low` | `outside_elevations/v1` | `gpt-6-luna` | 3 | 27,792 | 4,745 | $0.0052 |
+| Plan | `s121_elev_v1_gpt61sol_low` | `outside_elevations/v1` | `gpt-6.1-sol` | 3 | 27,792 | 8,009 | $0.1357 |
+| Plan | `s121_elev_v1_sonnet55_low` | `outside_elevations/v1` | `claude-sonnet-5-5` | 3 | 35,511 | 4,695 | $0.1180 |
+| Plan | `s121_elev_v1_opus55_med` | `outside_elevations/v1` | `claude-opus-5-5` | 3 | 35,511 | 12,523 | $0.3925 |
+| Plan | `s121_room_v3_onecall_gpt6luna_low` | `room_inventory/v3` | `gpt-6-luna` | 3 | 32,157 | 5,085 | $0.0058 |
+| Plan | `s121_room_v3_onecall_sonnet55_low` | `room_inventory/v3` | `claude-sonnet-5-5` | 3 | 42,435 | 4,758 | $0.1325 |
+| Plan | `s121_room_v3_onecall_gpt61sol_low` | `room_inventory/v3` | `gpt-6.1-sol` | 3 | 32,157 | 6,638 | $0.1307 |
+| Plan | `s121_room_v4_onecall_gpt6luna_low` | `room_inventory/v4` | `gpt-6-luna` | 3 | 32,844 | 5,892 | $0.0062 |
+| Plan | `s121_room_v4_onecall_sonnet55_low` | `room_inventory/v4` | `claude-sonnet-5-5` | 3 | 43,308 | 5,262 | $0.1392 |
+| Plan | `s121_room_v4_onecall_gpt61sol_low` | `room_inventory/v4` | `gpt-6.1-sol` | 3 | 32,844 | 6,451 | $0.1302 |
+| Plan | `s121_pairs_gpt61sol_low` | `room_inventory/overlap_merge_v1` | `gpt-6.1-sol` | 234 | 509,742 | 32,885 | $1.3483 |
+| Plan | `s121_pairs_gpt6luna_low` | `room_inventory/overlap_merge_v1` | `gpt-6-luna` | 234 | 509,742 | 51,248 | $0.0766 |
+| **Plan, 12 runs** | | | | **498** | 1,361,835 | 148,191 | **$2.6209** |
+| Replication | `s121_room_v3_onecall_gpt61sol_low_in_vision_decomposed_v2_opus55` | `room_inventory/v3` | `gpt-6.1-sol` | 3 | 31,953 | 6,130 | $0.1252 |
+| Replication | `s121_room_v3_onecall_gpt61sol_low_in_vision_decomposed_v2b_gpt61sol` (two repeats; the third refused by its cap before the call) | `room_inventory/v3` | `gpt-6.1-sol` | 2 | 21,528 | 4,532 | $0.0884 |
+| Replication | `s121_room_v3_onecall_gpt61sol_low_in_vision_decomposed_v2b_gpt61sol_third` | `room_inventory/v3` | `gpt-6.1-sol` | 1 | 10,764 | 2,157 | $0.0431 |
+| Replication | `s121_replay_room_outside_model_sol` (the whole room step, two repeats) | `room_inventory/v3` | `gpt-6.1-sol`, `gpt-6-luna`, `claude-sonnet-5-5` | 67 | 177,420 | 21,884 | $0.3625 |
+| **Replication, 4 runs** | | | | **73** | 241,665 | 34,703 | **$0.6192** |
+| **All 16 runs** | | | | **571** | 1,603,500 | 182,894 | **$3.2400** |
+
+(The totals are the ledgers' sums; the rows are rounded to four places.)
+
+A seventeenth directory, `..._v2b_gpt61sol_two_repeats_recovered`, holds no call: it is the
+two completed repeats of the capped run copied from its raw record so the harness can read
+them. The first attempt at eleven of the plan's runs failed in the shell before any call.
+Nothing else was paid: the measurements of 121.2 and every test use files and scripted
+models.

@@ -384,8 +384,13 @@ class Settings(BaseSettings):
     # ROOM_OUTSIDE_MODEL (EVAL_REPORT 121; unset by default, which keeps the room step as it
     # was): the model that reconciles a multi-photo room photographed from outside (a room
     # whose type is exterior or parking), at ROOM_OUTSIDE_REASONING_EFFORT, with every
-    # photograph in one call (up to twenty; a larger room is split into slices of twenty)
-    # instead of ROOM_MODEL in slices of ten whose larger count is kept. Measured on the
+    # photograph in one call, instead of ROOM_MODEL in slices of ten whose larger count is
+    # kept. ONE CALL HOLDS TWENTY PHOTOGRAPHS: an outside room of twenty-one or more is read
+    # in slices of at most twenty and the larger slice's count is kept, the rule this
+    # setting exists to replace, on this model. Such a room is flagged, with or without the
+    # setting (`outside_slices:<n>` on the room and on its counted rows; the catalogue's
+    # CHECK_OUTSIDE_ROOM_IN_SLICES);
+    # the limit is not raised because no call of more than thirteen was measured. Measured on the
     # client property's thirteen outside photographs as one group with room_inventory/v3 on
     # gpt-6.1-sol at low effort, eleven readings on three per-photo inputs and through the
     # room step (121.7): 23 to 30 windows (the property has 26 to 36; inside in 8 of 11, the

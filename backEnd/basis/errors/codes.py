@@ -354,6 +354,8 @@ class E:
     CHECK_RENOVATION_ROOM_MIXED = "BASIS-CHECK-067"
     CHECK_SAME_ITEM_SUGGESTED = "BASIS-CHECK-068"
     CHECK_COUNT_SUMMED_OVER_VIEWS = "BASIS-CHECK-069"
+    # 070 is taken on an open branch (the site items' carrier, #216).
+    CHECK_OUTSIDE_ROOM_IN_SLICES = "BASIS-CHECK-071"
 
     # ---------------------------------------------------------------- cost indices
     COST_YEAR_INDEX_MISSING = "BASIS-COST-001"
