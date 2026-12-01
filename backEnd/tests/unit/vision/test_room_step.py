@@ -397,3 +397,148 @@ async def test_the_second_look_runs_on_its_own_model_when_set() -> None:
 def test_without_a_second_look_model_the_look_follows_the_reconciler() -> None:
     plain = config(model="gpt-6-luna", reasoning_effort="minimal")
     assert (plain.look_model, plain.look_reasoning_effort) == ("gpt-6-luna", "minimal")
+
+
+# --------------------------------------------------------------------------- outside model
+
+SOL = "gpt-6.1-sol"
+
+
+def outside_photos(count: int) -> list[RoomPhoto]:
+    return [photo(f"{n:02d}_view", comp("window", 3)) for n in range(1, count + 1)]
+
+
+async def test_an_outside_room_is_read_in_one_call_by_the_outside_model() -> None:
+    """EVAL_REPORT 121: thirteen outside photographs seen together by ROOM_OUTSIDE_MODEL,
+    not split into two slices whose larger count is kept."""
+    chat = ModelKeyedProvider(
+        turns={(SOL, "room_inventory"): [inventory(("window", 28, [1, 7, 13], "unknown"))]}
+    )
+    set_ = config(materials="none", outside_model=SOL, outside_reasoning_effort="medium")
+    for room_type in ("exterior", "parking"):
+        chat.turns[(SOL, "room_inventory")] = [inventory(("window", 28, [1, 7, 13], "unknown"))]
+        chat.requests.clear()
+        out = await room_step.inventory_room(
+            "x", outside_photos(13), set_, call=call(), provider=chat, room_type=room_type
+        )
+        [request] = chat.requests
+        assert (request.model, request.reasoning_effort) == (SOL, "medium")
+        assert request.prompt_version == "room_inventory/v3"
+        assert sum(len(m.images) for m in request.messages) == 13
+        assert out.step == "model" and out.result.inventory.counts() == {"window": 28}
+        assert [c.images for c in out.result.calls] == [13]
+
+
+async def test_without_the_setting_an_outside_room_is_split_and_the_larger_slice_kept() -> None:
+    """The regression: the room step as it was."""
+    chat = ModelKeyedProvider(
+        turns={
+            (MODEL, "room_inventory"): [
+                inventory(("window", 9, [1], "unknown")),
+                inventory(("window", 17, [1], "unknown")),
+            ]
+        }
+    )
+    out = await room_step.inventory_room(
+        "x",
+        outside_photos(13),
+        config(materials="none"),
+        call=call(),
+        provider=chat,
+        room_type="exterior",
+    )
+    assert [(r.model, sum(len(m.images) for m in r.messages)) for r in chat.requests] == [
+        (MODEL, 7),
+        (MODEL, 6),
+    ]
+    assert out.result.inventory.counts() == {"window": 17}
+
+
+async def test_the_outside_model_leaves_every_other_room_to_the_room_model() -> None:
+    set_ = config(materials="none", outside_model=SOL, outside_reasoning_effort="high")
+    for room_type in ("kitchen", "mechanical", None):
+        chat = ModelKeyedProvider(
+            turns={
+                (MODEL, "room_inventory"): [
+                    inventory(("window", 4, [1], "unknown")),
+                    inventory(("window", 5, [1], "unknown")),
+                ]
+            }
+        )
+        out = await room_step.inventory_room(
+            "r", outside_photos(13), set_, call=call(), provider=chat, room_type=room_type
+        )
+        assert [(r.model, r.reasoning_effort) for r in chat.requests] == [(MODEL, "low")] * 2
+        assert out.result.inventory.counts() == {"window": 5}
+
+
+async def test_a_one_photo_outside_room_stays_its_photo_and_two_photos_take_the_outside_model() -> (
+    None
+):
+    set_ = config(materials="none", outside_model=SOL, outside_reasoning_effort="low")
+    silent = ModelKeyedProvider(turns={})
+    one = await room_step.inventory_room(
+        "x", outside_photos(1), set_, call=call(), provider=silent, room_type="exterior"
+    )
+    assert one.step == "per_photo" and silent.requests == []
+    chat = ModelKeyedProvider(
+        turns={(SOL, "room_inventory"): [inventory(("window", 4, [1, 2], "unknown"))]}
+    )
+    two = await room_step.inventory_room(
+        "x", outside_photos(2), set_, call=call(), provider=chat, room_type="exterior"
+    )
+    assert [r.model for r in chat.requests] == [SOL] and two.result.inventory.counts() == {
+        "window": 4
+    }
+
+
+async def test_an_outside_room_over_twenty_photos_is_split_in_slices_of_twenty() -> None:
+    chat = ModelKeyedProvider(
+        turns={
+            (SOL, "room_inventory"): [
+                inventory(("window", 30, [1], "unknown")),
+                inventory(("window", 12, [1], "unknown")),
+            ]
+        }
+    )
+    set_ = config(materials="none", outside_model=SOL, outside_reasoning_effort="low")
+    out = await room_step.inventory_room(
+        "x", outside_photos(23), set_, call=call(), provider=chat, room_type="exterior"
+    )
+    assert [sum(len(m.images) for m in r.messages) for r in chat.requests] == [12, 11]
+    assert out.result.inventory.counts() == {"window": 30}
+
+
+async def test_the_second_look_of_an_outside_room_stays_on_its_own_model() -> None:
+    chat = ModelKeyedProvider(
+        turns={
+            (SOL, "room_inventory"): [inventory(("wall_finish", 1, [1, 2], "ceramic"))],
+            ("claude-sonnet-5-5", "surface_material"): [look(SurfaceMaterial.CERAMIC)],
+        }
+    )
+    set_ = config(
+        materials="sensitive",
+        materials_model="claude-sonnet-5-5",
+        materials_reasoning_effort="low",
+        outside_model=SOL,
+        outside_reasoning_effort="low",
+    )
+    photos = [
+        photo("a", comp("wall_finish", 1, "ceramic")),
+        photo("b", comp("wall_finish", 1, "ceramic")),
+    ]
+    await room_step.inventory_room(
+        "x", photos, set_, call=call(), provider=chat, room_type="exterior"
+    )
+    assert [r.model for r in chat.requests] == [SOL, "claude-sonnet-5-5"]
+
+
+def test_the_outside_rooms_are_the_two_types_section_120_calls_outside() -> None:
+    from basis.domain import counted_items
+
+    assert room_step.OUTSIDE_ROOM_TYPES == counted_items.OUTSIDE_ROOMS == {"exterior", "parking"}
+    assert room_step.OUTSIDE_ROOM_TYPES <= room_step.RECONCILE_ROOM_TYPES
+    off = config()
+    assert off.outside_model is None and not off.reads_outside("exterior")
+    # An effort with no model is not kept: the setting is the model.
+    assert config(outside_reasoning_effort="high").outside_reasoning_effort is None

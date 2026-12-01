@@ -369,6 +369,8 @@ class ReconcileRooms:
             room_call_reasoning_effort=settings.room_call_reasoning_effort,
             materials_model=settings.room_materials_model,
             materials_reasoning_effort=settings.room_materials_reasoning_effort,
+            outside_model=settings.room_outside_model,
+            outside_reasoning_effort=settings.room_outside_reasoning_effort,
         )
         crop_prompt = (
             prompts.load(crops.PROMPT_NAME, crops.PROMPT_VERSION)

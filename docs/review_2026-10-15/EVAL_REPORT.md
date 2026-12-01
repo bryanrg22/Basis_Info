@@ -19938,7 +19938,7 @@ captions on a synthetic export.
   rebuilt under `once` is read the same way: the first typed row carries the item, the other
   typed rows count, the untyped rows fold.
 
-## 121. One outside item seen in several outside photo groups (2026-11-30)
+## 121. One outside item seen in several outside photo groups (2026-11-30 to 12-01)
 
 **Question.** Section 120 counts an opening once across the wall and left the other half
 open (120.6): two outside groups show part of the same wall, so the sum of the outside groups
@@ -19949,10 +19949,13 @@ range, and what does it cost? Two open pull requests also carry a section 120 (a
 corrections, the cost labels read for material); this section takes the next number after
 them.
 
-**State of this section.** The research, the measurements that need no model, the candidates
-and the plan for the paid run are here. **No paid call has been made**: the plan of 121.4
-waits for the maintainer's approval, and until it is run nothing is built and
-`COUNTED_ITEMS` is as section 120 left it.
+**State of this section.** 121.1 to 121.5 were written before any paid call: the research,
+the measurements that need no model, the candidates and the plan. The maintainer approved
+the plan in the session on 2026-12-01 and it was run the same day for $2.62 (121.6). One
+configuration is inside the truth's range on every label in every repeat at $0.04 a study:
+the room step's own prompt, unchanged, with every outside photograph in one call on
+`gpt-6.1-sol`. It is built behind a setting that is off by default, `ROOM_OUTSIDE_MODEL`
+(121.7). `COUNTED_ITEMS` is as section 120 left it.
 
 ### 121.1 The standard
 
@@ -20122,7 +20125,8 @@ same twelve photographs plus the shed's.
 
 What each costs per study is for the outside group alone (twelve to thirteen photographs),
 from the stored records of 121.2 where one exists and estimated from those where it does
-not (an estimate says so).
+not (an estimate says so). The table is as written before the run; the measured costs are
+in 121.6.
 
 | Candidate | What it does | Model calls per study | Cost per study | Engineer's work | Measured |
 |---|---|---|---|---|---|
@@ -20130,10 +20134,10 @@ not (an estimate says so).
 | Sum of the outside groups (today, `COUNTED_ITEMS=once`) | Every outside group added, flagged `site:COUNT_SUMMED_OVER_VIEWS` | None | $0 | Corrects the count | 121.2: windows 0 of 7, lights 0 of 7 |
 | Elevation views only | Counts openings from the groups named for a side of the building | None | $0 | None when the names are sides; nothing to apply otherwise | 121.2: windows 7 of 7, lights 5 of 7 outside (2 of 7 priced), doors 5 of 7 |
 | One group, `room_inventory/v3`, as shipped | Two calls of six photographs, the larger count kept | 2 | $0.003 (`gpt-6-luna`) to $0.06 (`claude-sonnet-5-5`) | Merges the outside groups at the rooms review | 121.2: windows 0 to 2 of 3 |
-| One group, `room_inventory/v3`, one call | The same prompt with every outside photograph in one call (`--max-images-per-call 13`): separates the slice rule from the prompt | 1 | The same, estimated | As above | **Not run** (paid) |
-| One group, `room_inventory/v4`, one call | A new prompt version: count a union one image at a time, keep an object that cannot be matched, work side by side outdoors | 1 | The same, estimated | As above | **Not run** (paid) |
-| Elevation take-off, `outside_elevations/v1` | One call that sees every outside photograph, lists the elevations, then lists each opening once on its elevation with the photographs that show it; a thing on no wall is on the "site". The count is the length of the list, not a stated number | 1 | Estimated $0.005 (`gpt-6-luna`), $0.07 (`gpt-6.1-sol`), $0.08 (`claude-sonnet-5-5`), $0.20 (`claude-opus-5-5`, medium): the stored all-photographs call ($0.04 to $0.10) with about twice the output | None | **Not run** (paid) |
-| Pairwise judgement, `photo_overlap/v1`, merged | A call per pair of outside photographs, then inclusion and exclusion | 66 to 78 | $0.39 to $0.50 (`gpt-6.1-sol`); estimated $0.02 (`gpt-6-luna`) | None | 121.2 (stored, `gpt-6.1-sol`): windows 2 of 3, lights 1 of 3, doors 0 of 3 |
+| One group, `room_inventory/v3`, one call | The same prompt with every outside photograph in one call (`--max-images-per-call 13`): separates the slice rule from the prompt | 1 | The same, estimated | As above | 121.6 |
+| One group, `room_inventory/v4`, one call | A new prompt version: count a union one image at a time, keep an object that cannot be matched, work side by side outdoors | 1 | The same, estimated | As above | 121.6 |
+| Elevation take-off, `outside_elevations/v1` | One call that sees every outside photograph, lists the elevations, then lists each opening once on its elevation with the photographs that show it; a thing on no wall is on the "site". The count is the length of the list, not a stated number | 1 | Estimated $0.005 (`gpt-6-luna`), $0.07 (`gpt-6.1-sol`), $0.08 (`claude-sonnet-5-5`), $0.20 (`claude-opus-5-5`, medium): the stored all-photographs call ($0.04 to $0.10) with about twice the output | None | 121.6 |
+| Pairwise judgement, `photo_overlap/v1`, merged | A call per pair of outside photographs, then inclusion and exclusion | 66 to 78 | $0.39 to $0.50 (`gpt-6.1-sol`); estimated $0.02 (`gpt-6-luna`) | None | 121.2 (stored, `gpt-6.1-sol`): windows 2 of 3, lights 1 of 3, doors 0 of 3; 121.6 on the run's own input |
 
 Considered and not put forward for this run:
 
@@ -20148,10 +20152,10 @@ Considered and not put forward for this run:
   first measurement.
 * **Adding the slices**: measured in 121.2, right by the accident of file order.
 
-### 121.4 The paid run: the plan and what it costs (not run; needs approval)
+### 121.4 The paid run: the plan and what it was expected to cost
 
-On the client property's thirteen outside photographs as one group (the labels' aliases plus
-the shed), three repeats each, scored by `evals.outside_views` against
+As written before the run (the results are 121.6). On the client property's thirteen
+outside photographs as one group (the labels' aliases plus the shed), three repeats each, scored by `evals.outside_views` against
 `counted_items_v1.json`: the count per label, percent outside the truth's range, cost,
 tokens in and out and seconds from each run's call ledger. The two candidates that read
 per-photo answers take the stored answers of a live study under the shipped per-photo
@@ -20212,38 +20216,191 @@ before it ships):
    the structure model. It prices the switch instead of dropping it, and it touches every
    stage; the switch's dollars are small against that work.
 
-`outside_elevations/v1` (121.3) already carries rule 1 for its own answer, so the paid run
-of 121.4 shows whether a model follows it. The engineer can correct the label at the assets
+`outside_elevations/v1` (121.3) carries rule 1 for its own answer, and the paid run shows a
+model follows it: asked that way, `gpt-6.1-sol`, `claude-sonnet-5-5` and `claude-opus-5-5`
+listed one panel (the meter pedestal) in three repeats of three, and `gpt-6-luna` one to
+three (121.6). That is the take-off's call, not the per-photo step's; rule 1 in
+`photo_countables` is still to be measured there. The engineer can correct the label at the assets
 review today, and `COUNTED_ITEMS` puts the two "panel" rows in front of them as a suggestion.
 
-### 121.6 What was built, and tests
+### 121.6 The paid run: results
 
-Built for the measurement, none of it on the pipeline's path:
+Run on 2026-12-01 with the maintainer's approval in the session ("Approve the run"), as
+planned in 121.4: twelve runs, 498 calls, **$2.62** against an expected $3.40 and caps adding
+to $8. Every run's `models_reported` is the model asked for (no fallback); no answer was
+unusable, no object was dropped by a check, no room was flagged. A first attempt of eleven
+of the runs failed in the shell before any call and cost nothing. Input: the thirteen
+outside photographs of the client property as one group; for the two candidates that read
+per-photo answers, the stored answers of a live study under the shipped per-photo settings
+(`live_e2e_v070_defaults_perphoto`: `gpt-6.1-sol` with `claude-opus-5-5` fusion; its
+thirteen outside photographs sum to 43 windows, 17 lights and 6 exterior doors). Scored by `evals.outside_views`; the run
+record is `verification/outside_views/v1/run_9986a3a7_20261201T075926_paid`, each run's own
+record is under its prompt in the verification tree, and the runs are
+`$BASIS_EVAL_DATA_DIR/predictions/s121_*`.
 
-* `evals/outside_views.py`: the harness of 121.2.
-* `basis/prompts/outside_elevations/v1.md` and `room_inventory/v4.md`, released for
-  evaluation; `ROOM_PROMPT_VERSION` stays `v3`.
-* `basis.vision.multiview`: the `outside` scope (the take-off's answer and its check: an
-  entry on an elevation that was not listed, with an image outside the request or with a
-  label the take-off does not count is dropped with the reason).
-* `ReconcileContext.max_images` (default 10, the pipeline's; at most 20) so an evaluation
-  can put a large group in one call; `evals.predict_rooms --max-images-per-call` and
-  `--only-rooms`; `evals.predict_multiview --scope outside` and `--only-rooms`.
+**How to read these tables.** One row per model. Every request carries temperature 0.0 and
+the reasoning effort shown. **Window, light, door, sign**: the count in each of the three
+repeats, then in how many repeats it is inside what the property has (bold: all three).
+**Cost per study**: the run's spend divided by its three repeats. **Tokens per call**: input
+/ output, the mean of the three calls (output includes reasoning). **Seconds per call**: the
+provider's latency, mean. The garage door (1) and the air conditioner (1) are right in
+every repeat of every row but one, named below.
+
+**Elevation take-off** (`outside_elevations/v1`): one call that sees the thirteen
+photographs, lists the elevations, then each opening once on its elevation.
+
+| Model (effort) | Window (26 to 36) | Outside light (8 to 16) | Exterior door (3 to 5) | Sign (1 to 3) | Panel (1 to 2) | Cost per study | Tokens per call | Seconds per call |
+|---|---|---|---|---|---|---|---|---|
+| `gpt-6-luna` (low) | 17, 18, 21; 0 of 3 | 9, 9, 5; 2 of 3 | 3, 3, 3; **3** | 1, 1, 1; **3** | 1, 2, 3; 2 of 3 | $0.002 | 9,264 / 1,582 | 11 |
+| `gpt-6.1-sol` (low) | 31, 30, 31; **3** | 15, 17, 19; 1 of 3 | 5, 6, 5; 2 of 3 | 3, 3, 3; **3** | 1, 1, 1; **3** | $0.045 | 9,264 / 2,670 | 46 |
+| `claude-sonnet-5-5` (low) | 22, 11, 17; 0 of 3 | 7, 7, 7; 0 of 3 | 2, 3, 2; 1 of 3 | 1, 1, 2; **3** | 1, 1, 1; **3** | $0.039 | 11,837 / 1,565 | 10 |
+| `claude-opus-5-5` (medium) | 22, 30, 31; 2 of 3 | 9, 9, 8; **3** | 3, 4, 4; **3** | 1, 1, 1; **3** | 1, 1, 1; **3** | $0.131 | 11,837 / 4,174 | 38 |
+
+**The room call in one call** (`evals.predict_rooms --max-images-per-call 13`): the room
+step's own request (the thirteen photographs and the per-photo counts by label) without the
+split into two slices. v3 is the shipped prompt, unchanged (the control); v4 is the new
+version of 121.3.
+
+| Prompt | Model (effort) | Window (26 to 36) | Outside light (8 to 16) | Exterior door (3 to 5) | Sign (1 to 3) | Panel (1 to 2) | Cost per study | Tokens per call | Seconds per call |
+|---|---|---|---|---|---|---|---|---|---|
+| `room_inventory/v3` | `gpt-6-luna` (low; the shipped room model) | 12, 15, 14; 0 of 3 | 4, 4, 4; 0 of 3 | 3, 5, 3; **3** | 2, 2, 1; **3** | 1, 1, 1; **3** | $0.002 | 10,719 / 1,695 | 13 |
+| | `claude-sonnet-5-5` (low) | 14, 14, 14; 0 of 3 | 4, 5, 4; 0 of 3 | 3, 2, 3; 2 of 3 | 1, 1, 1; **3** | 1, 1, 1; **3** | $0.044 | 14,145 / 1,586 | 11 |
+| | **`gpt-6.1-sol` (low)** | **28, 27, 29; 3** | **9, 10, 13; 3** | **5, 5, 5; 3** | **2, 2, 2; 3** | **1, 2, 1; 3** | **$0.044** | 10,719 / 2,213 | 38 |
+| `room_inventory/v4` | `gpt-6-luna` (low) | 6, 17, 14; 0 of 3 | 7, 7, 8; 1 of 3 | 3, 2, 4; 2 of 3 | 2, 2, 2; **3** | 1, 1, 1; **3** | $0.002 | 10,948 / 1,964 | 17 |
+| | `claude-sonnet-5-5` (low) | 14, 18, 18; 0 of 3 | 4, 4, 8; 1 of 3 | 2, 2, 2; 0 of 3 | 1, 2, 1; **3** | 1, 1, 1; **3** | $0.046 | 14,436 / 1,754 | 12 |
+| | `gpt-6.1-sol` (low) | 26, 33, 29; **3** | 9, 10, 10; **3** | 4, 5, 6; 2 of 3 | 2, 2, 2; **3** | 2, 2, 2; **3** | $0.043 | 10,948 / 2,150 | 40 |
+
+**Pairwise judgement** (`photo_overlap/v1`): 78 calls of two photographs per repeat, merged
+by inclusion and exclusion. Tokens and seconds are per repeat (all 78 calls; the calls ran
+four at a time).
+
+| Model (effort) | Window (26 to 36) | Outside light (8 to 16) | Exterior door (3 to 5) | Sign (1 to 3) | Panel (1 to 2) | Cost per study | Tokens per repeat | Seconds of calls per repeat |
+|---|---|---|---|---|---|---|---|---|
+| `gpt-6.1-sol` (low) | 30, 34, 30; **3** | 10, 11, 11; **3** | 4, 3, 4; **3** | 2, 2, 2; **3** | 2, 2, 2; **3** | $0.449 | 169,914 / 10,962 | 502 |
+| `gpt-6-luna` (low) | 26, 24, 18; 1 of 3 | 17, 13, 15; 2 of 3 | 4, 5, 4; **3** | 2, 2, 2; **3** | 2, 2, 2; **3** | $0.026 | 169,914 / 17,083 | 236 |
+
+(The air conditioner is 2, 2, 1 under the pairwise judgement on `gpt-6-luna`; every other
+row has 1 in every repeat.)
+
+As `COUNTED_ITEMS=once` would price them, against each of the seven runs' inside counts (an
+opening on its larger side; 21 pairings per row): the three rows on `gpt-6.1-sol` that are
+inside on windows and lights stay inside on both in 21 of 21 (windows 26 to 34, lights 9 to
+14).
+
+What the numbers say:
+
+* **Three configurations are inside the range on windows and on lights in every repeat, and
+  all three are on `gpt-6.1-sol`**: the shipped prompt in one call, v4 in one call, and the
+  pairwise judgement. Two of them are inside on all seven labels in every repeat: the
+  shipped prompt in one call ($0.044 a study, one call, 38 seconds) and the pairwise
+  judgement ($0.449, 78 calls, more than eight minutes of calls).
+* **The winner is the control.** `room_inventory/v3`, not a word changed, with the thirteen
+  photographs in one call on `gpt-6.1-sol` at low effort: 27 to 29 windows, 9 to 13 lights,
+  5 doors, 2 signs, 1 to 2 panels, 1 air conditioner, 1 garage door. Its answers group the
+  photographs by wall on their own ("front-facing openings across overlapping views", "the
+  four-fixture view governs, not the sum"), which is the take-off of 121.1.
+* **The model decides more than the method.** The same call on the shipped room model,
+  `gpt-6-luna`, counts 12 to 15 windows and 4 lights; on `claude-sonnet-5-5`, 14 and 4 to 5.
+  Raising the image limit alone, on the shipped model, would be worse than the two slices
+  (23 to 26 merged in 121.2). The undercount of 120.3 was the slice rule and the model
+  together.
+* **v4 is not better than v3.** On `gpt-6.1-sol` it is inside on windows and lights and one
+  door over in one repeat; on the two other models it moves the counts up a little and
+  leaves them far under. It is not adopted; it stays released and unused.
+* **The elevation take-off lists well and is not reliable enough.** On `gpt-6.1-sol` its
+  windows are the tightest of any row (31, 30, 31: ten or eleven elevations listed, each
+  window an entry) and its lights are over (15, 17, 19: it lists the porch skirt's and the
+  steps' small lights as separate sets, a different set in each repeat) with a sixth door
+  once. On `claude-opus-5-5` the lights are 8 to 9 in every repeat and one repeat lists seven
+  elevations where the others list eight and nine (22 windows). On the two cheaper models it is under. It is the
+  candidate to return to with a second property, not the one to ship.
+* **The pairwise judgement is right and costs ten times as much.** It is the one method
+  whose every count is near the middle of its range, at 78 calls a study.
+* **It changed with its input.** The stored pairwise run of 121.2, same model and prompt on
+  another per-photo input, was not inside (windows 24 to 32, lights 16 to 17, doors 6 to 8).
+  The winner has been run on one per-photo input only.
+
+### 121.7 The winner, behind a setting
+
+`ROOM_OUTSIDE_MODEL` (unset by default; `ROOM_OUTSIDE_REASONING_EFFORT`, default low). When
+it names a model, the room step reconciles every multi-photo room photographed from outside
+(a room whose type is exterior or parking, the two types section 120 calls the outside of
+the wall) on that model, with every photograph in one call: up to twenty, the most an
+answer's image list holds; a larger room is split into slices of twenty, the larger count
+kept, as before. Everything else about the room step is the same: the prompt
+(`ROOM_PROMPT_VERSION`), the one-photo rule, the material second look on its own model, the
+fallback to the largest per-photo count when an answer is unusable, the stored row and
+record (no new field: the model that read a room is where it always was). With the setting
+unset no request changes.
+
+`ROOM_OUTSIDE_MODEL=gpt-6.1-sol` is the measured configuration. It is **not the default**,
+for four reasons that are all "not measured yet": three repeats on one property and one
+per-photo input; a method whose near twin changed with its input (121.6, last point); it
+also moves a two-photo outside room (the client property's "Property Front" in the live
+grouping) from `gpt-6-luna` to `gpt-6.1-sol`, which no run here measured; and it was run
+through `evals.predict_rooms`, not through the worker's room step with a real model.
+
+**What it acts on.** The outside photographs as **one room**. The file-name grouping makes
+one room per outside view (twelve here), and those stay twelve rooms with the setting on.
+The measured result is reached in a study when the outside groups are joined: by the
+study's `room_aliases` at creation, or by merging them at the rooms review (27.1), which
+rebuilds the merged room's inventory. Before this setting that merge gave the undercount
+(two slices, the larger kept, on `gpt-6-luna`); with it, the merge gives the count
+measured here, and `COUNTED_ITEMS=once` then prices an opening on the larger side as it
+does today.
+
+**Not built: joining the outside groups without the engineer.** It would make the result
+the default path, and it changes what a photo group is for every later step: section 119's
+site rows and the report's captions are per outside group, and one group of thirteen
+photographs is one row per label where the engineer now sees which view showed what. That
+is a decision about the product, not a measurement, and it is left to the maintainer.
+
+Cost when it acts: one call of about 10,700 input and 2,200 output tokens, $0.044 on
+`gpt-6.1-sol` at low effort, 38 seconds, in place of two calls on `gpt-6-luna` ($0.003).
+The worker refuses to start when the model named has no configured provider
+(`basis.worker.main.pipeline_models`), and `GET /v1/ops/health` lists the setting among the
+room step's models when a worker reports it.
+
+### 121.8 What was built, and tests
+
+* `ROOM_OUTSIDE_MODEL` and `ROOM_OUTSIDE_REASONING_EFFORT` (`basis/config.py`,
+  `.env.example`), read by `basis.vision.room_step` (`RoomStepConfig.outside_model`,
+  `reads_outside`) from the activity, the worker's start-up configuration and
+  `evals.replay_rooms` alike.
+* `ReconcileContext.max_images` (default 10, the pipeline's; at most 20).
+* For the measurement, none of it on the pipeline's path: `evals/outside_views.py`;
+  `basis/prompts/outside_elevations/v1.md` and `room_inventory/v4.md`, released for
+  evaluation (`ROOM_PROMPT_VERSION` stays `v3`); the `outside` scope of
+  `basis.vision.multiview`; `evals.predict_rooms --max-images-per-call` and `--only-rooms`;
+  `evals.predict_multiview --scope outside` and `--only-rooms`.
 
 | File | Tests | What |
 |---|---|---|
 | `tests/unit/evals/test_outside_views_eval.py` | 12 (new) | The harness on rows, boxes and run directories worked out by hand: which group names are elevation views; the three rules; pricing under `once`; a run's rows by side; verified boxes by file-name group and only for verified labels; a reading merged and with its slices added, one with a single call, one with a call that kept no answer (not added as zero), one with no raw file and one with a call ledger; the table and its percentages; the command and its record |
+| `tests/unit/vision/test_room_step.py` | 7 more | With `ROOM_OUTSIDE_MODEL`: an exterior and a parking room of thirteen photographs take one call on that model at its effort; every other room type and a room of no type stay on the room model in slices; a one-photo outside room stays its photo's analysis and a two-photo one takes the outside model; over twenty photographs, slices of twenty; the second look stays on its own model; the outside types are section 120's and an effort without a model is not kept. **The regression:** without the setting a thirteen-photo outside room is two calls on the room model, the larger count kept |
+| `tests/unit/activities/test_reconcile_rooms_room_stage.py` | 1 more | `reconcile_rooms` on Postgres: with the setting, the exterior room's call is the outside model's and the kitchen's the room model's, and no row or record gains a field |
+| `tests/unit/config/test_room_stage_settings.py` | 4 more | Unset by default with effort low; both read from the environment with `ROOM_MODEL` untouched; an effort the model does not take refused only when a model is set; the example file and the settings comment name it |
+| `tests/unit/worker/test_worker_parts.py`, `tests/unit/ops/test_services.py`, `tests/unit/evals/test_replay_rooms.py` | 1 changed, 1 more, 1 more | The worker's configuration carries the outside model and lists it among the models that need a provider, and neither when unset; ops health shows it as a route of the room step when a worker reports it; the replay reads it as the activity does |
 | `tests/unit/vision/test_multiview.py` | 5 more | The outside request; entries counted on their elevation and on the site; every drop with its reason; the take-off's labels equal to section 120's and each defined in the prompt; a long place clipped |
 | `tests/unit/vision/test_reconcile.py` | 4 more | Thirteen photographs in one call with `max_images` 13; the default still splits at ten and keeps the larger slice; a limit outside 1 to 20 refused; `room_inventory/v4` has the union rule, lacks v3's largest-count rule and keeps v3's counting rules word for word |
-| `tests/unit/evals/test_predict_multiview.py` | 3 more | The outside scope calls the named group once per repeat and writes its elevations; it needs the group and refuses one that is not there before any call; the room scope limited to named rooms |
+| `tests/unit/evals/test_predict_multiview.py` | 3 more | The outside scope calls the named group once per repeat with the take-off's own request and writes its elevations; it needs the group and refuses one that is not there before any call; the room scope limited to named rooms |
 | `tests/unit/evals/test_predict_rooms.py` | 3 more | `--only-rooms` reconciles the named rooms and refuses an unknown one; the image limit's bounds; the limit reaches the call |
 | `tests/unit/llm/test_prompts.py` | changed | The latest `room_inventory` is v4 and v3 still loads; `outside_elevations/v1` exists |
 
-**Regression.** The room step's default is unchanged: `test_the_default_still_splits_at_ten_and_keeps_the_larger_slice`,
-and the room step's golden replay (`tests/unit/vision/test_room_step_unchanged.py`) passes
-untouched. No setting, no migration, no workflow patch, no route, no error code.
+**Regression.** With the setting unset the room step is unchanged:
+`test_without_the_setting_an_outside_room_is_split_and_the_larger_slice_kept`,
+`test_the_default_still_splits_at_ten_and_keeps_the_larger_slice`, the room step's golden
+replay (`tests/unit/vision/test_room_step_unchanged.py`) untouched, and the activity's
+existing tests at the defaults (rows and records carry only the fields they had). No
+migration, no workflow patch, no route, no error code.
 
-**Mutation.** 38 deliberate breaks, one at a time, each run against its tests: in the
+**Mutation.** 58 deliberate breaks, one at a time, each run against its tests. For the
+setting (20): an outside model applied to every room or to outside rooms with none set,
+the image limit not raised or raised for every room, the room model or its effort used for
+an outside room, an effort kept without a model, the room type not passed down, mechanical
+rooms taken for outside, the effort check skipped, a default model or another default
+effort, the setting or its effort not passed by the activity, the worker or the replay, the
+model left off the worker's list and off ops health. For the measurement (38): in the
 harness (16) a side word matched inside another word, the elevation rule counting every
 group, the smallest group taken for the largest, an opening priced on both sides or a light
 on one, a row with no side counted inside, a label counted on a photograph it was not
@@ -20257,34 +20414,46 @@ the note, the request captioned or given the room call's answer shape; in the ro
 the limit ignored by the split or by the guard, any limit accepted, the default raised; in
 the two runners (9) the room filter not applied, an unknown room accepted, the image limit
 not passed or unbounded, the outside scope run without its group, sent the room call's
-request, or written without its elevations. 37 failed a test as written; the outside scope
-sending the room call's request passed until the test asserted the request's answer shape
-and text, and fails now.
+request, or written without its elevations. 56 failed a test as written. Two passed until a
+test was added and fail now: the outside scope sending the room call's request (the runner
+test now asserts the request's answer shape), and the worker's configuration dropping the
+outside model (the worker test now builds that configuration).
 
-### 121.7 Verified, and not
+### 121.9 Verified, and not
 
-**Verified:** the three rules on seven recorded runs and on the verified boxes; eleven
-stored runs read as merged and, where a run kept each call's answer, with the slices added;
-the slice rule read in the code and seen in every stored one-group reading (two calls of six
-photographs). The private tables are `$BASIS_EVAL_DATA_DIR/reports/OUTSIDE_VIEWS_2026-11-30.md`.
+**Verified:** the three no-model rules on seven recorded runs and on the verified boxes;
+eleven stored runs read as merged and, where a run kept each call's answer, with the slices
+added; the slice rule read in the code and seen in every stored one-group reading; the
+twelve paid runs of 121.6, three repeats each, each with the model asked for; the setting
+in the room step, the activity on Postgres, the worker and the replay with scripted models.
+The private tables are `$BASIS_EVAL_DATA_DIR/reports/OUTSIDE_VIEWS_2026-11-30.md` and
+`OUTSIDE_VIEWS_PAID_2026-11-30.md`.
 
 **Not verified:**
 
-* **No candidate of 121.3 marked "not run" has been run.** The elevation take-off, the
-  one-call v3 control and v4 have only their scripted tests; their costs are estimates from
-  stored calls of the same size.
-* **Nothing is built into the pipeline**, by the rule set for this work: a method is built
-  only if it is inside the range on windows and lights in every repeat. The elevation-views
-  rule is on windows (7 of 7) and is not on lights (5 of 7 outside, 2 of 7 as priced), and it
-  depends on file names; it is recorded, not shipped.
+* **The winner on another per-photo input.** One input, three repeats. The pairwise
+  judgement, same model and prompt, was inside on this input and not on October's (121.6),
+  so one input is not enough to call the winner stable. Replaying it on the two other
+  stored per-photo inputs would cost about $0.26; not approved, not run.
+* **The built path with a real model.** The measurement ran through `evals.predict_rooms`;
+  the worker's room step reaches the same `reconcile_room` call with the same context, and
+  that is shown by scripted tests only. `evals.replay_rooms` with
+  `ROOM_OUTSIDE_MODEL=gpt-6.1-sol` on the same input would close it for about $0.60 (three
+  repeats, every room, the second look included); not approved, not run. No live study.
+* **A two-photo outside room on the outside model**, which the setting also changes.
 * **One property, and a truth that is one reading of thirteen photographs**, a range of ten
-  windows and eight lights wide. Several methods land inside a range that wide; the range
-  cannot rank them.
-* **The stored runs are on stored per-photo answers of October**, not on the seven runs' own
-  answers; three different per-photo inputs are among them and the tables name each.
-* **Tokens and seconds for the stored runs**: not recorded then, not estimated now.
+  windows and eight lights wide, not yet checked by the maintainer. Three configurations
+  land inside it; the range cannot rank them, and 16 lights is the top only if the porch
+  skirt's five count.
+* **Joining the outside groups by default** is not built (121.7), so with the setting on
+  and nothing merged the live pipeline's outside counts are what they were, but for the
+  two-photo front group's model.
+* **The stored runs of 121.2 are on stored per-photo answers of October**; tokens and
+  seconds were not recorded then and are not estimated.
 * **The disconnect switch**: where the label and the price come from is read from the
-  prompt, the labels and the cost table; no fix was made or measured.
-* **The slice rule's effect on rooms**: an inside room of more than ten photographs of
-  different walls would be undercounted the same way. The client property has none (its
-  largest inside room has three photographs), so nothing here measures it.
+  prompt, the labels and the cost table; no fix to the per-photo step was made or measured.
+* **The slice rule's effect on an inside room** of more than ten photographs of different
+  walls is not measured (the client property's largest inside room has three), and the rule
+  is unchanged for every room the setting does not act on.
+* **Found, not fixed:** `.env.example` says `ROOM_MODEL` defaults to `claude-sonnet-5-5`;
+  the default has been `gpt-6-luna` since section 31.

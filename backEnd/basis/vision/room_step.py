@@ -32,6 +32,14 @@ answer stays unusable falls back to the reconcile path above, and the result say
 mechanical rooms always take the reconcile path. ``evals.replay_rooms`` runs
 :func:`inventory_room` exactly as the activity does, on stored per-photo outputs.
 
+``ROOM_OUTSIDE_MODEL`` (EVAL_REPORT 121, off by default): a multi-photo room photographed
+from outside (exterior, parking) is reconciled by that model with every photograph in one
+call, up to twenty, instead of by the room model in slices of ten whose larger count is
+kept. The photographs of a building's outside show different walls, so the slices are not
+two views of one room; on the client property's thirteen outside photographs as one group
+the same prompt in one call on ``gpt-6.1-sol`` was inside the truth's range on every label
+in three repeats of three.
+
 :func:`analysis_from_rows` rebuilds a photo's analysis from its stored ``components``
 rows (corrections applied), which is what the room step reconciles in the pipeline.
 """
@@ -42,12 +50,15 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final, Literal
 
+from basis.domain.counted_items import OUTSIDE_ROOMS
 from basis.llm import prompts
 from basis.llm.call import CallContext
 from basis.llm.prompts import Prompt
 from basis.llm.provider import ChatProvider
 from basis.vision import multiview, surface_material
 from basis.vision.reconcile import (
+    MAX_IMAGES_IN_ONE_CALL,
+    MAX_IMAGES_PER_CALL,
     PROMPT_NAME,
     CallRecord,
     ReconcileContext,
@@ -87,6 +98,10 @@ ROOM_CALL_PROMPT_VERSION: Final = "v2"
 RECONCILE_ROOM_TYPES: Final = frozenset(
     {RoomType.EXTERIOR.value, RoomType.PARKING.value, RoomType.MECHANICAL.value}
 )
+# Rooms photographed from outside (the same two types section 120 counts as the outside of
+# the wall). Their photographs show different walls of one building, so a group of them is
+# not "one room seen twice": with ROOM_OUTSIDE_MODEL they are read in one call (121).
+OUTSIDE_ROOM_TYPES: Final = OUTSIDE_ROOMS
 
 
 def _no_heartbeat(_: str) -> None:
@@ -116,6 +131,12 @@ class RoomStepConfig:
     # The second look's model and effort; None: the reconciliation call's.
     materials_model: str | None = None
     materials_reasoning_effort: str | None = None
+    # ROOM_OUTSIDE_MODEL (EVAL_REPORT 121): the model and effort that reconcile a room
+    # photographed from outside (:data:`OUTSIDE_ROOM_TYPES`), every photograph in one call
+    # (up to :data:`MAX_IMAGES_IN_ONE_CALL`). None: outside rooms are reconciled as every
+    # other room is, by ``model`` in slices of ten.
+    outside_model: str | None = None
+    outside_reasoning_effort: str | None = None
 
     @property
     def look_model(self) -> str:
@@ -133,6 +154,10 @@ class RoomStepConfig:
     def mode(self) -> StepMode:
         return "reconcile" if self.room_call is None else "room_call"
 
+    def reads_outside(self, room_type: str | None) -> bool:
+        """Whether a room of ``room_type`` is reconciled by the outside model."""
+        return self.outside_model is not None and room_type in OUTSIDE_ROOM_TYPES
+
 
 def load_config(
     *,
@@ -146,11 +171,14 @@ def load_config(
     room_call_reasoning_effort: str | None = "high",
     materials_model: str | None = None,
     materials_reasoning_effort: str | None = None,
+    outside_model: str | None = None,
+    outside_reasoning_effort: str | None = None,
 ) -> RoomStepConfig:
     """The step's configuration with its prompts loaded and checked against the manifest
     (the worker calls this at startup, so a missing release fails there). ``mode``
     ``room_call`` adds the room call on ``room_call_model`` (``ROOM_CALL_*``);
-    ``materials_model`` (``ROOM_MATERIALS_MODEL``) puts the second look on its own model."""
+    ``materials_model`` (``ROOM_MATERIALS_MODEL``) puts the second look on its own model;
+    ``outside_model`` (``ROOM_OUTSIDE_MODEL``) reconciles outside rooms in one call."""
     return RoomStepConfig(
         room_prompt=prompts.load(PROMPT_NAME, prompt_version),
         model=model,
@@ -173,6 +201,8 @@ def load_config(
         ),
         materials_model=materials_model,
         materials_reasoning_effort=materials_reasoning_effort,
+        outside_model=outside_model,
+        outside_reasoning_effort=outside_reasoning_effort if outside_model else None,
     )
 
 
@@ -296,7 +326,13 @@ async def inventory_room(
         )
         failed = record
     built = await _reconcile_path(
-        room_id, photos, config, call=call, provider=provider, heartbeat=heartbeat
+        room_id,
+        photos,
+        config,
+        call=call,
+        provider=provider,
+        heartbeat=heartbeat,
+        room_type=room_type,
     )
     if failed is not None:
         built.result.calls.insert(0, failed)
@@ -312,8 +348,11 @@ async def _reconcile_path(
     call: CallContext,
     provider: ChatProvider,
     heartbeat: Callable[[str], None],
+    room_type: str | None = None,
 ) -> RoomStepResult:
-    """Steps 1 to 3 of the module doc (the section 16.5 room step)."""
+    """Steps 1 to 3 of the module doc (the section 16.5 room step). A room photographed
+    from outside is reconciled by ``config.outside_model`` in one call when that is set
+    (EVAL_REPORT 121); the one-photo rule and the second look are the same for every room."""
     if len(photos) == 1 and config.single_photo == "per_photo":
         result = RoomResult(
             room_id=room_id,
@@ -324,13 +363,17 @@ async def _reconcile_path(
         )
         step: Step = "per_photo"
     else:
+        outside = config.reads_outside(room_type)
         ctx = ReconcileContext(
             call=call,
             provider=provider,
             prompt=config.room_prompt,
-            model=config.model,
+            model=config.outside_model if outside and config.outside_model else config.model,
             heartbeat=heartbeat,
-            reasoning_effort=config.reasoning_effort,
+            reasoning_effort=(
+                config.outside_reasoning_effort if outside else config.reasoning_effort
+            ),
+            max_images=MAX_IMAGES_IN_ONE_CALL if outside else MAX_IMAGES_PER_CALL,
         )
         result = await reconcile_room(room_id, photos, ctx)
         step = "model" if result.source == "model" else "heuristic"
@@ -401,6 +444,7 @@ def analysis_from_rows(
 
 __all__ = [
     "MATERIALS_PROMPT_VERSION",
+    "OUTSIDE_ROOM_TYPES",
     "RECONCILE_ROOM_TYPES",
     "ROOM_CALL_PROMPT_VERSION",
     "RoomCallConfig",

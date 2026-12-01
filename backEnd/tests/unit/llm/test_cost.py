@@ -198,5 +198,12 @@ def test_every_model_the_settings_name_is_in_the_price_table() -> None:
         for name in type(settings).model_fields
         if name.endswith("_model") and name != "embedding_model"
     }
-    unpriced = {name: model for name, model in named.items() if not is_known(model)}
+    # A model setting that is unset by default names no model (ROOM_OUTSIDE_MODEL, EVAL_REPORT
+    # 121): nothing calls it until it is set, and its measured value is checked below.
+    unset = {name for name, model in named.items() if model is None}
+    assert unset == {"room_outside_model"}
+    unpriced = {
+        name: model for name, model in named.items() if name not in unset and not is_known(model)
+    }
     assert named and not unpriced, unpriced
+    assert is_known("gpt-6.1-sol")

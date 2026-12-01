@@ -32,6 +32,8 @@ VARS = (
     "ROOM_MATERIALS_REASONING_EFFORT",
     "ROOM_MODEL",
     "ROOM_REASONING_EFFORT",
+    "ROOM_OUTSIDE_MODEL",
+    "ROOM_OUTSIDE_REASONING_EFFORT",
 )
 
 
@@ -172,3 +174,46 @@ def test_the_replicate_segmenter_alone_needs_no_token(env: pytest.MonkeyPatch) -
     env.setenv("MATERIALS_SECOND_LOOK", "surface_crops")
     env.setenv("SURFACE_SEGMENTER", "local")
     assert load_settings().materials_second_look == "surface_crops"
+
+
+# --------------------------------------------------------------------------- outside model
+
+
+def test_the_outside_model_is_unset_by_default(env: pytest.MonkeyPatch) -> None:
+    """EVAL_REPORT 121: off until it is set; the room step is as it was."""
+    settings = load_settings()
+    assert settings.room_outside_model is None
+    assert settings.room_outside_reasoning_effort == "low"
+
+
+def test_the_outside_model_and_its_effort_are_read(env: pytest.MonkeyPatch) -> None:
+    env.setenv("ROOM_OUTSIDE_MODEL", "gpt-6.1-sol")
+    env.setenv("ROOM_OUTSIDE_REASONING_EFFORT", "medium")
+    settings = load_settings()
+    assert (settings.room_outside_model, settings.room_outside_reasoning_effort) == (
+        "gpt-6.1-sol",
+        "medium",
+    )
+    assert settings.room_model == "gpt-6-luna"  # the other rooms' model is untouched
+
+
+def test_an_effort_the_outside_model_does_not_take_is_refused(env: pytest.MonkeyPatch) -> None:
+    env.setenv("ROOM_OUTSIDE_MODEL", "claude-sonnet-5-5")
+    env.setenv("ROOM_OUTSIDE_REASONING_EFFORT", "minimal")
+    with pytest.raises(ConfigError, match="ROOM_OUTSIDE reasoning effort"):
+        load_settings()
+    # The same effort with no outside model set is not checked: nothing would call it.
+    env.delenv("ROOM_OUTSIDE_MODEL")
+    reset_settings()
+    assert load_settings().room_outside_model is None
+    env.setenv("ROOM_OUTSIDE_REASONING_EFFORT", "extreme")
+    reset_settings()
+    with pytest.raises(ValidationError):
+        load_settings()
+
+
+def test_the_example_file_and_the_settings_comment_name_the_outside_model() -> None:
+    backend = Path(__file__).resolve().parents[3]
+    example = (backend / ".env.example").read_text()
+    assert "\nROOM_OUTSIDE_MODEL=\nROOM_OUTSIDE_REASONING_EFFORT=\n" in example
+    assert "# ROOM_OUTSIDE_MODEL (EVAL_REPORT 121" in (backend / "basis" / "config.py").read_text()
