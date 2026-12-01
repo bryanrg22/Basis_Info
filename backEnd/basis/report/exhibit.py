@@ -1,5 +1,14 @@
-"""Exhibit A: each photograph with every counted object outlined and numbered, captioned
-with the report lines it supports (STUDY_REPORT_SPEC section 6 and 11.3; ATG D.6, D.9).
+"""Exhibit A: each photograph with the objects the schedule counts outlined and numbered,
+captioned with the report lines they support (STUDY_REPORT_SPEC section 6 and 11.3; ATG D.6,
+D.9).
+
+Only an object a report line counts is marked (:func:`supported`, EVAL_REPORT 115). The
+localizer outlines every countable thing it finds in a photograph, whether or not the study
+counts it: windows on a neighbour's house across the street, furniture whose row the engineer
+removed. Until this rule those were drawn and numbered too, with no line beside them (71 of
+333 marks in live run 8's signed report), which reads as the study identifying property it
+does not include. A photograph with nothing to mark stays in the exhibit, as the record of
+what was inspected, with its file name and room alone.
 
 The outline is drawn here, on the image, before the PDF is rendered (the renderer only
 places JPEGs, which keeps the PDF engine out of the geometry): the mask's edge when the
@@ -126,28 +135,51 @@ def line_index(
     return {k: sorted(set(v)) for k, v in index.items()}
 
 
+def lines_of(
+    label: str, room_id: str | None, index: Mapping[tuple[str | None, str], list[int]]
+) -> list[int]:
+    """The report lines an object of ``label`` in a photograph of ``room_id`` supports: the
+    room's lines of the label's category, else the lines of that category that have no room
+    (a whole-property line)."""
+    key = category_name(label)[0]
+    return index.get((room_id, key)) or index.get((None, key)) or []
+
+
+def supported(
+    objects: Sequence[PhotoObjectView],
+    room_id: str | None,
+    index: Mapping[tuple[str | None, str], list[int]],
+) -> list[PhotoObjectView]:
+    """The objects a report line counts, in the given order (module doc): the ones the
+    exhibit marks."""
+    return [o for o in objects if lines_of(o.label, room_id, index)]
+
+
 def caption(
     title: str,
     room_id: str | None,
     objects: Sequence[PhotoObjectView],
     index: Mapping[tuple[str | None, str], list[int]],
 ) -> str:
+    """``title`` and, per run of numbers, the label and its report lines. ``objects`` are the
+    marked ones (:func:`supported`), numbered 1..n as :func:`compose` numbers them; an object
+    with no line is given no number here either. Nothing marked: the title alone."""
     # Consecutive numbers with the same label read as one range: "1-9 outdoor lighting".
     runs: list[tuple[int, int, str]] = []
-    for n, obj in enumerate(objects, start=1):
+    for n, obj in enumerate(supported(objects, room_id, index), start=1):
         if runs and runs[-1][2] == obj.label and runs[-1][1] == n - 1:
             runs[-1] = (runs[-1][0], n, obj.label)
         else:
             runs.append((n, n, obj.label))
     parts = []
     for first, last, label in runs:
-        key = category_name(label)[0]
-        lines = index.get((room_id, key)) or index.get((None, key)) or []
+        lines = lines_of(label, room_id, index)
         shown = ", ".join(map(str, lines[:4])) + ("..." if len(lines) > 4 else "")
-        where = f" (line{'s' if len(lines) > 1 else ''} {shown})" if lines else ""
         numbers = str(first) if first == last else f"{first}-{last}"
-        parts.append(f"{numbers} {label.replace('_', ' ')}{where}")
-    return f"{title}: " + ("; ".join(parts) if parts else "no counted components")
+        parts.append(
+            f"{numbers} {label.replace('_', ' ')} (line{'s' if len(lines) > 1 else ''} {shown})"
+        )
+    return f"{title}: " + "; ".join(parts) if parts else title
 
 
 def exhibit_photo(
@@ -158,11 +190,21 @@ def exhibit_photo(
     objects: Sequence[PhotoObjectView],
     lines: Mapping[tuple[str | None, str], list[int]],
 ) -> ExhibitPhoto:
+    """The photograph with the objects a report line counts marked, and its caption."""
+    marked = supported(objects, room_id, lines)
     return ExhibitPhoto(
         name=f"photo-{index_name:03d}.jpg",
-        jpeg=compose(jpeg, objects),
-        caption=caption(title, room_id, objects, lines),
+        jpeg=compose(jpeg, marked),
+        caption=caption(title, room_id, marked, lines),
     )
 
 
-__all__ = ["PhotoObjectView", "caption", "compose", "exhibit_photo", "line_index"]
+__all__ = [
+    "PhotoObjectView",
+    "caption",
+    "compose",
+    "exhibit_photo",
+    "line_index",
+    "lines_of",
+    "supported",
+]

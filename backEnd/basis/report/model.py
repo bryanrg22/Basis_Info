@@ -85,6 +85,145 @@ def category_name(label: str | None, material: str | None = None) -> tuple[str, 
     return name, name.replace("_", " ").capitalize()
 
 
+# ------------------------------------------- plain words for what the export records in code
+#
+# The export keeps where a figure came from in the system's own terms: an extraction field's
+# path and the reader that produced it (``cost_approach.depreciation_physical (azure)``), a
+# setting's value (``square_foot_model``), a takeoff's source code (``default_150_sf``), a
+# check's code (``land_hierarchy``). Those are for the study record. The report states the
+# same facts in words a reader outside Basis can follow, and never names the reader: which
+# service read a field is not the client's concern (EVAL_REPORT 115). An unknown code is shown
+# with its underscores removed, never dropped.
+
+_READING: Final = re.compile(
+    r"\b(?P<section>[a-z][a-z0-9_]*)\.(?P<name>[a-z][a-z0-9_]*) "
+    r"\((?P<reader>[a-z][a-z0-9_-]*)(?:, page (?P<page>\d+))?\)"
+)
+_FIELD_WORDS: Final[Mapping[str, str]] = {
+    "cost_approach.depreciation_physical": "physical depreciation",
+    "cost_approach.depreciation": "total depreciation",
+    "cost_approach.total_cost_new": "total cost new",
+    "cost_approach.remaining_economic_life": "remaining economic life",
+    "improvements.effective_age_years": "effective age",
+}
+# A reading the engineer entered or corrected at the appraisal review.
+_ENGINEER_READERS: Final = frozenset({"manual", "engineer"})
+
+
+def plain_readings(text: str) -> str:
+    """``text`` with each extraction reading (``section.field (reader[, page n])``) in words:
+    "the appraisal's physical depreciation (page 3)"; a value the engineer entered says so.
+    Anything else in ``text`` is kept as written."""
+
+    def words(match: re.Match[str]) -> str:
+        path = f"{match['section']}.{match['name']}"
+        name = _FIELD_WORDS.get(path) or match["name"].replace("_", " ")
+        by = ", entered by the engineer" if match["reader"] in _ENGINEER_READERS else ""
+        page = f" (page {match['page']})" if match["page"] else ""
+        return f"the appraisal's {name}{by}{page}"
+
+    return _READING.sub(words, text)
+
+
+_BUILDING_SOURCES: Final[Mapping[str, str]] = {
+    "square_foot_model": "the cost source's square-foot model",
+    "appraisal_cost_approach": "the appraisal's cost approach",
+}
+
+# Where a row's quantity came from, most specific first (:func:`quantity_basis`).
+_QUANTITY_SOURCES: Final[Mapping[str, str]] = {
+    "engineer": "measured, entered or verified by the engineer",
+    "draft": "drafted by Basis from the photographs and public records",
+    "appraisal_derived": "from the appraisal's dimensions",
+    "structure_model": "from the cost source's building model",
+}
+_ROOM_AREA_SOURCES: Final[Mapping[str, str]] = {
+    "gla_share": "from the room's share of the gross living area",
+    "basement_share": "from the room's share of the basement area",
+    "garage_area": "from the garage area",
+    "room_photos_draft": "drafted by Basis from the photographs and public records",
+}
+COUNTED: Final = "counted in the photographs"
+
+
+def quantity_basis(inputs: Mapping[str, Any]) -> str:
+    """Where one row's quantity came from, from its takeoff inputs: the row's own source (the
+    engineer, a draft, the appraisal's dimensions, the building model), else a count, else the
+    room area it was sized on. A counted row is a count whatever its room's area came from:
+    the export's summary files it under the room's area source, which read as "28 default 150
+    sf" for 28 lights, doors and windows counted outside (live run 8)."""
+    source = inputs.get("quantity_source")
+    if source:
+        return _QUANTITY_SOURCES.get(str(source)) or str(source).replace("_", " ")
+    if inputs.get("method") == "count":
+        return COUNTED
+    area = inputs.get("room_area_source")
+    if area:
+        return _ROOM_AREA_SOURCES.get(str(area)) or str(area).replace("_", " ")
+    return "not recorded"
+
+
+def quantity_sources(assets: Sequence[Mapping[str, Any]], summary: Mapping[str, Any]) -> str:
+    """The methodology table's Quantities line: how many rows per :func:`quantity_basis`, most
+    rows first. An export whose assets carry no takeoff inputs (before they were exported)
+    falls back to the summary's counts, in words where the code is known."""
+    counts: dict[str, int] = defaultdict(int)
+    for asset in assets:
+        inputs = asset.get("takeoff_inputs")
+        if isinstance(inputs, Mapping) and inputs:
+            counts[quantity_basis(inputs)] += 1
+    if not counts:
+        for code, n in (summary.get("area_sources") or {}).items():
+            words = (
+                _QUANTITY_SOURCES.get(code)
+                or _ROOM_AREA_SOURCES.get(code)
+                or str(code).replace("_", " ")
+            )
+            counts[words] += int(n)
+    return "; ".join(
+        f"{n} {words}" for words, n in sorted(counts.items(), key=lambda c: (-c[1], c[0]))
+    )
+
+
+# What each check is about, for the open review items (the code stays in the study record).
+_CHECK_NAMES: Final[Mapping[str, str]] = {
+    "land_hierarchy": "Land value: source used",
+    "land_flat_percentage": "Land value: flat percentage",
+    "land_share_of_price": "Land value: share of the price",
+    "land_vs_appraisal_site_value": "Land value against the appraisal's site value",
+    "land_vs_assessor_ratio": "Land value against the assessor's ratio",
+    "land_value_date": "Land value: date",
+    "recovery_period": "Recovery period of the building",
+    "placed_in_service_date": "Placed-in-service date",
+    "reconciliation": "Reconciliation to the actual cost",
+    "appraisal_reconciles": "The appraisal's cost approach",
+    "building_rcn_source": "Source of the building's replacement cost",
+    "cost_approach_parts": "The appraisal's cost approach: its parts",
+    "cost_year_index": "Cost year and index",
+    "depreciation_age_life": "Physical depreciation against the age-life method",
+    "depreciation_uniform": "Physical depreciation: one rate",
+    "rcnld_factor": "Allocation to the basis",
+    "uniform_factor": "Allocation to the basis",
+}
+
+
+def check_name(code: str) -> str:
+    return _CHECK_NAMES.get(code) or code.replace("_", " ").capitalize()
+
+
+# A check's finding names the land method by its code; the report by what it is.
+_FINDING_WORDS: Final[Mapping[str, str]] = {
+    "appraisal_site_value": "the appraisal's site value",
+    "land_appraisal": "a land appraisal",
+    "flat_percentage": "a flat percentage",
+}
+_FINDING_CODE: Final = re.compile(r"\b(" + "|".join(_FINDING_WORDS) + r")\b")
+
+
+def plain_finding(message: str) -> str:
+    return plain_readings(_FINDING_CODE.sub(lambda m: _FINDING_WORDS[m[1]], message))
+
+
 # ------------------------------------------------------------------ the report's parts
 
 
@@ -230,9 +369,13 @@ class ScheduleLine:
 
 @dataclass(frozen=True, slots=True)
 class Flag:
+    """An open review item: ``code`` is the check's code (the study record's), ``name`` and
+    ``message`` what the report prints (:func:`check_name`, :func:`plain_finding`)."""
+
     severity: str
     code: str
     message: str
+    name: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -667,7 +810,9 @@ def build_report(
             BasisLine(
                 f"Acquisition cost: {c.get('description') or c.get('category')}",
                 money(c.get("amount")),
-                str(c.get("authority") or "intake"),
+                # A worksheet recorded before EVAL_REPORT 115 ends this authority with an
+                # instruction to the engineer; the report prints the authority alone.
+                str(c.get("authority") or "intake").removesuffix(" (describe it)"),
             )
         )
     basis_lines.append(BasisLine("Less land", -land, str(worksheet.get("land_source") or "")))
@@ -725,21 +870,19 @@ def build_report(
                 else ""
             )
             + "; see Exhibit B",
-            str(structure.get("source") or ""),
+            _BUILDING_SOURCES.get(str(structure.get("source") or ""))
+            or str(structure.get("source") or "").replace("_", " "),
         ),
         Fact(
             "Physical depreciation",
             f"{_percent(depreciation.get('rate'))}, from the appraisal's cost approach, "
             "checked against the age-life method",
-            str(depreciation.get("source") or ""),
+            plain_readings(str(depreciation.get("source") or "")),
         ),
         Fact(
             "Quantities",
-            ", ".join(
-                f"{v} {k.replace('_', ' ')}"
-                for k, v in sorted((takeoff.get("area_sources") or {}).items())
-            ),
-            "take-off",
+            quantity_sources(document.get("assets") or [], takeoff),
+            "the schedule's rows",
         ),
     )
     if ages:
@@ -776,7 +919,12 @@ def build_report(
         for r in reconciliation.get("by_component") or []
     )
     flags = tuple(
-        Flag(str(c.get("severity")), str(c.get("code")), str(c.get("message")))
+        Flag(
+            str(c.get("severity")),
+            str(c.get("code")),
+            plain_finding(str(c.get("message"))),
+            check_name(str(c.get("code"))),
+        )
         for group in (
             worksheet.get("checks"),
             reconciliation.get("checks"),
@@ -1015,25 +1163,30 @@ def check(
 
 __all__ = [
     "AgeLine",
-    "CHECKLIST",
-    "DispositionLine",
-    "RenovationSchedule",
-    "TEMPLATE_VERSION",
     "AwaitingLine",
     "BasisLine",
+    "CHECKLIST",
     "CategoryLine",
     "ClassLine",
+    "DispositionLine",
     "Fact",
     "Flag",
     "ItemLine",
     "ReconciliationLine",
+    "RenovationSchedule",
     "ReportError",
     "ScheduleLine",
     "StudyReport",
+    "TEMPLATE_VERSION",
     "UnpricedSystem",
     "build_report",
     "category_name",
     "check",
+    "check_name",
     "masterformat_of",
     "money",
+    "plain_finding",
+    "plain_readings",
+    "quantity_basis",
+    "quantity_sources",
 ]

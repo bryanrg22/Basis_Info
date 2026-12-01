@@ -1,5 +1,6 @@
-"""``basis.report.exhibit``: Exhibit A photographs with every counted object outlined and
-numbered, captioned with the report lines it supports (STUDY_REPORT_SPEC 11.3)."""
+"""``basis.report.exhibit``: Exhibit A photographs with the objects a report line counts
+outlined and numbered, captioned with the lines they support (STUDY_REPORT_SPEC 11.3;
+EVAL_REPORT 115: an outlined object the schedule does not count is not marked)."""
 
 from __future__ import annotations
 
@@ -16,6 +17,8 @@ from basis.report.exhibit import (
     compose,
     exhibit_photo,
     line_index,
+    lines_of,
+    supported,
 )
 from basis.report.model import build_report
 from basis.vision.localize import Rle
@@ -83,14 +86,77 @@ def test_captions_name_each_number_and_its_report_lines() -> None:
         PhotoObjectView("landscaping", (0, 0, 1, 1), None),
         PhotoObjectView("chandelier", (0, 0, 1, 1), None),
     ]
-    text = caption("IMG_1.jpg (Bedroom)", "room-bed", objects, lines)
-    assert text == "IMG_1.jpg (Bedroom): 1 carpet (line 1); 2 landscaping; 3 chandelier"
+    # The bedroom has a carpet line; it has no landscaping or chandelier line, so those
+    # two outlines are not numbered and not named.
+    assert caption("IMG_1.jpg (Bedroom)", "room-bed", objects, lines) == (
+        "IMG_1.jpg (Bedroom): 1 carpet (line 1)"
+    )
     rear = caption("IMG_2.jpg (Rear)", "room-rear", objects[1:2], lines)
     assert rear == "IMG_2.jpg (Rear): 1 landscaping (line 3)"  # the folded site line
-    assert caption("x", None, [], lines) == "x: no counted components"
     repeated = [PhotoObjectView("carpet", (0, 0, 1, 1), None)] * 3 + objects[1:2] + objects[:1]
-    assert caption("y", "room-bed", repeated, lines) == (
-        "y: 1-3 carpet (line 1); 4 landscaping; 5 carpet (line 1)"
-    )
+    # The landscaping between the carpets is dropped, so the carpets are one run of four.
+    assert caption("y", "room-bed", repeated, lines) == "y: 1-4 carpet (line 1)"
     photo = exhibit_photo(7, "IMG_1.jpg", jpeg(), "room-bed", objects[:1], lines)
     assert photo.name == "photo-007.jpg" and photo.caption.endswith("1 carpet (line 1)")
+
+
+# Every asset of the fixture in a room, as an export has them (a concealed row has none).
+ROOMS = {
+    "a1": "room-bed",
+    "a2": "room-kitchen",
+    "a3": "room-front",
+    "a4": "room-rear",
+    "a5": "room-side",
+    "a7": "room-front",
+    "a8": "room-bed",
+}
+
+
+def test_a_photograph_with_nothing_the_schedule_counts_has_its_title_alone() -> None:
+    lines = line_index(build_report(export()), ROOMS)
+    assert caption("x", None, [], lines) == "x"
+    # Windows on the neighbour's house, seen from the driveway: outlined by the localizer,
+    # and the driveway's photo group has no window line (live run 8, 01_Ingress-Egress).
+    neighbours = [PhotoObjectView("window", (0.1, 0.4, 0.15, 0.45), None)] * 9
+    assert supported(neighbours, "room-drive", lines) == []
+    assert lines_of("window", "room-drive", lines) == []
+    assert caption("01_Ingress.JPG (Ingress)", "room-drive", neighbours, lines) == (
+        "01_Ingress.JPG (Ingress)"
+    )
+    # The same outlines on a photograph of the room whose windows the study counts.
+    assert caption("04_Front.JPG (Front)", "room-front", neighbours, lines) == (
+        "04_Front.JPG (Front): 1-9 window (line 5)"
+    )
+    # A row the engineer removed has no line: its outlines go with it ("other" never had one).
+    other = [PhotoObjectView("other", (0, 0, 1, 1), None)]
+    assert caption("y (Bedroom)", "room-bed", other, lines) == "y (Bedroom)"
+
+
+def test_only_an_object_a_report_line_counts_is_drawn_and_numbered() -> None:
+    lines = line_index(build_report(export()), ROOMS)
+    blue, red = PALETTE[0], PALETTE[1]
+    stray = PhotoObjectView("furniture", (0.05, 0.1, 0.4, 0.8), None)  # no furniture line
+    carpet = PhotoObjectView("carpet", (0.55, 0.1, 0.9, 0.8), None)
+    photo = exhibit_photo(0, "IMG.jpg (Bedroom)", jpeg(), "room-bed", [stray, carpet], lines)
+    rgb = pixels(photo.jpeg)
+    h, w = rgb.shape[:2]
+    left, right = rgb[:, : w // 2], rgb[:, w // 2 :]
+    # The carpet is object 1 (the first colour) although it came second; nothing is drawn
+    # where the furniture is, in either colour.
+    assert near(right, blue).sum() > 200
+    assert near(left, blue).sum() == 0 and near(rgb, red).sum() == 0
+    assert photo.caption == "IMG.jpg (Bedroom): 1 carpet (line 1)"
+    # The same photograph in a room with no carpet line: the picture is left as it was.
+    bare = exhibit_photo(0, "IMG.jpg (Hall)", jpeg(), "room-hall", [stray, carpet], lines)
+    assert near(pixels(bare.jpeg), blue).sum() == 0 and bare.caption == "IMG.jpg (Hall)"
+
+
+def test_a_line_with_no_room_supports_its_category_in_any_photograph() -> None:
+    # A line whose asset has no room (the export gives a concealed row none) is the fallback
+    # after the room's own line of that category, as the caption has always read it.
+    report = build_report(export())
+    lines = line_index(report, {**ROOMS, "a7": None})
+    window = [PhotoObjectView("window", (0, 0, 1, 1), None)]
+    assert lines_of("window", "any-room", lines) == [5]
+    assert caption("z", "any-room", window, lines) == "z: 1 window (line 5)"
+    assert lines_of("carpet", "any-room", lines) == []  # the carpet line is the bedroom's

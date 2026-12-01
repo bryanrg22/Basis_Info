@@ -19132,3 +19132,87 @@ returned the first call's result and made a later revision's check pass without 
 * `backEnd/.env.example` copied unchanged to `.env` does not load (94 settings fail on an empty
   value, every boolean among them); it predates this section and is not changed here.
 * Design items for the polish pass are in `web/FRONTEND_BACKLOG.md` section 26.
+
+## 115. The signed report read page by page: Exhibit A marks only what the schedule counts, and sources in words (2026-11-30)
+
+Bryan read the signed report of section 114 and stopped at the first photograph of Exhibit A:
+the driveway seen from the property, with nine numbered "window" marks on the two houses
+across the street and the caption "1-9 window" with no line.
+
+**The standard.** The ATG's record of inspection (chapter 4 D.6, D.9) and the practice of
+published studies is a photograph with a caption naming what it documents. STUDY_REPORT_SPEC
+section 6 says the same of ours: each outlined object carries "a badge with its schedule
+number". An object with no schedule number has nothing to carry.
+
+### 115.1 What was wrong
+
+The localizer prompts the countable labels on every photograph (`vision/localize.py`
+`object_labels`: so a candidate exists for the engineer to tap) and marks an instance `counted` when its score clears the
+label's threshold. Whether the study counts it is decided elsewhere: by the room's inventory
+and the engineer. Exhibit A drew every `counted` instance. On the signed report:
+
+| | objects |
+|---|---|
+| Marked in Exhibit A | 333 |
+| With a schedule line (the room's line of that category) | 262 |
+| With no line | 71: furniture 33 and appliances 9 (rows the engineer removed), windows 11 (nine on the neighbours' houses, two on the shed), concrete pad 4, kitchen cabinet 4, fence 3, interior door 3, electrical outlet 2, outdoor lighting 2 |
+
+The study itself was right: the driveway's photo group has no window row and no dollars came
+from those marks. The exhibit was not: it reads as the study identifying property it does not
+include. The removed rows made it worse (42 of the 71), and removal at the assets review is new
+in section 114.
+
+**Built.** `report/exhibit.py` `supported`: only an object a report line counts is outlined,
+numbered and captioned (the room's line of the label's category, else a line of that category
+with no room, as the caption always looked lines up). A photograph with nothing to mark stays
+in the exhibit, as the record of what was inspected, with its file name and room alone (it
+read "no counted components", which is wrong of a photo that documents a driveway). Re-rendered
+from the same export: 262 marks, every one with a line; the driveway photograph has none. An
+engineer's Not counted (section 90) still removes a mark where the room does have a line, for
+example a neighbour's window behind the subject's own.
+
+### 115.2 Internal names in the methodology table
+
+Reading the rest of the report found the export's own codes printed as sources:
+
+| Printed | Now |
+|---|---|
+| `cost_approach.depreciation_physical (llm) / cost_approach.total_cost_new (azure)`: a field path and the reader of each field, one of them a provider's name | "the appraisal's physical depreciation / the appraisal's total cost new" (a page number is kept when the reading has one; a value the engineer entered says so) |
+| `square_foot_model` | "the cost source's square-foot model" |
+| Quantities: `11 appraisal derived, 26 basement share, 28 default 150 sf, 48 draft, 14 engineer, 6 garage area, 155 gla share, 13 structure model` | "184 counted in the photographs; 48 drafted by Basis from the photographs and public records; 27 from the room's share of the gross living area; 14 measured, entered or verified by the engineer; 13 from the cost source's building model; 11 from the appraisal's dimensions; 3 from the room's share of the basement area; 1 from the garage area" |
+| Open review items named `land_hierarchy`, `land_flat_percentage`, `depreciation_uniform`; a finding reading "appraisal_site_value is available and preferred over flat_percentage" | "Land value: source used", "Land value: flat percentage", "Physical depreciation: one rate"; "the appraisal's site value is available and preferred over a flat percentage" |
+| An acquisition cost's authority ending "(describe it)" | the authority alone (the table in `domain/basis.py`, and a stored worksheet's line in the report) |
+
+"28 default 150 sf" was the misleading one: it reads as 28 quantities standing on a 150 SF
+default. They are 28 counted items (lights, doors, windows, a shed) in exterior photo groups;
+a counted row never uses the room's area, and the summary filed it under the room's area
+source. No dollar came from a default (section 78 holds: a measured row on a typical area is
+unpriced). The report now counts each row by where its own quantity came from
+(`report/model.py` `quantity_basis`): its own source, else a count, else the room area it was
+sized on. The 301 rows sum to 301.
+
+An unknown code is printed with its underscores removed, never dropped; a test reads the check
+codes out of `domain/basis.py` and `domain/structure.py` and fails when one has no name. The
+rendered text of the live study's report has no snake_case token and no provider name.
+
+### 115.3 Tests
+
+`tests/unit/report/test_exhibit.py` (8: the neighbours' windows, a removed row's outlines, an
+unsupported object left off the picture and the numbering closing up, the no-room line);
+`tests/unit/report/test_plain_words.py` (29). The export's JSON is unchanged (the codes stay in
+the study record); only the report's words changed, so a report re-rendered for an existing
+study differs in Exhibit A and in the methodology table and nowhere else.
+
+### 115.4 Not verified, and open
+
+* The signed report of the live study keeps its bytes (a signature is never replaced); the
+  re-rendered draft is beside it in the run's files. A study signed before this section shows
+  the old exhibit until a new revision is signed.
+* Surfaces have no marks (the localizer does not outline a driveway, flooring or siding), so the
+  photograph that documents the driveway carries no line number. Naming the surfaces a
+  photograph documents from the room's inventory would close that; it asserts more than the
+  outlines do, so it is left for a decision.
+* The kept driveway row reads "Driveway (concrete)" on an asphalt driveway: the material is the
+  row the engineer kept among three duplicates, and a material is corrected at the components
+  review, not at the assets review.
+* The property description prints the redacted appraisal's placeholder address (112.3).

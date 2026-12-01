@@ -235,7 +235,8 @@ def view(report: StudyReport, photos: tuple[ExhibitPhoto, ...] = ()) -> dict[str
         "gap_share": pct(report.gap_share),
         "tolerance": pct(report.tolerance),
         "flags": [
-            {"severity": f.severity, "code": f.code, "message": f.message} for f in report.flags
+            {"severity": f.severity, "code": f.code, "name": f.name or f.code, "message": f.message}
+            for f in report.flags
         ],
         "contested": str(report.contested),
         "engineer_prices": str(sum(1 for i in report.items if i.engineer_price)),
