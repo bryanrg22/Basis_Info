@@ -12,8 +12,10 @@ asset correction the same footing.
 
 ``process_assets`` writes the corrected row's takeoff with ``asset_correction`` (the correction's
 ``after`` and the asset it corrected). :func:`load` reads, for the revision being built, the
-latest earlier revision that has assets and returns each of its corrected rows' ``after`` for
-the current row of the same line:
+nearest earlier revision its rows descend from that has assets
+(:func:`basis.activities.line_annotations.source_revision`: the revision before, or after a
+restore the revision restored, EVAL_REPORT 120) and returns each of its corrected rows'
+``after`` for the current row of the same line:
 
 * a component row by the ``carried_from`` chain of its component
   (:func:`basis.activities.line_annotations.lineage`: every copy carries it, so a rejection at
@@ -36,10 +38,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from basis.activities.line_annotations import lineage
+from basis.activities.line_annotations import lineage, source_revision
 from basis.db.models import Asset, Component, Takeoff
 from basis.evidence.result import concealed_label
 
@@ -81,11 +83,7 @@ async def load(
 ) -> Standing:
     """The standing corrections for ``revision``'s rows (module doc); empty for the first
     revision with assets and when no earlier row was corrected."""
-    source = await session.scalar(
-        select(func.max(Asset.revision)).where(
-            Asset.study_id == study_id, Asset.revision < revision
-        )
-    )
+    source = await source_revision(session, study_id, revision, components)
     if source is None:
         return Standing()
     old_assets = (

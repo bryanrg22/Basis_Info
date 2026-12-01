@@ -435,7 +435,10 @@ again for the whole revision:
   quantity replaces the standing one, and a traced shape and a typed quantity replace each
   other. The row is followed by its component's `carried_from` chain, so a rejection at any
   gate, a reopen and a restore keep it; a concealed row of the building model is followed by
-  its label. A removed row has no component in the new revision, so nothing stands for it.
+  its label. The corrections that stand are those of the revision the rows descend from: after
+  a restore of revision *n* they are revision *n*'s (or, when *n* built no assets, the nearest
+  revision before it that did), and a correction made in a later revision does not come back
+  (EVAL_REPORT 120). A row's age and its removal by a renovation follow the same rule. A removed row has no component in the new revision, so nothing stands for it.
   The row's takeoff says so: `inputs.asset_correction` (`from_asset_id`, `after`). Before
   this, a second round of corrections rebuilt every row and silently undid the first (on live
   run 8, eleven drafts verified in revision 2 were unverified again in revision 3). A unit
