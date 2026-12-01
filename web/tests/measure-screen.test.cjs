@@ -178,7 +178,7 @@ test('after the rerun the asset page shows the stored measurement with its label
 });
 test('the Measure button: offered for any area or length the gate can still change, never for a count',async()=>{
  const x=await boot({screen:'assets'});
- assert.match(x.Live.measureButton(x.study,x.asset('countertop')),/data-live="mt-open"[^>]*>Measure</);
+ assert.match(x.Live.measureButton(x.study,x.asset('countertop')),/data-live="mt-open"[^>]*>(?:<svg><\/svg>)?Measure</);
  assert.match(x.Live.measureButton(x.study,x.asset('fence'),{primary:true}),/button small primary/);
  assert.equal(x.Live.measureButton(x.study,x.asset('sink')),'');
  const done=await boot({screen:'assets'});done.study.status='completed';done.study.current_stage='completed';

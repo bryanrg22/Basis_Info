@@ -358,7 +358,10 @@
 .vision-room-count.is-live>.vision-room-photo{font-size:13px;color:#34473d}
 .vision-room-count.is-live>.vision-room-hint{margin:0;padding:6px 8px;border-radius:6px;background:#eef4fb;font-size:12.5px;line-height:1.4;color:#1f4f7a}
 .vision-exclusion .vision-saved{margin-left:6px;padding:0 6px;border-radius:999px;background:#e5f1e9;color:#1f5a3c;font-size:11.5px;font-weight:600}
-body:has(.review-decision) #toast{bottom:118px}
+/* With the sticky decision bar at the foot of a review, a message sits on the bar (its own chrome),
+   centred in the space between its title and its buttons, never over the table's last rows. */
+body:has(.workspace:not([data-screen="viewer"]) .review-decision) #toast{bottom:28px;max-width:min(90vw,420px);text-align:center}
+@media(max-width:999px){body:has(.workspace[data-screen="appraisal"] .review-decision) #toast{bottom:22px}}
 .vision-room-count.is-live>.vision-room-suggest{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0;padding:6px 8px;border-radius:6px;background:#fff6e6;font-size:13px;color:#5b4a2f}
 .vision-room-count.is-live>.vision-room-suggest .vision-use{min-height:30px;padding:2px 10px;font-weight:600}
 /* r20: the viewer panel fits a selected object without scrolling its top away */
@@ -480,7 +483,7 @@ body:has(.review-decision) #toast{bottom:118px}
 .modal label>.live-ai-hint{margin-left:0}
 .modal:has(#live-asset-category) .field{vertical-align:bottom}
 /* A done step's check is the icon set's check (not a text glyph), weighted to read at marker size. */
-#app :is(.step-marker,.hub-progress-marker,.hub-step-marker,.live-report-mark) svg{stroke-width:2.4;display:block}
+#app :is(.step-marker,.hub-progress-marker,.hub-step-marker,.live-report-mark) svg{stroke-width:2;display:block}
 
 /* Rows of figures (an asset's facts, Results' totals): each figure keeps its value on one line
    (a five-way split had broken "$27,086.62" after its last digit), the row wraps whole figures when
@@ -494,3 +497,10 @@ body:has(.review-decision) #toast{bottom:118px}
 /* A step's status wraps inside its tile rather than running past it ("Needs signature" at 1280 px). */
 #app .workspace:not([data-screen="viewer"]) .study-navigation .step small{width:auto;max-width:100%;white-space:normal}
 #app .workspace:not([data-screen="viewer"]) .study-navigation .step .step-copy{min-width:0}
+
+/* Disclosures use the icon set's chevron at its weight, not the browser's triangle; it turns down
+   when open, as the class groups' headers do. */
+:is(details.mt-edges,details.live-corrections,details.nd-passed,details.pa-more)>summary{list-style:none;display:flex;align-items:center;gap:6px}
+:is(details.mt-edges,details.live-corrections,details.nd-passed,details.pa-more)>summary::-webkit-details-marker{display:none}
+:is(details.mt-edges,details.live-corrections,details.nd-passed,details.pa-more)>summary::before{content:"";width:14px;height:14px;flex:none;background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.57' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 5l7 7-7 7'/%3E%3C/svg%3E") center/14px 14px no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.57' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 5l7 7-7 7'/%3E%3C/svg%3E") center/14px 14px no-repeat}
+:is(details.mt-edges,details.live-corrections,details.nd-passed,details.pa-more)[open]>summary::before{transform:rotate(90deg)}

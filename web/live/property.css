@@ -68,7 +68,11 @@
 .pa-stage.is-pin .pa-overlay,.pa-stage.is-measure .pa-overlay{cursor:crosshair}
 .pa-stage-tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 4px 0;font-size:13px}
 .pa-zoom-tools{display:inline-flex;align-items:center;gap:6px}
-.pa-icon-btn{font:inherit;font-size:16px;line-height:1;width:30px;height:30px;border-radius:8px;border:1px solid #4a6357;background:#2f463b;color:#fff;cursor:pointer}
+.pa-icon-btn{font:inherit;font-size:16px;line-height:1;width:30px;height:30px;border-radius:8px;border:1px solid #4a6357;background:#2f463b;color:#fff;cursor:pointer;display:inline-grid;place-items:center;padding:0}
+.pa-icon-btn svg{display:block}
+.pa-icon-btn:not(:disabled):hover{background:#3a5548;border-color:#6b857a}
+/* Undo, Redo and Delete corner beside the zoom, in the picture's toolbar */
+.pa-edit-tools{display:inline-flex;align-items:center;gap:6px;padding-left:12px;border-left:1px solid rgba(255,255,255,.18)}
 .pa-icon-btn:disabled{opacity:.4;cursor:default}
 .pa-toggle{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
 .pa-stage .pa-caption{margin:6px 4px 2px;font-size:13px;color:#e6eee9}
@@ -94,6 +98,9 @@
 .pa-sides figure,.pa-street{margin:0}
 .pa-sides .pa-photo,.pa-street .pa-photo{border-radius:8px;height:auto;aspect-ratio:16/10;object-fit:cover}
 .pa-sides figcaption,.pa-street figcaption{padding:6px 2px 0;font-size:13px;color:#e6eee9}
+/* every side's caption has the same lines: the face and where it looks, the date, the source */
+.pa-sides .pa-line,.pa-street .pa-line{display:block}
+.pa-nw{white-space:nowrap}
 .pa-sides .pa-muted,.pa-street .pa-muted{color:#b7c7bd;font-size:12.5px}.pa-sides .pa-credit{color:#b7c7bd}
 .pa-street{background:var(--pa-canvas);border-radius:14px;padding:12px}
 .pa-empty-view{background:var(--pa-card);border:1px dashed var(--pa-line);border-radius:14px;padding:32px 24px;text-align:center}
@@ -239,6 +246,11 @@
 .mt-label:focus{outline:none}.mt-label:focus-visible rect{stroke:#7fd3ff;stroke-width:3}
 .mt-total text{fill:#fff;text-anchor:middle;font-family:Inter,system-ui,sans-serif;font-weight:700;paint-order:stroke;stroke:rgba(16,30,23,.9);stroke-width:4px;stroke-linejoin:round;pointer-events:none}
 .mt-total text+text{font-weight:500}
+/* An area's total is a tag like the edge lengths (two lines on one dark plate), not a halo. */
+.mt-total-bg{fill:rgba(16,30,23,.86);stroke:rgba(255,255,255,.55);stroke-width:1;vector-effect:non-scaling-stroke}
+.mt-total.is-tag text{stroke:none}
+.pa-canvas.is-diagram .mt-total-bg{fill:#f7f8f5;stroke:#10201a}
+.pa-canvas.is-diagram .mt-total.is-tag text{stroke:none}
 /* On the diagram's light ground the photo's white-on-dark outline reads as doubled text: dark text, light halo. */
 .pa-canvas.is-diagram .mt-total text{fill:#10201a;stroke:#f7f8f5;stroke-width:3px}
 .mt-total.is-line text{text-anchor:start}
@@ -288,10 +300,17 @@
 .mt-dialog-body{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;min-height:0;height:100%}
 .mt-dialog-main{display:grid;grid-template-rows:auto minmax(0,1fr);gap:8px;min-width:0;min-height:0}
 .mt-dialog-side{font-size:13.5px;min-height:0;overflow:auto;display:flex;flex-direction:column;padding-right:4px}
-/* The pinned foot of the controls: the Verified mark with Undo to Save, so the engineer sees the
-   whole statement at the moment of saving. */
-.mt-dialog-side .mt-foot{position:sticky;bottom:0;background:#fff;margin-top:auto;padding:8px 0 2px;border-top:1px solid var(--pa-line);box-shadow:0 -10px 12px -12px rgba(16,30,23,.4)}
+/* The controls scroll in their own body; the foot (the Verified mark with Clear and Save) has its own
+   space under it and never covers a row, so the engineer sees the whole statement when saving.
+   The body's shadows (background-attachment: local) show only when there is more to scroll. */
+.mt-dialog-side{overflow:hidden}
+.mt-dialog-side>.mt-side-body{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding-right:4px;
+ background:linear-gradient(#fff 30%,rgba(255,255,255,0)) top/100% 24px no-repeat local,linear-gradient(rgba(255,255,255,0),#fff 70%) bottom/100% 24px no-repeat local,
+  radial-gradient(farthest-side at 50% 0,rgba(16,30,23,.16),transparent) top/100% 8px no-repeat scroll,radial-gradient(farthest-side at 50% 100%,rgba(16,30,23,.16),transparent) bottom/100% 8px no-repeat scroll}
+.mt-dialog-side>.mt-foot{flex:none;background:#fff;padding:10px 4px 2px 0;border-top:1px solid var(--pa-line)}
 .mt-dialog-side .mt-foot .mt-verified{margin:0 0 8px}
+.mt-dialog-side .mt-foot .pa-measure-actions{margin-top:0}
+.mt-dialog-side .mt-foot .pa-measure-actions .primary{margin-left:auto}
 .mt-dialog-note{margin:8px 0;font-size:14px}
 .mt-views{display:grid;gap:6px;min-width:0}
 .mt-aerials{display:flex;flex-wrap:wrap;gap:6px;padding-bottom:2px}
@@ -310,7 +329,17 @@
 /* Below 1000 px the dialog stacks: the picture, then the controls, the dialog scrolling with Undo to
    Save pinned at its foot. The rows size to their content (a 1fr row in an auto-height grid is 0,
    which let the picture spill over the controls). */
-@media (max-width:1000px){.mt-dialog{height:auto;max-height:calc(100vh - 32px);overflow:auto}.mt-dialog-body{grid-template-columns:minmax(0,1fr);height:auto}.mt-dialog,.mt-dialog-body,.mt-dialog-main,.mt-stage{grid-template-rows:auto auto}.mt-dialog-body,.mt-dialog-main,.mt-stage,.mt-stage .mt-stage-view{min-height:auto}.mt-stage .pa-zoom{height:48vh}.mt-dialog-side{overflow:visible}.mt-dialog-side .mt-foot{box-shadow:0 -10px 12px -12px rgba(16,30,23,.4),0 14px 0 #fff}}
+@media (max-width:1000px){
+ .mt-dialog-body{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;gap:12px}
+ .mt-stage .pa-zoom{min-height:300px}
+ .mt-dialog-side{max-height:min(420px,44vh);padding-top:10px;border-top:1px solid var(--pa-line)}
+ /* the side is as wide as the dialog: the controls on the left, the result and its edges beside them */
+ .mt-dialog-side>.mt-side-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 20px;align-items:start}
+ .mt-side-result>.pa-readout:first-child{margin-top:0}
+ .mt-dialog-side>.mt-foot{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap}
+ .mt-dialog-side .mt-foot .mt-verified{margin:0;flex:1 1 260px}
+ .mt-dialog-side .mt-foot .pa-measure-actions{flex:0 0 auto;margin-left:auto}
+}
 /* The stored measurement on the asset page */
 .mt-card{margin-top:18px;border:1px solid var(--pa-line);border-radius:14px;padding:14px 16px;background:#fff;color:var(--pa-ink)}
 #app .mt-card h3,.mt-card h3{margin:0 0 4px;font-size:15px}
@@ -361,7 +390,7 @@
 .mt-f-north{top:10px;right:10px;padding:4px 6px}.mt-f-north path{fill:#1d3328}.mt-f-north text{fill:#1d3328;text-anchor:middle;font-weight:700}
 .mt-f-scale{left:10px;bottom:10px;padding:4px 10px 6px;display:grid;justify-items:start;gap:2px;font-weight:600}
 .mt-f-scale i{display:block;height:6px;border:2px solid #1d3328;border-top:0}
-.mt-f-credit{right:10px;bottom:10px;padding:3px 8px;color:#4f6258;font-size:11px;max-width:55%;text-align:right}
+.mt-f-key .mt-f-source{flex:0 0 100%;font-style:normal;font-size:11.5px;color:#4f6258}
 /* Draft it (EVAL_REPORT 111): the box sent to Basis, and its panel */
 .mt-draftbox{fill:rgba(127,211,255,.12);stroke:#7fd3ff;stroke-width:2;stroke-dasharray:7 5;vector-effect:non-scaling-stroke;pointer-events:none}
 .mt-draftbox.is-busy{animation:mt-draft-pulse 1.2s ease-in-out infinite}

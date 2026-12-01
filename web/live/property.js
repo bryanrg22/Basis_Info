@@ -101,9 +101,9 @@
   if(!engineer)return '';
   if(caps().propertyCapture&&prop.pin&&['retake','retake-optional','start'].includes(st?.action)){
    const label=st.action==='start'?'Take the pictures':'Take the pictures again';
-   out.push(`<button class="button ${st.action==='retake'||st.action==='start'?'primary':''}" data-live="pa-capture" data-value="${st.action==='retake'?'force':''}" ${wait?'disabled':''}>${label}${wait?` (in ${wait} s)`:''}</button>`);
+   out.push(`<button class="button ${st.action==='retake'||st.action==='start'?'primary':''}" data-live="pa-capture" data-value="${st.action==='retake'?'force':''}" ${wait?'disabled':''}>${icon(st.action==='start'?'image':'refresh')}${label}${wait?` (in ${wait} s)`:''}</button>`);
   }
-  if(caps().publicGeo&&prop.pin?.lat!=null&&gs&&['ready','failed','none'].includes(gs.state)&&(gs.stale||gs.state!=='ready'))out.push(`<button class="button" data-live="pa-gather" ${wait?'disabled':''}>${gs.state==='none'?'Gather public records':'Gather the public records again'}</button>`);
+  if(caps().publicGeo&&prop.pin?.lat!=null&&gs&&['ready','failed','none'].includes(gs.state)&&(gs.stale||gs.state!=='ready'))out.push(`<button class="button" data-live="pa-gather" ${wait?'disabled':''}>${icon(gs.state==='none'?'layers':'refresh')}${gs.state==='none'?'Gather public records':'Gather the public records again'}</button>`);
   return out.join('');
  }
  const canEdit=s=>{const role=((Live.me?.()?.memberships)||[]).find(m=>m.org_id===s.org_id)?.role;return role?role!=='viewer':true};
@@ -149,7 +149,7 @@
   if(tracing){scopes.property={s,t:u.trace,v,w,h,parcels:parcelPx,building:buildingPx,doc:null};parts.push(toolLayer(u.trace,v))}
   else if(u.saved?.viewId===v.id&&u.saved.assetId===L.docId)parts.push(toolLayer({shapes:u.saved.shapes,draft:[],tool:'area',unit:u.saved.unit,space:'lonlat',k:u.trace?.k||null},v,{readOnly:true}));
   const zoom=u.zoom||1,mode=u.mode==='pin'?'is-pin':u.mode==='measure'?'is-measure':'';
-  return `<div class="pa-stage ${mode}" data-zoom="${zoom}"><div class="mt-stage-view"><div class="pa-zoom" tabindex="0" aria-label="Picture; scroll to pan when zoomed"><div class="pa-canvas${diagram?' is-diagram':''}" style="width:${zoom*100}%;aspect-ratio:${w}/${h}">${diagram?diagramFor('property',s,v,{except:tracing?u.trace.assetId:null,trace:tracing?u.trace:null,pin:g&&u.layers.pin&&prop.pin?.lat!=null?{at:g.toPixel(prop.pin.lon,prop.pin.lat),r:Math.max(7,w/110)*1.9}:null}):img(s,v,v.label||'Property picture','pa-photo')}<svg class="pa-overlay" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" data-pa-stage="${esc(v.id)}" data-mt-scope="property" role="group" aria-label="${esc(overlayLabel(prop,pub,u))}">${parts.join('')}</svg>${tracing?editBox(u.trace,v,w,h,'property'):''}</div></div>${diagram?furnitureHtml('property'):''}</div><div class="pa-stage-tools">${diagram?keyHtml('property'):''}<div class="pa-zoom-tools" role="group" aria-label="Zoom"><button class="pa-icon-btn" data-live="pa-zoom" data-value="out" aria-label="Zoom out" ${zoom<=1?'disabled':''}>−</button><span>${zoom*100}%</span><button class="pa-icon-btn" data-live="pa-zoom" data-value="in" aria-label="Zoom in" ${zoom>=4?'disabled':''}>+</button></div>${pictureToggle(v)}${g?`<label class="pa-toggle"><input type="checkbox" data-pa-layer="pin" ${u.layers.pin?'checked':''}> Pin</label>${pub?.parcels?.length&&!diagram?`<label class="pa-toggle"><input type="checkbox" data-pa-layer="parcel" ${u.layers.parcel?'checked':''}> Parcel</label>`:''}`:''}</div>${caption(v)}</div>`;
+  return `<div class="pa-stage ${mode}" data-zoom="${zoom}"><div class="mt-stage-view"><div class="pa-zoom" tabindex="0" aria-label="Picture; scroll to pan when zoomed"><div class="pa-canvas${diagram?' is-diagram':''}" style="width:${zoom*100}%;aspect-ratio:${w}/${h}">${diagram?diagramFor('property',s,v,{except:tracing?u.trace.assetId:null,trace:tracing?u.trace:null,pin:g&&u.layers.pin&&prop.pin?.lat!=null?{at:g.toPixel(prop.pin.lon,prop.pin.lat),r:Math.max(7,w/110)*1.9}:null}):img(s,v,v.label||'Property picture','pa-photo')}<svg class="pa-overlay" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" data-pa-stage="${esc(v.id)}" data-mt-scope="property" role="group" aria-label="${esc(overlayLabel(prop,pub,u))}">${parts.join('')}</svg>${tracing?editBox(u.trace,v,w,h,'property'):''}</div></div>${diagram?furnitureHtml('property'):''}</div><div class="pa-stage-tools">${diagram?keyHtml('property'):''}${zoomTools('pa-zoom',zoom,4)}${tracing?editTools('property',u.trace):''}${pictureToggle(v)}${g?`<label class="pa-toggle"><input type="checkbox" data-pa-layer="pin" ${u.layers.pin?'checked':''}> Pin</label>${pub?.parcels?.length&&!diagram?`<label class="pa-toggle"><input type="checkbox" data-pa-layer="parcel" ${u.layers.parcel?'checked':''}> Parcel</label>`:''}`:''}</div>${caption(v)}</div>`;
  }
  const overlayLabel=(prop,pub,u)=>[u.mode==='pin'?'Click the house to move the pin.':u.mode==='measure'?'Click corners to trace.':'',prop.pin?'The pin marks the house.':'',pub?.parcels?.length?'The parcel outline is drawn.':''].filter(Boolean).join(' ');
  const marker=(x,y,w,cls)=>{const r=Math.max(7,w/110);return `<g class="${cls}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)})"><g class="pa-pin-mark"><circle r="${r*1.9}" class="pa-pin-halo"/><circle r="${r}" class="pa-pin-dot"/></g></g>`};
@@ -166,7 +166,7 @@
  }
  function sidesGrid(s,cap){
   const V=PM.viewsOf(cap);
-  return `<div class="pa-sides">${V.sides.map(v=>`<figure>${img(s,v,PM.SIDE_TEXT[v.label]||v.label,'pa-photo')}<figcaption><strong>${esc(PM.SIDE_TEXT[v.label]||name(v.label))}</strong> <span class="pa-muted">${esc(PM.LOOKING[v.label]||'')} · ${esc(PM.dateText(PM.dateOf(v)))} · not for measuring</span><span class="pa-credit">${esc(v.source||'')}</span></figcaption></figure>`).join('')}</div>`;
+  return `<div class="pa-sides">${V.sides.map(v=>`<figure>${img(s,v,PM.SIDE_TEXT[v.label]||v.label,'pa-photo')}<figcaption><strong>${esc(PM.SIDE_TEXT[v.label]||name(v.label))}</strong> <span class="pa-muted">${esc(PM.LOOKING[v.label]||'')}</span><span class="pa-muted pa-line">${esc(PM.dateText(PM.dateOf(v)))} · not for measuring</span><span class="pa-credit">${esc(v.source||'')}</span></figcaption></figure>`).join('')}</div>`;
  }
  function streetCard(s,cap){
   const v=PM.viewsOf(cap).street;
@@ -227,9 +227,9 @@
   if(!pub)return '';
   const under=pub.parcels?.find(p=>p.under_pin),adj=(pub.parcels||[]).filter(p=>!p.under_pin),sc=PM.siteCheckText(pub.site_check),l=PM.lidarFacts(pub.lidar);
   const rows=[];
-  if(under)rows.push(`<div><dt>Lot area</dt><dd>${fmt(under.area_sqft)} SF <span class="pa-muted">(${fmt(under.area_acres,2)} ac${under.layer_acres!=null?`; the county layer says ${fmt(under.layer_acres,2)} ac`:''})</span></dd></div>`);
+  if(under)rows.push(`<div><dt>Lot area</dt><dd><span class="pa-nw">${fmt(under.area_sqft)} SF</span> <span class="pa-muted">(${fmt(under.area_acres,2)} ac${under.layer_acres!=null?`; the county layer says ${fmt(under.layer_acres,2)} ac`:''})</span></dd></div>`);
   if(under?.parcel_id)rows.push(`<div><dt>Parcel</dt><dd>${esc(under.parcel_id)}</dd></div>`);
-  if(adj.length)rows.push(`<div><dt>Same owner next door</dt><dd>${adj.map(p=>`${esc(p.parcel_id||'Parcel')} · ${fmt(p.area_sqft)} SF`).join('<br>')} <span class="pa-muted">(dashed)</span></dd></div>`);
+  if(adj.length)rows.push(`<div><dt>Same owner next door</dt><dd>${adj.map((p,i)=>`<span class="pa-nw">${esc(p.parcel_id||'Parcel')}</span> · <span class="pa-nw">${fmt(p.area_sqft)} SF${i===adj.length-1?' <span class="pa-muted">(dashed)</span>':''}</span>`).join('<br>')}</dd></div>`);
   const check=sc?`<div class="pa-check is-${sc.tone}" ${sc.flag?'role="alert"':''}><strong>${esc(sc.title)}</strong><p>${esc(sc.text)}</p>${sc.flag?`<a class="button small" href="${Live.route('appraisal',s.id)}">Open the appraisal</a>`:''}</div>`:pub.site_check?.status==='no_appraisal'?`<p class="pa-muted">${esc(pub.site_check.message||'The appraisal prints no site area to compare.')}</p>`:'';
   const heights=l?.building?`<dl class="pa-dl"><div><dt>Roof peak</dt><dd>${fmt(l.building.peakFt,1)} ft above the ground</dd></div><div><dt>Eaves</dt><dd>${fmt(l.building.eaveFt,1)} ft</dd></div><div><dt>Roof outline</dt><dd>${fmt(l.building.footprintSf)} SF <span class="pa-muted">including the overhangs</span></dd></div><div><dt>Surveyed</dt><dd>${esc(String(l.year||'year unknown'))} · ${esc(l.project||'')}</dd></div></dl>`:l?`<p class="pa-muted">${esc(l.text)}</p>`:'';
   if(!rows.length&&!check&&!heights)return '';
@@ -329,7 +329,7 @@
       const spot=PM.placeName(sh.ring,box,{boxes:taken,gap:3*k,start:[x,y+font*0.4],avoid:sh.cutouts||[],bounds:[v.width,v.height],near:4*k});
       if(spot){x=spot.at[0];y=spot.at[1]-font*0.4;lead=spot.leader}}
      if(lead)labels.push(`<line class="mt-total-leader" x1="${f1(lead.from[0])}" y1="${f1(lead.from[1])}" x2="${f1(lead.to[0])}" y2="${f1(lead.to[1])}"/>`);
-     labels.push(`<g class="mt-total" transform="translate(${f1(x)} ${f1(y)})"><text font-size="${f1(font*1.2)}">${esc(sum.area)}</text><text y="${f1(font*1.35)}" font-size="${f1(font*0.95)}">${esc(sum.perimeter)}</text></g>`)}
+     labels.push(`<g class="mt-total is-tag" transform="translate(${f1(x)} ${f1(y)})"><rect class="mt-total-bg" x="${f1(-box.w/2)}" y="${f1(-font*1.2)}" width="${f1(box.w)}" height="${f1(font*2.9)}" rx="${f1(4*k)}"/><text font-size="${f1(font*1.2)}">${esc(sum.area)}</text><text y="${f1(font*1.35)}" font-size="${f1(font*0.95)}">${esc(sum.perimeter)}</text></g>`)}
     else if(sh.path.length>2||Number(heightOf(t))>0){const q=sh.path[sh.path.length-1];labels.push(`<g class="mt-total is-line" transform="translate(${f1(q[0]+10*k)} ${f1(q[1]-10*k)})"><text font-size="${f1(font*1.05)}">${esc(sum.text)}</text></g>`)}
    }
   });
@@ -404,6 +404,14 @@
   const total=orig?(()=>{try{const now=PM.measure(traceBody(t,v,c)),was=PM.measure(orig);return `<p class="pa-muted">${esc(PM.drawnByText(orig.drawn_by))}: ${fmt(was.quantity,2)} ${esc(was.unit)} · now ${fmt(now.quantity,2)} ${esc(now.unit)}${!origEdges.every((e,s)=>e.length===(t.shapes[s]?PM.edgeLengths(t.shapes[s].kind==='line'?t.shapes[s].path:t.shapes[s].ring,t.shapes[s].kind!=='line',frame).length:-1))?' (the corners differ, so the edges are compared as totals)':''}</p>`}catch{return ''}})():'';
   return `<details class="mt-edges" ${rows.length<=12?'open':''}><summary>Edges <span class="pa-muted">${rows.length}</span></summary><table class="mt-edge-table"><thead><tr><th scope="col">Edge</th><th scope="col">Length</th>${orig?`<th scope="col">${orig.drawn_by&&orig.drawn_by!=='engineer'?'Basis’s draft':'Before'}</th><th scope="col">Change</th>`:''}</tr></thead><tbody>${rows.join('')}</tbody></table>${total}</details>`;
  }
+ // The picture's own editing tools, beside its zoom (as a drawing canvas keeps undo by the
+ // drawing): Undo, Redo and Delete corner. Ctrl or Cmd+Z and the Delete key do the same.
+ const iconBtn=(attrs,label,name)=>`<button class="pa-icon-btn" ${attrs} aria-label="${label}" title="${label}">${icon(name)}</button>`;
+ function editTools(scope,t){
+  const del=!!t.sel&&t.sel.scale===undefined;
+  return `<div class="pa-edit-tools" role="group" aria-label="Edit the outline">${iconBtn(`data-live="pa-trace-undo" data-mt-scope="${scope}" ${t.hist?.past.length||t.shapes.length||t.draft.length?'':'disabled'}`,'Undo','undo')}${iconBtn(`data-live="mt-redo" data-mt-scope="${scope}" ${t.hist?.future.length?'':'disabled'}`,'Redo','redo')}${iconBtn(`data-live="mt-delete" data-mt-scope="${scope}" ${del?'':'disabled'}`,'Delete corner','trash')}</div>`;
+ }
+ const zoomTools=(action,zoom,max)=>`<div class="pa-zoom-tools" role="group" aria-label="Zoom">${iconBtn(`data-live="${action}" data-value="out" ${zoom<=1?'disabled':''}`,'Zoom out','minus')}<span>${zoom*100}%</span>${iconBtn(`data-live="${action}" data-value="in" ${zoom>=max?'disabled':''}`,'Zoom in','plus')}</div>`;
  function toolPanel(scope,s,a,t,v,c){
   const unit=t.unit,image=t.space==='image',scaled=!image||(t.scale?.points?.length===2&&Number(t.scale.length)>0);
   const {r,html}=readoutHtml(t,v,c);
@@ -412,15 +420,14 @@
   const hint=t.tool==='box'?'Drag a box around the item on the picture, then press Draft it.':t.tool==='scale'?'Click the two ends of something whose length you know (a door, a cabinet), then type that length.':t.tool==='line'?'Click along the line; click the last point again (or press Enter) to finish it.':t.tool==='cutout'?'Click the corners of the part to leave out; click the first corner to close it.':'Click each corner; click the first corner to close the shape.';
   const scaleBlock=image?`<div class="mt-scale-box"><label>Known length <input data-mt-input="scale" data-mt-scope="${scope}" inputmode="decimal" value="${esc(t.scale.text||'')}" placeholder="e.g. 80 in" aria-describedby="mt-known-help"></label><p class="pa-muted" id="mt-known-help">${t.scale.points.length<2?'Choose Scale and click both ends of it on the photo.':Number(t.scale.length)>0?`Set: ${esc(PM.ftIn(Number(t.scale.length)))} between the two points. Drag either end to adjust.`:'Type the length between the two points.'}</p><div class="mt-known" role="group" aria-label="Common known lengths">${PM.KNOWN_LENGTHS.map(k=>`<button class="pa-chip" data-live="mt-known" data-value="${k.length} in" data-mt-scope="${scope}" title="${esc(k.note)}">${esc(k.label)} ${k.length} in</button>`).join('')}</div>${t.scaleError?`<p class="pa-problem" role="alert">${esc(t.scaleError)}</p>`:''}</div>`:'';
   const prov=base?`<p class="mt-prov ${base.drawn_by&&base.drawn_by!=='engineer'?'is-draft':''}">${esc(PM.drawnByText(base.drawn_by))}${base.verified?' · verified':' · not verified'}${t.draftInfo?.expected?` · a starting outline, expected error up to ${esc(t.draftInfo.expected)} %`:''}${orig&&!t.fromBase?' · your edit replaces it; the original stays dashed on the picture':t.fromBase?' · check it, change what is wrong, then mark it verified':''}</p>`:'';
-  const del=!!t.sel&&t.sel.scale===undefined;
-  return `${prov}${draftPanel(scope,a,t,image)}<div class="pa-measure-row"><label>Unit <select data-mt-input="unit" data-mt-scope="${scope}">${['SF','SY','LF'].map(x=>`<option ${x===unit?'selected':''}>${x}</option>`).join('')}</select></label><div class="pa-seg" role="group" aria-label="Tool">${tools.map(([k,l])=>`<button data-live="pa-tool" data-value="${k}" data-mt-scope="${scope}" aria-pressed="${t.tool===k}" ${(unit==='LF'&&(k==='area'||k==='cutout'))||(!scaled&&k!=='scale')?'disabled':''}>${l}</button>`).join('')}</div><label class="pa-toggle mt-snap-toggle"><input type="checkbox" data-mt-input="snap" data-mt-scope="${scope}" ${t.snap!==false?'checked':''}> Snap</label></div>
+  return `<div class="mt-side-body"><div class="mt-side-controls">${prov}${draftPanel(scope,a,t,image)}<div class="pa-measure-row"><label>Unit <select data-mt-input="unit" data-mt-scope="${scope}">${['SF','SY','LF'].map(x=>`<option ${x===unit?'selected':''}>${x}</option>`).join('')}</select></label><div class="pa-seg" role="group" aria-label="Tool">${tools.map(([k,l])=>`<button data-live="pa-tool" data-value="${k}" data-mt-scope="${scope}" aria-pressed="${t.tool===k}" ${(unit==='LF'&&(k==='area'||k==='cutout'))||(!scaled&&k!=='scale')?'disabled':''}>${l}</button>`).join('')}</div><label class="pa-toggle mt-snap-toggle"><input type="checkbox" data-mt-input="snap" data-mt-scope="${scope}" ${t.snap!==false?'checked':''}> Snap</label></div>
 ${scaleBlock}
 ${t.tool==='line'&&unit!=='LF'?`<label class="pa-height">Wall height (ft) <input data-mt-input="height" data-mt-scope="${scope}" inputmode="decimal" value="${esc(t.height||'')}" placeholder="for a wall face"></label>`:''}
-<p class="pa-hint">${hint} Drag a corner or an edge’s middle dot; click a length to type it; Esc cancels.</p>
-<div class="pa-readout" aria-live="polite" data-mt-readout="${scope}">${html}</div>
-${edgeTable(t,v,scope,c)}
+<p class="pa-hint">${hint} Drag a corner or an edge’s middle dot; click a length to type it; Esc cancels.</p></div>
+<div class="mt-side-result"><div class="pa-readout" aria-live="polite" data-mt-readout="${scope}">${html}</div>
+${edgeTable(t,v,scope,c)}</div></div>
 <div class="mt-foot"><label class="mt-verified"><input type="checkbox" data-mt-input="verified" data-mt-scope="${scope}" ${t.verified?'checked':''} ${r||t.fromBase?'':'disabled'}> <span><strong>Verified</strong> I checked this measurement against the picture</span></label>
-<div class="row wrap pa-measure-actions"><button class="button" data-live="pa-trace-undo" data-mt-scope="${scope}" ${t.hist?.past.length||t.shapes.length||t.draft.length?'':'disabled'}>Undo</button><button class="button" data-live="mt-redo" data-mt-scope="${scope}" ${t.hist?.future.length?'':'disabled'}>Redo</button><button class="button" data-live="mt-delete" data-mt-scope="${scope}" ${del?'':'disabled'}>Delete corner</button><button class="button" data-live="pa-trace-clear" data-mt-scope="${scope}" ${t.shapes.length||t.draft.length?'':'disabled'}>Clear</button>${t.tool==='line'&&t.draft.length>=2?`<button class="button" data-live="pa-trace-finish" data-mt-scope="${scope}">Finish line</button>`:''}<button class="button primary" data-live="pa-trace-save" data-mt-scope="${scope}" ${r||(t.fromBase&&t.base)?'':'disabled'}>Save measurement</button></div></div>`;
+<div class="row wrap pa-measure-actions"><button class="button" data-live="pa-trace-clear" data-mt-scope="${scope}" ${t.shapes.length||t.draft.length?'':'disabled'}>Clear</button>${t.tool==='line'&&t.draft.length>=2?`<button class="button" data-live="pa-trace-finish" data-mt-scope="${scope}">Finish line</button>`:''}<button class="button primary" data-live="pa-trace-save" data-mt-scope="${scope}" ${r||(t.fromBase&&t.base)?'':'disabled'}>Save measurement</button></div></div>`;
  }
  /* ----- Draft it (EVAL_REPORT 106 and 111): Basis outlines a site item from the engineer's box -----
   * On a top-down view, for an area (SF or SY): drag a box around a driveway, patio, deck, pool,
@@ -661,7 +668,7 @@ ${toolPanel('property',s,a,t,v,{})}
   // A small shape opens zoomed in on it (a patio on a 120 m wide aerial is a few dozen pixels).
   if(!D.zoom){const box=shapesBox(t);D.zoom=box&&box.w<w/8&&box.h<h/8?4:box&&box.w<w/4&&box.h<h/4?2:1;D.centre=D.zoom>1}
   const zoom=D.zoom;
-  return wrap(`<div class="mt-dialog-body"><div class="mt-dialog-main">${chips(views,pick)}<div class="pa-stage is-measure mt-stage"><div class="mt-stage-view"><div class="pa-zoom" tabindex="0" aria-label="Picture to measure on; scroll to pan when zoomed">${toolCanvas('dialog',t,v,{w,h,imgHtml,extraSvg:extra,label:`Measuring ${title} on ${on}`,zoom})}</div>${diagramOn(v)?furnitureHtml('dialog'):''}</div><div class="pa-stage-tools">${diagramOn(v)?keyHtml('dialog'):''}<div class="pa-zoom-tools" role="group" aria-label="Zoom"><button class="pa-icon-btn" data-live="mt-zoom" data-value="out" aria-label="Zoom out" ${zoom<=1?'disabled':''}>−</button><span>${zoom*100}%</span><button class="pa-icon-btn" data-live="mt-zoom" data-value="in" aria-label="Zoom in" ${zoom>=8?'disabled':''}>+</button></div>${pictureToggle(v)}<p class="pa-caption">${esc(on)}</p></div></div></div><aside class="mt-dialog-side" data-mt-root="dialog">${pick.kind==='photo'&&facadeOffered(a)?modeToggle(D):''}${toolPanel('dialog',s,a,t,v,{doc,w,h})}</aside></div>`);
+  return wrap(`<div class="mt-dialog-body"><div class="mt-dialog-main">${chips(views,pick)}<div class="pa-stage is-measure mt-stage"><div class="mt-stage-view"><div class="pa-zoom" tabindex="0" aria-label="Picture to measure on; scroll to pan when zoomed">${toolCanvas('dialog',t,v,{w,h,imgHtml,extraSvg:extra,label:`Measuring ${title} on ${on}`,zoom})}</div>${diagramOn(v)?furnitureHtml('dialog'):''}</div><div class="pa-stage-tools">${diagramOn(v)?keyHtml('dialog'):''}${zoomTools('mt-zoom',zoom,8)}${editTools('dialog',t)}${pictureToggle(v)}<p class="pa-caption">${esc(on)}</p></div></div></div><aside class="mt-dialog-side" data-mt-root="dialog">${pick.kind==='photo'&&facadeOffered(a)?modeToggle(D):''}${toolPanel('dialog',s,a,t,v,{doc,w,h})}</aside></div>`);
  };
  /* ---------- Facade mode (EVAL_REPORT 109 and 111): a wall and its openings on one photo ----------
   * On a study photo, for an area asset (the siding): the engineer clicks the wall's four corners
@@ -768,13 +775,13 @@ ${toolPanel('property',s,a,t,v,{})}
   const read=res.r?`<strong>${fmt2(res.r.quantity)} ${esc(res.r.unit)} net siding</strong><span>Wall ${esc(PM.ftIn(F.length.ft))} × ${esc(PM.ftIn(Number(m.height_ft)))} high, ${fmt2(m.gross_sf)} SF · ${m.openings.length} opening${m.openings.length===1?'':'s'} (${m.windows} window${m.windows===1?'':'s'}, ${m.doors} door${m.doors===1?'':'s'}) ${fmt2(m.openings_sf)} SF · trim ${fmt2(m.trim_lf)} LF</span><span>Expected error up to ${esc(res.r.expected_error_pct)} % (the corners; the wall’s length not counted)${m.focal_from==='field of view'?'':` · lens worked out from ${esc(m.focal_from)}`}</span>`:`<span class="${res.code?'pa-problem':''}" ${res.code?'role="alert"':''}>${esc(res.why)}</span>`;
   const rows=F.openings.map((o,i)=>{const mo=m?.openings?.[i];return `<tr><th scope="row">${i+1}</th><td>${esc(FC_TOOLS.find(t=>t[0]===o.kind)?.[1]||o.kind)}</td><td>${mo?`${esc(PM.ftIn(Number(mo.width_ft)))} × ${esc(PM.ftIn(Number(mo.height_ft)))}`:'—'}</td><td>${mo?fmt2(mo.area_sf):'—'}</td><td><button class="button small" data-live="fc-remove" data-value="${i}" aria-label="Remove opening ${i+1}">Remove</button></td></tr>`}).join('');
   const table=F.openings.length?`<details class="mt-edges" open><summary>Openings <span class="pa-muted">${F.openings.length}</span></summary><table class="mt-edge-table"><thead><tr><th scope="col">#</th><th scope="col">Kind</th><th scope="col">Width × height</th><th scope="col">SF</th><th scope="col"><span class="sr-only">Remove</span></th></tr></thead><tbody>${rows}</tbody></table></details>`:'';
-  return `<div class="pa-seg fc-tools" role="group" aria-label="What to click">${FC_TOOLS.map(([k,l])=>`<button data-live="fc-tool" data-value="${k}" aria-pressed="${F.tool===k}" ${k!=='wall'&&F.wall.length<4?'disabled':''}>${l}</button>`).join('')}</div>
+  return `<div class="mt-side-body"><div class="mt-side-controls"><div class="pa-seg fc-tools" role="group" aria-label="What to click">${FC_TOOLS.map(([k,l])=>`<button data-live="fc-tool" data-value="${k}" aria-pressed="${F.tool===k}" ${k!=='wall'&&F.wall.length<4?'disabled':''}>${l}</button>`).join('')}</div>
 <p class="pa-hint">${esc(FC_HINT[F.tool])}${F.current.length?` ${F.current.length} of 4 clicked.`:''} Drag a corner to move it, or select it and use the arrow keys (Shift for larger steps); Delete removes it.</p>
-${lengthBlock}${lensBlock}
-<div class="pa-readout" aria-live="polite" data-fc-readout>${read}${F.msg?`<span class="pa-problem" role="alert">${esc(F.msg)}</span>`:''}</div>
-${table}
+${lengthBlock}${lensBlock}</div>
+<div class="mt-side-result"><div class="pa-readout" aria-live="polite" data-fc-readout>${read}${F.msg?`<span class="pa-problem" role="alert">${esc(F.msg)}</span>`:''}</div>
+${table}</div></div>
 <div class="mt-foot"><label class="mt-verified"><input type="checkbox" data-fc-input="verified" ${F.verified?'checked':''} ${res.r?'':'disabled'}> <span><strong>Verified</strong> I checked the corners against the photo</span></label>
-<div class="row wrap pa-measure-actions"><button class="button" data-live="fc-undo" ${F.hist.length?'':'disabled'}>Undo</button><button class="button" data-live="fc-redo" ${F.future?.length?'':'disabled'}>Redo</button><button class="button" data-live="fc-delete" ${F.sel?'':'disabled'}>Delete corner</button><button class="button" data-live="fc-clear" ${F.wall.length||F.openings.length||F.current.length?'':'disabled'}>Clear</button><button class="button primary" data-live="fc-save" ${res.r?'':'disabled'}>Save measurement</button></div></div>`;
+<div class="row wrap pa-measure-actions"><button class="button" data-live="fc-clear" ${F.wall.length||F.openings.length||F.current.length?'':'disabled'}>Clear</button><button class="button primary" data-live="fc-save" ${res.r?'':'disabled'}>Save measurement</button></div></div>`;
  }
  function facadeDialog(s,a,D,pick,w,h,imgHtml,views,title){
   const doc=pick.doc;if(!D.facade||D.facade.docId!==doc.id||D.facade.assetId!==a.id)D.facade=newFacade(a,doc,w,h);
@@ -782,7 +789,7 @@ ${table}
   const svg=`<svg class="pa-overlay mt-overlay fc-overlay" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" data-pa-stage="doc:${esc(doc.id)}" data-mt-scope="facade" role="group" aria-label="${esc(`Facade of ${doc.filename}: the wall and its openings`)}">${facadeLayer(F,res,k)}</svg>`;
   const zoom=D.zoom||1;
   const canvas=`<div class="pa-canvas mt-canvas" style="--mt-zoom:${zoom};--mt-ar:${(w/h).toFixed(6)};aspect-ratio:${w}/${h}">${imgHtml}${svg}</div>`;
-  return `<div class="mt-dialog-body"><div class="mt-dialog-main">${chips(views,pick)}<div class="pa-stage is-measure mt-stage"><div class="mt-stage-view"><div class="pa-zoom" tabindex="0" aria-label="Photo to measure the facade on; scroll to pan when zoomed">${canvas}</div></div><div class="pa-stage-tools"><div class="pa-zoom-tools" role="group" aria-label="Zoom"><button class="pa-icon-btn" data-live="mt-zoom" data-value="out" aria-label="Zoom out" ${zoom<=1?'disabled':''}>−</button><span>${zoom*100}%</span><button class="pa-icon-btn" data-live="mt-zoom" data-value="in" aria-label="Zoom in" ${zoom>=8?'disabled':''}>+</button></div><p class="pa-caption">${esc(doc.filename)} · the facade is measured from the wall’s corners and its length</p></div></div></div><aside class="mt-dialog-side" data-mt-root="facade">${modeToggle(D)}${facadePanel(s,a,F,doc,res,pub?.lidar?.shell)}</aside></div>`;
+  return `<div class="mt-dialog-body"><div class="mt-dialog-main">${chips(views,pick)}<div class="pa-stage is-measure mt-stage"><div class="mt-stage-view"><div class="pa-zoom" tabindex="0" aria-label="Photo to measure the facade on; scroll to pan when zoomed">${canvas}</div></div><div class="pa-stage-tools">${zoomTools('mt-zoom',zoom,8)}<div class="pa-edit-tools" role="group" aria-label="Edit the corners">${iconBtn(`data-live="fc-undo" ${F.hist.length?'':'disabled'}`,'Undo','undo')}${iconBtn(`data-live="fc-redo" ${F.future?.length?'':'disabled'}`,'Redo','redo')}${iconBtn(`data-live="fc-delete" ${F.sel?'':'disabled'}`,'Delete corner','trash')}</div><p class="pa-caption">${esc(doc.filename)} · the facade is measured from the wall’s corners and its length</p></div></div></div><aside class="mt-dialog-side" data-mt-root="facade">${modeToggle(D)}${facadePanel(s,a,F,doc,res,pub?.lidar?.shell)}</aside></div>`;
  }
  const modeToggle=D=>`<div class="pa-seg mt-mode" role="group" aria-label="Measure on this photo"><button data-live="mt-mode" data-value="trace" aria-pressed="${D.mode!=='facade'}">Trace</button><button data-live="mt-mode" data-value="facade" aria-pressed="${D.mode==='facade'}">Facade</button></div>`;
  function saveFacade(){
@@ -830,7 +837,7 @@ ${table}
   if(!caps().tracedMeasurement||!Live.gateOpen('assets_review'))return '';
   const off=PM.measureOffer(a);if(!off.any)return '';
   const pending=!!Live.pendingCorrection?.('assets_review',a.id)?.after?.measurement;
-  return `<button class="button small ${primary&&!pending?'primary':''}" data-live="mt-open" data-value="${esc(a.id)}" title="Measure it on ${off.aerial?'a top-down picture or ':''}a photo">${esc(label||(off.stored||pending?'Edit measurement':'Measure'))}</button>`;
+  return `<button class="button small ${primary&&!pending?'primary':''}" data-live="mt-open" data-value="${esc(a.id)}" title="Measure it on ${off.aerial?'a top-down picture or ':''}a photo">${icon('ruler',14)}${esc(label||(off.stored||pending?'Edit measurement':'Measure'))}</button>`;
  };
 
  /* ---------- Photo | Diagram (EVAL_REPORT 104.1) ----------
@@ -928,14 +935,17 @@ ${table}
  function furnitureHtml(scope){
   const d=diagrams[scope];if(!d)return '';const m=d.model,k=d.k||m.w/900;
   const bar=PM.scaleBar(m.pixelSizeM*k,{maxPx:SCALE_MAX_PX});
-  return `<div class="mt-furniture" data-mt-furniture="${scope}"><div class="mt-f-north" aria-label="North is up" role="img"><svg viewBox="-12 -24 24 36" width="22" height="33" aria-hidden="true"><g transform="rotate(${m.north.angle})"><path d="M0 -18 L8 10 L0 4 L-8 10 Z"/></g><text y="-19" font-size="9">N</text></svg></div>${bar?`<div class="mt-f-scale" data-scale-px="${bar.px}" data-scale-ft="${bar.ft}" data-k="${k}"><span>${esc(bar.label)}</span><i style="width:${bar.px.toFixed(2)}px"></i></div>`:''}<div class="mt-f-credit">Diagram · ${esc(m.credit)}</div></div>`;
+  return `<div class="mt-furniture" data-mt-furniture="${scope}"><div class="mt-f-north" aria-label="North is up" role="img"><svg viewBox="-12 -24 24 36" width="22" height="33" aria-hidden="true"><g transform="rotate(${m.north.angle})"><path d="M0 -18 L8 10 L0 4 L-8 10 Z"/></g><text y="-19" font-size="9">N</text></svg></div>${bar?`<div class="mt-f-scale" data-scale-px="${bar.px}" data-scale-ft="${bar.ft}" data-k="${k}"><span>${esc(bar.label)}</span><i style="width:${bar.px.toFixed(2)}px"></i></div>`:''}</div>`;
  }
  // The key is not over the picture (it would cover the drawing): a strip at the top of the bar under
- // it, one line per item, wrapping. Every name drawn and every name left out is in it.
+ // it, one line per item, wrapping. Every name drawn and every name left out is in it, and the
+ // diagram's source closes it.
  function keyHtml(scope){
   const d=diagrams[scope];if(!d)return '';const m=d.model;
   const rows=[...(m.building?[`<li><span class="mt-f-swatch is-building"></span>${esc(m.building.label)}${m.building.footprintSqft?` · ${fmt(m.building.footprintSqft)} SF`:''}</li>`]:[]),...m.legend.map(x=>`<li><span class="mt-f-swatch" style="--c:${x.colour}"></span>${esc(x.name)}${x.count>1?` (${x.count})`:''} · ${esc(x.quantity)}</li>`)];
-  return rows.length||m.note?`<div class="mt-f-key" data-mt-key="${scope}"><strong>Key</strong>${rows.length?`<ul>${rows.join('')}</ul>`:''}${m.note?`<p>${esc(m.note)}</p>`:''}</div>`:'';
+  // The diagram's source sits in the key strip with it, not in a box over the drawing's corner.
+  const source=m.credit?`<p class="mt-f-source">Diagram · ${esc(m.credit)}</p>`:'';
+  return rows.length||m.note||source?`<div class="mt-f-key" data-mt-key="${scope}">${rows.length||m.note?'<strong>Key</strong>':''}${rows.length?`<ul>${rows.join('')}</ul>`:''}${m.note?`<p>${esc(m.note)}</p>`:''}${source}</div>`:'';
  }
  Live.diagramFurniture=furnitureHtml;Live.diagramKey=keyHtml;
  // The north arrow, scale bar and source note stay over the picture: their rectangles on screen, in
@@ -945,7 +955,7 @@ ${table}
   if(typeof document.querySelectorAll!=='function')return;
   for(const svg of document.querySelectorAll('svg[data-mt-diagram]')){
    const scope=svg.dataset.mtDiagram,d=diagrams[scope],box=svg.getBoundingClientRect?.();if(!d||!box?.width)continue;
-   const parts=[...(document.querySelector(`[data-mt-furniture="${scope}"]`)?.querySelectorAll('.mt-f-north,.mt-f-scale,.mt-f-credit')||[])].map(e=>e.getBoundingClientRect());
+   const parts=[...(document.querySelector(`[data-mt-furniture="${scope}"]`)?.querySelectorAll('.mt-f-north,.mt-f-scale')||[])].map(e=>e.getBoundingClientRect());
    const next=PM.furnitureObstacles(box,parts,[svg.viewBox.baseVal.width,svg.viewBox.baseVal.height]),key=o=>JSON.stringify(o.map(b=>[b.at,b.w,b.h].flat().map(n=>Math.round(n))));
    if(key(next)===key(d.obstacles||[]))continue;
    d.obstacles=next;svg.innerHTML=diagramBody(d);svg.setAttribute('aria-label',(svg.getAttribute('aria-label')||'').replace(/ (Names not drawn|Not drawn) for lack of room:.*$/,'')+droppedText(d));

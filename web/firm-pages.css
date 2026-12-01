@@ -299,7 +299,8 @@
 #app .fp-to-sign li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px;border:1px solid #e3ebe5;border-radius:10px;font-size:14px;font-weight:600}
 #app .fp-row-main strong{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 #app .fp-pill.is-update{background:#fbe3bd;color:#7a3f00;box-shadow:inset 0 0 0 1.5px #c27a1a}
-#app .fp-pill.is-update::before{content:"↻";width:auto;height:auto;background:none;font-size:13px;line-height:1}
+/* A study updated since it was signed: the icon set's refresh mark, not a text arrow. */
+#app .fp-pill.is-update::before{content:"";width:12px;height:12px;border-radius:0;background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.0' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a9 9 0 1 1-3-6.7L21 8 M21 3v5h-5'/%3E%3C/svg%3E") center/12px 12px no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.0' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a9 9 0 1 1-3-6.7L21 8 M21 3v5h-5'/%3E%3C/svg%3E") center/12px 12px no-repeat}
 
 /* Round 6: signing is its own filled status; one sentence per entry on Home */
 #app .fp-pill.is-sign{background:#ebe3fa;color:#4a2f80;box-shadow:none}

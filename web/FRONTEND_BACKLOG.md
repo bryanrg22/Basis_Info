@@ -758,7 +758,7 @@ on a row the engineer priced) and on the result.
   material: correct the material, set a price, or remove it"; a queued price answers such a
   row. The wording and the panel's design are open to change.
 
-## 27. Found in the UI polish at tablet widths (November 2026)
+## 31. Found in the UI polish at tablet widths (November 2026)
 
 * **Error catalogue texts name internal settings.** `basis/errors/catalogue.py`'s `what` lines put
   setting names in backticks (BASIS-CAPTURE-007: "took longer than its limit

@@ -27,7 +27,7 @@
 .study-desk .desk-status{font-size:10px;padding:5px 8px;border-radius:7px;color:#52645a;background:#f0f3f1;border-color:#e0e6e2}.study-desk .desk-status.waiting_review{color:#3c623d;background:#eaf2e3;border-color:#d7e5ca}.study-desk .desk-status.processing{color:#315b78;background:#e9f1f7;border-color:#d4e3ee}.study-desk .desk-status.completed{color:#2e654a;background:#e7f1eb;border-color:#d0e2d6}.study-desk .desk-status.stalled{color:#79531f;background:#faf1df;border-color:#ebdcb9}
 .study-desk .desk-table time{color:#405b49;font-size:11px}.study-desk .desk-last-editor{color:#65776b;font-size:9px}
 .study-desk .desk-row-actions{gap:7px;flex-wrap:wrap;width:164px}.study-desk .desk-history,.study-desk .desk-continue{width:auto;min-height:29px;height:auto;gap:5px;padding:5px 7px;font-size:10px;color:#526b5a;border-radius:7px;white-space:nowrap}
-.study-desk .desk-row-actions .desk-history svg{width:13px;height:13px}.study-desk .desk-continue{color:#2e5d42;background:#edf4ed;border-color:#dce7dc;margin-left:auto}.study-desk .desk-continue svg{width:13px;height:13px}
+.study-desk .desk-row-actions .desk-history svg{width:14px;height:14px}.study-desk .desk-continue{color:#2e5d42;background:#edf4ed;border-color:#dce7dc;margin-left:auto}.study-desk .desk-continue svg{width:13px;height:13px}
 .study-desk .desk-history:hover,.study-desk .desk-continue:hover{background:#e6efe5;border-color:#cadcc9;color:#264e34}
 .study-desk .library-pagination{padding:12px 20px;background:#fafcf9;border-color:var(--study-rule);color:#586e5e}.study-desk .library-pagination>label{color:#586e5e}
 .study-desk .desk-footer{color:#637868}.study-desk .desk-footer>span{color:#78897b}

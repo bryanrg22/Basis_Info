@@ -209,7 +209,7 @@ ${shown?`<div class="nd-table-wrap"><table class="nd-schedule${open&&items.some(
   if(!pdf.url){slot.innerHTML=Live.loading('Loading the report…');return}
   if(!pdf.node){
    pdf.node=document.createElement('div');pdf.node.className='nd-pdf';
-   pdf.node.innerHTML=`<div class="nd-pdf-tools"><button class="button small quiet" data-nd-zoom="out" aria-label="Zoom out">−</button><button class="button small quiet" data-nd-zoom="fit">Fit width</button><button class="button small quiet" data-nd-zoom="in" aria-label="Zoom in">+</button></div><div class="nd-pdf-frame"><div class="pdf-stage basis-pdf-scroll" tabindex="0" role="region" aria-label="Report PDF" aria-busy="true"></div></div>`;
+   pdf.node.innerHTML=`<div class="nd-pdf-tools"><button class="button small quiet" data-nd-zoom="out" aria-label="Zoom out" title="Zoom out">${icon('minus',14)}</button><button class="button small quiet" data-nd-zoom="fit">Fit width</button><button class="button small quiet" data-nd-zoom="in" aria-label="Zoom in" title="Zoom in">${icon('plus',14)}</button></div><div class="nd-pdf-frame"><div class="pdf-stage basis-pdf-scroll" tabindex="0" role="region" aria-label="Report PDF" aria-busy="true"></div></div>`;
    const stage=pdf.node.querySelector('.basis-pdf-scroll');
    pdf.viewer=BasisPdfViewer.create({stage,url:pdf.url,onChange:info=>{const el=root.querySelector('[data-nd-page]');if(el)el.textContent=`Page ${info.page} of ${info.total}`},onError:e=>{pdf.error=e;Live.render()}});
    pdf.node.addEventListener('click',e=>{const z=e.target.closest('[data-nd-zoom]')?.dataset.ndZoom;if(!z||!pdf.viewer)return;z==='fit'?pdf.viewer.fitWidth():pdf.viewer.zoom(z==='in'?1.2:1/1.2)});

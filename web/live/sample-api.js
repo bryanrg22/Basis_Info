@@ -117,6 +117,11 @@
  // measurements of EVAL_REPORT 110 as the real API writes them (docs/api/MEASURE_DRAFTS.md; the
  // drafts IIFE after the PROPOSED section), with the roof and gutter rows they draft.
  const draftsMode=inst=>{const v=inst.measureDrafts??(scope.location?new URLSearchParams(scope.location.search||'').get('drafts'):null);return v===true||v==='on'};
+ // &costrow=material (or create({costMaterial:true})): the primary bedroom's windows are wood and
+ // the sample cost table prices windows in aluminum only, so the row is unpriced with
+ // cost:MATERIAL_ROW_MISSING and the result's blocker cost_material (EVAL_REPORT 117,
+ // docs/api/COST_MATERIALS.md), as the real API writes it.
+ const costMaterialMode=inst=>{const v=inst.costMaterial??(scope.location?new URLSearchParams(scope.location.search||'').get('costrow'):null);return v===true||v==='material'};
  const facadeMode=inst=>{const v=inst.facade??(scope.location?new URLSearchParams(scope.location.search||'').get('facade'):null);return v==='exif'||v==='nolens'?v:null};
  const REPORT_PATH='assets/sample-report.pdf';
  const PHOTO_PATHS=new Set(DOCS.filter(d=>d.kind==='photo').map(d=>d.path)),STAND_IN_PHOTO='assets/sample-photo.webp';
@@ -228,7 +233,7 @@
   'living:wall_finish':['model:Decorative wood panel behind the fireplace; confirm it is a removable decorative finish rather than part of the wall.'],
   'exterior:fence':['cross:COST_NEEDS_QUANTITY'],
  };
- const REASON_CODES=[['cross:COST_ROW_MISSING','BASIS-CHECK-012'],['cross:COST_NEEDS_QUANTITY','BASIS-CHECK-011'],['rule_contested:','BASIS-ASSETS-005'],['model:','BASIS-ASSETS-009'],['citation_unverified','BASIS-ASSETS-007'],['missing_evidence','BASIS-ASSETS-008']];
+ const REASON_CODES=[['cross:COST_ROW_MISSING','BASIS-CHECK-012'],['cost:MATERIAL_ROW_MISSING','BASIS-COST-008'],['cross:COST_NEEDS_QUANTITY','BASIS-CHECK-011'],['rule_contested:','BASIS-ASSETS-005'],['model:','BASIS-ASSETS-009'],['citation_unverified','BASIS-ASSETS-007'],['missing_evidence','BASIS-ASSETS-008']];
  const codesFor=reasons=>[...new Set(reasons.map(r=>REASON_CODES.find(([p])=>r===p||r.startsWith(p))?.[1]).filter(Boolean))];
  const CITATIONS={
   y5:['rp-87-56-57.0','Rev. Proc. 87-56, asset class 57.0 (distributive trades and services): 5-year recovery for personal property used in the activity (paraphrased for the sample).',[12,12]],
@@ -669,7 +674,7 @@
  const gateNotOpen=(S,code=E.GATE)=>conflict('gate-not-open',`${S.stage} revision ${S.revision} of study ${S.id} is not open for a decision yet (status ${S.status})`,code);
 
  function create(options={}){
-  const inst={measureDraft:options.measureDraft,measureDrafts:options.measureDrafts,facade:options.facade,now:options.now||(()=>Date.now()),delayMs:options.delayMs??2000,fetchAsset:options.fetchAsset||null,assetBase:options.assetBase||null,seeding:false,profile:clone(PROFILE),profileVersion:1,idem:new Map(),assetCache:new Map()};
+  const inst={measureDraft:options.measureDraft,measureDrafts:options.measureDrafts,costMaterial:options.costMaterial,facade:options.facade,now:options.now||(()=>Date.now()),delayMs:options.delayMs??2000,fetchAsset:options.fetchAsset||null,assetBase:options.assetBase||null,seeding:false,profile:clone(PROFILE),profileVersion:1,idem:new Map(),assetCache:new Map()};
   inst.t0=inst.now();inst.profileUpdated=iso(inst.t0-DAY*30);
   const state=STATES.includes(options.state)?options.state:'components';
   inst.state=state;
@@ -1144,7 +1149,7 @@
    get state(){return inst.state},
    studies:()=>inst.studies.map(S=>({id:S.id,name:S.name,status:S.status,stage:S.stage,revision:S.revision})),
    mainStudyId:()=>inst.studies[0].id,
-   reset(name){const fresh=create({now:inst.now,delayMs:inst.delayMs,fetchAsset:inst.fetchAsset,assetBase:inst.assetBase,facade:inst.facade,measureDrafts:inst.measureDrafts,state:name||inst.state});Object.assign(inst,fresh._inst);return this},
+   reset(name){const fresh=create({now:inst.now,delayMs:inst.delayMs,fetchAsset:inst.fetchAsset,assetBase:inst.assetBase,facade:inst.facade,measureDrafts:inst.measureDrafts,costMaterial:inst.costMaterial,state:name||inst.state});Object.assign(inst,fresh._inst);return this},
    _inst:inst,
   };
  }
@@ -1274,7 +1279,20 @@
   CORRECTORS.component.apply=(c,S,ctx)=>{const rest=withoutPrice(c);if(rest)baseComponent(rest,S,ctx);keepPrice(S.compPrices,c.entity_id,'component',c,{...ctx,revision:S.revision+1},S)};
   CORRECTORS.asset.apply=(c,S,ctx)=>{const rest=withoutPrice(c);if(rest)baseAsset(rest,S,ctx);keepPrice(S.compPrices,'asset:'+c.entity_id,'asset',c,{...ctx,revision:S.revision+1},S)};
   // The review reasons about the table's price go; the classification's and quantity's stay.
-  const TABLE_PRICE_REASONS=['cost:YEAR_INDEX_MISSING','cost:YEAR_INDEX_CONVERTED','cost:LOCATION_STATE_MISMATCH','cross:COST_ROW_MISSING','cross:COST_NEEDS_QUANTITY'];
+  const TABLE_PRICE_REASONS=['cost:YEAR_INDEX_MISSING','cost:YEAR_INDEX_CONVERTED','cost:LOCATION_STATE_MISMATCH','cross:COST_ROW_MISSING','cross:COST_NEEDS_QUANTITY','cost:MATERIAL_ROW_MISSING'];
+  // &costrow=material: the primary bedroom's windows are wood; the table prices windows in aluminum.
+  COST_HOOKS.push((asset,{S})=>{
+   if(!costMaterialMode(S.inst)||asset.label!=='window'||asset.room?.room_type!=='bedroom')return;
+   const t=asset.cost.trail,missing='The component is wood; the cost table prices windows in aluminum only.';
+   Object.assign(asset.cost,{unit_cost:null,total:null,source_row:'Windows in wood: the cost table prices it in aluminum'});
+   Object.assign(t,{kind:'unpriced',base:null,year:null,location:null,unit_cost:null,total:null,rounding:null,priced_per:null,missing});
+   asset.review_reasons=[...asset.review_reasons,'cost:MATERIAL_ROW_MISSING'];
+   asset.review_codes=codesFor(asset.review_reasons);asset.needs_review=true;
+  });
+  RESULT_HOOKS.push((out,S,items)=>{
+   const n=items.filter(a=>a.cost?.total==null&&(a.review_reasons||[]).includes('cost:MATERIAL_ROW_MISSING')).length;if(!n)return;
+   out.blockers.push({code:'cost_material',message:`${n} ${n===1?'row has':'rows have'} a material the cost table has no row for`,assets:n,fix:'set the unit price, correct the material at the components review, or remove the row'});
+  });
   COST_HOOKS.push((asset,{S,componentId,id,quantity})=>{
    const o=S.compPrices['asset:'+id]||S.compPrices[componentId];if(!o)return;
    const unit=Math.round(Number(o.unit_cost)*100),total=Math.round(unit*quantity);// half up to the cent (positive amounts)
