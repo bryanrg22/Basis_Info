@@ -1235,10 +1235,14 @@ def stable_order(
     the lineage ``process_assets`` recorded on its takeoff (``inputs``). Empty for a row with
     no lineage recorded (a revision built before EVAL_REPORT 118): that row keeps the order
     it always had, by id. The export (:func:`basis.evidence.pack.assemble_pack`) and the
-    result (:func:`load_schedule`) both order by this, so they agree to the cent."""
+    result (:func:`load_schedule`) both order by this, so they agree to the cent. For a copy
+    of such an older row (``inputs.ordered_as``, a reopen at the assets review): the id of the
+    asset it copies alone, so the copy is allocated in the order the copied revision was."""
     lineage = row_order.lineage_of(inputs)
     if lineage is None:
-        return ()
+        # A copy of a row built before the lineage was recorded is ordered as that row was.
+        copied = row_order.ordered_as(inputs, "")
+        return (copied,) if copied else ()
     return row_order.asset_key(
         room_name=None if room is None else room.name,
         label=component.label if component is not None else concealed_label(inputs)[0],

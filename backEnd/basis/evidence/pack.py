@@ -170,8 +170,14 @@ def _variant(entry: EvidenceEntry) -> tuple[str, str]:
 
 
 def _sort_key(asset: AssetEvidence) -> tuple[str, ...]:
-    """The order before EVAL_REPORT 118, still that of a row with no lineage recorded."""
-    return (asset.room_name or "", asset.label or "", asset.category, asset.id)
+    """The order before EVAL_REPORT 118, still that of a row with no lineage recorded (a copy
+    of such a row by the id of the asset it copies)."""
+    return (
+        asset.room_name or "",
+        asset.label or "",
+        asset.category,
+        row_order.ordered_as(asset.takeoff_inputs, asset.id),
+    )
 
 
 def assemble_pack(
@@ -267,8 +273,10 @@ def assemble_pack(
         )
         # A row with its lineage recorded takes the order that is the same in every revision
         # (EVAL_REPORT 118: the same leading keys, then what the row is in place of its id).
-        stable = stable_order(asset, component, room, takeoff.inputs if takeoff else None)
-        rows.append((row, ordered, stable or _sort_key(row)))
+        inputs = takeoff.inputs if takeoff else None
+        stable = row_order.lineage_of(inputs) is not None
+        key = stable_order(asset, component, room, inputs) if stable else _sort_key(row)
+        rows.append((row, ordered, key))
 
     rows.sort(key=lambda entry: entry[2])
     all_entries = [e for _, entries, _ in rows for e in entries]
@@ -346,8 +354,10 @@ def summarize(
         if row_order.lineage_of(a.takeoff_inputs) is not None
     }
 
+    old_order = {a.id: row_order.ordered_as(a.takeoff_inputs, a.id) for a in assets}
+
     def listed(ids: list[str]) -> list[str]:
-        return sorted(ids, key=lambda i: (place.get(i, ()), i))
+        return sorted(ids, key=lambda i: (place.get(i, ()), old_order[i]))
 
     return {
         "assets": len(assets),
@@ -372,7 +382,8 @@ def summarize(
                     concealed=concealed_label(a.takeoff_inputs)[1],
                     # The missing inputs that hold a row are blockers by name (EVAL_REPORT 78).
                     review_reason=a.review_reason,
-                    order=place.get(a.id, ()),
+                    order=place.get(a.id)
+                    or ((old_order[a.id],) if old_order[a.id] != a.id else ()),
                     **annotations_of(a.takeoff_inputs),
                 )
                 for a in assets

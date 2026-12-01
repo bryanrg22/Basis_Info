@@ -21,10 +21,12 @@ import pytest
 
 from basis.domain.row_order import (
     LINEAGE,
+    ORDERED_AS,
     asset_key,
     component_key,
     item_material,
     lineage_of,
+    ordered_as,
     photographs,
     room_key,
 )
@@ -217,6 +219,26 @@ def test_the_lineage_a_takeoff_records() -> None:
     assert lineage_of({LINEAGE: "abc"}) == "abc"
     for nothing in (None, {}, {LINEAGE: ""}, {LINEAGE: None}, {LINEAGE: 3}, "lineage", []):
         assert lineage_of(nothing) is None
+
+
+def test_a_copy_of_a_row_without_lineage_is_ordered_as_the_asset_it_copies() -> None:
+    assert ordered_as({ORDERED_AS: "old-asset"}, "new-asset") == "old-asset"
+    for nothing in (None, {}, {ORDERED_AS: ""}, {ORDERED_AS: 7}, "x"):
+        assert ordered_as(nothing, "own") == "own"
+    assert ordered_as({}, uuid.UUID(int=5)) == str(uuid.UUID(int=5))
+
+
+def test_the_photographs_may_be_file_names_as_the_room_step_writes_them() -> None:
+    """``reconcile_rooms`` records the photographs an object was seen in by file name and the
+    room's by document id: both are given once and no revision changes them."""
+    row = inventory(["Kitchen photo 2.jpg", "Kitchen photo 1.jpg"], [P2, P1])
+    assert photographs(None, row.raw) == (
+        "Kitchen photo 1.jpg,Kitchen photo 2.jpg",
+        f"{P1},{P2}",
+    )
+    first = inventory(["Kitchen photo 1.jpg"], [P1, P2])
+    second = inventory(["Kitchen photo 2.jpg"], [P1, P2], id=uuid.UUID(int=0))
+    assert component_key(first, Room()) < component_key(second, Room())
 
 
 def test_the_items_material_is_what_most_rows_say() -> None:

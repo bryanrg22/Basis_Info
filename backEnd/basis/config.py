@@ -716,9 +716,12 @@ class Settings(BaseSettings):
     # allocation's last cent, the order of equal lines). stable: a tie is broken by the
     # photographs the row was seen in, what it says and the root of its carried_from chain,
     # the id last; each row process_assets builds records that root (takeoffs.inputs.lineage)
-    # and every reader orders by it. A revision built before the setting has no such record
-    # and is read in its old order, so nothing exported or signed moves. id: the order before
-    # the setting, and nothing recorded.
+    # and every reader orders by it. The carry of a shared quantity goes first to a row the
+    # engineer decided something about (a quantity, a class, a unit price, an age, a removal),
+    # then to the row that carried in the revision before, then by that order. A revision
+    # built before the setting has no such record and is read in its old order (a copy of it
+    # made by a reopen at the assets review in the order of the assets it copies), so nothing
+    # exported or signed moves. id: the order before the setting, and nothing recorded.
     row_order: Literal["stable", "id"] = "stable"
 
     # Property pictures (docs/review_2026-10-15/PROPERTY_CAPTURE.md, docs/api/PROPERTY_CAPTURE.md,

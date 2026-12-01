@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from evals import row_order
-from evals.row_order import LINEAGE, compare, pair, same_content, synthetic
+from evals.row_order import LINEAGE, ORDERED_AS, compare, pair, same_content, synthetic
 from tests.unit.report.support import export
 
 
@@ -78,6 +78,19 @@ def test_rows_without_lineage_pair_by_the_pairs_file_and_concealed_rows_by_label
     assert result["paired_by"] == "pairs file" and same_content(result)
     # A row built before the lineage was recorded is the same row with it.
     assert same_content(compare(one, renamed(stamped(one)), pairs))
+
+
+def test_copies_of_rows_without_lineage_pair_by_the_asset_each_copies() -> None:
+    one = original()
+    two = renamed(one)
+    for asset, source in zip(two["assets"], one["assets"], strict=True):
+        asset["takeoff_inputs"] = {**asset["takeoff_inputs"], ORDERED_AS: source["id"]}
+    result = compare(one, two)
+    assert result["paired"] == 8 and result["paired_by"] == "the asset each row copies"
+    assert same_content(result), result
+    # A copy of the copy names the same first asset.
+    three = json.loads(json.dumps(two).replace('"00000002-0000-4000-', '"00000003-0000-4000-'))
+    assert same_content(compare(two, three)) and same_content(compare(one, three))
 
 
 def test_each_difference_is_counted_where_it_belongs() -> None:

@@ -10,9 +10,10 @@ record (``$BASIS_EVAL_DATA_DIR/verification/row_order/v1/``).
 
 Rows are paired by the lineage ``process_assets`` records on each takeoff
 (``takeoff_inputs.lineage``, :mod:`basis.domain.row_order`) when both exports carry it. An
-export written before it was recorded carries none: give ``--pairs``, a JSON object
-``{component id in B: component id in A}`` read from the study's ``carried_from`` chain
-(concealed rows, which have no component, pair by their label).
+export written before it was recorded carries none: its copies made by a reopen at the assets
+review name the asset each copies (``takeoff_inputs.ordered_as``) and pair by that; otherwise
+give ``--pairs``, a JSON object ``{component id in B: component id in A}`` read from the
+study's ``carried_from`` chain (concealed rows, which have no component, pair by their label).
 
     python -m evals.row_order A.json B.json [--pairs pairs.json] --out DIR
     python -m evals.row_order --dry-run --out DIR      # two synthetic exports, for CI
@@ -28,7 +29,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Final
 
-from basis.domain.row_order import LINEAGE, lineage_of
+from basis.domain.row_order import LINEAGE, ORDERED_AS, lineage_of, ordered_as
 from basis.report.model import ReportError, StudyReport, build_report
 from evals.record import EvalRun
 
@@ -83,13 +84,21 @@ def pair(
     lineage_a = {
         lin: str(x["id"]) for x in a["assets"] if (lin := lineage_of(x.get("takeoff_inputs")))
     }
+    # A copy of a row with no lineage names the asset it copies (``ordered_as``): A's own
+    # asset, or the one A's row is itself a copy of.
+    copied_a = {
+        ordered_as(x.get("takeoff_inputs"), str(x["id"])): str(x["id"]) for x in a["assets"]
+    }
     by_component = {str(x["component_id"]): str(x["id"]) for x in a["assets"] if x["component_id"]}
     by_label = {x.get("label"): str(x["id"]) for x in a["assets"] if not x["component_id"]}
     out: dict[str, str] = {}
     for row in b["assets"]:
         lineage = lineage_of(row.get("takeoff_inputs"))
+        copy_of = (row.get("takeoff_inputs") or {}).get(ORDERED_AS)
         if lineage is not None and lineage in lineage_a:
             found: str | None = lineage_a[lineage]
+        elif copy_of in copied_a:
+            found = copied_a[copy_of]
         elif row["component_id"]:
             found = by_component.get((pairs or {}).get(str(row["component_id"]), ""))
         else:
@@ -121,7 +130,7 @@ def _unmarked(value: Any) -> Any:
     """``value`` without the lineage key at any depth (a cost trail keeps the takeoff's
     inputs): a row built before the lineage was recorded is the same row with it."""
     if isinstance(value, Mapping):
-        return {k: _unmarked(v) for k, v in value.items() if k != LINEAGE}
+        return {k: _unmarked(v) for k, v in value.items() if k not in (LINEAGE, ORDERED_AS)}
     if isinstance(value, list):
         return [_unmarked(v) for v in value]
     return value
@@ -206,6 +215,8 @@ def compare(
         "paired": len(to_a),
         "paired_by": "lineage"
         if all(lineage_of(x.get("takeoff_inputs")) for x in (*a["assets"], *b["assets"]))
+        else "the asset each row copies"
+        if all((x.get("takeoff_inputs") or {}).get(ORDERED_AS) for x in b["assets"])
         else "pairs file",
         "rows_differing": any_field,
         "rows_quantity_or_price": priced,

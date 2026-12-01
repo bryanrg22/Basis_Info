@@ -144,12 +144,19 @@ class House:
             purchase_price="330000.00", placed_in_service_date="2020-05-01"
         )
 
-    async def first(self) -> list[dict[str, Any]]:
+    async def first(self, *, against_the_key: bool = False) -> list[dict[str, Any]]:
         await seed_extraction(self.base, self.seeded, {**MEASURED_FIELDS, **STRUCTURE_FIELDS})
         await set_intake(self.base.sessionmaker, self.sid, self.intake)
         await build_rows(self.base, self.seeded)
+        if against_the_key:
+            await ids_against_the_key(self.base, self.sid)
         await self.env.run(ProcessAssets(self.deps).run, self.process())
         return await self.rows()
+
+    def set(self, **settings: Any) -> None:
+        """Change the settings from the next revision on (a deploy between two revisions)."""
+        table = self.deps.settings.cost_table_path
+        self.deps = settings_for(self.deps, cost_table_path=table, **settings)
 
     def process(self, *corrections: CorrectionInput) -> ProcessAssetsInput:
         return process(
@@ -255,6 +262,7 @@ async def build_rows(deps: Deps, seeded: SeededStudy) -> None:
     * two rooms named Bedroom, on floors 1 and 2.
     """
     k1, k2, b1, upstairs, downstairs, front, rear, side = (str(p) for p in seeded.photo_ids)
+    names = {str(p): name for p, name in zip(seeded.photo_ids, PHOTOS, strict=True)}
     async with session_scope(deps.sessionmaker) as session:
         repo = RoomRepository(session)
 
@@ -288,11 +296,13 @@ async def build_rows(deps: Deps, seeded: SeededStudy) -> None:
                 material=material,
                 attachment="permanent",
                 confidence=0.9,
+                # As ``reconcile_rooms`` writes them: the room's photographs by document id,
+                # the photographs the object was seen in by file name.
                 raw={
                     "source": ROOM_INVENTORY_SOURCE,
                     "count": count,
                     "photos": photos,
-                    "seen_in": photos[:1],
+                    "seen_in": [names[p] for p in photos[:1]],
                 },
             )
 
@@ -382,6 +392,46 @@ async def reverse_ids(deps: Deps, study_id: uuid.UUID, revision: int) -> None:
                 text("UPDATE components SET id = :new WHERE id = :old"),
                 {"new": new, "old": component.id},
             )
+
+
+async def ids_against_the_key(deps: Deps, study_id: uuid.UUID) -> list[uuid.UUID]:
+    """Rewrite revision 1's component ids (before it has assets) so that id order is the
+    reverse of the stable order: by id the last row of a group comes first. Returns the new
+    ids in the stable order."""
+    async with session_scope(deps.sessionmaker) as session:
+        repo = RoomRepository(session)
+        rooms = {r.id: r for r in await repo.list_for_revision(study_id, 1)}
+        components = await repo.components(study_id, 1)
+        # Rows equal in everything have no order of their own: give them one, by label.
+        ranked = sorted(
+            components,
+            key=lambda c: (row_order.component_key(c, rooms.get(c.room_id))[:-2], c.label),
+        )
+        out = []
+        for rank, component in enumerate(ranked):
+            new = uuid.UUID(f"{0xFFFFFFFF - rank:08x}-0001-4000-8000-{rank:012x}")
+            await session.execute(
+                text("UPDATE components SET id = :new WHERE id = :old"),
+                {"new": new, "old": component.id},
+            )
+            out.append(new)
+        return out
+
+
+def asset_correction(
+    row: dict[str, Any], reason: str | None = None, **after: Any
+) -> CorrectionInput:
+    return CorrectionInput(entity_type="asset", entity_id=row["id"], after=after, reason=reason)
+
+
+def roofs(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [r for r in rows if r["label"] == "roof"]
+
+
+def carrying_roof(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    (row,) = [r for r in roofs(rows) if r["quantity"] > 0]
+    assert row["root"] == carriers(rows)[("roof", "property")]
+    return row
 
 
 def by_root(rows: list[dict[str, Any]]) -> dict[uuid.UUID, dict[str, Any]]:
@@ -743,3 +793,194 @@ async def test_roots_follow_the_chain_to_its_first_row(deps: Deps, make_house: M
         second = {c.id for c in await repo.components(house.sid, 2)}
         assert set(roots.values()) == second
         assert await component_roots(session, house.sid, []) == {}
+
+
+# --------------------------------------------------------------- who carries (EVAL_REPORT 118.8)
+#
+# The row that carries a shared quantity is the row whose class and price the dollars take.
+# So the carry is the engineer's first, then the row's that had it, and only then the order.
+
+AGE = {
+    "effective_age": 2,
+    "economic_life": 20,
+    "age_source": "engineer_inspection",
+    "age_source_detail": "re-roofed in 2023, the receipt",
+}
+
+
+async def room_named(house: House, name: str, floor: str | None = None) -> Room:
+    async with session_scope(house.base.sessionmaker) as session:
+        rooms = await RoomRepository(session).list_for_revision(house.sid, house.revision)
+    (room,) = [r for r in rooms if r.name == name and (floor is None or r.floor == floor)]
+    return room
+
+
+async def test_a_first_revision_gives_the_carry_to_the_first_row_by_what_it_is(
+    make_house: MakeHouse,
+) -> None:
+    """With ids made to run against the stable order, the row that carries is still the
+    first by the photograph it was seen in, not the first by id."""
+    house = make_house()
+    first = await house.first(against_the_key=True)
+    carrying = carrying_roof(first)
+    assert carrying["component"] == max(r["component"] for r in roofs(first))  # last by id
+
+
+async def test_the_row_that_carried_keeps_the_carry_when_the_order_is_first_applied(
+    make_house: MakeHouse,
+) -> None:
+    """A study in progress: revision 1 built by id (here the last row of each group by the
+    stable order carries), revision 2 built in the stable order. Nothing was said about any
+    row, so every shared quantity stays with the row that had it."""
+    house = make_house(row_order="id")
+    first = await house.first(against_the_key=True)
+    assert carrying_roof(first)["component"] == min(r["component"] for r in roofs(first))
+    house.set(row_order="stable")
+    second = await house.reject("assets_review", reverse=False)
+    assert all(r["lineage"] == str(r["root"]) for r in second)
+    assert carriers(second) == carriers(first) and len(carriers(second)) == 2
+    old, new = by_root(first), by_root(second)
+    for root, row in new.items():
+        assert {k: row[k] for k in SAME} == {k: old[root][k] for k in SAME}, row["label"]
+    third = await house.reject("assets_review")
+    assert_same_rows(second, third)
+
+
+async def test_an_engineers_class_on_the_carrying_row_keeps_its_dollars(
+    make_house: MakeHouse,
+) -> None:
+    """The review's first case: built by id, the engineer reclasses the roof row that carries
+    to 15 years; the next revision is the first in the stable order, which alone would give
+    the roof to another row and leave the reclassed row at $0.00."""
+    house = make_house(row_order="id")
+    first = await house.first(against_the_key=True)
+    carrying = carrying_roof(first)
+    assert carrying["bucket"] == "y27_5"
+    house.set(row_order="stable")
+    for corrections in ((asset_correction(carrying, bucket="y15"),), (), ()):
+        rows = await house.reject("assets_review", *corrections)
+        now = carrying_roof(rows)
+        assert now["root"] == carrying["root"], house.revision
+        assert (now["bucket"], now["quantity"], now["total"]) == (
+            "y15",
+            carrying["quantity"],
+            carrying["total"],
+        )
+        assert [r["total"] for r in roofs(rows) if r["root"] != now["root"]] == [D("0.00")] * 2
+    assert house.revision == 4
+
+
+async def test_a_row_added_later_does_not_take_the_carry_from_the_engineers_row(
+    make_house: MakeHouse,
+) -> None:
+    """The review's second case: the engineer reclasses the carrying roof row, then adds a
+    roof row in another room at the components review. The added row has no photograph and
+    is first in its label's order; it must not carry at the old class."""
+    house = make_house()
+    first = await house.first()
+    carrying = carrying_roof(first)
+    second = await house.reject("assets_review", asset_correction(carrying, bucket="y15"))
+    assert carrying_roof(second)["bucket"] == "y15"
+    bath = await room_named(house, "Bath")
+    added = CorrectionInput(
+        entity_type="room_component",
+        entity_id=str(bath.id),
+        after={"label": "roof", "count": 1},
+    )
+    third = await house.reject("components_review", added)
+    assert len(roofs(third)) == 4
+    now = carrying_roof(third)
+    assert now["root"] == carrying["root"]
+    assert (now["bucket"], now["total"]) == ("y15", carrying["total"])
+    new_row = next(r for r in roofs(third) if r["room"] == "Bath/1")
+    assert (new_row["quantity"], new_row["total"], new_row["host"]) == (
+        D("0"),
+        D("0.00"),
+        now["id"],
+    )
+    # Without the engineer's class the row that carried still keeps it from an added row.
+    plain = carriers(third)[("wall_finish", "Kitchen/1")]
+    assert plain == carriers(first)[("wall_finish", "Kitchen/1")]
+
+
+@pytest.mark.parametrize(
+    "decision",
+    [
+        pytest.param({"bucket": "y15"}, id="a class"),
+        pytest.param({"unit_cost": 3.5, "unit_cost_source": "roofer's bid B-4"}, id="a unit price"),
+        pytest.param(AGE, id="an age"),
+        pytest.param(
+            {"removed_by_project": "roof-2025", "disposition_date": "2025-03-03"}, id="a removal"
+        ),
+    ],
+)
+async def test_the_engineers_row_takes_the_carry_from_a_row_they_said_nothing_about(
+    make_house: MakeHouse, decision: dict[str, Any]
+) -> None:
+    """Whatever the engineer decided on one of the rows that share a quantity (a class, a
+    unit price, an age, a removal), that row carries it, so the decision has dollars."""
+    house = make_house()
+    first = await house.first()
+    carrying = carrying_roof(first)
+    other = next(r for r in roofs(first) if r["root"] != carrying["root"])
+    second = await house.reject(
+        "assets_review", asset_correction(other, reason="site visit 2026-11-30", **decision)
+    )
+    now = carrying_roof(second)
+    assert now["root"] == other["root"]
+    assert now["quantity"] == carrying["quantity"]
+    if "unit_cost" in decision:
+        assert now["unit_cost"] == D("3.50") and now["total"] == now["quantity"] * D("3.5")
+    else:
+        assert now["total"] == carrying["total"]
+    assert now["bucket"] == decision.get("bucket", "y27_5")
+    # And it keeps it afterwards, with nothing more said.
+    third = await house.reject("assets_review")
+    assert carrying_roof(third)["root"] == other["root"]
+    assert carrying_roof(third)["total"] == now["total"]
+
+
+async def test_a_reopen_at_the_assets_review_of_a_revision_built_before_is_that_revision(
+    make_house: MakeHouse,
+) -> None:
+    """The path every study that exists takes: signed, reopened with nothing changed, signed
+    again. Its rows record no lineage and are ordered by asset id; the copies have other ids,
+    so each is ordered as the asset it copies and the copy is the revision, to the cent."""
+    house = make_house(row_order="id")
+    first = await house.first(against_the_key=True)
+    house.set(row_order="stable")
+    one = await house.export(1)
+    for revision in (2, 3):  # a reopen, and a reopen of the reopened revision
+        rows = await house.reopen("assets_review")
+        assert all(r["lineage"] is None for r in rows) and carriers(rows) == carriers(first)
+        two = await house.export(revision)
+        copy_of = {a["id"]: a["takeoff_inputs"][row_order.ORDERED_AS] for a in two["assets"]}
+        assert set(copy_of.values()) == {a["id"] for a in one["assets"]}
+        # The export's assets and the allocation: the same rows in the same places, the same
+        # cents.
+        assert [copy_of[a["id"]] for a in two["assets"]] == [a["id"] for a in one["assets"]]
+        allocated_one = one["summary"]["basis"]["allocation"]["assets"]
+        allocated_two = two["summary"]["basis"]["allocation"]["assets"]
+        assert [
+            (copy_of[a["asset_id"]], a["rcn"], a["allocated"], a["rounding_cents"])
+            for a in allocated_two
+        ] == [(a["asset_id"], a["rcn"], a["allocated"], a["rounding_cents"]) for a in allocated_one]
+        assert await house.allocation(revision) == {
+            a["asset_id"]: (D(a["allocated"]), a["rounding_cents"]) for a in allocated_two
+        }
+        # And the report's lines, each standing for the same rows.
+        report_one, report_two = build_report(one), build_report(two)
+        printed = ("description", "location", "quantity", "rcn", "allocated", "bucket", "also_in")
+        assert [
+            (*(getattr(i, f) for f in printed), tuple(copy_of[x] for x in i.asset_ids))
+            for i in report_two.items
+        ] == [(*(getattr(i, f) for f in printed), i.asset_ids) for i in report_one.items]
+        for takeoff_inputs, trail in [
+            (a["takeoff_inputs"], a["cost_trail"]) for a in two["assets"] if a["cost_trail"]
+        ]:
+            assert trail["quantity"]["inputs"] == takeoff_inputs
+    # The next revision whose assets are built takes the stable order, and every shared
+    # quantity stays where it was.
+    built = await house.reject("assets_review")
+    assert all(r["lineage"] == str(r["root"]) for r in built)
+    assert carriers(built) == carriers(first)

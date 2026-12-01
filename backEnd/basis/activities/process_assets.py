@@ -188,7 +188,7 @@ from basis.db.models import (
 from basis.db.repositories.activity_result import COMPLETED, ActivityResultRepository
 from basis.db.repositories.asset import AssetRepository
 from basis.db.repositories.extraction import ExtractionRepository
-from basis.db.repositories.lineage import component_roots
+from basis.db.repositories.lineage import component_roots, previous_carriers
 from basis.db.repositories.room import RoomRepository
 from basis.db.repositories.study import StudyRepository
 from basis.db.repositories.study_event import StudyEventRepository
@@ -449,6 +449,9 @@ class _Prepared:
     # EVAL_REPORT 118: the first row of each component's ``carried_from`` chain, by component
     # id (``basis.db.repositories.lineage``); empty with ROW_ORDER=id.
     roots: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
+    # The components whose row carried a shared quantity in the latest earlier revision with
+    # assets (``lineage.previous_carriers``): they keep the carry. Empty with ROW_ORDER=id.
+    carriers: frozenset[uuid.UUID] = frozenset()
 
 
 async def _ensure_cost_year(deps: Deps, prepared: _Prepared) -> None:
@@ -641,8 +644,10 @@ async def _prepare(
             session, study_id, input.revision, rooms, input.room_drafts
         )
     roots: dict[uuid.UUID, uuid.UUID] = {}
+    carriers: frozenset[uuid.UUID] = frozenset()
     if settings.row_order == "stable":
         roots = await component_roots(session, study_id, components)
+        carriers = await previous_carriers(session, study_id, input.revision, components)
     return _Prepared(
         components,
         rooms,
@@ -669,6 +674,7 @@ async def _prepare(
         exterior_reason=exterior_reason,
         room_drafts=drafted_rooms,
         roots=roots,
+        carriers=carriers,
     )
 
 
@@ -767,6 +773,20 @@ async def _write(
     stable = settings.row_order == "stable"
     if stable:
         components = carry_order(components, rooms, prepared.roots)
+        # The carry is not only an order. The row that carries is the row whose class, price,
+        # age and removal the dollars take, so: a row the engineer decided something about
+        # (a standing or new asset correction, a unit price, an age or a removal) comes before
+        # one they did not, and the row that carried in the revision before keeps the carry.
+        # Without this an engineer's class on the carrying row lost its dollars to another
+        # row the first time the order was applied, or when a row was added (EVAL_REPORT
+        # 118.8). Stable sorts: rows equal on these keep the order above.
+        components = sorted(
+            components,
+            key=lambda c: (
+                not _engineers(c, overrides, prepared.annotations),
+                c.id not in prepared.carriers,
+            ),
+        )
     # And the row the engineer verified, measured or typed could come second, the other row
     # pricing today's formula (or a draft) beside the engineer's quantity: the roof counted
     # twice (EVAL_REPORT 110.6.1). The rows carrying an engineer's quantity go first, always
@@ -1886,6 +1906,21 @@ def traced_by_engineer(takeoff: Takeoff, shape: traced.Traced) -> Takeoff:
         inputs=_engineer_inputs(takeoff, shape.source),
         method=UNIT_METHODS[shape.unit],
         assumptions=(),
+    )
+
+
+def _engineers(
+    component: Component,
+    overrides: dict[uuid.UUID, Override],
+    annotations: line_annotations.Annotations,
+) -> bool:
+    """Whether an engineer decided something about the row's asset: a correction that stands
+    or is new (a class, a quantity, a measurement), a unit price on the row, or an age or a
+    removal recorded on it."""
+    return (
+        component.id in overrides
+        or price_overrides.active(component.raw) is not None
+        or bool(annotations.by_component.get(component.id))
     )
 
 

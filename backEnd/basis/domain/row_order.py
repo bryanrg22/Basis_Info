@@ -12,12 +12,13 @@ run 8 signed revisions 8 and 9 with nothing changed between them and 19 rows dif
 The rule: a tie is broken by what the row *is*, then by where it came from, and by its id only
 when both are equal.
 
-1. **The photographs it was seen in.** A document id is given once, at upload, and no revision
-   changes it. A per-photo row has its photograph; a room's inventory row the photographs the
-   object was seen in and the room's (``raw.seen_in``, ``raw.photos``, written by
-   ``reconcile_rooms`` and copied with the row). Two rows of one label in different rooms are
-   therefore always told apart by a fact that no correction edits, so correcting one row's
-   material never moves a quantity carried by another.
+1. **The photographs it was seen in.** A per-photo row has its photograph's document id; a
+   room's inventory row the file names of the photographs the object was seen in and the
+   document ids of the room's (``raw.seen_in``, ``raw.photos``, written by ``reconcile_rooms``
+   and copied with the row). A document's id and its file name are given once, at upload, and
+   no revision changes them. Two rows of one label in different rooms are therefore always
+   told apart by a fact that no correction edits, so correcting one row's material never
+   moves a quantity carried by another.
 2. **What the row says**: its room's name, floor and type, its material, attachment and count.
    This separates rows of one label seen in the same photographs, and it is all there is for a
    row an engineer added (no photograph) and for a room rebuilt with the same answer under new
@@ -30,9 +31,17 @@ when both are equal.
 A first revision has no lineage (the root is the id), so where no two rows tie on a sort's
 leading keys its order is exactly what it was.
 
+The order is the last thing that decides which row carries a quantity several rows share
+(``basis.activities.process_assets``): a row with the engineer's quantity comes first, then a
+row the engineer decided anything else about, then the row that carried in the revision
+before, and only then this key. The carrying row is the row whose class and price the dollars
+take, so it follows the engineer's decisions and otherwise stays where it was.
+
 :func:`item_material` is the other half of the same defect: a quantity measured once for
 several rows (the gutter seen in three photographs) printed the material of whichever row
-carried it. The item's material is what the rows say together, an engineer's word first.
+carried it. The item's material is what the rows say together, an engineer's word first;
+the report prints it where it is the same rules row as the carrying row's
+(``basis.report.model``), since the line's category, class and dollars are that row's.
 """
 
 from __future__ import annotations
@@ -52,6 +61,12 @@ Key = tuple[str, ...]
 # EVAL_REPORT 118) by its id, exactly as it always was, so nothing already exported or signed
 # is reordered.
 LINEAGE: Final = "lineage"
+# ``takeoffs.inputs["ordered_as"]``: on a row copied (a reopen at the assets review) from a
+# revision built before the lineage was recorded, the id of the asset it is a copy of in that
+# revision. A row without lineage is ordered by its asset id; its copy has another, random id,
+# so it is ordered by this one instead and the copy is in the order of the revision it copies,
+# to the cent. Copied on with the row; gone when ``process_assets`` next builds the assets.
+ORDERED_AS: Final = "ordered_as"
 
 # Materials that say nothing about the item (the report never prints them either).
 NO_MATERIAL: Final = frozenset({"", "other", "unknown"})
@@ -90,6 +105,13 @@ def lineage_of(inputs: Any) -> str | None:
     it was recorded."""
     value = inputs.get(LINEAGE) if isinstance(inputs, Mapping) else None
     return value if isinstance(value, str) and value else None
+
+
+def ordered_as(inputs: Any, own_id: uuid.UUID | str) -> str:
+    """The id a row with no lineage is ordered by: the asset's own, or for a copy of such a
+    row the id of the asset it copies (:data:`ORDERED_AS`)."""
+    value = inputs.get(ORDERED_AS) if isinstance(inputs, Mapping) else None
+    return value if isinstance(value, str) and value else str(own_id)
 
 
 def _ids(value: Any) -> str:
@@ -188,12 +210,14 @@ __all__ = [
     "ComponentRow",
     "Key",
     "LINEAGE",
+    "ORDERED_AS",
     "NO_MATERIAL",
     "RoomRow",
     "asset_key",
     "component_key",
     "item_material",
     "lineage_of",
+    "ordered_as",
     "photographs",
     "room_key",
 ]

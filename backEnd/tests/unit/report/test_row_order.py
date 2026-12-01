@@ -14,9 +14,10 @@ landscaping seen in three places and read as three materials:
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
-from basis.domain.row_order import LINEAGE
+from basis.domain.row_order import LINEAGE, ORDERED_AS
 from basis.report.model import ItemLine, StudyReport, build_report
 
 from .support import export
@@ -147,6 +148,82 @@ def test_a_shared_lines_material_is_the_rows_not_the_carrying_rows() -> None:
         "a4": "Landscaping (grass)",
         "a5": "Landscaping (grass)",
     }
+
+
+def flooring(*, stamped: bool, carrier: str, materials: tuple[str, str, str]) -> dict[str, Any]:
+    """The tying export with its three shared rows as a generic ``flooring``, whose rule the
+    material picks (vinyl: one rules row; hardwood: another)."""
+    document = tying(stamped=stamped, carrier=carrier, materials=materials)
+    for asset in document["assets"]:
+        if asset["label"] == "landscaping":
+            asset.update(label="flooring", category="flooring (free text)", bucket="y5")
+    for row in document["summary"]["basis"]["allocation"]["assets"]:
+        if row["asset_id"] in ("a3", "a4", "a5"):
+            row["bucket"] = "y5"
+    return document
+
+
+def test_a_shared_line_whose_rows_are_different_rules_is_the_carrying_rows_throughout() -> None:
+    """Found in review: the vinyl row carries, two rows read hardwood, and the line printed
+    "Hardwood flooring" beside the vinyl row's class and dollars. The category, the class and
+    the dollars are one row's; the rows' material is only printed where it is the same rule."""
+    materials = ("vinyl", "hardwood", "hardwood")
+    for carrier, name in (("a3", "Vinyl flooring"), ("a4", "Hardwood flooring")):
+        stamped = line(
+            build_report(flooring(stamped=True, carrier=carrier, materials=materials)), carrier
+        )
+        before = line(
+            build_report(flooring(stamped=False, carrier=carrier, materials=materials)), carrier
+        )
+        assert (stamped.description, stamped.category) == (name, name), carrier
+        said = ("description", "category", "category_key", "asset_class", "asset_class_source")
+        assert [getattr(stamped, f) for f in said] == [getattr(before, f) for f in said]
+        assert (stamped.bucket, stamped.rcn, stamped.allocated) == (
+            before.bucket,
+            before.rcn,
+            before.allocated,
+        )
+    # Materials of one rule still print what the rows state together: luxury vinyl and vinyl
+    # are both the vinyl flooring row.
+    same_rule = flooring(stamped=True, carrier="a3", materials=("lvp", "vinyl", "vinyl"))
+    assert line(build_report(same_rule), "a3").description == "Vinyl flooring"
+    assert line(build_report(same_rule), "a3").category == "Vinyl flooring"
+    # An engineer's material of another rule on a row that does not carry: still the
+    # carrying row's line (the class and the dollars are that row's).
+    document = flooring(stamped=True, carrier="a3", materials=("vinyl", "hardwood", "vinyl"))
+    for component in document["components"]:
+        if component["id"] == "c-a4":
+            component["material_by"] = "engineer"
+    assert line(build_report(document), "a3").description == "Vinyl flooring"
+
+
+def test_a_copy_of_a_row_built_before_is_ordered_as_the_row_it_copies() -> None:
+    """A reopen at the assets review of a revision with no lineage: each copy records the
+    asset it copies (``ordered_as``) and takes its place, so ties and a shared line's rows
+    are in the copied revision's order whatever the copies' own ids."""
+    one = tying(stamped=False, windows=("a7", "a9"), carrier="a5")
+    two = json.loads(json.dumps(one))
+    renamed = {a["id"]: f"z{9 - n}" for n, a in enumerate(one["assets"])}  # ids the other way
+    text = json.dumps(two)
+    for old, new in renamed.items():
+        text = text.replace(f'"{old}"', f'"{new}"')
+    two = json.loads(text)
+    for asset in two["assets"]:
+        original = next(o for o, n in renamed.items() if n == asset["id"])
+        asset["takeoff_inputs"] = {**asset["takeoff_inputs"], ORDERED_AS: original}
+    report_one, report_two = build_report(one), build_report(two)
+    back = {new: old for old, new in renamed.items()}
+    assert [
+        (printed(report_two)[n], tuple(back[x] for x in i.asset_ids))
+        for n, i in enumerate(report_two.items)
+    ] == [(printed(report_one)[n], i.asset_ids) for n, i in enumerate(report_one.items)]
+    # Without the record the copies' own ids decide, and the two equal windows swap.
+    for asset in two["assets"]:
+        del asset["takeoff_inputs"][ORDERED_AS]
+    swapped = build_report(two)
+    assert [back[i.asset_ids[0]] for i in swapped.items] != [
+        i.asset_ids[0] for i in report_one.items
+    ]
 
 
 def test_an_engineers_material_is_the_shared_lines() -> None:

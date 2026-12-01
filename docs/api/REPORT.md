@@ -39,12 +39,15 @@ conditions, not refused.
 Lines are ordered by class, category, location and description. Lines equal on all four keep
 the order of the export's assets, which is the same in every revision of a study
 (docs/api/REVISIONS.md section 8), so two revisions with the same content print the same
-schedule: the reports differ in the revision number and the signature only. A line that
-stands for several rows (a quantity measured once for all of them) lists the carrying row
-first, then the others in the export's order, and prints the material the rows state together
-(an engineer's first, else the one most rows state), not the carrying row's. An export whose
-rows record no lineage (written before EVAL_REPORT 118) is reported as it always was: ties by
-asset id, the carrying row's material.
+schedule: the reports differ in the revision number, the study date and the signature only.
+A line that stands for several rows (a quantity measured once for all of them) lists the
+carrying row first, then the others in the export's order. Its category, class and dollars are
+the carrying row's; its parenthesis prints the material the rows state together (an engineer's
+first, else the one most rows state) when that material is the same rules row as the carrying
+row's, and the carrying row's own otherwise. An export whose rows record no lineage (written
+before EVAL_REPORT 118) is reported as it always was: ties by asset id (for a copy made by a
+reopen at the assets review, by the id of the asset each row copies), the carrying row's
+material.
 
 ## Renovations (EVAL_REPORT 102)
 

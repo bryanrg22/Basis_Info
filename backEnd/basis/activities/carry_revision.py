@@ -52,6 +52,7 @@ from basis.db.models import Asset, Citation, Component, Extraction, PhotoObject
 from basis.db.repositories.asset import AssetRepository
 from basis.db.repositories.room import RoomRepository
 from basis.db.repositories.study_event import StudyEventRepository
+from basis.domain import row_order
 from basis.workflow.contracts import (
     CARRIED_THROUGH,
     CarryRevisionInput,
@@ -234,8 +235,14 @@ async def _carry_assets(
         heartbeat("asset")
         takeoff = takeoffs.get(old.id)
         named: tuple[str, str] | None = None
+        copy_of: str | None = None
         if takeoff is not None:
             inputs, formula, named = _measured_with(takeoff.inputs, takeoff.formula, new_ids)
+            if isinstance(inputs, dict) and row_order.lineage_of(inputs) is None:
+                # A row built before its lineage was recorded is ordered by its asset id, and
+                # this copy has another: it is ordered as the asset it copies (EVAL_REPORT
+                # 118.8), so the copy is the revision it copies, to the cent.
+                copy_of = inputs.setdefault(row_order.ORDERED_AS, str(old.id))
             await repo.add_takeoff(
                 asset=new,
                 quantity=takeoff.quantity,
@@ -252,7 +259,7 @@ async def _carry_assets(
                 source_row=cost.source_row,
                 location_factor=cost.location_factor,
                 cost_year=cost.cost_year,
-                trail=_renamed(dict(cost.trail), named) if isinstance(cost.trail, dict) else None,
+                trail=_copied_trail(cost.trail, named, copy_of),
             )
         for citation in by_asset.get(old.id, []):
             row = await repo.add_citation(
@@ -284,6 +291,25 @@ def _measured_with(
         return dict(inputs), formula, None
     renamed = (str(named), str(host))
     return _renamed(dict(inputs), renamed), _renamed(formula, renamed), renamed
+
+
+def _copied_trail(trail: Any, named: tuple[str, str] | None, copy_of: str | None) -> Any:
+    """A copied cost trail: the carrying row it quotes renamed (:func:`_renamed`), and the
+    takeoff inputs it keeps given the copy's ``ordered_as``, so they stay the takeoff's."""
+    if not isinstance(trail, dict):
+        return None
+    out = _renamed(dict(trail), named)
+    quantity = out.get("quantity")
+    if (
+        copy_of is not None
+        and isinstance(quantity, dict)
+        and isinstance(quantity.get("inputs"), dict)
+    ):
+        out["quantity"] = {
+            **quantity,
+            "inputs": {**quantity["inputs"], row_order.ORDERED_AS: copy_of},
+        }
+    return out
 
 
 def _renamed(value: Any, named: tuple[str, str] | None) -> Any:

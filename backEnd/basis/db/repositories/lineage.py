@@ -9,6 +9,9 @@ earlier rows are gone ends at the last row found.
 
 One query per revision between the row and its root, reading two columns
 (:func:`basis.activities.line_annotations.lineage` walks the same chain to a given revision).
+
+:func:`previous_carriers` reads the other fact a new revision needs of the one before: which
+of its rows carried a quantity that several rows share. That row keeps the carry.
 """
 
 from __future__ import annotations
@@ -17,12 +20,14 @@ import uuid
 from collections.abc import Mapping, Sequence
 from typing import Any, Final
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from basis.db.models import Component, Room
+from basis.db.models import Asset, Component, Room, Takeoff
 
 CARRIED_FROM: Final = "carried_from"
+# ``takeoffs.inputs``: the asset that carries a quantity this row shares (``process_assets``).
+MEASURED_WITH: Final = "measured_with_asset"
 # How many revisions back a chain is followed (a study has far fewer); also what ends a
 # chain that names itself.
 MAX_HOPS: Final = 100
@@ -96,4 +101,70 @@ async def room_roots(
     return roots
 
 
-__all__ = ["CARRIED_FROM", "MAX_HOPS", "component_roots", "parent_of", "room_roots"]
+async def component_ancestors(
+    session: AsyncSession, study_id: uuid.UUID, revision: int, components: Sequence[Component]
+) -> dict[uuid.UUID, uuid.UUID]:
+    """``{component id: the row of ``revision`` it was copied from}``, through the revisions
+    between; a component with no ancestor there is left out."""
+    found: dict[uuid.UUID, uuid.UUID] = {}
+    frontier = {c.id: p for c in components if (p := parent_of(c.raw)) is not None}
+    for _ in range(MAX_HOPS):
+        if not frontier:
+            break
+        rows = await session.execute(
+            select(Component.id, Component.revision, Component.raw[CARRIED_FROM].astext).where(
+                Component.study_id == study_id, Component.id.in_(set(frontier.values()))
+            )
+        )
+        seen = {row_id: (at, _uuid(parent)) for row_id, at, parent in rows}
+        nxt: dict[uuid.UUID, uuid.UUID] = {}
+        for leaf, parent in frontier.items():
+            if parent not in seen:
+                continue
+            at, grand = seen[parent]
+            if at == revision:
+                found[leaf] = parent
+            elif at > revision and grand is not None:
+                nxt[leaf] = grand
+        frontier = nxt
+    return found
+
+
+async def previous_carriers(
+    session: AsyncSession, study_id: uuid.UUID, revision: int, components: Sequence[Component]
+) -> frozenset[uuid.UUID]:
+    """The components of ``revision`` whose row carried a quantity other rows shared in the
+    latest earlier revision that has assets (another row's ``measured_with_asset`` named its
+    asset there). Empty for a first revision and when no quantity was shared."""
+    source = await session.scalar(
+        select(func.max(Asset.revision)).where(
+            Asset.study_id == study_id, Asset.revision < revision
+        )
+    )
+    if source is None:
+        return frozenset()
+    rows = (
+        await session.execute(
+            select(Asset.id, Asset.component_id, Takeoff.inputs[MEASURED_WITH].astext)
+            .join(Takeoff, Takeoff.asset_id == Asset.id)
+            .where(Asset.study_id == study_id, Asset.revision == source)
+        )
+    ).all()
+    named = {host for _, _, named_host in rows if (host := _uuid(named_host)) is not None}
+    carried = {component for asset, component, _ in rows if asset in named and component}
+    if not carried:
+        return frozenset()
+    ancestors = await component_ancestors(session, study_id, source, components)
+    return frozenset(leaf for leaf, ancestor in ancestors.items() if ancestor in carried)
+
+
+__all__ = [
+    "CARRIED_FROM",
+    "MAX_HOPS",
+    "MEASURED_WITH",
+    "component_ancestors",
+    "component_roots",
+    "parent_of",
+    "previous_carriers",
+    "room_roots",
+]

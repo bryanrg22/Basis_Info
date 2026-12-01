@@ -21,7 +21,7 @@ from typing import Any
 
 from basis.db.enums import Bucket, ClassificationMethod
 from basis.db.models import Asset, Component, CostEstimate, Room, Takeoff
-from basis.domain.row_order import LINEAGE
+from basis.domain.row_order import LINEAGE, ORDERED_AS
 from basis.evidence.pack import assemble_pack
 from basis.evidence.result import ScheduleRow, compute_result, stable_order
 
@@ -243,3 +243,46 @@ def test_a_revision_with_no_lineage_recorded_is_listed_as_before() -> None:
         assert stable_order(asset, None, None, data["takeoffs"][asset.id].inputs) == ()
     room = Room(id=KITCHEN, study_id=STUDY, revision=1, name="Kitchen", room_type="kitchen")
     assert stable_order(data["assets"][0], None, room, None) == ()
+
+
+def test_a_copy_of_a_revision_with_no_lineage_is_listed_and_allocated_as_that_revision() -> None:
+    """A reopen at the assets review of a revision built before: each copy has a new id and
+    records the asset it copies (``ordered_as``). The export keeps its leading order with
+    that id in place of the copy's own, and the result is taken in that id's order."""
+    data = tied()
+    originals = {}
+    for n, asset in enumerate(sorted(data["assets"], key=lambda a: str(a.id))):
+        # The copies' own ids run opposite to the ids of the assets they copy.
+        originals[asset.id] = str(uuid.UUID(int=5000 - n))
+    for asset_id, takeoff in data["takeoffs"].items():
+        takeoff.inputs = {
+            **{k: v for k, v in (takeoff.inputs or {}).items() if k != LINEAGE},
+            ORDERED_AS: originals[asset_id],
+        }
+    pack = assemble_pack(**data)
+    copied = [a.takeoff_inputs[ORDERED_AS] for a in pack.assets]
+    assert [(a.room_name, a.label) for a in pack.assets][:3] == [
+        ("Bathroom", "toilet"),
+        ("Kitchen", "carpet"),
+        ("Kitchen", "kitchen_cabinet"),
+    ]
+    windows = [a for a in pack.assets if a.label == "window"]
+    assert [a.takeoff_inputs[ORDERED_AS] for a in windows] == sorted(
+        a.takeoff_inputs[ORDERED_AS] for a in windows
+    )
+    assert [a.id for a in windows] == sorted((a.id for a in windows), reverse=True)
+    without = pack.summary["assets_without_evidence"]
+    by_id = {a.id: a.takeoff_inputs[ORDERED_AS] for a in pack.assets}
+    assert [by_id[i] for i in without] == sorted(by_id[i] for i in without)
+    for asset in data["assets"]:
+        inputs = data["takeoffs"][asset.id].inputs
+        assert stable_order(asset, None, None, inputs) == (originals[asset.id],)
+    assert len(set(copied)) == len(copied)
+    # The result: rows in the order of the assets they copy, whatever their own ids.
+    rows = [
+        replace(r, order=(f"{9 - n:03d}",) if r.label == "window" else ())
+        for n, r in enumerate(revision([101, 102, 103, 104, 105], ordered=False))
+    ]
+    got = allocated(rows)
+    windows_in_order = sorted((r for r in rows if r.label == "window"), key=lambda r: r.order)
+    assert got[windows_in_order[0].asset_id] == HIGH and got[windows_in_order[-1].asset_id] == LOW

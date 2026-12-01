@@ -102,6 +102,9 @@ class ProvenanceResolver:
         self._session = session
         self._study_id = study_id
         self._corrections: _Corrections | None = None
+        # Components already read by id (the ancestors of an export's rows are asked for by
+        # the components, the assets and the materials in turn: read once).
+        self._components: dict[uuid.UUID, Component] = {}
 
     # ------------------------------------------------------------------ loading
 
@@ -158,13 +161,16 @@ class ProvenanceResolver:
         )
 
     async def _components_by_id(self, ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, Component]:
-        wanted = [i for i in set(ids)]
-        if not wanted:
-            return {}
-        rows = await self._session.scalars(
-            select(Component).where(Component.study_id == self._study_id, Component.id.in_(wanted))
-        )
-        return {row.id: row for row in rows.all()}
+        asked = set(ids)
+        wanted = [i for i in asked if i not in self._components]
+        if wanted:
+            rows = await self._session.scalars(
+                select(Component).where(
+                    Component.study_id == self._study_id, Component.id.in_(wanted)
+                )
+            )
+            self._components.update({row.id: row for row in rows.all()})
+        return {i: self._components[i] for i in asked if i in self._components}
 
     async def _component_lineage(self, rows: Sequence[Component]) -> dict[uuid.UUID, Component]:
         """Every ancestor of ``rows`` (through ``raw["carried_from"]``), by id."""

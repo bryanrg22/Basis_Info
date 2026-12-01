@@ -33,7 +33,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Final
 
 from basis.db.enums import Bucket
-from basis.domain.row_order import item_material, lineage_of
+from basis.domain.row_order import item_material, lineage_of, ordered_as
 from basis.domain.rules import RULES, canonical_key, lookup
 from basis.errors.codes import E
 from basis.report.inputs import ReportInputs, missing_for_final
@@ -578,10 +578,13 @@ def _description(name: str, material: str | None) -> str:
 def _ranks(assets: Sequence[Mapping[str, Any]]) -> dict[str, str]:
     """What breaks a tie between two lines, by asset id: the asset's place in the export for
     a row with its lineage recorded (the export's order is the same in every revision,
-    EVAL_REPORT 118), else its id, as before."""
+    EVAL_REPORT 118), else its id, as before (the id of the asset it copies, for a copy of a
+    row built before the lineage was recorded)."""
     return {
         str(a["id"]): (
-            f"{n:09d}" if lineage_of(a.get("takeoff_inputs")) is not None else str(a["id"])
+            f"{n:09d}"
+            if lineage_of(a.get("takeoff_inputs")) is not None
+            else ordered_as(a.get("takeoff_inputs"), str(a["id"]))
         )
         for n, a in enumerate(assets)
     }
@@ -695,14 +698,20 @@ def build_report(
         stable = lineage_of(a.get("takeoff_inputs")) is not None
         others = folded.get(aid, [])
         whole = bool(others)
+        # The category, the class and the dollars are the carrying row's: one row.
         material = a.get("material")
+        key, name = category_name(a.get("label"), material)
         if whole and stable:
-            # One item seen in several rows: the material they state together.
-            material = item_material(
+            # One item seen in several rows: the parenthesis says the material they state
+            # together, but only when that is the same rule as the carrying row's. Where the
+            # material picks the rule (a generic floor read as vinyl and as hardwood) the
+            # rows are not one category, and the line is the carrying row's throughout.
+            stated = item_material(
                 (by_id[o].get("material"), str(by_id[o].get("component_id")) in by_engineer)
                 for o in (aid, *others)
             )
-        key, name = category_name(a.get("label"), material)
+            if category_name(a.get("label"), stated)[0] == key:
+                material = stated
         cls, cls_source = _asset_class(a, property_class, bucket)
         seen_in = sorted({_location(by_id[o]) for o in (aid, *others)})
         raw.append(
@@ -730,7 +739,7 @@ def build_report(
                 contested=str(a.get("review_reason") or "").find("rule_contested") >= 0,
                 also_in=tuple(seen_in) if whole else (),
                 # The carrying row, then the rows folded into it in the export's order.
-                asset_ids=(aid, *(others if stable else sorted(others))),
+                asset_ids=(aid, *(others if stable else sorted(others, key=rank.__getitem__))),
                 engineer_price=engineer_price(a),
             )
         )
