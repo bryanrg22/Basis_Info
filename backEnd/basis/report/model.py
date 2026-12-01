@@ -13,6 +13,13 @@ asset whose quantity was measured with another one (``takeoff_inputs.measured_wi
 the site-wide landscaping) is folded into that line as "also seen in"; any other unpriced
 asset is listed as awaiting a measurement, outside the totals. Categories use the rules
 table's name for the asset's row (one name per row, ATG C.5), else the component label.
+
+Order (EVAL_REPORT 118): lines equal on class, category, location and description keep the
+order of the export's assets, which is the same in every revision of a study. A line that
+stands for several rows is the carrying row's in everything it prints: the category, the
+class, the dollars and the material, which is the material the cost table priced it on
+(EVAL_REPORT 117). An export whose rows carry no lineage (written before that order was
+recorded) is reported exactly as it was: ties by asset id.
 """
 
 from __future__ import annotations
@@ -26,6 +33,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Final
 
 from basis.db.enums import Bucket
+from basis.domain.row_order import lineage_of, ordered_as
 from basis.domain.rules import RULES, canonical_key, lookup
 from basis.errors.codes import E
 from basis.report.inputs import ReportInputs, missing_for_final
@@ -567,6 +575,21 @@ def _description(name: str, material: str | None) -> str:
     return f"{name} ({m})"
 
 
+def _ranks(assets: Sequence[Mapping[str, Any]]) -> dict[str, str]:
+    """What breaks a tie between two lines, by asset id: the asset's place in the export for
+    a row with its lineage recorded (the export's order is the same in every revision,
+    EVAL_REPORT 118), else its id, as before (the id of the asset it copies, for a copy of a
+    row built before the lineage was recorded)."""
+    return {
+        str(a["id"]): (
+            f"{n:09d}"
+            if lineage_of(a.get("takeoff_inputs")) is not None
+            else ordered_as(a.get("takeoff_inputs"), str(a["id"]))
+        )
+        for n, a in enumerate(assets)
+    }
+
+
 def _percent(value: Any) -> str:
     try:
         return f"{Decimal(str(value)) * 100:.1f} %"
@@ -619,6 +642,7 @@ def build_report(
     )
     assets = list(document.get("assets") or [])
     by_id = {str(a["id"]): a for a in assets}
+    rank = _ranks(assets)
     allocated = {str(a["asset_id"]): a for a in allocation.get("assets") or []}
     renovations = basis.get("renovations") or {}
     # EVAL_REPORT 102: a project's rows are on its own schedule, not the acquisition's.
@@ -660,14 +684,21 @@ def build_report(
                 E.REPORT_ASSET_UNACCOUNTED, f"allocated asset {aid} is not in the export"
             )
         bucket = Bucket(row["bucket"])
-        key, name = category_name(a.get("label"), a.get("material"))
+        stable = lineage_of(a.get("takeoff_inputs")) is not None
+        others = folded.get(aid, [])
+        whole = bool(others)
+        # A line that stands for several rows is the carrying row's throughout: its category,
+        # class and dollars, and its material, which is what the cost table priced it on
+        # (EVAL_REPORT 117). Who carries is settled when the assets are built, an engineer's
+        # word first (``process_assets``), and is the same in every revision.
+        material = a.get("material")
+        key, name = category_name(a.get("label"), material)
         cls, cls_source = _asset_class(a, property_class, bucket)
-        seen_in = sorted({_location(by_id[o]) for o in (aid, *folded.get(aid, []))})
-        whole = bool(folded.get(aid))
+        seen_in = sorted({_location(by_id[o]) for o in (aid, *others)})
         raw.append(
             ItemLine(
                 line=0,
-                description=_description(name, a.get("material")),
+                description=_description(name, material),
                 category_key=key,
                 category=name,
                 location=(
@@ -688,7 +719,8 @@ def build_report(
                 estimated=bool(row.get("concealed")),
                 contested=str(a.get("review_reason") or "").find("rule_contested") >= 0,
                 also_in=tuple(seen_in) if whole else (),
-                asset_ids=(aid, *sorted(folded.get(aid, []))),
+                # The carrying row, then the rows folded into it in the export's order.
+                asset_ids=(aid, *(others if stable else sorted(others, key=rank.__getitem__))),
                 engineer_price=engineer_price(a),
             )
         )
@@ -699,7 +731,7 @@ def build_report(
             i.category,
             i.location,
             i.description,
-            i.asset_ids[0],
+            rank[i.asset_ids[0]],
         )
     )
     items = tuple(
@@ -709,7 +741,7 @@ def build_report(
 
     # ---- renovations (EVAL_REPORT 102)
     renovation_schedules, next_line = _renovation_schedules(
-        renovations, by_id, property_class, start=len(items) + 1
+        renovations, by_id, property_class, start=len(items) + 1, rank=rank
     )
     line_of = {aid: i.line for i in items for aid in i.asset_ids}
     dispositions = tuple(
@@ -992,8 +1024,10 @@ def _renovation_schedules(
     property_class: str,
     *,
     start: int,
+    rank: Mapping[str, str],
 ) -> tuple[tuple[RenovationSchedule, ...], int]:
-    """Each after-service project with a schedule, its rows numbered on from ``start``."""
+    """Each after-service project with a schedule, its rows numbered on from ``start``;
+    ``rank`` breaks a tie between two rows (:func:`_ranks`)."""
     out: list[RenovationSchedule] = []
     line = start
     order = {b: i for i, b in enumerate(CLASS_ORDER)}
@@ -1041,7 +1075,7 @@ def _renovation_schedules(
                 i.qip,
                 i.category,
                 i.location,
-                i.asset_ids[0],
+                rank[i.asset_ids[0]],
             )
         )
         numbered = []

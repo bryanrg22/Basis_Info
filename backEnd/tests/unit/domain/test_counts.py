@@ -6,7 +6,13 @@ from typing import Any
 
 import pytest
 
-from basis.domain.counts import MAX_COUNT, count_problem, room_component_problems
+from basis.domain.counts import (
+    MAX_COUNT,
+    count_problem,
+    material_problem,
+    room_component_problems,
+)
+from basis.vision.schemas import Material
 
 
 @pytest.mark.parametrize("value", [1, 2, MAX_COUNT])
@@ -18,6 +24,24 @@ def test_whole_numbers_from_one_are_counts(value: int) -> None:
 def test_anything_else_is_not_a_count(value: Any) -> None:
     problem = count_problem(value)
     assert problem is not None and "whole number from 1" in problem
+
+
+@pytest.mark.parametrize("value", [None, *(m.value for m in Material)])
+def test_a_vocabulary_material_or_none_is_a_material(value: str | None) -> None:
+    assert material_problem(value) is None
+
+
+@pytest.mark.parametrize(
+    "value", ["Asphalt shingle", "asphalt paving", "oak", "Wood", " wood", "", 3, True, ["wood"]]
+)
+def test_anything_else_is_refused_with_the_allowed_values(value: Any) -> None:
+    """EVAL_REPORT 117: the cost table prices by the material, so free text (or a value in
+    another case: the stored value is the vocabulary's own) is refused, and the message lists
+    what may be sent."""
+    problem = material_problem(value)
+    assert problem is not None and problem.startswith(f"unknown material {value!r}: one of ")
+    for material in Material:
+        assert material.value in problem
 
 
 def test_an_added_component_needs_a_taxonomy_label_and_a_count() -> None:

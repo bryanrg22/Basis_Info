@@ -282,6 +282,7 @@ class E:
     CORRECT_MEASUREMENT = "BASIS-CORRECT-046"
     CORRECT_COMPONENT_AGE = "BASIS-CORRECT-047"
     CORRECT_REMOVAL = "BASIS-CORRECT-048"
+    CORRECT_COMPONENT_MATERIAL = "BASIS-CORRECT-049"
 
     # ---------------------------------------------------------------- process_assets
     ASSETS_CORRECTION_TYPE = "BASIS-ASSETS-001"
@@ -362,6 +363,7 @@ class E:
     COST_MATERIAL_ASSUMED = "BASIS-COST-007"
     COST_MATERIAL_ROW_MISSING = "BASIS-COST-008"
     COST_MATERIAL_MISMATCH = "BASIS-COST-009"
+    COST_ENGINEER_MATERIAL_NOT_PRICED = "BASIS-COST-010"
 
     # ---------------------------------------------------------------- the study report
     REPORT_NOT_AN_EXPORT = "BASIS-REPORT-001"

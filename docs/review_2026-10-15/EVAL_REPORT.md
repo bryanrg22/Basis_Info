@@ -19496,9 +19496,9 @@ private file; the last column is each row's price as a multiple of the label's o
 
 Choices a reviewer would ask about: the asphalt row is line 0021, 2-inch asphaltic concrete
 with no base, the same subsection and the same "no base" footing as the concrete row beside
-it (0310); the book's Total Incl O&P column is cropped in the scan after `1.2`, so the last
-digit is derived from the crew table (B-37) as the concrete row's was (the same derivation
-reproduces line 0101's visible figure). The vocabulary's generic `metal` goes to the common
+it (0310); the book's Total Incl O&P column is cropped in the scan, so that figure is derived
+from the crew table (B-37) as the concrete row's was (the same derivation reproduces the
+neighbouring line's visible figure; the figure is in the private table). The vocabulary's generic `metal` goes to the common
 residential metal product of the item and the row's assumption says which (aluminum gutters
 and siding, chain link, aluminum roof panels: the Residential book prints no standing-seam
 steel roof). `plastic` goes with vinyl, as the book files vinyl under "Plastic Siding" and
@@ -19603,7 +19603,7 @@ app does not print it yet: `web/FRONTEND_BACKLOG.md` section 27. A revision alre
 keeps its dollars and its trail; the rows apply at the next pricing (a new revision or a
 reprice), and the setting is not part of the recorded pricing method, so no revision goes stale.
 
-Tests: `tests/unit/domain/test_cost_table_materials.py` (74: the table, the row chosen for each
+Tests (counts as first written; 117.9 adds to them): `tests/unit/domain/test_cost_table_materials.py` (74: the table, the row chosen for each
 kind of material, every schema break, the estimate under each setup, the trail, and the
 regression checks that a table without the new members and a caller passing no material price
 as before); `tests/unit/activities/test_cost_materials.py` (6, on Postgres: each material
@@ -19635,7 +19635,7 @@ Cost: $0. No model call, no cloud change.
   another material are few (a metal stair, a stone retaining wall, glass shelving), and some
   recorded materials describe a covering or a part, not the item ("fabric" stairs, a "wood"
   fireplace). Declaring them needs the book read label by label, as 117.3 did for 15.
-  (Done in section 120: 11 of the 57 declared, 46 left with the reason for each.)
+  (Done in section 122: 11 of the 57 declared, 46 left with the reason for each.)
 * **Materials with no row on a declared label**: brick or stone paving, a slate or tile roof,
   brick or stone on siding, an aluminum window, a fibreglass door, quartz, a wall finish in
   fibreglass or vinyl. Under `strict` each is unpriced until an engineer prices it or a row is
@@ -19653,7 +19653,505 @@ Cost: $0. No model call, no cloud change.
 * **The firm's table is one file for every firm.** A firm that prices a driveway by the
   assembly, or wood windows from another line, changes the shared file today.
 
-## 120. The other 57 cost labels read against the cost book for material (2026-11-30)
+### 117.9 After review: what "identified" means, and four smaller corrections (2026-11-30)
+
+A review of the change before merge found one defect and four smaller ones. All are fixed in
+the same pull request.
+
+* **Defect: a material outside the vocabulary withheld the report.** The comparison only
+  lower-cased the stored material, and a `component` correction's `material` was never checked
+  against the vocabulary (the app's Correct dialog takes free text). So an engineer following
+  the documented fix for `cost:MATERIAL_ASSUMED` and typing "Asphalt shingle" turned a priced
+  row into an unpriced one with the blocker, where the same correction changed no dollars
+  before; and any component already holding free text would have gone unpriced at its next
+  pricing. Fixed on both sides. A `component` correction's `material` is a vocabulary value
+  or null, refused otherwise with a 422 whose message lists the values (the workflow's check:
+  `BASIS-CORRECT-049`), as a `room_component`'s already was. And a stored material outside
+  the vocabulary is a material that was **not identified**: the label's row and the flag, with
+  the cost source naming the word, never "identified, no row". The latter is kept for a
+  material the vocabulary names and the table does not price. The numbers of 117.2 and 117.5
+  do not change: every material on the seven exports is the vocabulary's (the photo analysis
+  can answer nothing else).
+* **The table's own materials are checked at load.** A row listing a word outside the
+  vocabulary (a misspelling) parsed, matched nothing, and would have left every component of
+  the material it meant unpriced. It is now refused when the worker starts, like every other
+  break of the table's schema. The private table passes.
+* **The Assets page's "rows have no price" panel** (`web/live/row-removal.js`) knew two
+  blockers; with `cost_material` alone it left out the sentence that the report is withheld and
+  told the engineer "no row in the cost table: set a price, or remove it". It now counts the
+  blocker and gives these rows their own need: "the cost table has no row for this material:
+  correct the material, set a price, or remove it"; a queued price answers such a row.
+* **The reprice preview prices in the API.** `GET .../assets/reprice` runs the rebuild's code
+  in the API process with the API's settings and table, so the API and the worker must run the
+  same `COST_MATERIALS` and table or a preview and its rebuild differ. Tested with both
+  `strict`: the preview shows the row losing its price and the rebuild writes exactly the
+  previewed amounts; a preview under `label` shows no change. `COST_MATERIALS` is now in the
+  reprice fingerprint (a preview from before the API's setting changed is refused at the POST);
+  it stays out of the recorded pricing method. docs/api/COST_MATERIALS.md section 7.
+* **Licensed figures.** A partial figure of the cost book's cropped column was quoted in 117.3,
+  and three numbers and one wording in the synthetic test fixtures coincided with the private
+  rows'. Removed; the fixtures' numbers and wording are plainly invented.
+
+Tests after the review: `tests/unit/domain/test_cost_table_materials.py` 87 (free text chosen as
+not identified, priced so with the source saying why, three vocabulary breaks of the table
+refused); `tests/unit/domain/test_counts.py` 55 (33 added: every vocabulary value and null is a
+material; free text, another case, a number are refused with the values listed);
+`tests/unit/activities/test_cost_materials.py` 8 (a row already holding free text is priced and
+flagged, and corrected to a vocabulary value is priced by its row; a free-text correction is
+refused before anything is written; the strict preview against its rebuild);
+`tests/unit/activities/test_apply_corrections.py` and `tests/api/test_decisions.py` (the
+refusal at the activity and the 422 at the route; one existing test sent the free-text
+material "oak" on a `component` correction and now sends "wood");
+`web/tests/row-removal.test.cjs` (2 added).
+
+Also seen during the review: the private cost table was extended by the follow-up work while
+this branch was open (26 labels by material when last read). The numbers of this section are
+those of the run record (code `8c4ff2b`, 15 labels); the private-data test now holds for the
+15 labels of this section and any declared since.
+
+Two questions put to Bryan, not changed here. The default is `strict`, so a property whose
+photo analysis answers a material the table has no row for opens with `cost_material`
+blockers until the engineer prices those rows. And a material that was not identified is still
+priced on the label's row with a flag, which the sentence this change adds to `AGENTS.md` can
+be read as contradicting; 117.6 gives the reasoning (nothing contradicts the row's stated
+material, and blocking would withhold every report on a field the photo analysis left empty).
+
+## 118. The same content gives the same rows in the same order (2026-11-30)
+
+**Question.** Section 116.4 left this open: live run 8 was signed at revision 8, reopened with
+nothing changed and signed again at revision 9, and 18 lines of the two reports differ. Why,
+exactly, and what makes two revisions with the same content identical apart from their ids?
+
+Client figures and the row-by-row lists are in the private folder
+`$BASIS_EVAL_DATA_DIR/work/row_order/` (the comparison script, the replay, its exports and
+reports). Nothing here was paid: no model was called.
+
+### 118.1 Reproduced: 19 rows, not only 18 lines
+
+The two signed PDFs as text (`pdftotext -layout`), and the two exports with every row of
+revision 9 paired with the row of revision 8 it was copied from (`components.raw.carried_from`,
+read from the run's database; the export itself carried nothing that pairs them).
+
+| What differs between revisions 8 and 9 | Count | Cause |
+|---|---|---|
+| Report text lines, apart from the page footer and the signature | 18 (9 in each) | the four below |
+| ... two lines equal but for their quantity, swapped (outlets 5 and 2 in one room; doors 2 and 1) | 8 | `report/model.py` broke a tie on class, category, location and description by asset id |
+| ... a cent of allocation on another row (two fireplaces in two rooms; two stairs of two materials in two rooms: equal cost new, so equal remainders) | 8 | `evidence/result.py` took the rows in asset id order, and the largest-remainder rule gives the last cents to the first of the rows that tie |
+| ... the gutter's material, "metal" then "aluminum" | 2 | the line printed the material of the row that carried the quantity |
+| Rows whose quantity and price moved to another row of the same item | 8 of 299 | `process_assets` ordered components by (document, label, id); the first row of a kind carries a quantity measured once |
+| Rows naming another carrying row (`measured_with_asset`, the formula, the cost trail) | 19 | the same: four items (countertop 2 rows, gutter 3, landscaping 11, wall finish 3) |
+| Rows whose allocation differs | 12 | 8 follow the four carrying rows, 4 are the cent above |
+| Positions of the export's `assets` that hold another row | 10 of 299 | `evidence/pack.py`: (room, label, category, id); 12 groups of 25 rows tie on the first three |
+| Positions of `allocation.assets`, and of `structure.concealed` | 299 of 299; 13 of 13 | listed in asset id order |
+| Positions of the export's `components`; of its `rooms` | 230 of 667; 6 of 49 | (document, label, id); (name, id) |
+| `schedule.csv` lines | 18 | follow the report's lines |
+
+Not in section 116.4's list: the carrying row also changed for the landscaping, the countertop
+and the wall finish (the report printed them the same because their rows state one material),
+the allocation and the structure lists were in an order with no meaning at all, and the
+depreciation is a second largest-remainder pass before the allocation's (`domain/structure.py`
+`depreciate`), so a row's allocation could differ by two cents between two orders, not one
+(seen in the tests, 4 of 30 runs on the test house, before the bound in the regression check
+was set to what the code does).
+
+### 118.2 The standard
+
+* **A version's row id is not the row's identity.** Versioned tables keep a durable key beside
+  the version's own surrogate key (Kimball's type 2 dimension: the durable key identifies the
+  member, the surrogate key the version). Basis already has it: the `carried_from` chain, whose
+  first row the revision diff pairs rows by (docs/api/REVISIONS.md section 3).
+* **An order needs a key that is unique and means something.** SQL gives no order beyond the
+  `ORDER BY` keys; a random id as the last key makes the order total but different for every
+  copy. Reproducible builds state the same rule for files: order inputs by content, never by
+  what the machine happened to assign.
+* **The largest-remainder rule (Hamilton's) is silent on ties.** It needs a tie-break stated in
+  advance; ours is "the first row", which is only as stable as the order of the rows.
+
+### 118.3 Built
+
+`basis/domain/row_order.py` (pure) and `basis/db/repositories/lineage.py`. A tie is broken by:
+
+1. the photographs the row was seen in: a per-photo row's document id; for a room's inventory
+   row the file names of the photographs the object was seen in and the document ids of the
+   room's, as the room step writes them (given at upload, changed by no revision), so two rows
+   of one label in different rooms are told apart by a fact no correction edits;
+2. what the row says: its room's name, floor and type, its material, attachment and count
+   (what separates rows seen in the same photographs, and all there is for a row an engineer
+   added or a room rebuilt under new ids);
+3. the root of its `carried_from` chain (rows equal in everything keep the order of their first
+   revision, where the root is the row's own id);
+4. its id.
+
+| Where | Before | Now (`ROW_ORDER=stable`, the default) |
+|---|---|---|
+| `process_assets`: which row carries a shared quantity | engineer's quantity first, then (document, label, **id**) | engineer's quantity first; then a row the engineer decided anything else about (a class, a unit price, an age, a removal, its material); then the row that carried in the revision before; then (document, label, **the key**) (118.8, 118.9) |
+| Each row's identity across revisions | none recorded | `takeoffs.inputs.lineage`: the root's id (a concealed row: the id its label always has) |
+| The result (`compute_result`): the depreciation's and the allocation's last cents, every list | asset id | room, label, category, the key (`ScheduleRow.order`) |
+| The export: `assets`, the id lists of its summary; `rooms`; `components` | (room, label, category, **id**); (name, **id**); (document, label, **id**) | the same leading keys, then the key |
+| The report: ties between lines; the rows of a shared line | asset id; sorted ids | the row's place in the export; the carrying row, then the export's order |
+| The line of a quantity several rows share | everything from the carrying row, which changed with the ids | everything from the carrying row (category, class, dollars, material), which is the same row in every revision (118.9; the first version printed the rows' majority material, 118.8) |
+| A reopen at the assets review (`carry_revision`) | a copied row still named the carrying row of the revision before; a copy of a row without lineage was ordered by its new id | names its copy, in the takeoff, the formula and the cost trail; a copy of a row without lineage is ordered as the asset it copies (`takeoffs.inputs.ordered_as`) |
+
+**Nothing already built is reordered.** The lineage on the takeoff is also the mark that the
+revision was built in the stable order: every reader orders a row without it exactly as
+before. So `GET .../result` for a signed revision still agrees to the cent with the report
+that was signed, and a recorded export renders the report it rendered (118.5). No migration,
+no workflow patch (the activities' inputs and outputs are unchanged), no new route.
+
+Considered and not built: the root alone as the key (it leaves a first revision exactly as it
+was, but a room rebuilt under new ids, a reopen below the components review, would fall back
+to ids); a stored ordinal column (a migration, and the same information as the chain); and the
+order of the engineer's `GET .../assets` page, which is keyed by asset id for its cursor
+(recorded in `web/FRONTEND_BACKLOG.md` section 28).
+
+### 118.4 Measured on live run 8, carried forward on a copy of its database
+
+`$BASIS_EVAL_DATA_DIR/work/row_order/replay.py`: the worker's own composition with no provider
+key (0 model calls, $0), the run's storage read-only, revision 9 carried forward four times by
+the real activities (`carry_revision`, `measure_rooms`, `apply_corrections`, `process_assets`)
+and exported and rendered by `build_export` and `build_report_files`. Each revision has 299
+assets, 267 report lines, the same basis, 62 rows needing review and 325 citations, as revision
+9 has. The counts are `evals/row_order.py`'s (new: two exports compared row by row, every id
+read as the row it names; runs filed under `verification/row_order/v1/`, one per pair of
+revisions), with the positions of the components and rooms and the PDF text from the private
+comparison script. The table is the run on the final code (after 118.9 to 118.11); the runs
+after 118.8 and after 118.9 gave the same counts.
+
+| Differences, row by row | 8 → 9 (before: a reopen at the components review) | 9 → 10 (a reopen at the assets review of the revision built before) | 11 → 12 (a reopen at the components review) | 12 → 13 (a reopen at the assets review) |
+|---|---|---|---|---|
+| Rows differing in any field of the export | 19 | 0 | 0 | 0 |
+| Rows whose quantity or price differs | 8 | 0 | 0 | 0 |
+| Rows naming another carrying row | 19 | 0 | 0 | 0 |
+| Rows whose allocation differs | 12 | 0 | 0 | 0 |
+| Positions differing: export assets (of 299) | 10 | 0 | 0 | 0 |
+| ... allocation rows (of 299) | 299 | 0 | 0 | 0 |
+| ... export components (of 667); rooms (of 49) | 230; 6 | 225; 4 (231; 0 and 238; 2 in the two runs before: a copy's are listed by its new, random ids) | 0; 0 | 0; 0 |
+| Lines of the report model that differ (as printed, or in the rows a line stands for) | 14 | 0 | 0 | 0 |
+| Report text lines, apart from the footer's revision number (43 pages) | 18 | 4 (the study date, twice: revision 9 is signed, the replay's 10 is a draft) | 0 | 0 |
+| `schedule.csv` lines; `schedule.xlsx` | 18; differs | 0; identical bytes | 0; identical bytes | 0; identical bytes |
+
+The evidence maps (`by_component`, keyed by component id) are equal as maps once each key is
+read as its lineage. What still differs between two such exports: the ids, the revision number
+and the timeline. The components of a copy of a revision built before (9 → 10) are still
+listed by id: that list is not in the report.
+
+**The reopen at the assets review was a second defect.** With the code before, that reopen of
+revision 9 (on another copy) gave a report of 299 lines, 32 of them at $0.00: all 32 rows
+measured with another row named an asset of revision 9, which revision 10 does not have, so
+none was folded into its line. With the fix: 267 lines, the same as every other revision.
+
+**The one time a study in progress changes** (revision 10, a copy of the revision built
+before, to revision 11, the first built in the stable order, by an assets rejection with no
+corrections):
+
+| | Revision 10 → 11 |
+|---|---|
+| Rows whose quantity, price or carrying row changed | 0 of 299 (each of the four shared quantities stays with the row that carried it; the study's one engineer's material is on a row that shares nothing) |
+| Rows whose cost trail differs | 289: the three material members section 117 writes on every row the table prices (256 chosen by `label`, 32 that carry nothing and 1 kept under an engineer's price); no price among them |
+| Rows whose allocation differs | 2 (a cent between two rows with equal cost new) |
+| Positions differing: export assets; allocation rows | 16 of 299; 298 of 299 (asset id order before) |
+| Report lines that print differently | 8: three pairs of tied lines in the other order and the cent's two lines (10 before 118.9, which also changed two shared lines' material to what most of their rows state) |
+| Rows carrying an engineer's quantity that kept it | 14 of 14 |
+| Cost new, every class total, every building system's total, the basis, the residual cents (3) | equal |
+| Classification methods, rows needing review, citations | equal (62, 325) |
+
+### 118.5 Regression: nothing recorded moves
+
+* **Every recorded export** under `$BASIS_EVAL_DATA_DIR` (90 files: runs 2 to 8, the demo, the
+  combined verification stacks): `build_report` with the code before and with this change.
+  74 produce a report, and all 74 report models are identical, field for field (18,924 lines);
+  16 have no allocation and are refused with the same code by both. Run again after 118.8.
+* **A first revision** (`test_a_first_revision_is_priced_the_same_in_either_order`): the same
+  house built with `ROW_ORDER=id` and with `stable`. Every row that shares no quantity is
+  exactly what it was; each shared quantity is still one quantity at one price on one of its
+  rows; the basis, every class's and category's rows and cost new are equal; each line's
+  allocation is within the two cents the two rounding passes place by row order. 0 failures in
+  40 runs, after three wrong versions of this check (equal category totals; a bound taken
+  from the residual cents; one cent a line) failed 3 of 6, 1 of 8 and 4 of 30 runs and showed
+  what the id order had been moving all along.
+* **The setting off** (`test_row_order_id_is_the_order_before`): `ROW_ORDER=id` records no
+  lineage, lists the export by (room, label, category, id) and the result by id, and with ids
+  made to run the other way hands every shared quantity to another row: the defect, on demand.
+* `load_schedule` (what `GET .../result` runs) takes 26.5 ms on revision 9 and 25.4 ms on
+  revision 12 of the replayed study (median of 7): the readers use the recorded lineage and
+  walk nothing. `process_assets` and the export walk the chain once: 31.9 ms for 667
+  components 11 revisions deep. Per build of revision 13 after 118.9 (best of 5): the roots
+  28.4 ms, the rows that carried before 4.7 ms, the engineer's materials 128.2 ms (the
+  provenance resolver reads the whole rows of every ancestor; the export already did).
+
+### 118.6 Tests
+
+Ids are random, so a test that only ran the pipeline twice would pass on the old code half the
+time. `tests/unit/activities/test_row_order.py` rewrites component ids before a revision's
+assets are built: each new revision's so that id order is the exact reverse of the revision
+before, and a first revision's so that id order is the reverse of the stable order. By id
+every tie falls the other way, every time.
+
+| File | Tests | What |
+|---|---|---|
+| `tests/unit/domain/test_row_order.py` | 29 | the key's rules in their order; the photographs as file names and as ids; two revisions of the same rows sort the same for any ids (20 seeds, and ids made to run backwards); rebuilt rows with no lineage; a copy ordered as the asset it copies |
+| `tests/unit/evidence/test_row_order.py` | 7 | the last cents follow `order`, not ids, through both rounding passes; every list of the result in that order; no `order`: asset id order as before; the export lists tied rows by what they are and its summary allocates in that order; no lineage: listed as before; a copy of a revision with no lineage is listed and allocated as that revision |
+| `tests/unit/report/test_row_order.py` | 7 | tied lines keep the export's order; a shared line's rows; a shared line prints the carrying row's material, whatever the other rows or the export's `material_by` say, and is the carrying row's throughout when its rows are different rules; a copy of an older row ordered as the row it copies; two exports of one content under other ids print the same lines; without lineage, exactly the old rules |
+| `tests/unit/config/test_row_order_setting.py` | 5 | the setting: `stable` unless set, `id`, anything else refused at startup |
+| `tests/unit/evals/test_row_order.py` | 7 | the harness: rows pair by lineage, by the asset each copies or by a pairs file, a concealed row by its label; the same content under other ids is the same content; another carrying row, a moved cent, a reordered list and a missing row are each counted where they belong; the dry run and its record |
+| `tests/unit/activities/test_row_order.py` | 39 | on Postgres with the real activities. Carried forward with no change: an assets rejection, a components rejection, a reopen at the components review and at the assets review each change no row, no order and no cent, and `build_report` on the two exports gives equal lines. Who carries (118.8): a first revision gives the carry to the first row by what it is; the row that carried keeps it when the order is first applied; an engineer's class on the carrying row keeps its dollars; a row added later does not take the carry; a class, a unit price, an age and a removal each bring the carry to the engineer's row; an engineer's typed quantity still comes first. A reopen at the assets review of a revision built before is that revision, to the cent, twice over. The material priced is the material printed in each case of 118.9 (ten tests on a cost table with a roof row per material). The flag of 118.10 in its five cases (eight tests). A revision restored from an older one keeps the row that carried in it (118.11). A failed write leaves nothing and a retry writes every row; the heartbeats while building and while writing. A first revision; `ROW_ORDER=id`; the roots |
+
+Mutation check (`work/row_order/mutate.py`): twenty changes undone one at a time (the build
+order; the previous carrying row; the revision before read as the one the rows descend from; the engineer's rows first; the result's order, the export's,
+the report's tie; an engineer's material bringing the carry; an added row with no material
+not bringing it; a row that carries nothing not priced by its own material; the flag of
+118.10 whatever the two materials, for a material no engineer set, and left off the carrying
+row; no heartbeat while the rows are written; the copied
+pointer in the takeoff and in the cost trail; the copy of an older row ordered as the row it
+copies; the root in the key; the export's rooms and components; the whole-chain material
+history). Each fails at least 1 of the 94 tests of the six files (between 1 and 27).
+
+Changed: `tests/unit/activities/test_traced_measurement.py` (the pinned inputs of a typed
+quantity gain the one key, checked on its own) and `web/tests/fixtures/measure-drafts-api.json`
+(rewritten from the API: each drafted row's inputs gain `lineage`).
+
+**Verdict.** `ROW_ORDER=stable` is the default: on the real study every way of carrying a
+revision forward with nothing changed now changes 0 rows, 0 positions and 0 cents, and the
+rendered reports differ in their footer's revision number only. A setting is kept as the way
+back (`ROW_ORDER=id`), not as an opt-in per study: no study needs to choose, because a
+revision already built is read as it was, a copy of it is read as it was, and a study in
+progress changes once, at the next revision whose assets are built, with no quantity, price,
+carrying row or total moving.
+
+### 118.7 Open and found
+
+* The offline replays that rebuild a result from an export (`evals/structure_replay.py`) give
+  their rows no order, so on an export with lineage they place the last cents by asset id:
+  their totals are unaffected, a row's cent can differ from the pipeline's.
+* **Not verified**: through Temporal and a deployed API and worker (the activities ran directly,
+  in the tests and in the replay); a signed PDF (the replay rendered the drafts; the signature
+  page is rendered from the same model); a room whose inventory is rebuilt by a new model answer
+  (new rows with no lineage and no row that carried before: ordered by what they say, by id
+  only when they say the same).
+* **Deploy window.** With the worker deployed before the API, a revision the new worker builds
+  is exported and reported in the stable order while `GET .../result` from the old API takes
+  its rows by asset id: the app can show a row's allocation a cent away from the report's for
+  rows whose remainders tie, until the API follows. Totals agree throughout.
+* **Found, not fixed: a quantity measured once per room prints "Whole property".** The
+  kitchen's countertop (two rows in one room) and the mechanical room's wall finish are one
+  line each, and the line's location reads "Whole property" because the report says that of
+  any line that stands for several rows. In both signed reports of live run 8.
+* **`GET .../assets` is paged by asset id**, so the engineer's table is in a new order every
+  revision unless the app sorts it (`web/FRONTEND_BACKLOG.md` section 28).
+* **When the rows of one item disagree on its material nothing tells the engineer.** The
+  item is priced and printed as the carrying row's material (118.9); the other rows' readings
+  are in the Assets table and nowhere else. A review flag for it is its own piece of work.
+* **When the engineer decided something on two rows of one item**, the row that carried keeps
+  the carry, so a material said on the other is not the one priced. Both rows are flagged and
+  name each other (118.10); merging the engineer's words about one thing into one row is not
+  built.
+* The branch of section 119 fixes the same copied-pointer defect in `carry_revision`; whichever
+  lands second keeps one.
+
+### 118.8 Three defects found in review, and what was changed
+
+The review of the first version of this change ran it on cases the measurements above did not
+have, and found that "no quantity, price, class total or basis changes" was true only where a
+shared item's rows have one class and one price.
+
+1. **A shared line could print one material's category beside another row's class and
+   dollars.** The category was named from the material the rows state together while the
+   class and the dollars stayed the carrying row's. A room with two `flooring` rows, vinyl
+   carrying and hardwood, printed "Hardwood flooring" with the vinyl row's class. Now the
+   category, the class and the dollars are the carrying row's, and the rows' material is only
+   printed in the parenthesis, and only where it is the same rules row
+   (`test_a_shared_line_whose_rows_are_different_rules_is_the_carrying_rows_throughout`).
+2. **An engineer's class on a row that shares a quantity could lose its dollars.** Only a
+   quantity put a row first. (a) Built by id with the carrying roof row reclassed to 15 years,
+   the first revision in the stable order gave the roof to another row at 27.5 years and left
+   the reclassed row at $0.00, for good. (b) Built in the stable order, the reclassed carrying
+   row lost the carry to a roof row the engineer added later (no photograph: first in its
+   label's order). On main this happened at random; the first version made it permanent. Now
+   a row the engineer decided anything about (a class, a unit price, an age, a removal) comes
+   before a row they did not, and the row that carried in the revision before keeps the
+   carry; both cases, each kind of decision, and the first revision in the stable order of a
+   study built by id are tested. On live run 8 it turns the one-time change from "2 of 4
+   shared items change carrying row" into none (118.4).
+3. **A reopen at the assets review of a revision built before still reordered.** The copies
+   have no lineage and new ids, so every reader ordered them by the new ids (29 of 31
+   allocation positions in the review's run). Recording the lineage on the copies would have
+   given them the stable order, which is not the copied revision's either: the second signed
+   report would differ from the first once. Instead a copy records the asset it copies
+   (`ordered_as`) and is ordered by that id, so it is the copied revision to the cent, through
+   any number of such reopens (9 → 10 above: 0 rows, 0 positions, 0 cents). The next revision
+   whose assets are built takes the stable order.
+
+Also from the review: the key's first rule said document ids where the room step writes file
+names for the photographs an object was seen in (both fixed for a study; the wording, and the
+test house, which now writes them as production does); the export read each ancestor
+component three times (once now, kept on the resolver); the deploy window above.
+
+### 118.9 After section 117: the material priced is the material printed
+
+Section 117 was merged under this branch: the cost table now prices a row by its material, so
+the row that carries a shared quantity decides its dollars by its material too. Read against
+that, the shared line of 118.8 was wrong again: its dollars were priced on the carrying row's
+material while its parenthesis could print another row's (carrier aluminum, most rows metal:
+"Gutter (metal)" at the aluminum row's price).
+
+Three changes:
+
+1. **A shared line is the carrying row's in everything it prints**, the material included.
+   The majority rule (`item_material`) is removed: it existed because the carrying row changed
+   with the ids, and it no longer does.
+2. **An engineer's material brings the carry**, like a class, a unit price, an age or a
+   removal: a `component` correction of `material` on the row or on a row it was copied from,
+   or a row an engineer added with a material (the reading the export reports as
+   `components[].material_by`). Without this, saying what the item is on a row that does not
+   carry would change neither its price nor its line. A row added with no material says
+   nothing and does not carry.
+3. **A row that carries nothing is not priced by its own material.** Found by the test of 2:
+   section 117 asked the table about every row's material, so a row with quantity 0 whose
+   reading the table has no row for (the roof read as concrete in one of three photographs)
+   was left unpriced with `cost:MATERIAL_ROW_MISSING`, and the report was withheld for a row
+   with no dollars, under either order. Such a row is now priced on its label's row at $0.00
+   with no material flag; the carrying row's material is the only one the table is asked about.
+
+| Who carries (`tests/unit/activities/test_row_order.py`, a roof row per material in the table) | Carrying row | Priced on | Printed |
+|---|---|---|---|
+| Nobody decided, no row carried before (ids against the key; either material first) | the first by the key | its material's row | its material |
+| The row that carried before (built by id: the last by the key, metal; then the stable order) | the same row | the metal row, the same total | metal |
+| The engineer's class on a row that did not carry (metal) | that row, from then on | the metal row | metal |
+| The engineer's material on a row that did not carry | that row, from then on, and after a later correction of another field | the engineer's material's row | the engineer's material |
+| The engineer's class on the carrying row, then a material on another | the row that carried | its material's row | its material |
+| A row the engineer adds: with a material; with none | the added row; the row that carried | the added row's material; the carrying row's | the same |
+| The carrying row's material has no cost row | that row, unpriced, the report withheld; after the engineer's material on another row, that row | the engineer's material's row | the engineer's material |
+| The other rows read a material with no cost row, or none (`strict` and `flag`) | the first by the key | its material's row | its material; no row unpriced or flagged |
+
+In every row the material priced (the cost trail's `base.material` and `base.row`) is the
+material of the line (`ItemLine.description`).
+
+On live run 8 (118.4, run again): every carried pair is still 0 rows, 0 positions, 0 cents;
+the one-time change is 8 printed lines, not 10 (no material changes); no carrying row moves.
+The replay prices with the cost table as the run had it (no row lists a material), so it
+measures the order and not section 117's prices.
+
+Section 117's description of its blocker now says this in `docs/api/COST_MATERIALS.md`
+section 4 and `docs/api/REVIEW_RULES.md`: the three `cost:MATERIAL_*` reasons are written only
+on a row with a quantity of its own.
+
+### 118.10 An engineer's material that is not the one priced is flagged
+
+The limit 118.9 left: the engineer decided something on two rows of one item, the row that
+carried keeps the carry, and a material the engineer set on the other row changes neither the
+price nor the printed line, with nothing saying so. Who carries is not changed (the carrying
+row holds the engineer's quantity, or a decision and the carry from the revision before). The
+case is now flagged.
+
+* **When.** A row whose quantity another row carries has an engineer's material (118.9's
+  reading) that is not the carrying row's material.
+* **What.** `cost:ENGINEER_MATERIAL_NOT_PRICED` on both rows (BASIS-COST-010, `flag`), and on
+  each row's takeoff inputs `material_not_priced`, a sentence naming the other row's photo
+  group and the two materials. The carrying row's copy of its inputs in the cost trail has it
+  too.
+* **Recomputed.** The reason has the `cost:` prefix, one of those every build writes again and
+  a carried classification drops (`PRICING_REASON_PREFIXES`), so a reprice never keeps a stale
+  one.
+* **A change in how the rows are written.** The carrying row is built before the rows that
+  share with it, and a cost row is append-only (the database refuses an update), so the
+  carrying row cannot be annotated after it is written. `process_assets` now builds every
+  component's row in the loop and writes the takeoff and cost rows after it, in the same
+  order and the same transaction. What was checked for it:
+  - **The same rows.** Live run 8 replayed again (118.4) with the rows written after the
+    loop, against the outputs of the code that wrote each row as it went: revisions 10 to 13,
+    299 rows each, 0 rows differing in any field with every id read as the row it names, 0
+    positions, 0 allocation rows or cents; the rendered reports are the same text, the
+    `schedule.csv` files identical and the `schedule.xlsx` files the same bytes. (The
+    comparison reports a cent added to one total, two rows swapped and one rounding cent
+    when given them.) The recorded exports of 118.5 are read by the report and never built
+    by this activity, so they do not test this change; their 74 reports are identical again.
+  - **Nothing in the loop read them back.** The carrying row's asset id comes from the
+    loop's own map (`measured`), filled when the asset is created, and assets are still
+    written in the loop; no query of the loop reads this revision's takeoff or cost rows,
+    and the structure rows and the reprice preview read them after `_write` has written all.
+  - **One transaction.** `_write` runs inside `run_once`'s transaction, as before. With the
+    fifth cost row made to fail, the database has no asset, takeoff or cost row of the
+    revision; the retry with the same key writes every row, equal row by row to a build
+    that never failed, and a third execution writes nothing.
+  - **Heartbeats.** One per row built, as before, and now one per row written (the writes
+    are two flushes a row); the test reads them in order, the last row built before the
+    first is written. `test_process_assets.py`'s count for six components is 18, was 12.
+
+| Case (`tests/unit/activities/test_row_order.py`) | Flag |
+|---|---|
+| The carrying row holds the engineer's class, or the engineer's quantity; the engineer sets another row to metal while the carrying row is asphalt | on both rows, each naming the other; who carries and the price unchanged; still there after a rejection with nothing said and after a reprice, once |
+| The engineer makes the other row match, clears it, or makes the carrying row match | gone from both, and still gone a revision later |
+| The other row reads metal by the photo analysis, not by an engineer | none |
+| The engineer's material on the other row is the carrying row's | none |
+| A reprice after the case stops holding (`ROW_ORDER=id` between the two revisions) | none on the carried classifications |
+
+Not done: the app shows the catalogue's text for the reason and not the sentence
+(`web/FRONTEND_BACKLOG.md` section 28); rows of one item that read different materials with no
+engineer's word on any are still not flagged (118.7).
+
+### 118.11 A restore keeps the row that carried in the revision restored
+
+Found in review, with section 120's fix of the same reading. "The revision before" was the
+latest earlier revision with assets. After a restore that is a cousin: revision 4 restored
+from 2 holds copies of revision 2's rows, none of revision 3's rows is their ancestor, so no
+row was found to have carried, and the carry fell to the first row by the key without a word.
+`previous_carriers` now takes the revision the rows descend from, which `process_assets` gets
+from section 120's `line_annotations.source_revision` (the database layer imports nothing of
+the activities').
+
+`test_a_restored_revision_keeps_the_row_that_carried_in_it`: revision 1 built by id (the last
+roof row by the key carries), revision 2 the first in the stable order (it keeps the roof),
+revision 3 an engineer's quantity on another row (which takes it), revision 4 restored from 2
+through the components gate. Before: the first row by the key carried in 4. Now: the row that
+carried in 2, every row of 4 equal to its row of 2, and revision 5 reads 4 as any other.
+
+## 120. A restore reads the corrections of the revision restored (2026-11-30)
+
+Found by the review of the site-items change (section 119), whose links share the mechanism
+of section 114's standing corrections: it reproduced a restore of an older revision losing
+every link and every typed quantity.
+
+**What was wrong.** `standing_corrections.load` and `line_annotations.load` read the latest
+earlier revision that has assets and followed each row's `carried_from` chain to it. After a
+restore that revision is not on the chain: revision 4 restored from revision 2 holds copies of
+revision 2's components, and revision 3's rows are their cousins. Nothing was found, so every
+standing correction of the restored revision, and every row's age and removal by a
+renovation, was dropped without a word. The claim in docs/api/REVIEW_RULES.md 7.5 and in
+section 114 that "a restore keeps it" was untested; the tests reopened and rejected only.
+
+| | Before | After |
+|---|---|---|
+| Revision 2 has a typed gutter length; revision 3 adds a typed siding area; revision 2 is restored through the components gate as revision 4 | the gutter is Basis's draft again, the correction gone | the gutter keeps revision 2's length; the siding is Basis's draft (revision 3's correction was made after the revision restored) |
+| Revision 2 has the typed length, revisions 3 and 4 are components rejections, revision 5 changes the length, revision 3 (which built no assets) is restored as revision 6 | the draft | revision 2's length, not revision 5's |
+
+**Built.** `line_annotations.source_revision`: the nearest revision on the rows' own
+`carried_from` chain that has assets (a revision that built none is passed over); when nothing
+was carried, the latest earlier revision with assets, for the rows followed by label. One query
+per revision walked, as `lineage` already costs. Both loaders use it. For a rejection and a
+reopen the answer is the revision it always was, so nothing else changes: the 18 earlier tests
+of section 114 and the renovation and removal tests pass unchanged.
+
+**Reach.** The API restores a revision at the last gate it reached; a revision that reached
+the assets gate is restored as a copy of its assets and was never affected. The losing path was
+a restore of a revision that stopped at an earlier gate, or one restored through an earlier
+gate.
+
+**Tests.** `tests/unit/activities/test_standing_corrections.py`, two added (20), through the
+real `CarryRevision` step with `reason="restore"`; both fail on the code before.
+
+**Not verified.** A restore through the API and the workflow on a running stack (the activity
+is exercised directly); a restore through the rooms or appraisal gate, where the room step
+rebuilds the inventories (whether the rebuilt rows keep a lineage was not checked).
+
+**A test that failed by the clock, found on this change's CI run.**
+`tests/api/test_uploads.py::test_a_photos_camera_is_kept_and_nothing_else_of_its_exif` put a
+latitude of 38 degrees in a photo's EXIF and asserted that `38.` appears nowhere in the API's
+answers. The answers carry timestamps, so the test failed whenever one fell on second 38
+(`...T06:51:38.655600Z` in the failing run: 1 failed, 8,971 passed). Nothing leaked. The test
+photo's latitude is now 77 degrees and the assertion looks for `77.`, which no clock reading
+contains; what the test proves is unchanged.
+
+## 122. The other 57 cost labels read against the cost book for material (2026-11-30)
 
 **Question.** Section 117 made the cost table price a component by its material and examined
 15 of the 72 labels against the cost book. The other 57 rows listed no materials, so those
@@ -19673,7 +20171,17 @@ and after the table changed, records
 `reports/cost_material_labels_2026-11-30.md`. The "before" run reproduces every number of
 117.2 and 117.5.
 
-### 120.1 The standard
+**The table change is already in effect.** The private table has had 26 labels by material
+since 2026-11-30, so every run and reprice on the machine that holds it has priced by it since
+then, whatever happens to this section's pull request. The repository carries the test, the
+documents and the record, not the behaviour; restoring the three `*.bak-20261130-pre120` files
+beside the private ones is what would undo it. A review on 2026-12-01 re-ran the replay on
+`main` as merged (`0e96580`, with sections 117, 118 and 120) and got the "after" record member
+for member (`cost_material_labels_2026-12-01_main_recheck`); it also found that the section's
+largest dollar change stands on a material the photograph does not support, which 122.7
+checks row by row and 122.9 leaves open.
+
+### 122.1 The standard
 
 Section 117.1 stands: one cited line per item, chosen for what the item is, material included
 (the IRS guide's detailed engineering estimate; RSMeans' unit prices, which print the same item
@@ -19694,9 +20202,9 @@ once per material). Two things this section had to learn from the book itself:
   select.
 
 What the standard does not say is what to do with a material the photo analysis recorded that
-describes a part of the item or its covering and not the item (120.5).
+describes a part of the item or its covering and not the item (122.5).
 
-### 120.2 Measured first: which label and material pairs the exports carry
+### 122.2 Measured first: which label and material pairs the exports carry
 
 Before any row was added, every itemized row of the seven exports on one of the 57 labels was
 counted by label and recorded material. 14 of the 57 labels have no row on any export
@@ -19734,7 +20242,7 @@ On the equipment labels the recorded material is the housing or a part and never
 item: `metal` on appliances, panels and condensers, `plastic` on outlets and smoke detectors,
 `glass` on light fixtures, mirrors and a stove, `fabric` on carpet and window treatments.
 
-### 120.3 The decision for each of the 57 labels
+### 122.3 The decision for each of the 57 labels
 
 **The rule.** A label is declared when both hold: its own line names a material of the
 vocabulary, and the book prints the same item in another material of the vocabulary as its
@@ -19768,7 +20276,7 @@ stair, and the book prints that stair (pine treads for carpet), so it is a row a
 refusal; the carpet itself is the carpet row's. The steel pan stair is the only steel stair in
 the Residential unit prices apart from spiral stairs; whether a house's metal stair is that
 stair is the row's assumption, stated on the trail, as the wood row's "one flight per stairs"
-is. A tile wainscot is wall tile to wainscot height (the book's own words on the bathtub
+is. On this property it is not that stair (122.7). A tile wainscot is wall tile to wainscot height (the book's own words on the bathtub
 lines), so it reuses the wall tile line.
 
 **Left alone: 46 labels.** Each is priced as before whatever the recorded material.
@@ -19779,9 +20287,9 @@ lines), so it reuses the wall tile line.
 | The label is the material (7) | `carpet`, `hardwood_floor`, `laminate_flooring`, `vinyl_flooring`, `concrete_floor`, `concrete_pad`, `mirror` | Every line of the label's subsection is that material; the component's material adds nothing the label has not said |
 | The book prints the item in one material, or in none of the vocabulary (7) | `bathroom_vanity` (wood casework only); `toilet` (vitreous china only); `crown_molding` (wood, in several species); `shed` (one prefabricated wood garden house, Building book); `window_guard` (steel, in three constructions); `landscaping` (sod); `window_treatment` (a curtain rod: the fabric is not in the line) | No second line to price another material from |
 | The book's line in another material is another item (4) | `kitchen_cabinet` (hardwood; the only other casework is solid-plastic outdoor casework, 12 34 16.10); `interior_door` (a wood passage door; the steel and mirrored interior doors are closet bi-folds, 08 13 13.20); `hvac_vent` (an enameled steel register; the aluminum lines are ceiling diffusers, priced by type); `signage` (an aluminum exit sign, Building book; the plastic signs are photoluminescent exit signs and the rest are letters and plaques) | A material would select a different thing, not the same thing in another material. The exports record these as wood, as metal or not at all |
-| Open: the book prints other materials, but the recorded material describes a part (2) | `fireplace`, `shower` | 120.5 |
+| Open: the book prints other materials, but the recorded material describes a part (2) | `fireplace`, `shower` | 122.5 |
 
-### 120.4 Transcribing and confirming the nine new lines
+### 122.4 Transcribing and confirming the nine new lines
 
 Each new line was read from the page image (the text layer is OCR and was used only to find
 pages) into `rsmeans_rows.json` with its line number and printed page, and its bare material,
@@ -19801,7 +20309,7 @@ The rebuild changed no number of any existing row or
 of any row section 117 added (compared member by member against the backup); the table is
 72 labels, 26 priced by material, 35 rows in other materials.
 
-### 120.5 What each declaration withholds, and the two left open
+### 122.5 What each declaration withholds, and the two left open
 
 A declared label leaves unpriced, under `strict`, a row whose identified material no row
 lists. On the exports that is where the recorded material is not the item's:
@@ -19834,10 +20342,10 @@ ways: the engineer's unit price, or the material corrected at the components rev
   frame) and otherwise not at all. Declaring it would leave 1 row unpriced on three of the
   seven exports and flag 1 to 2 more, again for a part.
 
-Both stay open (120.8): a brick fireplace or a tiled shower on another property is still
+Both stay open (122.9): a brick fireplace or a tiled shower on another property is still
 priced on the label's row, unsaid.
 
-### 120.6 Before and after, on the seven exports
+### 122.6 Before and after, on the seven exports
 
 The same replay as 117.5, on the table before and after. `label` (the pricing before section
 117) is identical in every cell, as it must be: no existing row changed.
@@ -19845,8 +20353,14 @@ The same replay as 117.5, on the table before and after. `label` (the pricing be
 Under `flag` the final class shares are the same before and after on all seven exports: the
 rows now priced by material (a wood ceiling, a wire shelf, the stairs) are inside the
 square-foot model or in the building's class, where the carve-out absorbs the change. The
-itemized dollars rise from 0.3 to 9.6 % above `label` to 1.1 to 13.9 % above; most of the rise
-is the one metal stair a study, at 4.87 times the wood flight.
+itemized dollars rise from 0.3 to 9.6 % above `label` to 1.1 to 13.9 % above, a rise of 0.3 to
+4.3 points. On the six exports that record the stair to the garage as metal or steel, that one
+row is 3.9 to 4.2 points of it: it goes from 1.0 to 1.1 % of the itemized dollars as a wood
+flight to 4.9 to 5.3 % as a steel pan stair. The photograph shows a painted wood stair
+(122.7), so that rise is wrong dollars, in the building's class, with nothing on the row to
+tell the engineer. The rest is small: the wood ceiling adds 0.08 to 0.33 points (also not
+supported by its photographs), the wire shelf 0.01, and the carpeted stair takes off 0.35 to
+0.38 on the four exports that record it.
 
 Under `strict` (the production setting), final class shares in percent, 5-year / 7-year /
 15-year / building, with the mean error against the engineer's four shares in points:
@@ -19890,32 +20404,86 @@ Under `strict` (the production setting), final class shares in percent, 5-year /
   is unchanged (0 on runs 7 and 8; 41 to 50 on runs 4 to 6, the six placeholder rows section 78
   removed).
 
-### 120.7 Tests, cost
+### 122.7 The photographs behind the rows the new lines price (after review, 2026-12-01)
 
-`tests/evals/test_cost_table_private.py` (5, private data; 3 before): exactly the 26 declared
-labels list materials and exactly those with a row in another material carry variants; each
-row section 120 added stands to its label's own row within a band the book prints (no price
-quoted); a tile wainscot is the wall tile's book line; the pairs of 120.5 are `other`; the
-labels of 120.3 left alone are still priced on their label's row; 72 labels, 35 rows in other
-materials, 46 labels priced whatever the material. Mutation check: against the table of before
-this section, 4 of the 5 fail. No product code changed, so the 74 table tests and the activity
-tests of 117.7 cover the behaviour as they did.
+A row was added "where the pair occurs on the exports". A pair occurring shows that the photo
+analysis records that material, not that the component is made of it. So every row of the
+seven exports that one of the added rows prices was traced to its photograph (the export's
+component, its photo document, the file in the study's uploads) and the photograph opened:
+24 rows, which are 6 things in 8 photographs. The stone retaining wall has no quantity on any
+export and prices nothing, so it is not in the count.
+
+| Added row | Rows on the seven exports | What the photograph shows | Recorded material | The line chosen |
+|---|---|---|---|---|
+| `stairs@metal` (steel pan stair, 4.87) | 6: the stair to the garage, recorded metal on four exports and steel on two | One photograph: a grey painted open-riser stair between painted brick walls, about 13 risers, treads of two wood planks, a round wood handrail on brackets | **Wrong**: it is painted wood | **Wrong**: not a shop-fabricated steel pan stair with a pipe rail. The wood flight it was priced as before is what it is |
+| `stairs@fabric` (pine treads for carpet, 0.65) | 4: one carpeted stair on three exports, another on one | Two photographs, two stairs: each a closed, fully carpeted flight between walls with a wood handrail | Right: a carpeted stair | Right, as far as a photograph can show: the treads under the carpet are not visible |
+| `ceiling_finish@wood` (wood boards on a ceiling, 3.36) | 7: the mechanical room on six exports, the kitchen on one | Mechanical room, two photographs: drywall walls, a plywood backboard and open joists with insulation overhead; there is no ceiling finish. Kitchen, two photographs: a painted drywall ceiling with recessed lights and one exposed wood beam | **Wrong** as a finish: the wood seen is framing in one room and a beam in the other | **Wrong**: neither is a wood board ceiling. The kitchen's paint line was right before; the mechanical room's ceiling has no finish to price on either line |
+| `closet_shelving@metal` (wire shelving, 1.51) | 7: one closet, on every export | One photograph: a white wire shelf in the closet beside the bath | Right | Right: vinyl-covered wire shelving |
+
+**Count: 11 of the 24 rows are supported by their photograph and 13 are not; by thing, 3 of 6.**
+The two rows that are right move 0.01 and 0.35 to 0.38 points of the itemized dollars; the two
+that are wrong move 3.9 to 4.2 and 0.08 to 0.33. So on this property the added rows' dollar
+effect is almost entirely a misread material priced far from its label's row, and the section's
+first reading of 122.6 ("most of the rise is the one metal stair") described the size of the
+change without checking it was true. The rows that `strict` leaves unpriced (122.5) were not
+traced to their photographs: being unpriced, a misread there costs an engineer's action, not
+dollars.
+
+### 122.8 Tests, cost
+
+`tests/evals/test_cost_table_private.py` (5, private data; 3 before): the 11 labels this
+section declared list materials and their own material still takes the label's row; each row
+this section added stands to its label's own row within a band the book prints (no price
+quoted); a tile wainscot is the wall tile's book line; the pairs of 122.5 are `other`; a
+material not identified on a declared label is assumed, never unpriced; and the checks of
+section 117, which after its review hold for any label declared since. The test pins no total
+(no "26 labels", no "35 rows"): the table is one private file read by every branch's checkout
+and extended independently of any of them, so a count pinned by one branch fails on all the
+others the day the file changes, as section 117's did when this section changed it. It fails
+when something sections 117 or 122 decided is taken away. Mutation check: against the table of
+before this section, 2 of the 5 fail (the two that are this section's). No product code
+changed, so the 74 table tests and the activity tests of 117.7 cover the behaviour as they did.
 
 Cost: $0. No model call, no cloud change.
 
-### 120.8 Open
+### 122.9 Open
 
+* **The metal stair row (`stairs@metal`): Bryan's decision, not made; the private table is
+  unchanged for it.** The one stair the exports price on it is a painted wood stair (122.7).
+  Three ways to leave it, with what each does to this property under `strict`:
+
+  | | The stair to the garage, recorded as metal | Rows not priced per study | The engineer is told |
+  |---|---|---|---|
+  | Keep the row (as the table is now) | Priced as a steel pan stair, 4.87 times the wood flight: 4.9 to 5.3 % of the itemized dollars where it was 1.0 to 1.1 % | 5 to 9 | Nothing: a material match carries no flag |
+  | Remove the row | Not priced (`cost:MATERIAL_ROW_MISSING`) until the engineer corrects the material to wood, which prices it as the wood flight it is, or sets a unit price | 5 to 10 (one more on the six exports that record it as metal) | Yes: the row is unpriced with the reason, and the report waits |
+  | Keep the row and flag what it prices | Priced as now, and sent to review | 5 to 9 | Yes, but only with a code change: the table has no way to say "review what this row prices" |
+
+  No class share moves under any of the three: the stair is a 39-year row inside the
+  square-foot model. The review's recommendation is to remove the row: a house stair read as
+  metal is more often a misread, or a railing, than a steel pan stair, and unpriced with a
+  reason is the rule of section 78.
+* **The wood ceiling row (`ceiling_finish@wood`) has the same defect at a smaller size**: none
+  of the 7 rows it prices is a wood board ceiling (122.7), and it prices them at 3.36 times
+  the paint line. The same three choices apply; removing it would leave a "wood" ceiling
+  unpriced (1 row a study). Not changed.
+* **A row far from its label's own row turns one misread material into a large silent dollar
+  change.** Of the 35 rows in other materials, 16 are more than twice their label's row (10:
+  from 2.08 to 6.31 times) or under half of it (6: from 0.27 to 0.44); 6 of the 16 are this
+  section's and 10 are section 117's (stone and solid-surface countertops, ceramic and wood
+  wall finishes, wood siding and roofing, asphalt paving, a porcelain lavatory). Section 117
+  measured that pricing by material moved the class shares toward the engineer's; it did not
+  open the photographs behind the rows either. Nothing was built for this.
 * **Not run live, and one property.** As 117.8: a replay prices the export's rows; every
-  export is the same house. The three rows added that no export carries (a vinyl and a ceramic
+  export is the same house. The five rows added that no export carries (a vinyl and a ceramic
   base, vinyl blinds, a ceramic accessory, a tile wainscot) are confirmed against the book and
   not exercised by any recorded row.
-* **`fireplace` and `shower`** (120.5). Declaring them needs either the photo analysis to say
+* **`fireplace` and `shower`** (122.5). Declaring them needs either the photo analysis to say
   what the firebox or the enclosure is made of, or a way for a label to name the materials
   that describe a part of it (a "wood" fireplace, a "glass" shower, and already a "glass"
   window) so that they are treated as not identified instead of refused. That would be a code
   change to `basis/domain/cost_table.py`; it was not made here.
 * **A wainscot recorded as wallpaper or painted masonry** is now unpriced (1 to 2 rows a
-  study). The what-if of 120.6 prices it on the line for its recorded material. Whether that is
+  study). The what-if of 122.6 prices it on the line for its recorded material. Whether that is
   right depends on whether the material is the wainscot's or the wall's above it, which the
   export does not say; it was not built.
 * **Materials with no row on the labels declared here:** a metal, composite or plastic railing;

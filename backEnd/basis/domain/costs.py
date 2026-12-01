@@ -43,8 +43,10 @@ component's material:
   section 117, on which an asphalt driveway took the 4-inch concrete line at 3.7 times the
   asphalt line).
 * ``strict`` (production): the row that lists the material prices it. A material that was not
-  identified is priced on the label's row and the estimate says so (``material_match``
-  ``assumed``: the caller flags it for review). An identified material no row lists is not
+  identified (none, ``unknown``, ``other``, or a word outside the component vocabulary, such
+  as free text typed into an older revision) is priced on the label's row and the estimate
+  says so (``material_match`` ``assumed``: the caller flags it for review). An identified
+  material (one of the vocabulary's) no row lists is not
   priced: :class:`MaterialNotPriced`, because another material's price is a substitute value
   (:mod:`basis.domain.money_inputs`), and the caller writes the row unpriced with the reason.
 * ``flag``: as ``strict``, except that an identified material no row lists is priced on the
@@ -61,7 +63,7 @@ from typing import Final, Literal
 
 from basis.domain import cost_indices
 from basis.domain.cost_indices import YearFactor, YearIndex, year_factor_for
-from basis.domain.cost_table import CostTable, RowChoice
+from basis.domain.cost_table import CostTable, RowChoice, outside_vocabulary
 from basis.domain.takeoffs import Takeoff
 
 CENTS: Final = Decimal("0.01")
@@ -88,6 +90,11 @@ DEFAULT_MATERIAL_PRICING: Final[MaterialPricing] = "strict"
 MATERIAL_ASSUMED_REASON: Final = "cost:MATERIAL_ASSUMED"
 MATERIAL_ROW_MISSING_REASON: Final = "cost:MATERIAL_ROW_MISSING"
 MATERIAL_MISMATCH_REASON: Final = "cost:MATERIAL_MISMATCH"
+# An engineer set a material on a row of an item several rows share, another row carries the
+# item's quantity, and that row's material is a different one: the engineer's material is not
+# the one priced or printed (the catalogue's COST_ENGINEER_MATERIAL_NOT_PRICED, EVAL_REPORT
+# 118.10). Written on both rows by ``process_assets``, which never changes who carries for it.
+ENGINEER_MATERIAL_NOT_PRICED_REASON: Final = "cost:ENGINEER_MATERIAL_NOT_PRICED"
 COST_BASES: Final[tuple[CostBasis, ...]] = ("bare", "installed")
 DEFAULT_COST_BASIS: Final[CostBasis] = "installed"
 MATERIAL_PROFIT: Final = Decimal("1.10")
@@ -328,7 +335,13 @@ def estimate_cost(
         source += f"; assumes {found.assumption}"
     listed = ", ".join(found.materials)
     if match == "assumed":
-        source += f"; priced as {listed}: the material was not identified"
+        written = outside_vocabulary(material)
+        why = (
+            "the material was not identified"
+            if written is None
+            else f"the material {written!r} is not one of the material list's"
+        )
+        source += f"; priced as {listed}: {why}"
     elif match == "other":
         source += f"; priced as {listed}: the cost table has no row in {choice.material}"
     priced = PricedRow(

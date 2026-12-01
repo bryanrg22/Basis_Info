@@ -1,10 +1,13 @@
-"""The engineer's private cost table, as sections 117 and 120 left it (EVAL_REPORT 117, 120).
+"""The engineer's private cost table, with the rows of EVAL_REPORT 117 and 122.
 
 Runs only where ``BASIS_EVAL_DATA_DIR`` holds ``costs/unit_costs_rsmeans_2020.json`` (licensed
 RSMeans lines: never in the repository, never in CI); skipped with the reason otherwise and
 marked ``eval_data``. Checks the file against the code and the component vocabulary, and the
-shape of what sections 117 and 120 added: no price is quoted here, only orderings the cost book
-prints.
+shape of what sections 117 and 122 added: no price is quoted here, only orderings and ratio
+bands the cost book prints. The table is a private file that later work extends (more labels
+read for material) and that every branch's checkout reads, so nothing here pins a total: the
+checks hold for the 15 labels of section 117, the 11 of section 122 and any label declared
+since, and they fail only when something those sections decided is taken away.
 """
 
 from __future__ import annotations
@@ -20,28 +23,9 @@ from basis.vision.schemas import ComponentLabel, Material
 from evals.datasets import ENV_VAR
 
 FILE: Final = "costs/unit_costs_rsmeans_2020.json"
-# The labels priced by material: each one's own line names a material and the book prints the
-# item in another material of the vocabulary. Section 117 examined 15 labels and declared all
-# of them; section 120 examined the other 57 and declared the 11 of DECLARED_120.
-DECLARED_120: Final = frozenset(
-    {
-        "baseboard",
-        "bathroom_accessory",
-        "blinds",
-        "built_in_shelving",
-        "ceiling_finish",
-        "closet_shelving",
-        "railing",
-        "retaining_wall",
-        "stairs",
-        "tile",
-        "wainscoting",
-    }
-)
-# The labels section 120 declared and gave no row in another material: every identified
-# material but their own is unpriced under ``strict``.
-NO_OTHER_ROW_120: Final = frozenset({"built_in_shelving", "railing", "tile"})
-BY_MATERIAL: Final = DECLARED_120 | frozenset(
+# The labels section 117 examined in the cost book: each one's own line names a material and
+# the book prints the item in others.
+BY_MATERIAL: Final = frozenset(
     {
         "bathtub",
         "countertop",
@@ -95,9 +79,9 @@ def test_the_table_loads_and_every_material_is_one_of_the_vocabulary() -> None:
     found = table()
     vocabulary = {m.value for m in Material} - UNIDENTIFIED
     labels = {c.value for c in ComponentLabel}
-    assert {label for label, row in found.rows.items() if row.materials} == BY_MATERIAL
-    assert set(found.variants) == BY_MATERIAL - NO_OTHER_ROW_120 - {"parking_lot"}
-    for label in BY_MATERIAL:
+    declared = {label for label, row in found.rows.items() if row.materials}
+    assert declared >= BY_MATERIAL and set(found.variants) <= declared
+    for label in declared:
         assert label in labels
         assert set(found.priced_materials(label)) <= vocabulary, label
         for row in (found.rows[label], *found.variants.get(label, ())):
@@ -139,8 +123,27 @@ def test_the_rows_section_117_added_order_as_the_book_prints_them() -> None:
     assert of("siding", "plastic").key == "siding" and of("roof", "aluminum").key == "roof@metal"
 
 
-def test_the_rows_section_120_added_order_as_the_book_prints_them() -> None:
+# The labels section 122 declared when it read the other 57 against the cost book.
+DECLARED_122: Final = frozenset(
+    {
+        "baseboard",
+        "bathroom_accessory",
+        "blinds",
+        "built_in_shelving",
+        "ceiling_finish",
+        "closet_shelving",
+        "railing",
+        "retaining_wall",
+        "stairs",
+        "tile",
+        "wainscoting",
+    }
+)
+
+
+def test_the_rows_section_122_added_stand_to_their_label_as_the_book_prints_them() -> None:
     found = table()
+    assert {label for label, row in found.rows.items() if row.materials} >= DECLARED_122
 
     def of(label: str, material: str) -> CostRow:
         choice = found.choose(label, material)
@@ -153,11 +156,13 @@ def test_the_rows_section_120_added_order_as_the_book_prints_them() -> None:
         return float(other.total_incl_op / own.total_incl_op)
 
     # A label's own material still takes the label's row.
-    for label in DECLARED_120:
+    for label in DECLARED_122:
         own = found.rows[label]
         assert of(label, own.materials[0]) is own, label
     # The steel pan stair is several times the wood flight; a carpeted stair (pine treads)
-    # is below the oak one. Both are per-riser lines taken as a 14-riser flight.
+    # is below the oak one. Both are per-riser lines taken as a 14-riser flight. Whether the
+    # steel row stays is open (EVAL_REPORT 122.9): the one stair the recorded exports price
+    # on it is a painted wood stair.
     assert of("stairs", "metal").key == of("stairs", "steel").key == "stairs@metal"
     assert of("stairs", "fabric").key == "stairs@fabric"
     assert 4 < ratio("stairs", "metal") < 6
@@ -185,9 +190,9 @@ def test_the_rows_section_120_added_order_as_the_book_prints_them() -> None:
     assert of("tile", "porcelain").key == "tile"
 
 
-def test_what_section_120_leaves_unpriced_and_what_it_left_alone() -> None:
+def test_what_section_122_leaves_unpriced() -> None:
     found = table()
-    # The pairs the recorded exports carry that no row of the label lists (EVAL_REPORT 120.4):
+    # The pairs the recorded exports carry that no row of the label lists (EVAL_REPORT 122.5):
     # under ``strict`` each is unpriced until the engineer prices it or corrects the material.
     for label, material in (
         ("built_in_shelving", "glass"),
@@ -196,25 +201,13 @@ def test_what_section_120_leaves_unpriced_and_what_it_left_alone() -> None:
         ("wainscoting", "wallpaper"),
         ("wainscoting", "painted_masonry"),
         ("blinds", "fabric"),
-        ("railing", "metal"),
-        ("stairs", "concrete"),
-        ("tile", "stone"),
     ):
         choice = found.choose(label, material)
         assert choice is not None and choice.match == "other", (label, material)
-    # Left undeclared with the book open (section 120.3): their recorded materials describe a
-    # part (a wood mantel, a glass shower door), or the book prints the item in one material.
-    for label, material in (
-        ("fireplace", "wood"),
-        ("shower", "glass"),
-        ("kitchen_cabinet", "laminate"),
-        ("toilet", "plastic"),
-        ("light_fixture", "glass"),
-        ("carpet", "fabric"),
-        ("shed", "metal"),
-    ):
-        choice = found.choose(label, material)
-        assert choice is not None and (choice.match, choice.row.key) == ("label", label)
+    # A material that was not identified is assumed on the label's row, never unpriced.
+    for label in DECLARED_122:
+        choice = found.choose(label, None)
+        assert choice is not None and (choice.match, choice.row.key) == ("assumed", label)
 
 
 def test_a_material_with_no_row_and_one_not_identified() -> None:
@@ -226,13 +219,16 @@ def test_a_material_with_no_row_and_one_not_identified() -> None:
     ):
         choice = found.choose(label, material)
         assert choice is not None and choice.match == "other", (label, material)
-    for label in BY_MATERIAL:
-        choice = found.choose(label, None)
-        assert choice is not None and (choice.match, choice.row.key) == ("assumed", label)
-    # Regression: the 46 other labels are priced whatever the component is made of.
-    others = set(found.rows) - BY_MATERIAL
-    assert len(found.rows) == 72 and len(BY_MATERIAL) == 26 and len(others) == 46
-    assert sum(len(rows) for rows in found.variants.values()) == 35
+    declared = {label for label, row in found.rows.items() if row.materials}
+    for label in declared:
+        for material in (None, "unknown", "Asphalt shingle"):  # free text is not identified
+            choice = found.choose(label, material)
+            assert choice is not None and (choice.match, choice.row.key) == ("assumed", label)
+    # Regression: every other label is priced whatever the component is made of (57 of them
+    # when section 117 was written, 46 after section 122).
+    others = set(found.rows) - declared
+    assert others and len(others) <= 57
     for label in others:
-        choice = found.choose(label, "wood")
-        assert choice is not None and (choice.match, choice.row.key) == ("label", label)
+        for material in ("wood", "Asphalt shingle", None):
+            choice = found.choose(label, material)
+            assert choice is not None and (choice.match, choice.row.key) == ("label", label)

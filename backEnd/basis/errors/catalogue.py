@@ -2314,6 +2314,21 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         temporal_type="ValidationError",
     ),
     _e(
+        E.CORRECT_COMPONENT_MATERIAL,
+        "error",
+        "corrections",
+        "basis.domain.counts",
+        "A `component` correction's `material` is not a value of the material vocabulary (or "
+        "null). The cost table prices a component by its material (EVAL_REPORT 117, "
+        "docs/api/COST_MATERIALS.md), so free text would name no cost row. The decision route "
+        "refuses the same with a 422 that lists the values.",
+        "`ValidationError: unknown material '<text>': one of <values> [BASIS-CORRECT-049]`; "
+        "the rejection's corrections are refused.",
+        "Send one of the listed materials (`unknown` when it cannot be told).",
+        "no",
+        temporal_type="ValidationError",
+    ),
+    _e(
         E.CORRECT_UNIT_COST_CONCEALED,
         "error",
         "corrections",
@@ -3581,6 +3596,28 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         "review.",
         "no",
         signal="cost:MATERIAL_MISMATCH",
+    ),
+    _e(
+        E.COST_ENGINEER_MATERIAL_NOT_PRICED,
+        "flag",
+        "process_assets",
+        "basis.activities.process_assets",
+        "One item is seen in several rows that share one quantity (the roof in three photo "
+        "groups). An engineer set the material on one of them, another row carries the "
+        "quantity (it holds an engineer's quantity, or an engineer's decision and the carry "
+        "from the revision before), and that row's material is a different one. The item is "
+        "priced and printed as the carrying row's material, so the engineer's material on the "
+        "other row changes neither (`ROW_ORDER=stable`; EVAL_REPORT 118.10, "
+        "docs/api/REVISIONS.md section 8).",
+        "`cost:ENGINEER_MATERIAL_NOT_PRICED` on both assets; each row's takeoff inputs "
+        "`material_not_priced` names the other row's photo group and the two materials in "
+        "words.",
+        "Decide what the item is: correct the material of the carrying row at the components "
+        "review, or clear or change it on the other row. The flag goes when the two agree or "
+        "the other row's material is no longer an engineer's; approving the assets review as "
+        "it is accepts the carrying row's material.",
+        "no",
+        signal="cost:ENGINEER_MATERIAL_NOT_PRICED",
     ),
     # ------------------------------------------------------------------ REPORT
     _e(

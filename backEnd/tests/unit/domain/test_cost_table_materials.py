@@ -5,11 +5,12 @@ other material; :meth:`CostTable.choose` picks the row for a component and says 
 matched, and :func:`estimate_cost` prices by it (``materials``: ``label`` looks at no
 material, ``strict`` refuses another material's price, ``flag`` uses it and says so).
 
-The numbers are invented (the synthetic fixture plus rows written here); the engineer's
-table is licensed and never in the repository.
+The numbers and the row wording are invented (the synthetic fixture plus rows written here);
+the engineer's table is licensed and never in the repository.
 
 Paths: a material with a row, the label's own material, a material that was not identified
-(none, ``unknown``, ``other``, any case), an identified material with no row under each
+(none, ``unknown``, ``other``, any case, and free text outside the vocabulary, which an older
+revision may hold), an identified material with no row under each
 setting, a label priced whatever its material, a label with no row, the row found by the
 takeoff's component, a row in another unit, the trail of each; every schema break; and the
 regression checks that a table without the new members parses as before and that a caller
@@ -28,9 +29,11 @@ from fixtures import fixture_path
 
 from basis.api.schemas.outputs import CostTrailOut
 from basis.domain.cost_table import (
+    MATERIALS,
     CostTable,
     CostTableError,
     normalize_material,
+    outside_vocabulary,
     parse_cost_table,
 )
 from basis.domain.cost_trail import TrailContext, check, priced_trail, quantity_block
@@ -45,19 +48,20 @@ from basis.domain.costs import (
 )
 from basis.domain.measurements import CostIndex
 from basis.domain.takeoffs import Takeoff
+from basis.vision.schemas import Material
 
 D = Decimal
 ASPHALT: dict[str, Any] = {
     "unit": "SF",
     "factor": 1,
-    "material": 0.8,
-    "labor": 0.2,
-    "equipment": 0.05,
+    "material": 0.6,
+    "labor": 0.3,
+    "equipment": 0.1,
     "total_incl_op": 1.25,
     "source_unit": "S.F.",
     "source": "synthetic 32-0002, p. 6",
-    "description": "asphaltic concrete",
-    "assumption": "2-inch asphaltic concrete, no base",
+    "description": "an invented asphalt surface",
+    "assumption": "an invented asphalt surface",
     "materials": ["asphalt"],
 }
 PAVERS: dict[str, Any] = {
@@ -115,8 +119,8 @@ def test_a_row_lists_its_materials_and_a_label_carries_a_row_per_other_material(
         "patio",
         ("asphalt",),
     )
-    assert (asphalt.total, asphalt.total_incl_op) == (D("1.05"), D("1.25"))
-    assert asphalt.assumption == "2-inch asphaltic concrete, no base"
+    assert (asphalt.total, asphalt.total_incl_op) == (D("1.0"), D("1.25"))
+    assert asphalt.assumption == "an invented asphalt surface"
     # Listed lower case and trimmed; the key takes the first material listed.
     assert (pavers.key, pavers.materials) == ("patio@brick", ("brick", "stone"))
     assert found.priced_materials("patio") == ("concrete", "asphalt", "brick", "stone")
@@ -136,6 +140,11 @@ def test_a_row_lists_its_materials_and_a_label_carries_a_row_per_other_material(
         ("unknown", "patio", "assumed", None),
         ("OTHER", "patio", "assumed", None),
         ("wood", "patio", "other", "wood"),
+        # Free text is not a material the vocabulary names: not identified, never "no row".
+        ("asphalt paving", "patio", "assumed", None),
+        ("Asphalt shingle", "patio", "assumed", None),
+        ("timber", "patio", "assumed", None),
+        ("concrete pavers", "patio", "assumed", None),
     ],
 )
 def test_the_row_chosen_for_a_material(
@@ -160,6 +169,12 @@ def test_a_label_the_table_does_not_have_has_no_choice() -> None:
 def test_a_material_that_names_nothing_is_not_identified() -> None:
     assert [normalize_material(m) for m in (None, "", " ", "unknown", "Other", 3)] == [None] * 6
     assert normalize_material(" Wood ") == "wood"
+    # A word outside the vocabulary is not identified either, and is kept as written for the
+    # text that tells the engineer why; a vocabulary value or an empty one has nothing to say.
+    assert [normalize_material(m) for m in ("oak", "Asphalt shingle", "wood siding")] == [None] * 3
+    assert outside_vocabulary(" Asphalt shingle ") == "Asphalt shingle"
+    assert [outside_vocabulary(m) for m in (None, "", "unknown", "Other", "Wood", 3)] == [None] * 6
+    assert MATERIALS == {m.value for m in Material} - {"unknown", "other"}
 
 
 def test_a_table_without_the_new_members_parses_as_before() -> None:
@@ -191,6 +206,10 @@ def _set(path: list[Any], value: Any) -> Any:
         (_set(["materials"], ["concrete", 7]), "materials must be a list"),
         (_set(["materials"], ["concrete", "unknown"]), "'unknown' names no material"),
         (_set(["materials"], ["other"]), "'other' names no material"),
+        # A misspelt or free-text material would match no component (EVAL_REPORT 117).
+        (_set(["materials"], ["concret"]), "'concret' is not a material of the component"),
+        (_set(["variants", 0, "materials"], ["asphalt shingle"]), "'asphalt shingle' is not a"),
+        (_set(["variants", 1, "materials"], ["brick", "pavers"]), "'pavers' is not a material"),
         (_set(["materials"], ["concrete", "Concrete"]), "a material is listed twice"),
         (_set(["materials"], None), "lists the materials its own line is for"),
         (_set(["materials"], []), "lists the materials its own line is for"),
@@ -227,7 +246,7 @@ def test_a_material_with_a_row_is_priced_by_its_row() -> None:
     cost = price("asphalt")
     assert (cost.base_unit_cost, cost.unit_cost, cost.total) == (D("1.25"), D("1.25"), D("250.00"))
     assert cost.source_row.startswith("synthetic_2020[patio@asphalt] synthetic 32-0002, p. 6")
-    assert "assumes 2-inch asphaltic concrete, no base" in cost.source_row
+    assert "assumes an invented asphalt surface" in cost.source_row
     row = cost.row
     assert row is not None
     assert (row.key, row.materials, row.material, row.material_match) == (
@@ -238,10 +257,10 @@ def test_a_material_with_a_row_is_priced_by_its_row() -> None:
     )
     assert (row.source, row.assumption) == (
         "synthetic 32-0002, p. 6",
-        "2-inch asphaltic concrete, no base",
+        "an invented asphalt surface",
     )
     # The bare basis reads the variant's own material, labor and equipment.
-    assert price("asphalt", basis="bare").base_unit_cost == D("1.05")
+    assert price("asphalt", basis="bare").base_unit_cost == D("1.00")
     assert price("stone").unit_cost == D("12.00")
 
 
@@ -268,6 +287,27 @@ def test_a_material_that_was_not_identified_takes_the_labels_row_and_says_so(
     assert (cost.row.key, cost.row.material, cost.row.material_match) == ("patio", None, "assumed")
     assert cost.row.materials == ("concrete",)
     assert cost.source_row.count("; priced as concrete: the material was not identified") == 1
+
+
+@pytest.mark.parametrize("materials", ["strict", "flag"])
+@pytest.mark.parametrize("material", ["asphalt paving", "Asphalt shingle", "oak"])
+def test_free_text_is_priced_as_not_identified_and_the_source_says_why(
+    material: str, materials: str
+) -> None:
+    """EVAL_REPORT 117, the review's must-fix: a stored material outside the vocabulary (an
+    engineer's free text, an older revision's value) never leaves the row unpriced; it takes
+    the label's row with the flag, and the source names the word that was not understood."""
+    cost = price(material, materials)
+    assert (cost.unit_cost, cost.total) == (D("4.50"), D("900.00"))
+    assert cost.row is not None
+    assert (cost.row.key, cost.row.material, cost.row.material_match) == ("patio", None, "assumed")
+    assert (
+        cost.source_row.count(
+            f"; priced as concrete: the material {material!r} is not one of the material list's"
+        )
+        == 1
+    )
+    assert "was not identified" not in cost.source_row
 
 
 def test_strict_does_not_price_a_material_the_table_has_no_row_for() -> None:
@@ -434,7 +474,7 @@ def test_the_trail_names_the_row_what_it_is_for_and_how_it_was_chosen() -> None:
         "asphalt",
         "material",
     )
-    assert base["assumption"] == "2-inch asphaltic concrete, no base"
+    assert base["assumption"] == "an invented asphalt surface"
     assumed = trail_of(None)["base"]
     assert (assumed["row"], assumed["materials"], assumed["material"]) == (
         "patio",

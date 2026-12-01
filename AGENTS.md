@@ -107,8 +107,10 @@ client-data guard on every commit.
   result: write the row unpriced with `input:<code>` (`basis/domain/money_inputs.py`), and let
   `GET .../result` `blockers` withhold the report and name the fix (EVAL_REPORT 78). A published
   method on inputs the study has is not a substitute. Another material's cost line is one: a
-  component whose material the cost table has no row for is unpriced (`cost:MATERIAL_ROW_MISSING`,
-  `COST_MATERIALS`, EVAL_REPORT 117), and a new cost row says which materials its line is for.
+  component whose identified material the cost table has no row for is unpriced
+  (`cost:MATERIAL_ROW_MISSING`, `COST_MATERIALS`, EVAL_REPORT 117), and a new cost row says which
+  materials its line is for. (A material that was not identified is priced on the label's row
+  and flagged, `cost:MATERIAL_ASSUMED`: section 117.6 says why, and the question is open.)
 - **No CPU work on the event loop.** Async activities share the worker's loop with Temporal's
   workflow activations, which the SDK times at 2 s (`TMPRL1101`); decode, resize, crop, render
   or parse on a thread (`asyncio.to_thread`, `prepare_image_in_thread`).

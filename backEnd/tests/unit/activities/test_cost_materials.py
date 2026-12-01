@@ -10,12 +10,17 @@ an aluminum one (no row) is left unpriced with ``cost:MATERIAL_ROW_MISSING`` und
 ``cost:MATERIAL_MISMATCH`` under ``flag``, and priced like every window, silently, under
 ``label`` (the behaviour before).
 
+A window whose stored material is free text outside the vocabulary ("Painted timber") is a
+material that was not identified: the label's row and the flag, never unpriced.
+
 Paths: each material under each setting, the trail of each, the engineer's unit price over
 a row with a material row, an assumed row and an unpriced one, the material corrected at
 the components review, a firm convention serving the classification of a row priced by its
-material, and the regression checks: under ``label`` every row is priced exactly as with the
-table as it was, and a label the table prices whatever its material is priced the same
-under every setting.
+material, the reprice preview (computed in the API's process) showing under ``strict`` the
+row its rebuild leaves unpriced, a free-text material refused at the components review, and
+the regression checks: under ``label`` every row is priced exactly as with the table as it
+was, and a label the table prices whatever its material is priced the same under every
+setting.
 """
 
 from __future__ import annotations
@@ -31,12 +36,14 @@ import pytest
 from fixtures import fixture_path
 from lifecycletest_support import SeededStudy, make_deps
 from sqlalchemy import select
+from temporalio.exceptions import ApplicationError
 
 from basis.activities import Deps
 from basis.activities.process_assets import ProcessAssets
 from basis.classify.cache import ClassificationCacheRepository, cache_key
-from basis.db.enums import ClassificationMethod
-from basis.db.models import Asset, Component, CostEstimate, Takeoff
+from basis.costs import reprice as reprice_module
+from basis.db.enums import ClassificationMethod, Stage, StudyStatus
+from basis.db.models import Asset, Component, CostEstimate, Study, Takeoff
 from basis.db.repositories.room import RoomRepository
 from basis.db.session import session_scope
 from basis.domain.cost_table import load_cost_table
@@ -60,6 +67,9 @@ WINDOWS: tuple[tuple[str | None, int], ...] = (
     (None, 3),
     ("unknown", 1),
     ("aluminum", 5),
+    # Free text, as an engineer could type into a component correction before section 117
+    # checked it against the vocabulary: a revision may already hold it.
+    ("Painted timber", 6),
 )
 MISSING_SOURCE = (
     "missing: no cost row for 'window' in aluminum: the cost table prices it in vinyl, wood "
@@ -78,8 +88,8 @@ def by_material_table(tmp_path: Path, assumption: str | None = "a vinyl double-h
     window["variants"] = [
         {
             "unit": "EA",
-            "material": 260,
-            "labor": 58,
+            "material": 250,
+            "labor": 60,
             "total_incl_op": 350,
             "source_unit": "Ea.",
             "source": "synthetic 08-0003, p. 1",
@@ -237,6 +247,16 @@ async def test_each_window_is_priced_by_the_row_for_its_material(
         )
         assert base["assumption"] == "a vinyl double-hung window"
 
+    # Free text the vocabulary does not have (the review's must-fix): not identified, so it
+    # is priced on the label's row with the flag, and the source names the word.
+    asset, takeoff, cost = found[("window", "Painted timber")]
+    assert (cost.unit_cost, cost.total) == (D("280.00"), D("1680.00"))
+    assert asset.needs_review and reasons(asset).count(ASSUMED) == 1
+    assert ROW_MISSING not in reasons(asset)
+    assert "the material 'Painted timber' is not one of the material list's" in cost.source_row
+    base = assert_trail_matches(cost, takeoff)["base"]
+    assert (base["row"], base["material"], base["material_match"]) == ("window", None, "assumed")
+
     # Aluminum: the table has no row for it and another material's price is not used.
     asset, takeoff, cost = found[("window", "aluminum")]
     assert (cost.unit_cost, cost.total) == (None, None)
@@ -378,7 +398,12 @@ async def test_the_engineers_price_stands_over_each_kind_of_row(
     assert (replaced["base"]["row"], replaced["total"]) == ("window@wood", "1400.00")
 
     # The rows nobody priced are as they were.
-    for key in (("window", "vinyl"), ("window", "unknown"), ("kitchen_cabinet", "wood")):
+    for key in (
+        ("window", "vinyl"),
+        ("window", "unknown"),
+        ("window", "Painted timber"),
+        ("kitchen_cabinet", "wood"),
+    ):
         assert comparable(after[key][2]) == comparable(before[key][2]), key
     assert reasons(after[("window", "unknown")][0]).count(ASSUMED) == 1
 
@@ -398,6 +423,12 @@ async def test_correcting_the_material_prices_the_row_for_it(
         1,
         ("component", before[("window", "aluminum")][0].component_id, {"material": "wood"}, "wood"),
         ("component", before[("window", None)][0].component_id, {"material": "vinyl"}, "vinyl"),
+        (
+            "component",
+            before[("window", "Painted timber")][0].component_id,
+            {"material": "wood"},
+            "timber is wood",
+        ),
     )
     async with session_scope(deps.sessionmaker) as session:
         found = (
@@ -413,6 +444,9 @@ async def test_correcting_the_material_prices_the_row_for_it(
     material, asset, cost = by_count[5]  # was aluminum: unpriced
     assert material == "wood" and (cost.unit_cost, cost.total) == (D("350.00"), D("1750.00"))
     assert cost.trail["base"]["row"] == "window@wood" and ROW_MISSING not in reasons(asset)
+    material, asset, cost = by_count[6]  # was free text: assumed
+    assert material == "wood" and (cost.unit_cost, cost.total) == (D("350.00"), D("2100.00"))
+    assert cost.trail["base"]["row"] == "window@wood" and ASSUMED not in reasons(asset)
     material, asset, cost = by_count[3]  # had no material: assumed
     assert material == "vinyl" and (cost.unit_cost, cost.total) == (D("280.00"), D("840.00"))
     assert cost.trail["base"]["material_match"] == "material" and ASSUMED not in reasons(asset)
@@ -452,3 +486,106 @@ async def test_a_firm_conventions_row_is_priced_by_its_material(
     assert reasons(found[("window", None)][0]).count(ASSUMED) == 1
     assert found[("window", "aluminum")][2].total is None
     assert reasons(found[("window", "aluminum")][0]).count(ROW_MISSING) == 1
+
+
+async def test_a_free_text_material_is_refused_at_the_components_review(
+    deps: Deps, analyzed: SeededStudy, activity_env: Env, tmp_path: Path
+) -> None:
+    """The documented fix for an assumed material is to correct it; a correction that is not
+    one of the vocabulary's is refused before anything is written (BASIS-CORRECT-049), so it
+    can never turn a priced row into an unpriced one."""
+    priced = priced_deps(deps, by_material_table(tmp_path))
+    await add_windows(deps, analyzed)
+    await activity_env.run(ProcessAssets(priced).run, process(analyzed))
+    before = await rows(deps, analyzed.study_id, 1)
+    with pytest.raises(ApplicationError) as raised:
+        await reject(
+            priced,
+            analyzed,
+            activity_env,
+            "components_review",
+            1,
+            (
+                "component",
+                before[("window", None)][0].component_id,
+                {"material": "Aluminium clad"},
+                "clad",
+            ),
+        )
+    assert raised.value.type == "ValidationError" and raised.value.non_retryable
+    assert "unknown material 'Aluminium clad': one of " in str(raised.value)
+    assert "[BASIS-CORRECT-049]" in str(raised.value)
+    assert await rows(deps, analyzed.study_id, 2) == {}
+
+
+# --------------------------------------------------------------------------- the reprice preview
+
+
+async def preview_of(deps: Deps, seeded: SeededStudy) -> Any:
+    """``GET .../assets/reprice`` as the API computes it: in its own process, with ``deps``."""
+    async with session_scope(deps.sessionmaker) as session:
+        study = await session.get(Study, seeded.study_id)
+        assert study is not None
+        study.current_stage, study.status = Stage.ASSETS_REVIEW, StudyStatus.WAITING_REVIEW
+        await session.flush()
+        return await reprice_module.preview(session, deps, study, 1)
+
+
+async def test_a_strict_preview_shows_the_row_its_rebuild_leaves_unpriced(
+    deps: Deps, analyzed: SeededStudy, activity_env: Env, tmp_path: Path
+) -> None:
+    """Revision 1 was priced before material pricing (``label``: every window on the vinyl
+    row). The reprice preview runs in the API with the API's ``COST_MATERIALS`` and table, and
+    the rebuild in the worker with the worker's: with both ``strict`` the preview shows the
+    aluminum window losing its price and the wood one moving to its row, and the rebuild
+    writes exactly those amounts. A preview computed under ``label`` shows no change, which is
+    why the two processes must run the same setting; the fingerprint tells them apart."""
+    table = by_material_table(tmp_path)
+    label, strict = priced_deps(deps, table, "label"), priced_deps(deps, table, "strict")
+    await add_windows(deps, analyzed)
+    await activity_env.run(ProcessAssets(label).run, process(analyzed))
+    before = await rows(deps, analyzed.study_id, 1)
+    assert before[("window", "aluminum")][2].total == D("1400.00")  # on the vinyl row
+    ids = {str(asset.id): key for key, (asset, _, _) in before.items()}
+
+    shown = await preview_of(strict, analyzed)
+    assert shown.allowed and (shown.revision, shown.to_revision) == (1, 2)
+    by_key = {ids[str(a.asset_id)]: a for a in shown.assets if str(a.asset_id) in ids}
+    aluminum = by_key[("window", "aluminum")]
+    assert aluminum.before.total == D("1400.00")
+    assert aluminum.after is not None and aluminum.after.total is None
+    assert (aluminum.after.unit_cost, aluminum.after.quantity, aluminum.change) == (
+        None,
+        D(5),
+        None,
+    )
+    wood = by_key[("window", "wood")]
+    assert (wood.before.total, wood.after.total, wood.change) == (
+        D("1120.00"),
+        D("1400.00"),
+        D("280.00"),
+    )
+    for key in (("window", "vinyl"), ("window", None), ("window", "Painted timber")):
+        assert by_key[key].change == D("0.00"), key
+    assert by_key[("kitchen_cabinet", "wood")].change == D("0.00")
+    # Nothing was written: the preview is rolled back.
+    assert await rows(deps, analyzed.study_id, 2) == {}
+
+    # The same preview in a process still on ``label`` shows no change at all, and carries
+    # another fingerprint, so a rebuild requested from it is refused once the setting moves.
+    unchanged = await preview_of(label, analyzed)
+    assert all(a.change == D("0.00") for a in unchanged.assets if str(a.asset_id) in ids)
+    assert unchanged.fingerprint != shown.fingerprint
+    assert (await preview_of(strict, analyzed)).fingerprint == shown.fingerprint
+
+    # The rebuild, in the worker under the same setting, writes what the preview showed.
+    await start_rebuild(strict, analyzed, activity_env, reprice(analyzed.study_id))
+    await activity_env.run(
+        ProcessAssets(strict).run,
+        process(analyzed, revision=2, corrections=(reprice(analyzed.study_id),)),
+    )
+    after = await rows(deps, analyzed.study_id, 2)
+    for key, row in by_key.items():
+        assert after[key][2].total == row.after.total, key
+        assert after[key][2].unit_cost == row.after.unit_cost, key
+    assert reasons(after[("window", "aluminum")][0]).count(ROW_MISSING) == 1
