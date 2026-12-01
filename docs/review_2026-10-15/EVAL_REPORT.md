@@ -19937,3 +19937,336 @@ captions on a synthetic export.
   `own_item` on the others (backlog 28). A study corrected row by row under `per_group` and
   rebuilt under `once` is read the same way: the first typed row carries the item, the other
   typed rows count, the untyped rows fold.
+
+## 121. One outside item seen in several outside photo groups (2026-11-30)
+
+**Question.** Section 120 counts an opening once across the wall and left the other half
+open (120.6): two outside groups show part of the same wall, so the sum of the outside groups
+is over what the property has (windows 3 to 28 % over the top of the range, outside lights 13
+to 31 %), and the stored readings that reconcile every outside photograph as one group are
+under it. Is there a way of counting what several outside views show that is inside the
+range, and what does it cost? Two open pull requests also carry a section 120 (a restore's
+corrections, the cost labels read for material); this section takes the next number after
+them.
+
+**State of this section.** The research, the measurements that need no model, the candidates
+and the plan for the paid run are here. **No paid call has been made**: the plan of 121.4
+waits for the maintainer's approval, and until it is run nothing is built and
+`COUNTED_ITEMS` is as section 120 left it.
+
+### 121.1 The standard
+
+* **Counting across overlapping views is a matching problem, and the published answer is
+  identity, not arithmetic.** Liu and others, "Robust Fruit Counting: Combining Deep
+  Learning, Tracking, and Structure from Motion" (IROS 2018, arXiv 1804.00307, abstract read
+  2026-11-30): detect in every image, track the detections between images, then locate them
+  in three dimensions "to reject outliers and double counted fruit tracks". The count is the
+  number of distinct things after each detection has been given to one of them. A sum of
+  per-view counts and the largest per-view count are the two answers that skip the matching;
+  `basis/vision/overlap.py` says the same of rooms (section 16).
+* **The industry tool for a house's outside builds a model first.** Hover's help article
+  "Exterior scans" (read 2026-11-30): "It's as simple as taking 8 photos around the property
+  with the app; capture one of each side and corner", from which it makes "a 3D model of the
+  exterior", and its full exterior report covers "the roof and elevations, openings, gutters,
+  and downspout count". The pages do not say how an opening is identified once, nor whether a
+  person reviews the model. The capture is the point: one photograph per side and one per
+  corner is an elevation set, taken to be matched.
+* **Reconstruction from a handful of unposed photographs exists and was not run.** VGGT
+  (facebookresearch/vggt, README read 2026-11-30) takes "one, a few, or hundreds" of views
+  and returns cameras, depth and point maps in one pass; only the gated checkpoint
+  `VGGT-1B-Commercial` may be used commercially. It is a candidate for a later section (it
+  needs the checkpoint, a GPU path and a detector's boxes to project), not for this one.
+* **Vision language models asked to count across views tend to return one view's count.**
+  Yeh and others, "Seeing from Another Perspective: Evaluating Multi-View Understanding in
+  MLLMs" (arXiv 2504.15280v2, sections 2 to 4 read 2026-11-30), define the task as
+  "Enumerating objects across viewpoints without double-counting or overlooking occluded
+  elements" and find that models "frequently fail in the partial-visibility across multiple
+  views scenario": "GPT-4o occasionally picks the largest per-view count rather than
+  reconciling individuals across views". A prompt that makes the model describe each
+  individual and cross-reference it between views "provides a substantial improvement under
+  partial-visibility conditions" on one model and none on another; the paper's conclusion is
+  that prompting alone is not reliable. Its accuracy table could not be read cleanly and no
+  figure from it is relied on. This is the undercount of 120.3, described before we measured
+  it, and it is why the candidate of 121.3 makes the model list each opening rather than
+  state a count.
+* **The estimator's take-off is one elevation at a time.** Section 120.1's sources stand:
+  openings are counted from the schedule, else from the exterior elevations (IRS Publication
+  5653 chapter 6.F; the VDCI course), and RSMeans' rule is to mark what is taken off "so as
+  not to omit or duplicate" (R011105-05). A drawn elevation shows one wall and no other, so
+  the rule never has to say what to do with a corner; a photograph from a corner shows two
+  walls. A search for a take-off rule for a wall seen from two positions again found none.
+* **What our own code does with a large group, read on 2026-11-30.** The room step sends at
+  most ten photographs in a call; a group with more is split in file order into equal
+  slices, and across slices the merged count of a label is the **largest slice's**
+  (`basis.vision.reconcile.chunks`, `merge_calls`). That is right for one room photographed
+  twelve times (both slices show the same room). For twelve photographs of a building's
+  outside the slices are different walls: here photographs 1 to 6 (the drive, the sign, the
+  front, the left side) and 7 to 12 (the right side, the parking, the rear, the meters).
+
+### 121.2 Measured without a model
+
+`evals.outside_views` (new; no model, no paid call) on the seven recorded runs of 120.2, the
+verified per-photo boxes of section 15 (windows, exterior doors and outside lights were
+boxed on every photograph), and eleven stored runs in which the outside photographs are one
+group. Truth: `labels/counted_items_v1.json`, as in 120.2, **not yet verified by the
+maintainer**. The run record is `verification/outside_views/v1/run_dc1a9a69_20261201T064853`.
+
+**The rules that need no model.** Three ways to turn the outside groups' rows into one
+count. **Sum**: every outside group added (what `COUNTED_ITEMS=once` counts from outside
+today). **Largest group**: the one group that counts most (one view cannot show more than
+the property has, so this is a floor). **Elevation views only**: the groups whose names are
+a side of the building ("Property Front", "Property Left Side", "Property Right Side",
+"Property Rear" here; `evals.outside_views.is_elevation_view`), leaving out the groups named
+for a thing on the site (the meters, the air conditioner, the sign, the address, the
+parking, the drive), whose windows and lights are on walls the elevation views already show.
+
+**How to read this table.** One row per rule and source. **Recorded runs**: the outside rows
+of the seven runs (seven readings of the same photographs by the pipeline's per-photo step).
+**Verified boxes**: the same rule when every photograph is counted exactly (one reading).
+Each cell is the count, then how far it is outside what the property has in percent of the
+bound it passed (0 % is inside; lower is better), then in how many readings it is inside.
+
+| Rule | Source | Window (26 to 36) | Outside light (8 to 16) | Exterior door (3 to 5) | Sign (1 to 3) |
+|---|---|---|---|---|---|
+| Sum of the outside groups (today) | Recorded runs | 37 to 46; +3 to +28 %; 0 of 7 | 18 to 21; +13 to +31 %; 0 of 7 | 3 to 5; 0 %; 7 of 7 | 4 to 5; +33 to +67 %; 0 of 7 |
+| | Verified boxes | 46; +28 % | 23; +44 % | 6; +20 % | not boxed |
+| Largest outside group | Recorded runs | 10 to 15; -62 to -42 %; 0 of 7 | 8 to 11; 0 %; 7 of 7 | 1 to 2; -67 to -33 %; 0 of 7 | 2; 0 %; 7 of 7 |
+| | Verified boxes | 13; -50 % | 11; 0 % | 2; -33 % | not boxed |
+| **Elevation views only** | Recorded runs | **27 to 35; 0 %; 7 of 7** | 15 to 18; 0 to +13 %; 5 of 7 | 2 to 3; -33 to 0 %; 5 of 7 | 0 to 1; -100 to 0 %; 1 of 7 |
+| | Verified boxes | 36; 0 % | 19; +19 % | 3; 0 % | not boxed |
+
+As `COUNTED_ITEMS=once` would price them (an opening on its larger side, with each run's
+inside count; a light on both sides): the elevation views give 27 to 35 windows (7 of 7
+inside the range), 15 to 18 lights (2 of 7: four runs have one more light on a row of an
+inside group) and 2 to 3 exterior doors (5 of 7).
+
+What this says:
+
+* **The overcount is overlap, not miscounting.** Counted exactly, the photographs still sum
+  to 46 windows and 23 lights. No better per-photo model removes it.
+* **Most of the window overcount is the detail photographs.** The photographs of the meters,
+  the air conditioner, the parking and the sign add 10 to 13 windows per run, every one of
+  them on a wall an elevation view shows. Without them the windows are inside the range in
+  seven runs of seven, at no cost. This is the estimator's rule (count from the elevations)
+  applied to the engineer's own file names.
+* **It does not carry the lights, the doors or the sign.** The front porch's lanterns are in
+  the front view and again in the right side's corner view, so the lights stay at the top of
+  the range or over it (15 to 18 against 8 to 16; exactly counted, 19). The ground light and
+  the road sign are only in detail photographs, so the rule drops them (signs 0 to 1 against
+  1 to 3). A rule by group name cannot tell a corner view from a straight one, or a thing
+  that is only in a detail photograph from a wall seen twice.
+* **It rests on one engineer's file names.** A package named `IMG_1234` has no elevation
+  views to find; the rule then counts nothing and would have to stand aside.
+* **The largest group is inside the range on lights by accident**: the front group's 8 to 11
+  (the porch lanterns and the lights in the porch skirt) happens to be near the property's
+  11, without the garage's, the rear's or the side porch's.
+
+**The stored one-group readings, taken apart.** Every stored reading of 120.3 that reconciled
+the outside photographs as one group was two calls of six photographs, and the count kept
+was the larger call's. The stored files hold each call's own answer, so the two can be added
+instead. **As merged**: what the run reported (120.3's numbers). **Slices added**: the first
+call's count plus the second's. Three repeats each; cells as above.
+
+| Stored run (room model, effort, prompt; per-photo input) | Way | Window (26 to 36) | Outside light (8 to 16) | Exterior door (3 to 5) | Cost, 3 repeats, all rooms |
+|---|---|---|---|---|---|
+| `gpt-6-luna`, low, `room_inventory/v3`, temperature 0.0 (the shipped room settings); stored per-photo answers `vision_decomposed_v2_opus55` | As merged | 25 to 26; -4 to 0 %; 2 of 3 | 7; -13 %; 0 of 3 | 3; 0 %; 3 of 3 | $0.43 (with the material second look) |
+| | Slices added | 33 to 38; 0 to +6 %; 1 of 3 | 10 to 11; 0 %; 3 of 3 | 4; 0 %; 3 of 3 | |
+| The same, materials on `gpt-6-luna` | As merged | 23 to 26; -12 to 0 %; 2 of 3 | 5 to 7; -38 to -13 %; 0 of 3 | 3; 0 %; 3 of 3 | $0.04 |
+| | Slices added | 31 to 38; 0 to +6 %; 2 of 3 | 7 to 10; -13 to 0 %; 2 of 3 | 4; 0 %; 3 of 3 | |
+| `claude-sonnet-5-5`, low, v3; per-photo `vision_decomposed_v3_opus55` | As merged | 17; -35 %; 0 of 3 | 4 to 8; -50 to 0 %; 1 of 3 | 1 to 2; -67 to -33 %; 0 of 3 | $0.96 |
+| | Slices added | 26 to 27; 0 %; 3 of 3 | 6 to 10; -25 to 0 %; 2 of 3 | 1 to 2; -67 to -33 %; 0 of 3 | |
+| `claude-sonnet-5-5`, low, v3; per-photo `vision_decomposed_v2b_gpt61sol` | As merged | 23 to 24; -12 to -8 %; 0 of 3 | 7 to 10; -13 to 0 %; 2 of 3 | 5; 0 %; 3 of 3 | $0.57 |
+| | Slices added | 33 to 37; 0 to +3 %; 2 of 3 | 11 to 14; 0 %; 3 of 3 | 5 to 7; 0 to +40 %; 1 of 3 | |
+| `claude-opus-5-5`, low, v3; per-photo `vision_decomposed_v2b_gpt61sol` | As merged | 21 to 22; -19 to -15 %; 0 of 3 | 7 to 12; -13 to 0 %; 2 of 3 | 3 to 6; 0 to +20 %; 2 of 3 | $1.16 |
+| | Slices added | 32 to 33; 0 %; 3 of 3 | 11 to 18; 0 to +13 %; 2 of 3 | 4 to 7; 0 to +40 %; 1 of 3 | |
+
+Tokens and seconds are not in these stored records (they predate the call ledger of section
+40); the outside group's two calls cost $0.003 on `gpt-6-luna` and $0.06 on
+`claude-sonnet-5-5` per repeat (each call's own record).
+
+* **The undercount of 120.3 is in good part the slice rule, not the model.** As merged, no
+  reading is inside the range on windows in every repeat (0 to 2 of 3). With the two calls
+  added, the windows are 26 to 38: inside the range in every repeat on two readings of
+  five, at most 6 % over on the others. The second call (the right side, the rear, the
+  parking, the meters) alone counts 17 to 26 windows and the first (the front, the left
+  side) 6 to 13; the merge kept the larger and discarded the other walls.
+* **Adding the slices is not a method.** It is right here only because the file order put
+  the front and the left side in one half and the right side and the rear in the other; the
+  corner views still put some walls in both halves (38 against a top of 36), and another
+  package's order would split one wall across the slices. What it shows is the design: the
+  outside photographs reconciled **by wall**, the walls added.
+* Section 120.3's sentence that one group "counts LOW" stands as measured, and its cause is
+  now named. It is a defect of the room step for any group of more than ten photographs of
+  different things; it is recorded here and not changed (changing the merge for rooms needs
+  its own replay on the 33 rooms).
+
+**The other stored ways of counting the outside as one group.** Three repeats each, on the
+same twelve photographs plus the shed's.
+
+| Stored run | What it does | Model, effort, prompt | Window (26 to 36) | Outside light (8 to 16) | Exterior door (3 to 5) | Cost, 3 repeats, all rooms |
+|---|---|---|---|---|---|---|
+| One call that sees all twelve photographs, no per-photo answers (section 26.4) | The model states a count per label | `gpt-6.1-sol`, low, `room_photos_inventory/v2` | 24 to 26; -8 to 0 %; 1 of 3 | 7 to 13; -13 to 0 %; 2 of 3 | 2 to 4; -33 to 0 %; 2 of 3 | $1.17 ($0.04 for the outside call) |
+| | | `claude-opus-5-5`, medium, same prompt | 15 to 22; -42 to -15 %; 0 of 3 | 7 to 8; -13 to 0 %; 2 of 3 | 1; -67 %; 0 of 3 | $3.55 ($0.08) |
+| | | `claude-opus-5-5`, high, same prompt | 20 to 24; -23 to -8 %; 0 of 3 | 7 to 9; -13 to 0 %; 1 of 3 | 1; -67 %; 0 of 3 | $4.04 ($0.10) |
+| A judgement per pair of photographs, then inclusion and exclusion (section 16) | 66 calls of two photographs: which objects both show | `gpt-6.1-sol`, low, `photo_overlap/v1` | 24 to 32; -8 to 0 %; 2 of 3 | 16 to 17; 0 to +6 %; 1 of 3 | 6 to 8; +20 to +60 %; 0 of 3 | $1.32 (about $0.39 per repeat for the outside's 66 pairs) |
+| | | `gpt-4.1-mini`, `photo_overlap/v1` | 10; -62 %; 0 of 3 | 9; 0 %; 3 of 3 | 4; 0 %; 3 of 3 | $0.27 |
+
+* **One call over every photograph, asked for a count, is under**, as the benchmark of
+  121.1 describes: 15 to 26 windows, the stronger model lower.
+* **The pairwise judgement is the nearest of the stored model methods** on windows (24 to
+  32) and the most expensive, over on doors (it rarely judges two door sightings the same)
+  and at the top on lights. The smaller model merges nearly everything.
+* **No stored method is inside the range on windows and lights in every repeat.**
+
+### 121.3 The candidates
+
+What each costs per study is for the outside group alone (twelve to thirteen photographs),
+from the stored records of 121.2 where one exists and estimated from those where it does
+not (an estimate says so).
+
+| Candidate | What it does | Model calls per study | Cost per study | Engineer's work | Measured |
+|---|---|---|---|---|---|
+| The engineer's count (baseline) | The engineer types the property's count on the row that carries it (120.4 rule 2) | None | $0 | One number per label, from the photographs | Possible today; not timed |
+| Sum of the outside groups (today, `COUNTED_ITEMS=once`) | Every outside group added, flagged `site:COUNT_SUMMED_OVER_VIEWS` | None | $0 | Corrects the count | 121.2: windows 0 of 7, lights 0 of 7 |
+| Elevation views only | Counts openings from the groups named for a side of the building | None | $0 | None when the names are sides; nothing to apply otherwise | 121.2: windows 7 of 7, lights 5 of 7 outside (2 of 7 priced), doors 5 of 7 |
+| One group, `room_inventory/v3`, as shipped | Two calls of six photographs, the larger count kept | 2 | $0.003 (`gpt-6-luna`) to $0.06 (`claude-sonnet-5-5`) | Merges the outside groups at the rooms review | 121.2: windows 0 to 2 of 3 |
+| One group, `room_inventory/v3`, one call | The same prompt with every outside photograph in one call (`--max-images-per-call 13`): separates the slice rule from the prompt | 1 | The same, estimated | As above | **Not run** (paid) |
+| One group, `room_inventory/v4`, one call | A new prompt version: count a union one image at a time, keep an object that cannot be matched, work side by side outdoors | 1 | The same, estimated | As above | **Not run** (paid) |
+| Elevation take-off, `outside_elevations/v1` | One call that sees every outside photograph, lists the elevations, then lists each opening once on its elevation with the photographs that show it; a thing on no wall is on the "site". The count is the length of the list, not a stated number | 1 | Estimated $0.005 (`gpt-6-luna`), $0.07 (`gpt-6.1-sol`), $0.08 (`claude-sonnet-5-5`), $0.20 (`claude-opus-5-5`, medium): the stored all-photographs call ($0.04 to $0.10) with about twice the output | None | **Not run** (paid) |
+| Pairwise judgement, `photo_overlap/v1`, merged | A call per pair of outside photographs, then inclusion and exclusion | 66 to 78 | $0.39 to $0.50 (`gpt-6.1-sol`); estimated $0.02 (`gpt-6-luna`) | None | 121.2 (stored, `gpt-6.1-sol`): windows 2 of 3, lights 1 of 3, doors 0 of 3 |
+
+Considered and not put forward for this run:
+
+* **Marks and identities.** Draw a numbered mark on every window SAM 3 found, show all the
+  marked photographs in one call, and have the model give each mark an identity (elevation,
+  storey, position); the count is the number of identities. It is the closest a language
+  model comes to the detect, match, count of 121.1 and it cannot silently drop a detection.
+  It needs the localizer's boxes on every outside photograph and a marked-image step
+  (`basis/vision/marks.py` has the drawing, section 21); it is the next candidate if the
+  elevation take-off lists well but matches badly.
+* **Reconstruction** (VGGT, 121.1): a gated checkpoint, a GPU and a projection step; not a
+  first measurement.
+* **Adding the slices**: measured in 121.2, right by the accident of file order.
+
+### 121.4 The paid run: the plan and what it costs (not run; needs approval)
+
+On the client property's thirteen outside photographs as one group (the labels' aliases plus
+the shed), three repeats each, scored by `evals.outside_views` against
+`counted_items_v1.json`: the count per label, percent outside the truth's range, cost,
+tokens in and out and seconds from each run's call ledger. The two candidates that read
+per-photo answers take the stored answers of a live study under the shipped per-photo
+settings (`live_e2e_v070_defaults_perphoto`).
+
+| Candidate | Command | Models (effort) | Calls | Expected cost |
+|---|---|---|---|---|
+| Elevation take-off | `evals.predict_multiview --scope outside --prompt v1 --only-rooms x_property_front` | `gpt-6-luna` (low), `gpt-6.1-sol` (low), `claude-sonnet-5-5` (low), `claude-opus-5-5` (medium) | 12 | $1.10 |
+| One group in one call, v3 and v4 | `evals.predict_rooms --room-prompt v3` and `v4`, `--max-images-per-call 13 --only-rooms x_property_front --single-photo-rooms per-photo` | `gpt-6-luna` (low, the shipped room model), `claude-sonnet-5-5` (low), `gpt-6.1-sol` (low) | 18 | $0.70 |
+| Pairwise judgement on the same per-photo answers | `evals.predict_rooms --overlap merge --only-rooms x_property_front` | `gpt-6.1-sol` (low), `gpt-6-luna` (low) | 468 | $1.60 |
+| **All** | | | 498 | **about $3.40**; every command carries `--budget-usd`, the caps adding to $8 |
+
+What it decides: whether any candidate is inside the truth's range on windows and on lights
+in every repeat. If one is, it is built behind a setting (the cheapest such, as the method
+says, except that this is counting, where accuracy decides) and replayed through
+`process_assets`; if none is, the result is recorded and `COUNTED_ITEMS` stays. Either way
+the control (v3 in one call) says how much of the undercount was the slice rule.
+
+What it cannot decide: anything about a second property, or whether the truth's range is
+right (it is one reading of the photographs, 16 lights only if the porch skirt's five
+count).
+
+### 121.5 The air conditioner's disconnect, priced as a panel
+
+Section 120.6 found the disconnect switch beside the condenser labelled `electrical_panel`
+and priced as one in seven runs of seven. Where the label comes from, read on 2026-11-30:
+
+* **The vocabulary has one label for an electrical box and no definition of it.**
+  `photo_countables/v3` lists `electrical_panel` among its labels and says nothing about what
+  is or is not one; the label guide has no entry for it; the localizer's phrases for it are
+  "electrical panel" and "breaker box". There is no label for a disconnect switch or a meter.
+* **The hand labels call it a panel too.** `photo_components_v1.json` labels the box beside
+  the condenser `electrical_panel` and the meter pedestal `electrical_panel`. The model's
+  answer is the labelled answer: the per-photo scores of sections 12 to 15 count it correct.
+* **The price is a service panel's.** The cost table prices `electrical_panel` from one cost
+  book row, a 150 amp panel with 14 branch breakers (RSMeans Residential 26 05 90.10 1150),
+  noted in the table's build script as including the service entrance and the meter socket.
+  A disconnect is a switch in a small enclosure, a different and much cheaper line. In run 8
+  each of the two rows is 0.29 % of the study's cost total, so the disconnect's row
+  overstates the study by about that much, in a 39-year or shorter class depending on the
+  ruling. The meter pedestal's row at the same price is defensible only as the service the
+  table's note describes; the house's own panel is in no photograph.
+
+What a fix would be, in order of size, none made here (a vocabulary change is measured
+before it ships):
+
+1. **A composite rule, no new label.** The next `photo_countables` version says what the
+   other composite rules say ("a garage door includes its opener", "a gas meter includes its
+   piping"): a disconnect switch beside an air conditioner or other unit is part of that
+   unit and is not listed; `electrical_panel` is a service or breaker panel or a meter base.
+   The hand label of the condenser's photograph loses its panel. To measure: the per-photo
+   step on the 52 photographs, three repeats, against the corrected labels (the disconnect
+   gone in every repeat, the meter pedestal kept, the count error of every other label
+   unchanged). That is the per-photo step's cost, about $1.44 for three repeats on
+   `gpt-6.1-sol` ($0.48 a pass, section 12), not run.
+2. **A label and a cost row.** `disconnect_switch` (and perhaps `electric_meter`) in the
+   vocabulary, a cost book row for each, localizer phrases, the takeoff key and a line in
+   the structure model. It prices the switch instead of dropping it, and it touches every
+   stage; the switch's dollars are small against that work.
+
+`outside_elevations/v1` (121.3) already carries rule 1 for its own answer, so the paid run
+of 121.4 shows whether a model follows it. The engineer can correct the label at the assets
+review today, and `COUNTED_ITEMS` puts the two "panel" rows in front of them as a suggestion.
+
+### 121.6 What was built, and tests
+
+Built for the measurement, none of it on the pipeline's path:
+
+* `evals/outside_views.py`: the harness of 121.2.
+* `basis/prompts/outside_elevations/v1.md` and `room_inventory/v4.md`, released for
+  evaluation; `ROOM_PROMPT_VERSION` stays `v3`.
+* `basis.vision.multiview`: the `outside` scope (the take-off's answer and its check: an
+  entry on an elevation that was not listed, with an image outside the request or with a
+  label the take-off does not count is dropped with the reason).
+* `ReconcileContext.max_images` (default 10, the pipeline's; at most 20) so an evaluation
+  can put a large group in one call; `evals.predict_rooms --max-images-per-call` and
+  `--only-rooms`; `evals.predict_multiview --scope outside` and `--only-rooms`.
+
+| File | Tests | What |
+|---|---|---|
+| `tests/unit/evals/test_outside_views_eval.py` | 12 (new) | The harness on rows, boxes and run directories worked out by hand: which group names are elevation views; the three rules; pricing under `once`; a run's rows by side; verified boxes by file-name group and only for verified labels; a reading merged and with its slices added, one with a single call, one with a call that kept no answer (not added as zero), one with no raw file and one with a call ledger; the table and its percentages; the command and its record |
+| `tests/unit/vision/test_multiview.py` | 5 more | The outside request; entries counted on their elevation and on the site; every drop with its reason; the take-off's labels equal to section 120's and each defined in the prompt; a long place clipped |
+| `tests/unit/vision/test_reconcile.py` | 4 more | Thirteen photographs in one call with `max_images` 13; the default still splits at ten and keeps the larger slice; a limit outside 1 to 20 refused; `room_inventory/v4` has the union rule, lacks v3's largest-count rule and keeps v3's counting rules word for word |
+| `tests/unit/evals/test_predict_multiview.py` | 3 more | The outside scope calls the named group once per repeat and writes its elevations; it needs the group and refuses one that is not there before any call; the room scope limited to named rooms |
+| `tests/unit/evals/test_predict_rooms.py` | 3 more | `--only-rooms` reconciles the named rooms and refuses an unknown one; the image limit's bounds; the limit reaches the call |
+| `tests/unit/llm/test_prompts.py` | changed | The latest `room_inventory` is v4 and v3 still loads; `outside_elevations/v1` exists |
+
+**Regression.** The room step's default is unchanged: `test_the_default_still_splits_at_ten_and_keeps_the_larger_slice`,
+and the room step's golden replay (`tests/unit/vision/test_room_step_unchanged.py`) passes
+untouched. No setting, no migration, no workflow patch, no route, no error code.
+
+### 121.7 Verified, and not
+
+**Verified:** the three rules on seven recorded runs and on the verified boxes; eleven
+stored runs read as merged and, where a run kept each call's answer, with the slices added;
+the slice rule read in the code and seen in every stored one-group reading (two calls of six
+photographs). The private tables are `$BASIS_EVAL_DATA_DIR/reports/OUTSIDE_VIEWS_2026-11-30.md`.
+
+**Not verified:**
+
+* **No candidate of 121.3 marked "not run" has been run.** The elevation take-off, the
+  one-call v3 control and v4 have only their scripted tests; their costs are estimates from
+  stored calls of the same size.
+* **Nothing is built into the pipeline**, by the rule set for this work: a method is built
+  only if it is inside the range on windows and lights in every repeat. The elevation-views
+  rule is on windows (7 of 7) and is not on lights (5 of 7 outside, 2 of 7 as priced), and it
+  depends on file names; it is recorded, not shipped.
+* **One property, and a truth that is one reading of thirteen photographs**, a range of ten
+  windows and eight lights wide. Several methods land inside a range that wide; the range
+  cannot rank them.
+* **The stored runs are on stored per-photo answers of October**, not on the seven runs' own
+  answers; three different per-photo inputs are among them and the tables name each.
+* **Tokens and seconds for the stored runs**: not recorded then, not estimated now.
+* **The disconnect switch**: where the label and the price come from is read from the
+  prompt, the labels and the cost table; no fix was made or measured.
+* **The slice rule's effect on rooms**: an inside room of more than ten photographs of
+  different walls would be undercounted the same way. The client property has none (its
+  largest inside room has three photographs), so nothing here measures it.
