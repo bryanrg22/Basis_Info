@@ -101,8 +101,12 @@ async def add_priced_components(deps: Deps, seeded: SeededStudy) -> None:
 
 
 async def rows(deps: Deps, sid: uuid.UUID, revision: int) -> dict[str, tuple[Asset, Any, Any]]:
-    """``{label: (asset, takeoff, cost)}`` of the revision's itemized assets (labels are
-    unique among the rows these tests read)."""
+    """``{label: (asset, takeoff, cost)}`` of the revision's itemized assets. A label two
+    photographs each have a row of (the stub's cabinetry and flooring) gives the row of the
+    first photograph by document id, the same row in every revision: the two rows are equal
+    in everything but their lineage (EVAL_REPORT 118), which their cost trails now keep, so
+    "the first the database returns" compared one photograph's row with the other's about
+    once in fifteen runs."""
     async with session_scope(deps.sessionmaker) as session:
         found = (
             await session.execute(
@@ -111,6 +115,7 @@ async def rows(deps: Deps, sid: uuid.UUID, revision: int) -> dict[str, tuple[Ass
                 .join(Takeoff, Takeoff.asset_id == Asset.id)
                 .join(CostEstimate, CostEstimate.asset_id == Asset.id)
                 .where(Asset.study_id == sid, Asset.revision == revision)
+                .order_by(Component.document_id, Component.label, Component.id)
             )
         ).all()
     out: dict[str, tuple[Asset, Any, Any]] = {}

@@ -102,6 +102,9 @@ class ProvenanceResolver:
         self._session = session
         self._study_id = study_id
         self._corrections: _Corrections | None = None
+        # Components already read by id (the ancestors of an export's rows are asked for by
+        # the components, the assets and the materials in turn: read once).
+        self._components: dict[uuid.UUID, Component] = {}
 
     # ------------------------------------------------------------------ loading
 
@@ -158,13 +161,16 @@ class ProvenanceResolver:
         )
 
     async def _components_by_id(self, ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, Component]:
-        wanted = [i for i in set(ids)]
-        if not wanted:
-            return {}
-        rows = await self._session.scalars(
-            select(Component).where(Component.study_id == self._study_id, Component.id.in_(wanted))
-        )
-        return {row.id: row for row in rows.all()}
+        asked = set(ids)
+        wanted = [i for i in asked if i not in self._components]
+        if wanted:
+            rows = await self._session.scalars(
+                select(Component).where(
+                    Component.study_id == self._study_id, Component.id.in_(wanted)
+                )
+            )
+            self._components.update({row.id: row for row in rows.all()})
+        return {i: self._components[i] for i in asked if i in self._components}
 
     async def _component_lineage(self, rows: Sequence[Component]) -> dict[uuid.UUID, Component]:
         """Every ancestor of ``rows`` (through ``raw["carried_from"]``), by id."""
@@ -186,6 +192,34 @@ class ProvenanceResolver:
         found: dict[uuid.UUID, Provenance] = {}
         for row in rows:
             found[row.id] = self._component(row, lineage, corrections)
+        return found
+
+    async def material_set_by_engineer(self, rows: Sequence[Component]) -> set[uuid.UUID]:
+        """The rows whose material is an engineer's: a ``component`` correction set it on the
+        row or on any row it was copied from, or an engineer added the row. A component's
+        provenance names only the latest correction of its lineage, so a later correction of
+        another field would hide an earlier one of the material; this follows the whole chain
+        (EVAL_REPORT 118: a line that stands for several rows prints an engineer's material
+        before what the photographs were read as)."""
+        corrections = await self._load()
+        lineage = await self._component_lineage(rows)
+        found: set[uuid.UUID] = set()
+        for row in rows:
+            current = row
+            while True:
+                parent_id = _parent_of(current)
+                parent = lineage.get(parent_id) if parent_id is not None else None
+                if parent is None:
+                    if is_room_manual(current.raw, current.document_id):
+                        found.add(row.id)
+                    break
+                if any(
+                    isinstance(c.after, dict) and "material" in c.after
+                    for c in corrections.of("component", parent.id, parent.revision)
+                ):
+                    found.add(row.id)
+                    break
+                current = parent
         return found
 
     def _component(

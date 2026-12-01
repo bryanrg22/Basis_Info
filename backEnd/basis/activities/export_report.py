@@ -32,6 +32,7 @@ export makes no paid call, so two exports with no call between them are byte-ide
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import uuid
 from dataclasses import dataclass
@@ -46,15 +47,17 @@ from basis.activities.deps import Deps
 from basis.audit.timeline import timeline_document
 from basis.config import Settings
 from basis.db.enums import Stage
-from basis.db.models import LlmCall
+from basis.db.models import Component, LlmCall, PhotoRoom, Room
 from basis.db.repositories.asset import AssetRepository
 from basis.db.repositories.extraction import ExtractionRepository
+from basis.db.repositories.lineage import component_roots, room_roots
 from basis.db.repositories.llm_call import LlmCallRepository, Spend, SpendGroup
 from basis.db.repositories.provenance import MODEL, Provenance, ProvenanceResolver, provenance_json
 from basis.db.repositories.report import ReportRepository
 from basis.db.repositories.room import RoomRepository
 from basis.db.repositories.study import StudyRepository
 from basis.db.repositories.study_event import StudyEventRepository
+from basis.domain import row_order
 from basis.errors.codes import E
 from basis.evidence.export import pack_document, pack_to_csv, sha256_hex
 from basis.evidence.pack import load_pack
@@ -335,6 +338,44 @@ async def build_transcript(
     return b"".join(line + b"\n" for line in lines)
 
 
+async def _stable_rows(
+    session: AsyncSession,
+    study_id: uuid.UUID,
+    rooms: list[Room],
+    photos: list[PhotoRoom],
+    components: list[Component],
+) -> tuple[list[Room], list[Component]]:
+    """The rooms and components in the order that is the same in every revision
+    (:mod:`basis.domain.row_order`): rooms by name as before, rooms of one name by floor, type
+    and photographs, then lineage; components by photograph and label as before, components
+    of one photograph and label by what they are, then lineage. The id is last in both."""
+    room_root = await room_roots(session, study_id, rooms)
+    component_root = await component_roots(session, study_id, components)
+    room_photos: dict[uuid.UUID, list[uuid.UUID]] = {}
+    for assignment in photos:
+        room_photos.setdefault(assignment.room_id, []).append(assignment.document_id)
+    by_id = {r.id: r for r in rooms}
+    ordered_rooms = sorted(
+        rooms,
+        key=lambda r: (
+            *row_order.room_key(r, room_photos.get(r.id, ())),
+            str(room_root.get(r.id, r.id)),
+            str(r.id),
+        ),
+    )
+    ordered_components: list[Component] = []
+    for _, group in itertools.groupby(components, key=lambda c: (c.document_id, c.label)):
+        ordered_components.extend(
+            sorted(
+                group,
+                key=lambda c: row_order.component_key(
+                    c, by_id.get(c.room_id) if c.room_id else None, component_root.get(c.id)
+                ),
+            )
+        )
+    return ordered_rooms, ordered_components
+
+
 async def build_export(
     session: AsyncSession,
     study_id: uuid.UUID,
@@ -376,6 +417,16 @@ async def build_export(
     heartbeat("extraction")
     rooms_repo = RoomRepository(session)
     room_rows = await rooms_repo.list_for_revision(study_id, revision)
+    photo_rows = await rooms_repo.photo_rooms(study_id, revision)
+    component_rows = await rooms_repo.components(study_id, revision)
+    pack = await load_pack(session, study_id, revision, settings)
+    if any(row_order.lineage_of(a.takeoff_inputs) for a in pack.assets):
+        # EVAL_REPORT 118: the revision was built in the order that is the same in every
+        # revision, and its rooms and components are listed in it too (rooms of one name, and
+        # components of one photograph and label, no longer by id).
+        room_rows, component_rows = await _stable_rows(
+            session, study_id, room_rows, photo_rows, component_rows
+        )
     room_provenance = await resolver.rooms(room_rows)
     rooms = [
         {
@@ -387,7 +438,6 @@ async def build_export(
         }
         for r in room_rows
     ]
-    photo_rows = await rooms_repo.photo_rooms(study_id, revision)
     photo_provenance = await resolver.photo_rooms(photo_rows)
     photos = [
         {
@@ -397,8 +447,8 @@ async def build_export(
         }
         for p in photo_rows
     ]
-    component_rows = await rooms_repo.components(study_id, revision)
     component_provenance = await resolver.components(component_rows)
+    engineer_material = await resolver.material_set_by_engineer(component_rows)
     components = [
         {
             "id": str(c.id),
@@ -407,12 +457,13 @@ async def build_export(
             "label": c.label,
             "material": c.material,
             "attachment": c.attachment,
+            # EVAL_REPORT 118: whose word the material is, over the row's whole lineage.
+            "material_by": "engineer" if c.id in engineer_material else "model",
             "provenance": _provenance(component_provenance, c.id),
         }
         for c in component_rows
     ]
     heartbeat("rooms")
-    pack = await load_pack(session, study_id, revision, settings)
     evidence = pack_document(pack)
     asset_rows = await AssetRepository(session).list_for_revision(study_id, revision)
     asset_provenance = await resolver.assets(asset_rows, {c.id: c for c in component_rows})

@@ -960,6 +960,25 @@ dataset (`registry.HEADLINE_METRICS`; every metric is in the JSON), cost, calls 
 record came from (`manifest`, `backfilled`, or `run.json` alone) with the EVAL_REPORT
 sections that cite it.
 
+## Two exports of one study, row by row (EVAL_REPORT 118)
+
+`evals/row_order.py` answers "are these two revisions the same apart from their ids": it pairs
+each asset of export B with the asset of export A it is the same row as (by the lineage
+`process_assets` records on each takeoff, `takeoff_inputs.lineage`; for exports written before
+it, by a `--pairs` file read from the study's `carried_from` chain), reads every id as the row
+it names, and counts the rows that differ, the quantities and prices, the rows that carry a
+shared quantity, the allocation rows, the positions of the export's lists and the lines of the
+report built from each. Nothing is paid.
+
+```bash
+uv run python -m evals.row_order rev-11.json rev-12.json --out runs/rev11_rev12
+uv run python -m evals.row_order rev-8.json rev-9.json --pairs pairs.json --out runs/rev8_rev9
+uv run python -m evals.row_order --dry-run --out /tmp/row_order_dry    # two synthetic pairs
+```
+
+The run is filed under `verification/row_order/v1/`; its one case passes when every row is
+paired and nothing differs.
+
 ## Metrics
 
 `evals/metrics.py`, unit-tested against hand-computed values in

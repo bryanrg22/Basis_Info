@@ -721,6 +721,20 @@ class Settings(BaseSettings):
     # engineer changes or resets it. Off: it applies to the one revision its rejection builds,
     # as before the setting (a second rejection then forgets the first's corrections).
     corrections_stand: bool = True
+    # ROW_ORDER (stable; EVAL_REPORT 118): the order a revision's rows are built and listed in.
+    # Every revision copies its rooms and components under new ids, and a tie in a sort was
+    # broken by the id: two signed revisions of live run 8 with the same content differed in
+    # 19 rows (which row carried a quantity measured once, which of two equal rows got the
+    # allocation's last cent, the order of equal lines). stable: a tie is broken by the
+    # photographs the row was seen in, what it says and the root of its carried_from chain,
+    # the id last; each row process_assets builds records that root (takeoffs.inputs.lineage)
+    # and every reader orders by it. The carry of a shared quantity goes first to a row the
+    # engineer decided something about (a quantity, a class, a unit price, an age, a removal),
+    # then to the row that carried in the revision before, then by that order. A revision
+    # built before the setting has no such record and is read in its old order (a copy of it
+    # made by a reopen at the assets review in the order of the assets it copies), so nothing
+    # exported or signed moves. id: the order before the setting, and nothing recorded.
+    row_order: Literal["stable", "id"] = "stable"
 
     # Property pictures (docs/review_2026-10-15/PROPERTY_CAPTURE.md, docs/api/PROPERTY_CAPTURE.md,
     # EVAL_REPORT section 98): a separate worker (`python -m basis.capture`) opens the property in

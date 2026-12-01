@@ -114,6 +114,12 @@ was not identified". On an engineer-priced row the same members are under `repla
 | `cost:MATERIAL_ASSUMED` | the material was not identified and the label is priced by material | yes, on the label's row | BASIS-COST-007 |
 | `cost:MATERIAL_ROW_MISSING` | the material is identified and the table has no row for the label in it | no | BASIS-COST-008 |
 | `cost:MATERIAL_MISMATCH` | `COST_MATERIALS=flag` only: the same case, priced on the label's row | yes | BASIS-COST-009 |
+| `cost:ENGINEER_MATERIAL_NOT_PRICED` | one item seen in several rows: an engineer set the material on a row that does not carry the item's quantity, and the carrying row's material is another one | yes, on the carrying row's material | BASIS-COST-010 |
+
+The first three are written only on a row that has a quantity of its own. A row whose quantity
+another row carries (one item seen in several photo groups, measured once) has no dollars: the
+table is not asked about its material, so it is never unpriced, never a `cost_material` blocker
+and never flagged as assumed (EVAL_REPORT 118.9).
 
 `GET /v1/studies/{id}/result` `blockers` lists `cost_material` with the number of rows left
 unpriced for their material; the allocation and the report are withheld while it is there, as
@@ -124,6 +130,21 @@ where a row the cost table lacks shows up across firms. A row that is only
 accepts the assumption, which the trail and the report's cost source state.
 
 A row the engineer priced carries none of the three (the engineer's price stands on no row).
+
+**A quantity several rows share** (the roof seen in three photograph groups, measured once) is
+priced once, on the carrying row, by that row's material; the report prints that material on
+the item's line. The other rows have quantity 0 and no dollars, so the table is not asked about
+their own material: they are priced at $0.00 on the label's row with `material_match` null and
+none of the three reasons, whatever the setting. Correcting the material on any of the rows
+makes that row the carrying row (docs/api/REVISIONS.md section 8, EVAL_REPORT 118.9), unless
+another row holds the carry by an engineer's quantity, or by another engineer's decision and
+the carry from the revision before. Then the engineer's material is not the one priced or
+printed, and both rows say so: `cost:ENGINEER_MATERIAL_NOT_PRICED`, with
+`takeoff.inputs.material_not_priced` on each naming the other row's photo group and the two
+materials in words ("An engineer set this item's material to metal on the row in "Side". The
+quantity is carried by this row, so the item is priced and printed as asphalt, this row's
+material."). Who carries is not changed for it. The flag goes when the two materials agree or
+the other row's material is cleared (EVAL_REPORT 118.10).
 
 ## 5. The setting
 

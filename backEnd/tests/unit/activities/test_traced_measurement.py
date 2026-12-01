@@ -246,7 +246,10 @@ async def test_a_typed_quantity_writes_what_it_wrote_before(
         "Index or the year's book; POST /v1/cost-indices or python -m basis.costs.refresh "
         "enter) before the study is signed"
     )
-    assert takeoff.inputs == {
+    # The row's lineage (EVAL_REPORT 118: what orders it the same in every revision) is the
+    # one key added since: the first row of the component's ``carried_from`` chain.
+    assert takeoff.inputs["lineage"] == str(first["patio"].component_id)
+    assert {k: v for k, v in takeoff.inputs.items() if k != "lineage"} == {
         "count": 1,
         "method": "area",
         "component": "patio",

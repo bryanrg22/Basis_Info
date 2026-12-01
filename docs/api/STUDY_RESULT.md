@@ -275,9 +275,16 @@ route follows a later intake change.
   for a step-up (f > 1, ATG ch. 3 D(3)–(5)). `by_bucket` with `percent` (to 0.1), `rcnld` and
   the pro-rata block (`building` + `closing_costs` = `allocated`; the columns sum to B and
   CC); `by_system` (the twelve building systems; every row is mapped by its label, a row with
-  no label is Miscellaneous Building Components); `assets` in asset-id order with `rcnld`,
-  `label`, `concealed` and the cents the largest-remainder rule moved; `rows_sum` equals
-  `total` by construction.
+  no label is Miscellaneous Building Components); `assets` with `rcnld`, `label`,
+  `concealed` and the cents the largest-remainder rule moved; `rows_sum` equals `total` by
+  construction. `assets` (and every list of rows in the result) are in the revision's row
+  order: by room, label and category, rows equal on those in an order that is the same in
+  every revision of the study (docs/api/REVISIONS.md section 8, EVAL_REPORT 118). The order
+  matters to the cent: the depreciation and the allocation each round to the cent so that
+  they sum, and each gives its last cents to the first of the rows whose remainders tie, so
+  two revisions with the same content now allocate every row the same. A revision built
+  before that order was recorded is listed, and its cents placed, in asset-id order, as it
+  always was.
 * `not_produced`: the concealed systems no priced structure row answers in this schedule (all
   thirteen when the structure model did not run), so the gap is explicit. The Specialties
   residual is a remainder, not a system, and is never listed.
