@@ -78,6 +78,22 @@ test('a dragged box is drawn and kept; a box too small is dropped; no corner is 
  const html=x.Live.screens.property();assert.match(html,/<rect class="mt-draftbox"/);assert.match(html,/data-live="mt-draft" data-mt-scope="property" >Draft it</);
 });
 
+test('the Draft it box follows the ground to another picture, and the old picture’s refusal goes (live run 8)',async()=>{
+ const x=await measuring('patio');x.Live.actions['pa-tool'](scoped('property'),'box');
+ const [a,b]=boxAround(sitePx(x.v,'patio'));dragBox(x,a,b);x.t.draftMsg='The outline Basis found runs off the edge of the picture';
+ // the public image: another scale and another centre, so the same pixels are other ground
+ const pub=(await x.api.request('GET',`/v1/studies/${x.study.id}/property/public`)).current;
+ assert.notEqual(pub.pixel_size_m,x.v.pixel_size_m);
+ x.Live.actions['pa-view'](null,pub.id);await x.page();
+ const t=x.u.trace;assert.equal(t.viewId,pub.id);assert.equal(t.draftMsg,null,'a refusal belongs to the picture it was about');
+ const g1=PM.georef(x.v),g2=PM.georef(pub),mv=p=>g2.toPixel(...g1.toLonLat(p[0],p[1])),e=[...mv(a),...mv(b)];
+ assert.ok(t.box,'the box is kept');for(let i=0;i<4;i++)assert.ok(Math.abs(t.box[i]-e[i])<=1,`box[${i}] ${t.box[i]} is the same ground (${e[i]})`);
+ assert.ok(Math.abs((t.box[2]-t.box[0])-(b[0]-a[0]))>2,'not the same pixels: the scale differs');
+ // a box that would leave the new picture is dropped, never clipped to a smaller one
+ t.box=[0,0,pub.width,pub.height];x.Live.actions['pa-view'](null,x.v.id);await x.page();
+ assert.equal(x.u.trace.viewId,x.v.id);assert.equal(x.u.trace.box,null);
+});
+
 test('Draft it: the draft comes back drawn with its lengths, not verified, and is sent as it is once verified',async()=>{
  const x=await measuring('patio');x.Live.actions['pa-tool'](scoped('property'),'box');
  const [a,b]=boxAround(sitePx(x.v,'patio'));dragBox(x,a,b);

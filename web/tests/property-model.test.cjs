@@ -246,3 +246,15 @@ test('capabilities: only true is true, so today’s API hides everything',()=>{
  assert.deepEqual(M.caps({property_capture:'true',public_geo:1,traced_measurement:true,site_drafts:'true',facade_measure:1}),{propertyCapture:false,publicGeo:false,tracedMeasurement:true,siteDrafts:false,facadeMeasure:false});
  assert.equal(M.anyProperty(M.caps({public_geo:true})),true);assert.equal(M.anyProperty(M.caps({})),false);
 });
+
+test('a row the takeoff could not size is measured in the unit the cost table prices it per (cost.trail.priced_per)',()=>{
+ // GET .../assets on a real study (live run 8): a driveway counted EA, unpriced, the trail's base null.
+ const row=(label,priced_per,reason)=>({id:label,label,room:{name:'Property Front',room_type:'exterior'},review_reasons:[reason],takeoff:{quantity:'1.0000',unit:'EA',method:'count',inputs:{}},
+  cost:{total:null,trail:{kind:'unpriced',base:null,priced_per,missing:`missing: no cost row for '${label}' per EA`}}});
+ for(const [label,unit] of [['driveway','SF'],['fence','LF'],['sidewalk','SF'],['retaining_wall','SF']]){
+  const o=M.measureOffer(row(label,unit,'cross:COST_NEEDS_QUANTITY'));
+  assert.deepEqual([o.unit,o.any,o.anyNeeded,o.aerial],[unit,true,true,true],label);
+ }
+ // no row in the cost table at all: there is no unit to measure in, so no Measure (its price is the fix)
+ const porch=M.measureOffer(row('porch',null,'cross:COST_ROW_MISSING'));assert.deepEqual([porch.unit,porch.any],[null,false]);
+});

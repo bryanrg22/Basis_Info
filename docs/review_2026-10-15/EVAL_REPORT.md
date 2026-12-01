@@ -18944,6 +18944,96 @@ stored facade drawn on the asset page and edited with its original; the counts w
 and door rows; picking the wall on the diagram; the photo's date from the EXIF (a facade is flagged
 undated today); the live-stack walk-through once the stack is back.
 
+## 112. Live run 8: every measurement feature on, real models, walked as an engineer (2026-11-27 to 11-30)
+
+**Question.** Sections 110 and 111 checked the drafts on scripted models and a seeded study. Does
+the whole path work on a real study through the real API, with the engineer's steps done by hand
+in the web app? Approved by the maintainer as a paid run (about $2 to $4).
+
+**Setup.** Main `6cab8667`, a native stack without Docker: Postgres 18 with the demo database
+(123 firm rulings, the reference corpus, the cost index) upgraded from migration 0028 to 0040;
+Temporal's dev server; the Auth emulator; the API, the study worker, the relay, the capture worker
+(headed) and the public-records worker. Settings on: `PROPERTY_CAPTURE`, `CAPTURE_STREET_VIEW`,
+`PUBLIC_GEO`, `GEO_SHELL`, `GEO_FACADE`, `MEASURE_DRAFTS_EXTERIOR`, `MEASURE_DRAFTS_INTERIOR`,
+`SITE_DRAFTS`; `MEASURE_DRAFT_VERIFY_USD` 250. Providers as section 49's runs, with no fallback
+host. The client's appraisal and 52 photos. Every gate was reviewed in the browser at 1440 x 900.
+The private report (the place, the pictures, the findings as found) is
+`$BASIS_EVAL_DATA_DIR/reports/E2E_LIVE_RUN8_2026-11-30.md`.
+
+### 112.1 What ran
+
+| Step | Result |
+| --- | --- |
+| Migrations 0028 to 0040 on real data | 12 applied; `alembic check` reports no difference |
+| Study to the assets gate | 388 assets; $3.30 in 316 calls; no worker error |
+| Room drafts (`measure_rooms`, claude-sonnet-5-5, effort low) | 23 calls, $0.18; 34 rows drafted |
+| Property pictures (first address, the appraisal's) | 12 views; the search went to another state: this copy of the appraisal is redacted and its address is a placeholder |
+| "Is this the right house?" | caught it; coordinates typed as the address put the pin 1.2 m from the verified point; 11 views, street level included |
+| Public records | parcel (the lot and the same owner's next lot together within 0.0 % of the appraisal's site area), 10 public views, the lidar shell with no part refused |
+| Exterior drafts | roof, siding and gutter from the shell |
+| Held at $250 | 11 of 37 drafted rows, the roof first ($1,377.07); the blocker counts 11 |
+| Verify in the measure tool (roof, siding) | the outline on the house on the suggested leaf-off aerial; the factor lines equal the server's (3,412.55 SF x 1.2357 = 4,216.89 SF; 3,285.62 SF x 0.85 = 2,792.78 SF) |
+| Use this number (9 room rows), Review & send | `POST .../decisions` 202 with 11 corrections |
+| Revision 2, by the real workflow | `measure:draft_unverified` gone; the 11 rows read "engineer verified" at the same quantities; 26 drafts under the threshold stay pending and hold nothing; total $3.96 in 372 calls |
+| Draft it (SAM 3 from a box) on a driveway | refused on the close aerial (the outline ran off the picture's edge, in plain words); on the wider public image an outline of 2,789.89 SF with 49 corners, "a starting outline, expected error up to 33 %"; not saved |
+
+The report is still withheld at revision 2 by the fail-safe rule (section 78), not by drafts:
+`unpriced` 89 rows (41 "other" and 28 furniture with no cost row; 15 outside items counted where
+the table prices an area or a length; 5 porches and appliances) and `input:cabinet_run` 1. Not
+signed.
+
+### 112.2 Found and fixed (branch `claude/live8-e2e`)
+
+1. **Measure was never offered on the rows it exists for.** A driveway, fence, sidewalk, patio or
+   retaining wall counted EA is unpriced with `cost.trail.priced_per` "SF" or "LF" and a null
+   `base`; the app read the unit only from `base`, which the sample API filled on unpriced rows
+   and the real API never does. The app now reads `priced_per` first, and the sample is shaped as
+   the API. With the sample corrected and the app not, 7 web tests fail; with both, all pass.
+2. **The address was never prefilled in live mode.** The form read `study.summary`, a member only
+   the sample has. It now falls back to the appraisal's extracted fields (the appraisal review's
+   cache), and the Study progress card shows that address with "Check the address".
+3. **Confirming the house did not start the public records**, though the page said they are
+   gathered then; it does now (not forced; a busy service does not block the confirmation).
+4. **The Draft it box stayed at the same screen pixels on another picture**, which at another
+   scale was the neighbour's lot, with the old picture's refusal still shown. The box now moves by
+   the georeference, is dropped where it would leave the new picture, and the refusal is cleared.
+5. Labels: "Take the pictures again", "Gather the public records again".
+
+### 112.3 Found, not fixed here
+
+* **The order matters and nothing says so.** The exterior drafts need the house confirmed and the
+  shell stored before the assets are priced; approving components first leaves those rows
+  undrafted until a reprice.
+* **A lidar draft borrows the hand trace's words.** After Verified the tool says the row "was
+  traced on an image with no capture date" and "too coarse for its size", and shows the trace's
+  error bound (15.80 % on the roof, 0.17 % on the siding) beside the draft's measured error
+  (10.4 %, 6.4 %); revision 2 carries `measure:IMAGE_UNDATED` and `measure:COARSE` on rows whose
+  source is the dated lidar survey. Draft it shows two error figures the same way (33 % and 5.81 %).
+* **Exterior drafts are listed under a photo group** ("Siding · Electrical Meter"); they are the
+  whole building's.
+* **A room draft's card offers Use this number or tracing**, not typing another number there (the
+  page's Correct does it).
+* **89 unpriced rows are resolved one at a time.** Nothing handles "other" and furniture together.
+* **The Property page is 2,500 to 2,850 px tall** at 1440 x 900 (the picture, dated pictures, a
+  second full-width public image, the compare, the renovation form).
+* **49 corner handles hide a drafted outline** at 100 % zoom.
+* **The relay wrote a traceback every poll while Postgres was down** (a full disk stopped it for
+  two days): 11.5 million lines, 1 GB. It should back off and log the outage once.
+* **Setup.** The locked Playwright needs its own Chromium build (`playwright install chromium`);
+  the capture's first two attempts failed without it and Temporal's third succeeded after it.
+* No photo of the 52 carries a lens (exported without EXIF), so a facade on these photos works
+  out the lens from the wall's lines or a typed value.
+
+### 112.4 Verified, and not
+
+**Verified:** everything in 112.1 on the real API with real models; the four fixes in the browser
+on the live study and by tests (615 web tests; each fix fails its test when reverted).
+
+**Not verified:** the report and its signature on this study (withheld by `unpriced` and
+`input:cabinet_run`); a facade measured on a client photo; accuracy of the drafted quantities on
+this property (no measured truth for it; sections 105 to 109 are the accuracy); the app on a
+tablet for these screens beyond section 110.8.
+
 ## 113. A polling loop's outage is logged once, not on every pass (2026-11-30)
 
 **Found on live run 8 (section 112).** The local disk filled and Postgres stopped itself. The
