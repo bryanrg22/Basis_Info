@@ -159,21 +159,15 @@ def test_the_rows_section_122_added_stand_to_their_label_as_the_book_prints_them
     for label in DECLARED_122:
         own = found.rows[label]
         assert of(label, own.materials[0]) is own, label
-    # The steel pan stair is several times the wood flight; a carpeted stair (pine treads)
-    # is below the oak one. Both are per-riser lines taken as a 14-riser flight. Whether the
-    # steel row stays is open (EVAL_REPORT 122.9): the one stair the recorded exports price
-    # on it is a painted wood stair.
-    assert of("stairs", "metal").key == of("stairs", "steel").key == "stairs@metal"
+    # A carpeted stair (pine treads) is below the oak flight: a per-riser line taken as a
+    # 14-riser flight.
     assert of("stairs", "fabric").key == "stairs@fabric"
-    assert 4 < ratio("stairs", "metal") < 6
     assert 0.5 < ratio("stairs", "fabric") < 0.8
     # The stone wall's line includes its excavation and footing; the segmental one does not.
     assert of("retaining_wall", "stone").key == "retaining_wall@stone"
     assert 4 < ratio("retaining_wall", "stone") < 7
     assert of("closet_shelving", "metal").key == "closet_shelving@metal"
     assert 1 < ratio("closet_shelving", "metal") < 2
-    assert of("ceiling_finish", "wood").key == "ceiling_finish@wood"
-    assert 2 < ratio("ceiling_finish", "wood") < 5
     assert of("ceiling_finish", "painted_masonry").key == "ceiling_finish"
     assert of("blinds", "plastic").key == "blinds@vinyl" and of("blinds", "metal").key == "blinds"
     # The book's vinyl blinds heading prints its lines as composite slats: both reach the row.
@@ -204,6 +198,20 @@ def test_what_section_122_leaves_unpriced() -> None:
     ):
         choice = found.choose(label, material)
         assert choice is not None and choice.match == "other", (label, material)
+    # Removed on 2026-12-01 (EVAL_REPORT 122.9): the steel pan stair row and the wood ceiling
+    # row priced, at 4.87 and 3.36 times their label's own row and with no flag, a painted
+    # wood stair and open joists the photo analysis had recorded as metal and wood (122.7).
+    # A stair recorded metal or steel and a ceiling recorded wood are unpriced until the
+    # engineer corrects the material or sets a price; neither row may come back unseen.
+    for label, material in (
+        ("stairs", "metal"),
+        ("stairs", "steel"),
+        ("ceiling_finish", "wood"),
+    ):
+        choice = found.choose(label, material)
+        assert choice is not None and choice.match == "other", (label, material)
+    assert {row.key for row in found.variants.get("stairs", ())} == {"stairs@fabric"}
+    assert not found.variants.get("ceiling_finish")
     # A material that was not identified is assumed on the label's row, never unpriced.
     for label in DECLARED_122:
         choice = found.choose(label, None)

@@ -44,9 +44,9 @@ takeoff unit.
 * A variant's name is `<label>@<its first material>`: `driveway@asphalt`.
 
 The prices are licensed and stay in the private file. In the firm's table today 26 of the 72
-labels are priced by material, with 35 rows in other materials: the 15 labels and 25 rows of
-section 117.3, and the 11 labels and 10 rows section 122.3 added when it read the other 57
-labels against the cost book (stairs, railings, baseboards, wainscoting, built-in and closet
+labels are priced by material, with 33 rows in other materials: the 15 labels and 25 rows of
+section 117.3, and the 11 labels and 8 rows of section 122.3, which read the other 57 labels
+against the cost book (stairs, railings, baseboards, wainscoting, built-in and closet
 shelving, floor tile, ceiling finishes, blinds, bathroom accessories and retaining walls).
 
 The other 46 labels list no materials, each for a reason section 122.3 records:
@@ -68,16 +68,20 @@ The other 46 labels list no materials, each for a reason section 122.3 records:
 
 A row may be the same book line under two labels: a tile wainscot (`wainscoting@ceramic`) is
 the wall tile's line (`wall_finish@ceramic`). A line the book prices per riser or per linear
-foot is converted to the label's unit by the row's stated assumption (`stairs@metal`: a
-steel pan stair at 14 risers per flight), as the label's own row is.
+foot is converted to the label's unit by the row's stated assumption (`stairs@fabric`: box
+stairs with pine treads for carpet at 14 risers per flight), as the label's own row is.
 
 A row in another material is only as good as the material recorded. Section 122.7 opened the
-photographs behind the rows these lines price on the recorded exports: a stair recorded as
-metal is a painted wood stair, priced by `stairs@metal` at 4.87 times the wood flight with
-nothing on the row to say so. A material match is never flagged, so a row far from its
-label's own row (16 of the 35 are more than twice it or under half) turns one misread
-material into a large change in dollars; whether such rows stay, go or are flagged is open
-(section 122.9).
+photographs behind the rows its new lines priced on the recorded exports: a stair recorded as
+metal was a painted wood stair, priced by a steel stair row at 4.87 times the wood flight with
+nothing on the row to say so, and a ceiling recorded as wood was open joists. A material match
+is never flagged. Those two rows (`stairs@metal`, `ceiling_finish@wood`) were removed on
+2026-12-01: a stair recorded metal or steel and a ceiling recorded wood are left unpriced
+(section 2, last row) until the engineer corrects the material or sets a price. Of the 33
+rows that remain, 14 are more than twice their label's own row or under half of it, so one
+misread material can still be a large change in dollars; what to do about that in general is
+open (section 122.9). Before adding a row for a material, open the photographs of the rows it
+would price.
 
 ## 2. Which row prices a component
 

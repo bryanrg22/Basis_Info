@@ -20179,7 +20179,15 @@ beside the private ones is what would undo it. A review on 2026-12-01 re-ran the
 `main` as merged (`0e96580`, with sections 117, 118 and 120) and got the "after" record member
 for member (`cost_material_labels_2026-12-01_main_recheck`); it also found that the section's
 largest dollar change stands on a material the photograph does not support, which 122.7
-checks row by row and 122.9 leaves open.
+checks row by row.
+
+**Two of the rows added were removed on 2026-12-01, by Bryan's decision** (122.9): the steel
+pan stair row and the wood ceiling row. The table as it is now has 72 labels, 26 priced by
+material and 33 rows in other materials; this section added 8 of them. The record of the
+table without the two rows is `cost_material_labels_2026-12-01_rows_removed`. What follows
+gives both states where they differ: "with the ten rows" is 2026-11-30 to 2026-12-01 00:52 PST,
+"as the table is" is since. Restoring the three `*.bak-20261201-pre-removal` files undoes that
+step alone; the `pre120` backups undo the section's whole table change.
 
 ### 122.1 The standard
 
@@ -20252,19 +20260,20 @@ material unpriced with no line of the book to price it from. A row in another ma
 added where the pair occurs on the exports; three more (marked) were added because the line is
 on a page already read, in the label's unit, and common in houses.
 
-**Declared: 11 labels, 10 rows added.** Pages are the book's printed pages; the last column is
-each added row's price as a multiple of the label's own row.
+**Declared: 11 labels; 8 rows added as the table is** (10 were added on 2026-11-30 and two
+of them, struck through below, removed on 2026-12-01). Pages are the book's printed pages;
+the last column is each added row's price as a multiple of the label's own row.
 
 | Label | Its own line | The book also prints | Declared for | Rows added (x the label's own row) |
 |---|---|---|---|---|
-| `stairs` | 06 43 13.20 4000, p. 406: prefabricated wood stair, oak treads, per flight | steel pan stairs (05 51 13.50, p. 353); box stairs with pine treads for carpet (same subsection, line 0600) | wood | metal, steel: steel pan stair with a pipe rail, 14 risers per flight (4.87); fabric: box stairs with pine treads for carpet, 14 risers (0.65) |
+| `stairs` | 06 43 13.20 4000, p. 406: prefabricated wood stair, oak treads, per flight | steel pan stairs (05 51 13.50, p. 353); box stairs with pine treads for carpet (same subsection, line 0600) | wood | fabric: box stairs with pine treads for carpet, 14 risers (0.65). ~~metal, steel: steel pan stair with a pipe rail, 14 risers per flight (4.87)~~ removed 2026-12-01: a stair recorded metal or steel is unpriced |
 | `railing` | 06 43 16.10 0300, p. 408: stock interior wood railing | aluminum pipe railings (05 52 13.50, p. 353) | wood | none: no other material on the exports, and `metal` would need a choice among pipe rails |
 | `baseboard` | 06 22 13.15 5150, p. 393: finger-jointed primed wood base | vinyl and rubber base (09 65 13.13, p. 507); ceramic cove base (09 31 13.10, p. 500; 09 32 13.10, p. 501) | wood | vinyl, plastic: 4-inch vinyl base (0.93); ceramic, porcelain: thin-set sanitary cove base (3.97). Neither is on the exports |
 | `wainscoting` | 06 22 13.45 5600, p. 404: wood wainscot mouldings, per SF | tile wainscot (09 31 13.10 wall tile, p. 500; quarry tile wainscot 09 32 16.10, p. 501) | wood | ceramic, porcelain: the wall tile line section 117 transcribed (0.38). Not on the exports; no new line |
 | `built_in_shelving` | 10 57 23.19 0900, p. 530: pine bookcase, per SF of shelf | metal shelving per SF of shelf (10 56 13.10, p. 529) | wood | none: the exports' other material is glass, which the book does not print |
 | `closet_shelving` | 10 57 23.19 1200, p. 530: wood closet rod and shelf, 3 feet | vinyl-covered wire wardrobe shelving (10 56 13.10 3000, p. 529) | wood | metal, steel: wire shelving, 3 LF per closet shelving (1.51) |
 | `tile` | 09 31 33.10 3270, p. 500: glazed 12-inch floor tile, thin-set | porcelain-type ceramic tile (same page), quarry tile (09 32 16.10, p. 501), marble and slate floor tile (09 63 40, p. 506; 2.7 and 1.3 times), brick flooring (09 63 13.10), vinyl tile (09 65 19) | ceramic, porcelain | none: no other identified floor-tile material is on the exports, and `stone` would need a choice between marble and slate |
-| `ceiling_finish` | 09 91 23.72 1670 + 1800, p. 522: painting, with the ceiling addition | wood boards on a ceiling (06 26 13.10 8950, p. 406); acoustical panels and tiles (09 51, p. 503) | drywall, painted_masonry (as `wall_finish` in 117) | wood: wood board paneling on a ceiling (3.36) |
+| `ceiling_finish` | 09 91 23.72 1670 + 1800, p. 522: painting, with the ceiling addition | wood boards on a ceiling (06 26 13.10 8950, p. 406); acoustical panels and tiles (09 51, p. 503) | drywall, painted_masonry (as `wall_finish` in 117) | none. ~~wood: wood board paneling on a ceiling (3.36)~~ removed 2026-12-01: a ceiling recorded wood is unpriced |
 | `blinds` | 12 21 13.13 0020, p. 540: 1-inch aluminum slats, per SF | vinyl horizontal blinds, each by size (12 21 13.33, p. 540; the heading says vinyl, its lines "1-inch composite") | aluminum, metal | vinyl, plastic, composite: one stock 48 x 48 inch blind (0.60). Not on the exports |
 | `bathroom_accessory` | 10 28 13.13 6400, p. 526: stainless steel towel bar | ceramic accessories set in tile (09 31 13.10 1800, p. 500) | metal, steel | ceramic, porcelain: a soap dish or toothbrush holder (0.33). Not on the exports |
 | `retaining_wall` | 32 32 23.13 7140, p. 652: segmental concrete units, per SF | stone retaining walls per SF of exposed face (32 32 53.10, p. 653); cast concrete and timber per LF, metal bins | concrete | stone: dry-set decorative random stone to 6 feet (5.24); its line includes excavation and a concrete footing, the segmental one does not, and the row's assumption says so |
@@ -20276,7 +20285,7 @@ stair, and the book prints that stair (pine treads for carpet), so it is a row a
 refusal; the carpet itself is the carpet row's. The steel pan stair is the only steel stair in
 the Residential unit prices apart from spiral stairs; whether a house's metal stair is that
 stair is the row's assumption, stated on the trail, as the wood row's "one flight per stairs"
-is. On this property it is not that stair (122.7). A tile wainscot is wall tile to wainscot height (the book's own words on the bathtub
+is. On this property it is not that stair (122.7), and the row was removed (122.9). A tile wainscot is wall tile to wainscot height (the book's own words on the bathtub
 lines), so it reuses the wall tile line.
 
 **Left alone: 46 labels.** Each is priced as before whatever the recorded material.
@@ -20306,8 +20315,13 @@ print marble and slate floor tile, plastic outdoor casework and steel closet bi-
 other 4 (`access_control`, `data_cabling`, `fire_alarm_system`, `site_utilities`) are sums
 of device and pipe lines built in section 49 and were decided from their recorded sources.
 The rebuild changed no number of any existing row or
-of any row section 117 added (compared member by member against the backup); the table is
-72 labels, 26 priced by material, 35 rows in other materials.
+of any row section 117 added (compared member by member against the backup); the table was
+72 labels, 26 priced by material, 35 rows in other materials. The removal of 2026-12-01 was
+made in the builder (`VARIANTS`) and the table rebuilt: compared member by member with its
+backup, only `stairs` and `ceiling_finish` differ, each by exactly the one row removed, and
+the table is 72 labels, 26 priced by material, 33 rows in other materials. The two
+transcribed book lines stay in `rsmeans_rows.json` (the builder ignores a line no row uses):
+they are correct readings and the record of what was considered.
 
 ### 122.5 What each declaration withholds, and the two left open
 
@@ -20320,8 +20334,11 @@ lists. On the exports that is where the recorded material is not the item's:
 | `wainscoting` | 1, 1, 0, 1, 1, 2, 2 | 0.59 to 1.66 % | a "wallpaper" and a "painted masonry" wainscot, priced until now on the wood wainscot line, which is 9 times the book's wallpaper line and 14 times its paint line; classified 5-year on four of the seven |
 | `tile` | 1, 1, 0, 1, 0, 1, 1 | 0.24 to 1.05 % | a "fiberglass" tile (a surround) and a "drywall" tile, priced until now as glazed floor tile |
 | `blinds` | 0, 0, 0, 1, 0, 0, 0 | 0.03 % | fabric blinds (a shade; the Residential book prints none) |
-| the other seven | 0 | 0 | their other materials have a row, or do not occur |
-| **All** | **4, 4, 2, 5, 3, 5, 5** | **0.37 to 2.31 %** | |
+| `stairs` (since 2026-12-01) | 1, 1, 0, 1, 1, 1, 1 | 0.86 to 1.09 % | the stair to the garage, recorded metal or steel: a painted wood stair (122.7). Corrected to wood it is priced as the wood flight |
+| `ceiling_finish` (since 2026-12-01) | 1 in each | 0.03 to 0.12 % | a ceiling recorded wood: open joists in the mechanical room, and in run 6 plain a drywall ceiling with one beam (122.7) |
+| the other five | 0 | 0 | their other materials have a row, or do not occur |
+| **All, with the ten rows** | **4, 4, 2, 5, 3, 5, 5** | **0.37 to 2.31 %** | |
+| **All, as the table is** | **6, 6, 3, 7, 5, 7, 7** | **0.50 to 3.39 %** | |
 
 These were chosen with the number in hand: each is a row whose dollars stood on a line for
 something the study says it is not, which is section 117.6's case for `strict` (its own run-8
@@ -20347,35 +20364,50 @@ priced on the label's row, unsaid.
 
 ### 122.6 Before and after, on the seven exports
 
-The same replay as 117.5, on the table before and after. `label` (the pricing before section
-117) is identical in every cell, as it must be: no existing row changed.
+The same replay as 117.5, on three tables: before this section, with the ten rows it added
+(2026-11-30), and as the table is, with eight (2026-12-01, record
+`cost_material_labels_2026-12-01_rows_removed`). `label` (the pricing before section 117) is
+identical in every cell of all three, as it must be: no existing row changed.
 
-Under `flag` the final class shares are the same before and after on all seven exports: the
-rows now priced by material (a wood ceiling, a wire shelf, the stairs) are inside the
-square-foot model or in the building's class, where the carve-out absorbs the change. The
-itemized dollars rise from 0.3 to 9.6 % above `label` to 1.1 to 13.9 % above, a rise of 0.3 to
+**What removing the two rows changed, row by row.** Each export was repriced on the table
+with ten rows and on the table as it is, and every row's total compared: under `flag` and
+under `strict` the rows that differ are the stair recorded metal or steel (one row on six
+exports) and the ceiling recorded wood (one row on all seven), and nothing else; under `label`
+none. Final class shares are the same in every one of the 24 cells: both are 39-year rows
+inside the square-foot model. Under `strict` the two rows are unpriced; under `flag` they are
+priced on their label's own row again and flagged.
+
+Under `flag` the final class shares are the same on all three tables on all seven exports: the
+rows priced by material (a wire shelf, the stairs, and for a day a wood ceiling) are inside
+the square-foot model or in the building's class, where the carve-out absorbs the change. As
+the table is, the itemized dollars are 0.1 % below to 9.7 % above `label`, within 0.01 to 0.36
+points of where they were before this section (the wire shelf adds 0.01, the carpeted stair
+takes off 0.35 to 0.38). With the ten rows the
+itemized dollars rose from 0.3 to 9.6 % above `label` to 1.1 to 13.9 % above, a rise of 0.3 to
 4.3 points. On the six exports that record the stair to the garage as metal or steel, that one
 row is 3.9 to 4.2 points of it: it goes from 1.0 to 1.1 % of the itemized dollars as a wood
 flight to 4.9 to 5.3 % as a steel pan stair. The photograph shows a painted wood stair
 (122.7), so that rise is wrong dollars, in the building's class, with nothing on the row to
 tell the engineer. The rest is small: the wood ceiling adds 0.08 to 0.33 points (also not
 supported by its photographs), the wire shelf 0.01, and the carpeted stair takes off 0.35 to
-0.38 on the four exports that record it.
+0.38 on the four exports that record it. That is the change the removal of 2026-12-01 took
+back out.
 
 Under `strict` (the production setting), final class shares in percent, 5-year / 7-year /
 15-year / building, with the mean error against the engineer's four shares in points:
 
-| Export | Before | Error | After | Error | Rows not priced | Their share of itemized dollars | Rows newly flagged |
+| Export | Before | Error | After (the same with ten rows and as the table is) | Error | Rows not priced | Their share of itemized dollars | Rows newly flagged |
 |---|---|---|---|---|---|---|---|
-| Live run 4 | 8.07 / 0.94 / 4.46 / 86.53 | 3.43 | 8.07 / 0.94 / 4.46 / 86.53 | 3.43 | 3 to 7 | 0.47 to 2.51 % | 17 to 22 |
-| Live run 5 | 12.25 / 0.94 / 4.23 / 82.57 | 1.45 | 11.92 / 0.94 / 4.23 / 82.90 | 1.62 | 3 to 7 | 0.68 to 2.72 % | 19 to 27 |
-| Live run 6 plain | 11.90 / 0.94 / 4.23 / 82.93 | 1.64 | 11.90 / 0.94 / 4.23 / 82.93 | 1.64 | 3 to 5 | 0.51 to 0.88 % | 20 to 24 |
-| Live run 6 corrected | 15.33 / 0.94 / 4.20 / 79.53 | 0.77 | 14.95 / 0.94 / 4.20 / 79.91 | 0.58 | 1 to 6 | 0.33 to 2.54 % | 12 to 29 |
-| Live run 7 plain | 5.56 / 0.95 / 4.51 / 88.98 | 4.67 | 5.56 / 0.95 / 4.51 / 88.98 | 4.67 | 4 to 7 | 0.74 to 1.76 % | 18 to 22 |
-| Live run 8, revision 4 | 11.55 / 0.93 / 6.82 / 80.70 | 1.40 | 10.92 / 0.93 / 6.82 / 81.33 | 1.71 | 4 to 9 | 0.59 to 2.83 % | 18 to 24 |
-| Live run 8, revision 9 | 11.74 / 0.94 / 5.35 / 81.97 | 1.30 | 11.10 / 0.94 / 5.35 / 82.61 | 1.62 | 4 to 9 | 0.66 to 2.98 % | 19 to 25 |
+| Live run 4 | 8.07 / 0.94 / 4.46 / 86.53 | 3.43 | 8.07 / 0.94 / 4.46 / 86.53 | 3.43 | 3, 7, 9 | 0.47, 2.51, 3.49 % | 17, 22, 24 |
+| Live run 5 | 12.25 / 0.94 / 4.23 / 82.57 | 1.45 | 11.92 / 0.94 / 4.23 / 82.90 | 1.62 | 3, 7, 9 | 0.68, 2.72, 3.69 % | 19, 27, 29 |
+| Live run 6 plain | 11.90 / 0.94 / 4.23 / 82.93 | 1.64 | 11.90 / 0.94 / 4.23 / 82.93 | 1.64 | 3, 5, 6 | 0.51, 0.88, 1.01 % | 20, 24, 24 |
+| Live run 6 corrected | 15.33 / 0.94 / 4.20 / 79.53 | 0.77 | 14.95 / 0.94 / 4.20 / 79.91 | 0.58 | 1, 6, 8 | 0.33, 2.54, 3.44 % | 12, 29, 31 |
+| Live run 7 plain | 5.56 / 0.95 / 4.51 / 88.98 | 4.67 | 5.56 / 0.95 / 4.51 / 88.98 | 4.67 | 4, 7, 9 | 0.74, 1.76, 2.88 % | 18, 22, 24 |
+| Live run 8, revision 4 | 11.55 / 0.93 / 6.82 / 80.70 | 1.40 | 10.92 / 0.93 / 6.82 / 81.33 | 1.71 | 4, 9, 11 | 0.59, 2.83, 3.86 % | 18, 24, 26 |
+| Live run 8, revision 9 | 11.74 / 0.94 / 5.35 / 81.97 | 1.30 | 11.10 / 0.94 / 5.35 / 82.61 | 1.62 | 4, 9, 11 | 0.66, 2.98, 4.06 % | 19, 25, 27 |
 
-("3 to 7" is before to after.) Every cell reconciled. Reading it:
+(The three figures of the last three columns are before this section, with the ten rows, and
+as the table is.) Every cell reconciled in all three runs. Reading it:
 
 * **The 15-year and 7-year shares do not move.** No declared label is a land improvement with
   dollars on these exports (the stone retaining wall has no quantity).
@@ -20392,13 +20424,17 @@ Under `strict` (the production setting), final class shares in percent, 5-year /
   0.59 points of a 5-year share stood on a wood wainscot line for rows recorded as wallpaper
   and painted masonry.
 * **More rows are matched by what they are.** The itemized dollars on a row that lists the
-  component's material go from 19 to 29 % of each export to 36 to 41 %; the dollars priced
-  whatever the material fall from 62 to 73 % to 47 to 51 %.
-* **What it costs.** 2 to 5 more unpriced rows a study (5 to 9 in all, 0.9 to 3.0 % of the
-  itemized dollars) and 4 to 17 more rows flagged, most of them rows with no identified
-  material on a label that now has one (`cost:MATERIAL_ASSUMED`: two blinds in every study,
-  four ceiling finishes in run 6 corrected).
-* **Regression, measured on every cell of both runs:** 0 rows whose label is priced whatever
+  component's material go from 19 to 29 % of each export to 35 to 40 % as the table is (36 to
+  41 % with the ten rows); the dollars priced whatever the material fall from 62 to 73 % to 47
+  to 51 %.
+* **What it costs, as the table is.** 3 to 7 more unpriced rows a study than before this
+  section (6 to 11 in all, 1.0 to 4.1 % of the itemized dollars) and 4 to 19 more rows flagged,
+  most of them rows with no identified material on a label that now has one
+  (`cost:MATERIAL_ASSUMED`: two blinds in every study, four ceiling finishes in run 6
+  corrected). With the ten rows it was 2 to 5 more unpriced rows (5 to 9 in all, 0.9 to 3.0 %)
+  and 4 to 17 more flagged: the removal moved the metal stair and the wood ceiling from priced
+  on a far row to unpriced with a reason.
+* **Regression, measured on every cell of all three runs:** 0 rows whose label is priced whatever
   the material, or whose material is the one their label's row is for, changed under `flag` or
   `strict` against `label` (`unchanged_rows_changed` 0 in all 24 cells); `stored_base_differs`
   is unchanged (0 on runs 7 and 8; 41 to 50 on runs 4 to 6, the six placeholder rows section 78
@@ -20433,43 +20469,44 @@ dollars.
 
 `tests/evals/test_cost_table_private.py` (5, private data; 3 before): the 11 labels this
 section declared list materials and their own material still takes the label's row; each row
-this section added stands to its label's own row within a band the book prints (no price
-quoted); a tile wainscot is the wall tile's book line; the pairs of 122.5 are `other`; a
+this section added and kept stands to its label's own row within a band the book prints (no
+price quoted); a tile wainscot is the wall tile's book line; the pairs of 122.5 are `other`,
+among them a stair recorded metal or steel and a ceiling recorded wood since the two rows
+were removed; a
 material not identified on a declared label is assumed, never unpriced; and the checks of
 section 117, which after its review hold for any label declared since. The test pins no total
-(no "26 labels", no "35 rows"): the table is one private file read by every branch's checkout
+(no "26 labels", no "33 rows"): the table is one private file read by every branch's checkout
 and extended independently of any of them, so a count pinned by one branch fails on all the
 others the day the file changes, as section 117's did when this section changed it. It fails
-when something sections 117 or 122 decided is taken away. Mutation check: against the table of
-before this section, 2 of the 5 fail (the two that are this section's). No product code
+when something sections 117 or 122 decided is taken away, and when one of the two removed rows
+comes back. Mutation check: against the table of before this section 2 of the 5 fail (the two
+that are this section's); against the table with the ten rows, 1 fails (the one that holds the
+removal). No product code
 changed, so the 74 table tests and the activity tests of 117.7 cover the behaviour as they did.
 
 Cost: $0. No model call, no cloud change.
 
 ### 122.9 Open
 
-* **The metal stair row (`stairs@metal`): Bryan's decision, not made; the private table is
-  unchanged for it.** The one stair the exports price on it is a painted wood stair (122.7).
-  Three ways to leave it, with what each does to this property under `strict`:
-
-  | | The stair to the garage, recorded as metal | Rows not priced per study | The engineer is told |
-  |---|---|---|---|
-  | Keep the row (as the table is now) | Priced as a steel pan stair, 4.87 times the wood flight: 4.9 to 5.3 % of the itemized dollars where it was 1.0 to 1.1 % | 5 to 9 | Nothing: a material match carries no flag |
-  | Remove the row | Not priced (`cost:MATERIAL_ROW_MISSING`) until the engineer corrects the material to wood, which prices it as the wood flight it is, or sets a unit price | 5 to 10 (one more on the six exports that record it as metal) | Yes: the row is unpriced with the reason, and the report waits |
-  | Keep the row and flag what it prices | Priced as now, and sent to review | 5 to 9 | Yes, but only with a code change: the table has no way to say "review what this row prices" |
-
-  No class share moves under any of the three: the stair is a 39-year row inside the
-  square-foot model. The review's recommendation is to remove the row: a house stair read as
-  metal is more often a misread, or a railing, than a steel pan stair, and unpriced with a
-  reason is the rule of section 78.
-* **The wood ceiling row (`ceiling_finish@wood`) has the same defect at a smaller size**: none
-  of the 7 rows it prices is a wood board ceiling (122.7), and it prices them at 3.36 times
-  the paint line. The same three choices apply; removing it would leave a "wood" ceiling
-  unpriced (1 row a study). Not changed.
+* **Closed 2026-12-01: the metal stair row and the wood ceiling row are removed** (Bryan:
+  "Yes, remove both", asked whether the steel-stair and wood-ceiling rows should both come out
+  of the private cost table). The one stair the exports priced on `stairs@metal` is a painted
+  wood stair and none of the 7 rows `ceiling_finish@wood` priced is a wood board ceiling
+  (122.7); they were priced at 4.87 and 3.36 times their label's own row with nothing on the
+  row to say so. The choices laid out for him were to keep the rows (priced, silently), to
+  remove them (unpriced with `cost:MATERIAL_ROW_MISSING` until the engineer corrects the
+  material or sets a unit price), or to keep them with a flag, which needs a code change: the
+  table has no way to say "review what this row prices". Removed, the stair to the garage and
+  the wood ceilings are two more unpriced rows a study (one on run 6 plain, which does not
+  record the stair as metal): 6 to 11 in all, where it was 5 to 9. No class share moved
+  (122.6). The table changed at 2026-12-01 00:52 PST; `stairs` stays declared for wood with
+  its carpeted-stair row and `ceiling_finish` for drywall and painted masonry.
 * **A row far from its label's own row turns one misread material into a large silent dollar
-  change.** Of the 35 rows in other materials, 16 are more than twice their label's row (10:
-  from 2.08 to 6.31 times) or under half of it (6: from 0.27 to 0.44); 6 of the 16 are this
-  section's and 10 are section 117's (stone and solid-surface countertops, ceramic and wood
+  change.** Still open. Of the 33 rows in other materials as the table is, 14 are more than
+  twice their label's row (8: from 2.08 to 6.31 times) or under half of it (6: from 0.27 to
+  0.44); 4 of the 14 are this section's (a ceramic base, a stone retaining wall, a ceramic
+  accessory, a tile wainscot; none prices a row on the recorded exports) and 10 are section
+  117's (stone and solid-surface countertops, ceramic and wood
   wall finishes, wood siding and roofing, asphalt paving, a porcelain lavatory). Section 117
   measured that pricing by material moved the class shares toward the engineer's; it did not
   open the photographs behind the rows either. Nothing was built for this.
