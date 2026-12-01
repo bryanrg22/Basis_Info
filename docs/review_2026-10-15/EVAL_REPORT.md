@@ -20662,6 +20662,11 @@ against the committed document, for every stripped character and NUL, and the ac
 disagreements of 124.2; the 12 that pass there are the accepted forms and the 422 wording,
 which is how "unchanged" was checked.
 
+Four mutations of the code, each run against the unit file (110 pass unmutated): the ranges
+without U+001C to U+001F fail 10; the pattern written with `\S` fails 35; the reprice reason
+publishing its old pattern fails 3; the reprice validator stripping only the space, tab and
+line breaks, fewer characters than the document lists, fails 6.
+
 ### 124.6 Open
 
 - **Invisible is not blank.** U+200B (zero-width space) and U+FEFF are not whitespace to
