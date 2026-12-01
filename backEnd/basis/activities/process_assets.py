@@ -133,7 +133,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from temporalio import activity
 
-from basis.activities import draft_inputs, line_annotations
+from basis.activities import draft_inputs, line_annotations, standing_corrections
 from basis.activities._model_calls import call_origin, heartbeating, provider_failure
 from basis.activities._support import (
     budget_exceeded,
@@ -191,7 +191,7 @@ from basis.db.repositories.room import RoomRepository
 from basis.db.repositories.study import StudyRepository
 from basis.db.repositories.study_event import StudyEventRepository
 from basis.db.session import session_scope
-from basis.domain import component_age, price_overrides, renovations, traced
+from basis.domain import component_age, price_overrides, removals, renovations, traced
 from basis.domain import measure_drafts as md
 from basis.domain.cost_table import CostTable, cost_table_for
 from basis.domain.cost_trail import (
@@ -517,8 +517,14 @@ async def _prepare(
     # Read with the intake, from the same row: the version the trail names is the one
     # priced from.
     intake_version = None if study is None or intake is None else study.intake_version
+    # An engineer's earlier correction of a row stands until changed (EVAL_REPORT 114).
+    standing = (
+        await standing_corrections.load(session, study_id, input.revision, components)
+        if settings.corrections_stand
+        else standing_corrections.Standing()
+    )
     overrides, structure_overrides = await _overrides(
-        assets, study_id, components, input.corrections
+        assets, study_id, components, input.corrections, standing
     )
     annotations = await line_annotations.load(
         session, study_id, input.revision, components, input.corrections
@@ -1955,10 +1961,14 @@ async def _overrides(
     study_id: uuid.UUID,
     components: list[Component],
     corrections: tuple[CorrectionInput, ...],
+    standing: standing_corrections.Standing | None = None,
 ) -> tuple[dict[uuid.UUID, Override], dict[str, Override]]:
     """``(by component id, by concealed-row label)``: the corrections of the rejected
     revision's assets, each checked and matched to this revision's component (carried from
-    the corrected asset's) or, for a concealed row, to its label."""
+    the corrected asset's) or, for a concealed row, to its label; on top of the corrections
+    that stand from earlier revisions (``standing``:
+    :mod:`basis.activities.standing_corrections`), which a new correction of the same row
+    adds to or replaces and ``{"reset": true}`` drops."""
     by_origin = {
         str(c.raw[CARRIED_FROM]): c.id
         for c in components
@@ -1966,9 +1976,24 @@ async def _overrides(
     }
     overrides: dict[uuid.UUID, Override] = {}
     structure_overrides: dict[str, Override] = {}
+    if standing:
+        present = {c.id for c in components}
+        overrides = {
+            cid: Override(old=asset, after=dict(after))
+            for cid, (asset, after) in standing.by_component.items()
+            if cid in present
+        }
+        structure_overrides = {
+            label: Override(old=asset, after=dict(after))
+            for label, (asset, after) in standing.by_label.items()
+        }
     for correction in corrections:
         if correction.entity_type in STUDY_TARGETED:
             continue  # the rebuild itself: ``_rebuild``
+        if correction.entity_type == removals.COMPONENT_REMOVE:
+            # A row removed at the assets review (EVAL_REPORT 114): ``apply_corrections``
+            # already left its component out of this revision, so there is nothing to build.
+            continue
         if correction.entity_type != "asset":
             raise validation_error(
                 f"process_assets cannot apply a {correction.entity_type}", E.ASSETS_CORRECTION_TYPE
@@ -2001,6 +2026,7 @@ async def _overrides(
             )
         if not after:
             continue
+        reset = standing_corrections.is_reset(after)
         if old.component_id is None:
             # A concealed row of the structure model: matched by its label.
             takeoff = (await assets.takeoffs([old.id])).get(old.id)
@@ -2010,6 +2036,9 @@ async def _overrides(
                     f"asset {correction.entity_id} has no component and is not a concealed row",
                     E.ASSETS_NO_COMPONENT,
                 )
+            if reset:
+                structure_overrides.pop(label, None)
+                continue
             previous = structure_overrides.get(label)
             structure_overrides[label] = Override(
                 old=old, after={**(previous.after if previous else {}), **after}
@@ -2020,6 +2049,9 @@ async def _overrides(
             raise validation_error(
                 f"asset {old.id} has no component in this revision", E.ASSETS_NO_COMPONENT
             )
+        if reset:
+            overrides.pop(component_id, None)  # back to Basis's own values
+            continue
         previous = overrides.get(component_id)
         base = dict(previous.after) if previous else {}
         # A later correction's quantity replaces an earlier one's, typed or traced (EVAL_REPORT

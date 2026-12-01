@@ -55,7 +55,7 @@
  const BUCKET_YEARS={y5:'5',y7:'7',y15:'15',y27_5:'27.5',y39:'39',land:'0'};
  const MAX_COUNT=10000;
  // The decision route's correction types per gate (backEnd/basis/workflow/contracts.py).
- const CORRECTION_TYPES={appraisal_review:['extraction_field','extraction_field_add'],rooms_review:['room','photo_room'],components_review:['component','component_remove','room_component','photo'],assets_review:['asset','reprice','structure_model']};
+ const CORRECTION_TYPES={appraisal_review:['extraction_field','extraction_field_add'],rooms_review:['room','photo_room'],components_review:['component','component_remove','room_component','photo'],assets_review:['asset','component_remove','reprice','structure_model']};// a row is removed at the assets review too (EVAL_REPORT 114)
  // Fields an `after` may carry, per type (PROPOSED adds unit_cost and unit_cost_source).
  const AFTER_KEYS={component:['label','count','material','attachment'],asset:['category','bucket','recovery_period','irs_section','quantity','quantity_unit','quantity_source'],room:['name','room_type','floor']};
  // Error codes (backEnd/basis/errors/codes.py).
@@ -428,7 +428,7 @@
    let unit_cost=priced?unitCost(rule.base):null,total=unit_cost===null?null:Math.round(unit_cost*quantity);
    const asset={id,component_id:item.component_id,label:item.label,count:item.count,room:{id:room.id,name:room.name,room_type:room.room_type,floor:room.floor},
     category:edit?.category??rule.category,bucket:edit?.bucket??rule.bucket,recovery_period:edit?.recovery_period??BUCKET_YEARS[edit?.bucket??rule.bucket],irs_section:edit?.irs_section??rule.irs,method:flags.length?'classifier':'rules',confidence:item.confidence,needs_review:flags.length>0,review_reasons:flags,
-    takeoff:{quantity:String(quantity),unit,formula,method,inputs,assumptions},cost:null,citations:0,verified_citations:0,review_codes:codesFor(flags),provenance:provenanceOf(edit,null),convention:null};
+    takeoff:{quantity:String(quantity),unit,formula,method,inputs:edit?.after?{...inputs,asset_correction:{from_asset_id:id,after:clone(edit.after)}}:inputs,assumptions},cost:null,citations:0,verified_citations:0,review_codes:codesFor(flags),provenance:provenanceOf(edit,null),convention:null};
    const qtyTrail={value:String(quantity),unit,formula,method,inputs,assumptions};
    asset.cost={unit_cost:unit_cost===null?null:money(unit_cost),total:total===null?null:money(total),source_row:rule.row,location_factor:COST.location.toFixed(3),cost_year:COST.costYear,
     trail:{version:1,kind:priced?'unit_price':'unpriced',quantity:qtyTrail,base:rule.row&&priced?{unit_cost:money(Math.round(rule.base*100)),unit:rule.unit,table:'sample_unit_costs',row:rule.row,tier:null,source:'Sample cost table (illustrative)',base_year:COST.baseYear,row_unit:rule.unit,conversion:null,assumption:null,basis:'total_incl_op',basis_how:null,markup:null}:null,year:priced?yearTrail():null,location:priced?locationTrail():null,structure:null,intake_version:S.intakeVersion,property_class:'nonresidential',method:{...METHOD},cost_year:COST.costYear,location_factor:COST.location.toFixed(3),unit_cost:unit_cost===null?null:money(unit_cost),total:total===null?null:money(total),rounding:priced?'cent':null,priced_per:!priced&&rule.row?rule.unit:null,missing:priced?null:rule.row?`The cost row prices per ${rule.unit}; the takeoff counts ${unit}. Measure it to price it.`:'No cost table row matches this component.'},trail_recorded:true};
@@ -599,7 +599,7 @@
   apply(c,S,ctx){const {item}=findItem(S,c.entity_id),before={};for(const k of Object.keys(c.after).filter(k=>AFTER_KEYS.component.includes(k))){before[k]=item[k];item[k]=c.after[k]}if(Object.keys(before).length)item.provenance=ctx.prov(before,clone(c.after),Object.keys(c.after))},
  };
  CORRECTORS.component_remove={
-  validate(c,S,ctx){const f=findItem(S,c.entity_id);if(!f)return [err('entity_id','No component with this id in the decided revision.','correction_target')];if(blank(c.reason))return [err('reason','A reason is required to remove a component.','correction_reason')];if(Object.keys(c.after).length)return [err('after','after is exactly {}.')];if(ctx.touched.get(c.entity_id)>1)return [err('entity_id','The same component is removed twice or removed and corrected.','correction_duplicate')];const removed=ctx.corrections.filter(x=>x.entity_type==='component_remove'&&findItem(S,x.entity_id)?.room===f.room).length;if(removed>=f.room.inventory.length)return [err('entity_id',"A room's last inventory row cannot be removed.",'correction_last_inventory')];return []},
+  validate(c,S,ctx){const f=findItem(S,c.entity_id);if(!f)return [err('entity_id','No component with this id in the decided revision.','correction_target')];if(blank(c.reason))return [err('reason','A reason is required to remove a component.','correction_reason')];if(Object.keys(c.after).length)return [err('after','after is exactly {}.')];if(ctx.touched.get(c.entity_id)>1)return [err('entity_id','The same component is removed twice or removed and corrected.','correction_duplicate')];const viaAsset=ctx.corrections.find(x=>x.entity_type==='asset'&&assetsAll(S).items.find(a=>a.id===x.entity_id)?.component_id===c.entity_id);if(viaAsset)return [err('entity_id',`component ${c.entity_id} is removed by this decision and its asset ${viaAsset.entity_id} corrected; send one or the other`,'correction_duplicate')];const removed=ctx.corrections.filter(x=>x.entity_type==='component_remove'&&findItem(S,x.entity_id)?.room===f.room).length;if(removed>=f.room.inventory.length)return [err('entity_id',"A room's last inventory row cannot be removed.",'correction_last_inventory')];return []},
   apply(c,S){const f=findItem(S,c.entity_id);if(f)f.room.inventory=f.room.inventory.filter(i=>i!==f.item)},
  };
  CORRECTORS.room_component={
@@ -612,6 +612,8 @@
   validate(c,S){
    const a=c.after,ids=assetsAll(S).items.map(x=>x.id);if(!ids.includes(c.entity_id))return [err('entity_id','No asset with this id in the decided revision.','correction_target')];
    for(const fn of ASSET_CHECKS){const e=fn(c,S,'asset');if(e)return [e]}
+   // {reset:true} alone drops the engineer's standing correction of the row (EVAL_REPORT 114).
+   if('reset' in a)return Object.keys(a).length===1&&a.reset===true?[]:[err('after','reset goes alone and is true: it drops the row’s standing correction, so no other field can ride with it.')];
    const extra=onlyKeys(a,AFTER_KEYS.asset);if(extra.length)return [err('after','Unknown field: '+extra.join(', ')+'.')];
    if(!Object.keys(a).length)return [err('after','after names at least one field.')];
    if('bucket' in a&&!BUCKETS.includes(a.bucket))return [err('after','bucket is one of '+BUCKETS.join(', ')+'.')];
@@ -623,6 +625,7 @@
    return [];
   },
   apply(c,S,ctx){
+   if(c.after.reset===true){delete S.assetEdits[c.entity_id];return}
    const cur=assetsAll(S).items.find(x=>x.id===c.entity_id),e=S.assetEdits[c.entity_id]||{},before={};
    for(const k of Object.keys(c.after).filter(k=>AFTER_KEYS.asset.includes(k))){before[k]=k==='quantity'?cur.takeoff?.quantity??null:k==='quantity_unit'?cur.takeoff?.unit??null:k==='quantity_source'?null:cur[k];e[k]=c.after[k]}
    if('bucket' in c.after&&!('recovery_period' in c.after))e.recovery_period=BUCKET_YEARS[c.after.bucket];

@@ -46,7 +46,7 @@ the code" column names the place a developer can read to confirm it (paths are u
 | Appraisal | The fields read from the appraisal, above all the nine critical ones (section 4.1) | Correct a field's value; add a field the reading missed | the rooms gate (it opens when the photos are done) | `workflow/contracts.py` `CORRECTION_TYPES`; `db/repositories/review.py` `DECISION_TRANSITIONS` |
 | Rooms | How the photos are grouped into rooms: names, types, floors, which photo is in which room | Rename a room or change its type or floor; merge two rooms; move a photo to another room | building each room's inventory, then the components gate | same |
 | Components | Each room's components and counts, and the photos Basis was unsure of | Correct a component (label, material, attachment, count); remove a wrong row; add a component to a room; send a photo to be analyzed again; mark a found object Not counted; set a unit price on a component | classifying, measuring and pricing the assets, then the assets gate | same |
-| Assets | Each asset's class, recovery period, quantity and cost, and the study result | Correct an asset (category, bucket, recovery period, IRS section, measured quantity typed or traced, unit price); reprice with the current inputs; set the building model | learning the firm's conventions, then the export (report and schedule) and `completed` | same |
+| Assets | Each asset's class, recovery period, quantity and cost, and the study result | Correct an asset (category, bucket, recovery period, IRS section, measured quantity typed or traced, unit price), which stands in later revisions until changed or reset; remove a row from the study; reprice with the current inputs; set the building model | learning the firm's conventions, then the export (report and schedule) and `completed` | same |
 
 A study started before the components gate existed (patch `components-gate-v1`) has one
 rooms gate that takes both the grouping and the component changes
@@ -364,13 +364,30 @@ unit unusual for its bucket, a cost that includes a year or location adjustment
   classification's and the quantity's stay. A price never stands in for a missing quantity:
   that row stays unpriced and its blocker stands (`domain/price_overrides.py`,
   `activities/process_assets.py`; docs/api/OVERRIDES.md).
+* **Remove a row from the study** (`component_remove`, as at the components gate: `entity_id`
+  the asset's `component_id`, `after` exactly `{}`, a reason required): the assets review is
+  where the engineer sees that a row has no price or does not belong (furniture, an item the
+  photos could not name), so it can be left out here without going back a gate. The row's
+  component is not copied into the next revision and no asset is built for it. Refused: a
+  removal and an `asset` correction of the same row in one decision (422
+  `correction_duplicate`: send one or the other), a concealed row of the building model (it
+  has no component), an id that is not a component of the decided revision, and a room's last
+  inventory row, as at the components gate. Removing the row that carried a whole-property
+  quantity (the roof, the siding) passes the quantity to the item's next row. The photo's
+  outlines stay as evidence; Exhibit A marks only what a schedule line counts
+  (docs/api/REPORT.md).
+* **Go back to Basis's values** (`asset` with `after` exactly `{"reset": true}`): drops the
+  engineer's standing correction of the row (7.5). Nothing may ride with it (422), and the
+  JSON `true` is required. On a row with no standing correction it changes nothing.
 * **Reprice** (`POST .../assets/reprice`): rebuild the prices with the current intake and cost
   indexes, keeping every classification.
 * **Set the building model** (`structure_model`): the building type or class the square-foot
   model uses.
 
 (`activities/corrections.py` `ASSET_FIELDS`; `activities/process_assets.py` `_write_manual`,
-`traced_by_engineer`; `domain/traced.py`; `api/routes/reprice.py`.)
+`traced_by_engineer`; `domain/traced.py`; `api/routes/reprice.py`; `workflow/contracts.py`
+`CORRECTION_TYPES`; `api/routes/decisions.py` `check_removal_targets`;
+`activities/apply_corrections.py` `_validate_removals`; EVAL_REPORT 114.)
 
 ### 7.3 Flags and blockers are different
 
@@ -403,11 +420,25 @@ A new revision starts with everything up to the components copied. Then the asse
 again for the whole revision:
 
 * a **corrected** asset takes the engineer's values, with no model call;
+* **a correction from an earlier revision stands** (`CORRECTIONS_STAND`, default on;
+  EVAL_REPORT 114): a row the engineer corrected before (a class, a typed quantity, a traced
+  measurement, a verified draft) is built with that correction again, with no model call,
+  until the engineer corrects the row again or resets it (7.2). A new correction adds to the
+  standing one field by field (a class sent after a quantity keeps the quantity), a new
+  quantity replaces the standing one, and a traced shape and a typed quantity replace each
+  other. The row is followed by its component's `carried_from` chain, so a rejection at any
+  gate, a reopen and a restore keep it; a concealed row of the building model is followed by
+  its label. A removed row has no component in the new revision, so nothing stands for it.
+  The row's takeoff says so: `inputs.asset_correction` (`from_asset_id`, `after`). Before
+  this, a second round of corrections rebuilt every row and silently undid the first (on live
+  run 8, eleven drafts verified in revision 2 were unverified again in revision 3). A unit
+  price always stood (it is kept on the component);
 * **every other component is classified again from the start** (conventions and rules cost
   nothing; the model is called and paid again, and its answer can differ), then measured and
   priced again. Classifications are carried over only by a reprice.
 
-(`activities/process_assets.py` `_prepare`, `_rebuild`.)
+(`activities/process_assets.py` `_prepare`, `_rebuild`, `_overrides`;
+`activities/standing_corrections.py`.)
 
 ## 8. Going back
 

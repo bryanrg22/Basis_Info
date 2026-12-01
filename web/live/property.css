@@ -406,3 +406,16 @@
 .md-blockers li span{color:var(--nd-muted,#4f6258)}
 @media (max-width:640px){.md-held-row{grid-template-columns:1fr auto}.md-held-row>:last-child{grid-column:1/-1;justify-self:start}}
 .pa-measure .md-factor{font-weight:600;color:#5d3a00;font-variant-numeric:tabular-nums}
+
+/* Rows with no price, by kind, with removing a kind at once (live/row-removal.js, EVAL_REPORT 114).
+   An opaque working surface like the held drafts above it; neutral, since most of it is a list. */
+.rr-panel{margin-bottom:16px}
+.rr-panel header{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+#app .rr-panel h2{margin:0;font-size:17px;color:var(--nd-ink,#1d3328)}
+.rr-panel>p{margin:6px 0;font-size:13.5px;color:var(--nd-ink,#1d3328)}
+.rr-list{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px}
+.rr-kind{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:8px 12px;border-radius:10px;background:#fff;border:1px solid var(--nd-border,#d5dfd8)}
+.rr-kind.is-removed{background:#fdf5f3;border-color:#eed9d3}
+.rr-kind.is-removed strong{text-decoration:line-through}
+.rr-need{display:block;font-size:12.5px;color:var(--nd-muted,#4f6258);margin-top:2px}
+@media (max-width:640px){.rr-kind{grid-template-columns:1fr auto}.rr-kind>div{grid-column:1/-1}}

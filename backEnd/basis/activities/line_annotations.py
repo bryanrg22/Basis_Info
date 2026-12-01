@@ -130,7 +130,7 @@ async def load(
     if not records:
         return Annotations()
     # The old component each current component descends from, through the revisions between.
-    lineage = await _lineage(session, study_id, source, components)
+    lineage_of = await lineage(session, study_id, source, components)
     by_old_component = {
         a.component_id: records[a.id]
         for a in old_assets
@@ -138,7 +138,7 @@ async def load(
     }
     by_component = {
         current: dict(by_old_component[old])
-        for current, old in lineage.items()
+        for current, old in lineage_of.items()
         if old in by_old_component
     }
     by_label: dict[str, dict[str, Any]] = {}
@@ -152,7 +152,7 @@ async def load(
     return Annotations(by_component, by_label)
 
 
-async def _lineage(
+async def lineage(
     session: AsyncSession, study_id: uuid.UUID, source: int, components: Sequence[Component]
 ) -> dict[uuid.UUID, uuid.UUID]:
     """``{current component id: its ancestor in revision source}`` along ``carried_from``
@@ -193,4 +193,4 @@ def _parent(raw: Any) -> uuid.UUID | None:
         return None
 
 
-__all__ = ["KEYS", "Annotations", "changes", "load"]
+__all__ = ["KEYS", "Annotations", "changes", "lineage", "load"]

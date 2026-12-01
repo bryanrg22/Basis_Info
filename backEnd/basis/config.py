@@ -697,6 +697,11 @@ class Settings(BaseSettings):
     measure_interior_reasoning_effort: Effort = "low"
     measure_interior_max_tokens: int = Field(default=1200, ge=256, le=8000)
     measure_draft_verify_usd: float = Field(default=250.0, ge=0, le=1_000_000)
+    # CORRECTIONS_STAND (EVAL_REPORT 114): an engineer's asset correction (a class, a typed or
+    # traced quantity, a verified draft) applies to every later revision of the row until the
+    # engineer changes or resets it. Off: it applies to the one revision its rejection builds,
+    # as before the setting (a second rejection then forgets the first's corrections).
+    corrections_stand: bool = True
 
     # Property pictures (docs/review_2026-10-15/PROPERTY_CAPTURE.md, docs/api/PROPERTY_CAPTURE.md,
     # EVAL_REPORT section 98): a separate worker (`python -m basis.capture`) opens the property in

@@ -54,6 +54,9 @@ MERGE_INTO: Final = "merge_into"
 COMPONENT_FIELDS: Final = frozenset(
     {"label", "material", "attachment", "count", *price_overrides.FIELDS}
 )
+# An ``asset`` correction that is exactly ``{"reset": true}`` (EVAL_REPORT 114,
+# ``basis.activities.standing_corrections``): the row goes back to Basis's own values.
+RESET: Final = "reset"
 ASSET_FIELDS: Final = frozenset(
     {
         "category",
@@ -69,6 +72,8 @@ ASSET_FIELDS: Final = frozenset(
         *price_overrides.FIELDS,
         # EVAL_REPORT 97: the shape the engineer traced, instead of the three above.
         traced.MEASUREMENT,
+        # EVAL_REPORT 114: alone and true, drops the engineer's standing correction of the row.
+        RESET,
         # EVAL_REPORT 102 (RENOVATIONS.md): the row's own age, and its removal by a renovation.
         *component_age.FIELDS,
         *renovations.REMOVAL_FIELDS,
@@ -226,6 +231,14 @@ def check_asset(after: dict[str, Any]) -> None:
     15/27.5/39): the domain validators of ``basis.domain.validators``.
     """
     check_fields("asset", after, ASSET_FIELDS)
+    if RESET in after:
+        if len(after) != 1 or after[RESET] is not True:  # the JSON literal: 1 == True in Python
+            raise validation_error(
+                "reset goes alone and is true: it drops the row's standing correction, so no "
+                "other field can ride with it",
+                E.CORRECT_UNKNOWN_FIELDS,
+            )
+        return
     check_measurement(after)
     check_quantity(after)
     bucket = parse_bucket(after["bucket"]) if "bucket" in after else None

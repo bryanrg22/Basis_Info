@@ -573,10 +573,39 @@ async def check_removal_targets(
                 pass  # apply_corrections refuses the merge itself
     rebuilt = removals.rebuilt_rooms(flagged, room_of_photo, merged)
     emptied = removals.emptied_rooms(rows.values(), {item.entity_id for _, item in indexed})
+    # At the assets review a row can be removed or its asset corrected, not both: the
+    # correction would have nothing to apply to.
+    asset_ids = [item.entity_id for item in corrections if item.entity_type == "asset"]
+    corrected_by_asset: dict[uuid.UUID, uuid.UUID] = {}
+    if asset_ids:
+        found = await session.execute(
+            select(Asset.component_id, Asset.id).where(
+                Asset.study_id == study_id,
+                Asset.revision == revision,
+                Asset.id.in_(asset_ids),
+                Asset.component_id.is_not(None),
+            )
+        )
+        corrected_by_asset = {
+            component_id: asset_id
+            for component_id, asset_id in found.tuples()
+            if component_id is not None
+        }
     errors: list[dict[str, Any]] = []
     for index, item in indexed:
         row = rows.get(item.entity_id)
         if row is None:  # pragma: no cover - the target check ran first
+            continue
+        if item.entity_id in corrected_by_asset:
+            errors.append(
+                _correction_error(
+                    index,
+                    "entity_id",
+                    f"component {item.entity_id} is removed by this decision and its asset "
+                    f"{corrected_by_asset[item.entity_id]} corrected; send one or the other",
+                    CORRECTION_DUPLICATE_ERROR,
+                )
+            )
             continue
         problem = removals.rebuilt_problem(row, flagged_photos=flagged, rebuilt=rebuilt)
         if problem is not None:
@@ -660,7 +689,8 @@ def check_no_corrections_on_approve(decision: str, corrections: Sequence[Correct
         "`processing` or `failed`). Each correction's "
         "`entity_type` must be one the stage accepts (appraisal_review: extraction_field, "
         "extraction_field_add; rooms_review: room, photo_room; components_review: component, "
-        "component_remove, room_component, photo; assets_review: asset; a study whose "
+        "component_remove, room_component, photo; assets_review: asset, component_remove; "
+        "a study whose "
         "`components_gate` is false has the single rooms_review: room, component, "
         "component_remove, room_component, photo) and "
         "its `entity_id` must exist in the study at the decided revision (a photo or "
@@ -685,7 +715,10 @@ def check_no_corrections_on_approve(decision: str, corrections: Sequence[Correct
         '"entity_id" | "after" | "reason"]`. '
         "A `component_remove` (an erroneous room inventory component row: `entity_id` a "
         "component of the revision, `after` exactly `{}`, `reason` required) leaves the row "
-        "out of the next revision; refused: the same row removed twice or also corrected "
+        "out of the next revision (at the assets review: the row's asset is not built, so a "
+        "row that does not belong in the study or cannot be priced is removed where it is "
+        "seen; `entity_id` is the asset's `component_id`); refused: the same row removed "
+        "twice or also corrected, as a component or through its asset "
         "(`correction_duplicate`), a row the rejection rebuilds anyway (an inventory row of a "
         "room whose photo the same decision flags for re-analysis, or of a merged room, or a "
         "flagged photo's row: `correction_rebuilt`), a room's last inventory row "

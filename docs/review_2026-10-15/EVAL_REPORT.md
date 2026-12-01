@@ -19034,3 +19034,101 @@ on the live study and by tests (615 web tests; each fix fails its test when reve
 this property (no measured truth for it; sections 105 to 109 are the accuracy); the app on a
 tablet for these screens beyond section 110.8.
 
+
+## 114. Live run 8 to a signed report: a row removed at the assets review, and corrections that stand (2026-11-30)
+
+Section 112 stopped at the assets review of revision 2: the report was withheld by `unpriced`
+(89 rows) and `input:cabinet_run`, with no way forward from that page. This section takes the
+same study to a signed report through the web app, and records the two defects that stood in
+the way and what was built for each. Client figures are in the private report
+(`$BASIS_EVAL_DATA_DIR/reports/E2E_LIVE_RUN8_2026-11-30.md`).
+
+**The standard.** A study covers the property the taxpayer acquired, and the engineer who
+signs it answers for every row: an item in a photograph that is not part of the study (furniture
+that was not bought with the building, an object the photos cannot name) is left out by the
+engineer. The practice in review tools with a draft and a reviewer (track changes in a
+document editor, a reviewed pull request) is that an accepted change stays accepted until the
+reviewer changes it again: a later round of review never reverts an earlier one silently.
+
+### 114.1 Defect: a row could only be removed one gate earlier
+
+The assets review is where a row is first seen with no price. `component_remove` was accepted
+only at the components review, so an engineer who saw 89 unpriced rows at the assets review had
+to go back a gate (and pay for the components step again) or price furniture to finish.
+
+**Built.** `component_remove` is accepted at `assets_review` (`workflow/contracts.py`
+`CORRECTION_TYPES`): `entity_id` the asset's `component_id`, `after` exactly `{}`, a reason
+required. The component is not copied into the next revision and no asset is built for it.
+Refused, with nothing written: a removal and an `asset` correction of the same row in one
+decision (422 `correction_duplicate` at the route, `CORRECT_REMOVE_CONFLICT` in the activity),
+an id that is not a component of the decided revision, fields in `after`, no reason, a room's
+last inventory row, a viewer. Removing the row that carried a whole-property quantity (the
+roof) passes the quantity to the item's next row. In the app: a panel on the Assets page lists
+the unpriced rows by kind with what each needs (measure it, enter it, price it or remove it),
+removes a kind with one reason, and undoes it before it is sent; the Correct dialog has Remove
+from the study for any row (`web/live/row-removal.js`).
+
+### 114.2 Defect: a second round of corrections undid the first
+
+An `asset` correction applied only to the revision its rejection built. The next rejection
+rebuilt every row from the start. On this study eleven drafts verified in revision 2 were
+unverified again in revision 3 (the blocker `measure:draft_unverified` came back), and
+verifying them again would have dropped the driveway traced in revision 3. An engineer could
+not finish in more than one send. A unit price never had the problem (it is kept on the
+component row), nor a row's age.
+
+**Built.** An asset correction stands until the engineer changes it
+(`activities/standing_corrections.py`, behind `CORRECTIONS_STAND`, default on).
+`process_assets` already writes `asset_correction` (`from_asset_id`, `after`) on a corrected
+row's takeoff; the next revision reads the latest earlier revision's corrected rows and starts
+its overrides from them, then applies the rejection's own corrections on top. A component row
+is followed by its component's `carried_from` chain (`line_annotations.lineage`), so a
+rejection at any gate, a reopen and a restore keep it; a concealed row by its label. A new
+correction adds to the standing one field by field, a new quantity replaces the standing one,
+a traced shape and a typed quantity replace each other, and `{"reset": true}` alone (the JSON
+`true`; `1` is refused) drops it so the row is built from Basis's own values again. A removed
+row has no component in the new revision, so nothing stands for it. The Correct dialog offers
+Reset to Basis AI on a row whose correction stands.
+
+| | before | after |
+|---|---|---|
+| Drafts verified in revision 2, still verified in revision 3 | 0 of 11 | 11 of 11 (unit test on the same sequence; revision 4 of the live study) |
+| Rows carrying an engineer's correction, revision 4 of the live study | 3 | 14 (11 verified drafts, the traced driveway, the typed fence and countertop) |
+| Model calls a rejection at the assets review adds for a standing row | 0 | 0 |
+
+### 114.3 The live study, revisions 3 and 4
+
+| | revision 2 | revision 3 | revision 4 |
+|---|---|---|---|
+| Rows | 388 | 301 | 301 |
+| Priced | 298 | 301 | 301 |
+| Blockers | `unpriced`, `input:cabinet_run`, then `measure:draft_unverified` cleared | `measure:draft_unverified` again (114.2) | none |
+| Result | withheld | withheld | allocation produced, reconciled at 0.3 % (tolerance 10 %) |
+
+87 rows were removed through the panel and the dialog, each with a reason (furniture 28, items
+the photos could not name 41, and 18 duplicates and non-property items), in one decision of 90
+corrections (202). The assets were approved at revision 4, the export took 1.8 s, the study
+details and the signer's details were saved in the app, signing without the attestation was
+refused, and the report was signed (43 pages; 5-year 10.7 %, 7-year 0.9 %, 15-year 6.8 %,
+39-year 81.6 %). Paid calls for the whole study: 375, $3.96; revisions 3 and 4 added 3 calls
+and $0.001 (conventions and the standing corrections answer the rest).
+
+### 114.4 Tests
+
+`tests/unit/activities/test_remove_row_at_assets_review.py` (5), `test_standing_corrections.py`
+(11), `tests/api/test_decisions.py` (5 added), `tests/lifecycle/test_reject_paths.py` (1 added:
+the workflow does not build a removed row again), `web/tests/row-removal.test.cjs` (6),
+`web/tests/standing-corrections.test.cjs` (4). An activity test gives each `ApplyCorrections`
+call its own activity id: results are stored by workflow, run and activity id, so a constant id
+returned the first call's result and made a later revision's check pass without running.
+
+### 114.5 Not verified, and open
+
+* Reset was exercised by the unit tests on Postgres and by the sample API through the real
+  client, not on the live study (it is signed; a reset would open revision 5).
+* A standing correction is found through one earlier revision's rows (the latest with
+  assets). A row removed and added back by hand has a new component with no lineage, so
+  nothing stands for it: by design, and stated in docs/api/REVIEW_RULES.md 7.5.
+* `backEnd/.env.example` copied unchanged to `.env` does not load (94 settings fail on an empty
+  value, every boolean among them); it predates this section and is not changed here.
+* Design items for the polish pass are in `web/FRONTEND_BACKLOG.md` section 26.

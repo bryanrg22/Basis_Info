@@ -210,6 +210,49 @@ async def test_assets_reject_reprocesses_with_the_corrected_bucket(harness: Harn
     assert (result.outcome, result.revision) == ("completed", 2)
 
 
+async def test_a_row_removed_at_the_assets_review_is_not_built_again(harness: Harness) -> None:
+    """EVAL_REPORT 114, through the workflow: the update validator takes a ``component_remove``
+    at the assets review, ``apply_corrections`` leaves the row out of revision 2,
+    ``process_assets`` builds no asset for it, and the study completes."""
+    async with harness.worker():
+        study = await harness.seed(photos=("kitchen_1.jpg", "living_1.jpg", "bathroom_1.jpg"))
+        started = await harness.start(study)
+        handle, sid = started.handle, started.study_id
+        await harness.approve(handle, "appraisal_review")
+        await harness.approve(handle, "rooms_review")
+        await harness.approve(handle, "components_review")
+        await harness.wait_awaiting(handle, "assets_review", 1)
+
+        assets_r1 = [a for a in await rows(harness, Asset, sid, revision=1) if a.component_id]
+        components_r1 = {c.id: c for c in await rows(harness, Component, sid, revision=1)}
+        by_room: dict[object, list[Asset]] = {}
+        for asset in assets_r1:
+            by_room.setdefault(components_r1[asset.component_id].room_id, []).append(asset)
+        target = max(by_room.values(), key=len)[0]  # a room that keeps other rows
+        removal = CorrectionInput(
+            entity_type="component_remove",
+            entity_id=str(target.component_id),
+            after={},
+            reason="Not part of the real property.",
+        )
+        await harness.decide(
+            handle, harness.decision("assets_review", 1, "reject", corrections=[removal])
+        )
+        await harness.wait_awaiting(handle, "assets_review", 2)
+
+        assets_r2 = [a for a in await rows(harness, Asset, sid, revision=2) if a.component_id]
+        components_r2 = await rows(harness, Component, sid, revision=2)
+        assert len(assets_r2) == len(assets_r1) - 1
+        assert str(target.component_id) not in {c.raw.get("carried_from") for c in components_r2}
+        assert sorted(a.category for a in assets_r2) == sorted(
+            a.category for a in assets_r1 if a.id != target.id
+        )
+
+        await harness.approve(handle, "assets_review", 2)
+        result = await harness.result(handle)
+    assert (result.outcome, result.revision) == ("completed", 2)
+
+
 async def test_two_rejections_in_a_row_keep_counting_revisions(harness: Harness) -> None:
     async with harness.worker():
         started = await harness.start()

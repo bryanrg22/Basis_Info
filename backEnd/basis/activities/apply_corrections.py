@@ -119,6 +119,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Final
@@ -358,6 +359,9 @@ async def _validate(
         check_unit_cost(correction.after, correction.reason)
     assets = AssetRepository(session)
     asset_prices: dict[uuid.UUID, tuple[uuid.UUID, CorrectionInput]] = {}
+    # The components whose asset this rejection corrects: removing one of them as well would
+    # leave the correction nothing to apply to (the assets review takes both types).
+    corrected_components: set[uuid.UUID] = set()
     for correction in by_type.get("asset", []):
         if traced.MEASUREMENT in correction.after:
             # A traced shape's checks are geometry (every pair of edges): off the event loop.
@@ -381,7 +385,9 @@ async def _validate(
                     E.CORRECT_UNIT_COST_CONCEALED,
                 )
             asset_prices[asset.component_id] = (asset.id, correction)
-    _validate_removals(by_type)
+        if asset.component_id is not None:
+            corrected_components.add(asset.component_id)
+    _validate_removals(by_type, corrected_components)
     await _validate_field_adds(session, study_id, from_revision, by_type)
     for correction in by_type.get(REPRICE, []) + by_type.get(STRUCTURE_MODEL, []):
         # The assets rebuild: its own study, a fingerprint or a square-foot model
@@ -405,12 +411,17 @@ async def _validate(
     return asset_prices
 
 
-def _validate_removals(by_type: dict[str, list[CorrectionInput]]) -> None:
+def _validate_removals(
+    by_type: dict[str, list[CorrectionInput]],
+    corrected_by_asset: AbstractSet[uuid.UUID] = frozenset(),
+) -> None:
     """Each ``component_remove`` by itself (``after`` is ``{}``, a reason), and none of a row
-    removed twice or also corrected. The row's revision and the rebuilt and last-row rules
-    need the revision's rows (:func:`_removed_rows`, :func:`_check_removals`)."""
+    removed twice or also corrected, as a component or through its asset
+    (``corrected_by_asset``: the assets review). The row's revision and the rebuilt and
+    last-row rules need the revision's rows (:func:`_removed_rows`, :func:`_check_removals`)."""
     seen: set[uuid.UUID] = set()
     corrected = {parse_uuid(c.entity_id, "entity_id") for c in by_type.get("component", [])}
+    corrected |= corrected_by_asset
     for correction in by_type.get(removals.COMPONENT_REMOVE, []):
         check_component_remove(correction.after, correction.reason)
         target = parse_uuid(correction.entity_id, "entity_id")

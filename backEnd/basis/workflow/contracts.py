@@ -115,7 +115,9 @@ class Decision(_Frozen):
 # ``photo_room`` (v0.12) moves the photo named by ``entity_id`` to the room ``after.room_id``;
 # ``photo`` flags a photo for re-analysis. ``component_remove`` removes an erroneous room
 # inventory component row (``entity_id``; ``after`` is ``{}``, a reason is required) from the
-# next revision, accepted wherever ``component`` is; ``extraction_field_add`` adds a field the
+# next revision, accepted wherever ``component`` is and at the assets review (EVAL_REPORT 114:
+# the gate where the engineer sees a row is unpriced or does not belong in the study, so the
+# row's asset is not built in the next revision); ``extraction_field_add`` adds a field the
 # extraction named by ``entity_id`` is missing (``basis.extraction.added_fields``). With the
 # components gate (patch ``components-gate-v1``) the rooms review takes the grouping only and
 # the components review the rest; an execution without it has the single rooms review
@@ -128,7 +130,7 @@ CORRECTION_TYPES: dict[str, frozenset[str]] = {
     "appraisal_review": frozenset({"extraction_field", "extraction_field_add"}),
     "rooms_review": frozenset({"room", "photo_room"}),
     "components_review": frozenset({"component", "component_remove", "room_component", "photo"}),
-    "assets_review": frozenset({"asset", "reprice", "structure_model"}),
+    "assets_review": frozenset({"asset", "component_remove", "reprice", "structure_model"}),
 }
 SINGLE_ROOMS_GATE_TYPES: frozenset[str] = frozenset(
     {"room", "component", "component_remove", "room_component", "photo"}
