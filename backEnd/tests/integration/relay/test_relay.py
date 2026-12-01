@@ -8,6 +8,7 @@ the API records them, so the relay reads real ``workflow_signal`` rows.
 from __future__ import annotations
 
 import asyncio
+import logging
 import uuid
 from datetime import timedelta
 
@@ -378,6 +379,45 @@ async def test_run_survives_a_failing_poll(
     stop.set()
     await asyncio.wait_for(task, timeout=1)
     assert relay.last_poll is not None
+
+
+async def test_an_outage_is_logged_once_then_recovery_and_delivery_resumes(
+    sm: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The database down for many polls (EVAL_REPORT 113): one traceback, no line per poll,
+    one recovery line, and a decision recorded during the outage is delivered after it."""
+    gateway = RecordingGateway()
+    relay = Relay(sm, gateway, poll_seconds=0.005)
+    calls = 0
+    original = relay.run_once
+
+    async def down_for_a_while() -> object:
+        nonlocal calls
+        calls += 1
+        if calls <= 6:
+            raise ConnectionError("could not connect to the database")
+        return await original()
+
+    monkeypatch.setattr(relay, "run_once", down_for_a_while)
+    study = await seed_study(sm)
+    record = await record_decision(sm, study)  # waits in the outbox through the outage
+    caplog.set_level(logging.INFO, logger="basis.relay.delivery")
+    stop = asyncio.Event()
+    task = asyncio.create_task(relay.run(stop))
+    async with asyncio.timeout(10):
+        while not gateway.decided:
+            await asyncio.sleep(0.01)
+    stop.set()
+    await asyncio.wait_for(task, timeout=1)
+    assert gateway.decided[0][1].review_id == str(record.review.id)
+    polls = [r for r in caplog.records if r.getMessage().startswith("outbox poll")]
+    assert [(r.levelname, r.getMessage()) for r in polls] == [
+        ("ERROR", "outbox poll failed"),
+        ("INFO", "outbox poll recovered"),
+    ]
+    assert polls[0].exc_info is not None and polls[1].failures == 6  # type: ignore[attr-defined]
 
 
 async def test_backoff_window_is_respected_by_claims(
