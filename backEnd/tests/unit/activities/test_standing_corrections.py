@@ -408,3 +408,25 @@ async def test_a_concealed_rows_correction_stands_by_its_label_and_resets(
     await study.reject(correct((await concealed())[label], {"reset": True}))
     row = (await concealed())[label]
     assert row.bucket is was and row.method is not ClassificationMethod.MANUAL
+
+
+@pytest.mark.parametrize("which", [0, 1], ids=["the row that carried it", "its sibling"])
+async def test_a_typed_quantity_on_rows_that_share_one_measurement_is_never_counted_twice(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,  # noqa: F811
+    which: int,
+) -> None:
+    """The floor of a room seen in two photos is two rows and one measurement: one row carries
+    the quantity and the other is 0. Which row carries it is not fixed from revision to revision
+    (live run 8: the carrier moved on four items between revisions 8 and 9, the totals the
+    same), so the engineer's figure must stay the only one whichever row it was typed on."""
+    study = Study(deps, analyzed, activity_env)
+    rows = await study.first()
+    assert sorted(t.quantity for _, t in rows["flooring"])[0] == D("0.00")
+    rows = await study.reject(correct(rows["flooring"][which][0], typed(300)))
+    for _ in range(4):
+        quantities = sorted(t.quantity for _, t in rows["flooring"])
+        assert quantities == [D("0.00"), D("300.00")]
+        assert sum("asset_correction" in t.inputs for _, t in rows["flooring"]) == 1
+        rows = await study.reject()

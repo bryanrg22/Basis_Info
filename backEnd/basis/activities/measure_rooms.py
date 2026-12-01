@@ -24,6 +24,16 @@ any failure of the step as "no drafts": the assets are built on today's formulas
 Writes nothing but its completion (the drafts are its output, passed to ``process_assets`` by
 the workflow and recorded on each drafted row's takeoff). Idempotent: a completed key returns
 its stored output without a call.
+
+A room is drafted once per study (``MEASURE_DRAFTS_CARRY``, default on; EVAL_REPORT 116). The
+step runs once per execution, and a reopen or a restart is a new execution: until this rule it
+asked the model about every room again, and the same photos came back with other numbers (on
+live run 8, reopening the signed study at the components gate changed 5 of 28 unverified
+drafts, one by 29 %, with nothing about those rooms edited). A room with the same type and the
+same photos, at the same model and prompt version, takes the draft the latest earlier execution
+of the study made for it (:func:`earlier_drafts`), with no call and no cost. A room whose
+photos changed, a refused or failed room, and every room after a change of model or prompt are
+asked as before.
 """
 
 from __future__ import annotations
@@ -34,6 +44,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Final
 
+from pydantic import ValidationError
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
@@ -47,6 +59,7 @@ from basis.activities._model_calls import (
 from basis.activities._support import budget_exceeded, heartbeat, parse_uuid, run_once
 from basis.activities.deps import Deps
 from basis.config import Settings
+from basis.db.models import ActivityResult, Run
 from basis.db.repositories.activity_result import COMPLETED, ActivityResultRepository
 from basis.db.repositories.document import DocumentRepository
 from basis.db.repositories.room import RoomRepository
@@ -54,6 +67,7 @@ from basis.db.session import session_scope
 from basis.domain.measure_drafts import INTERIOR_ROOM_TYPES
 from basis.domain.rooms import normalize_room_type
 from basis.errors.codes import E, tag
+from basis.llm import prompts
 from basis.llm.call import CallContext, call_model, estimate_request_usd
 from basis.llm.cost import cost_usd
 from basis.llm.errors import (
@@ -117,6 +131,59 @@ async def plan(session: AsyncSession, study_id: uuid.UUID, revision: int) -> lis
     return out
 
 
+# What makes two rooms the same question to the model: the type the message names and the
+# photographs, in order.
+DraftKey = tuple[str, tuple[str, ...]]
+
+
+def draft_key(room_type: str, photos: Sequence[object]) -> DraftKey:
+    return room_type, tuple(str(p) for p in photos)
+
+
+async def earlier_drafts(
+    session: AsyncSession, study_id: uuid.UUID, key: str
+) -> dict[DraftKey, RoomDraftOut]:
+    """The drafts earlier executions of the study made (module doc), by :func:`draft_key`:
+    every completed ``measure_rooms`` of the study but ``key``'s, the latest first, so a room
+    drafted more than once gives its latest draft. Only ``drafted`` rooms: a refused or failed
+    one is asked again. An output this version cannot read is skipped."""
+    stored = (
+        await session.scalars(
+            select(ActivityResult.output_ref)
+            .join(Run, Run.id == ActivityResult.run_id)
+            .where(
+                Run.study_id == study_id,
+                ActivityResult.activity == ACTIVITY,
+                ActivityResult.status == COMPLETED,
+                ActivityResult.idempotency_key != key,
+            )
+            .order_by(ActivityResult.created_at.desc(), ActivityResult.id.desc())
+        )
+    ).all()
+    found: dict[DraftKey, RoomDraftOut] = {}
+    for output_ref in stored:
+        try:
+            output = MeasureRoomsOutput.model_validate_json(output_ref or "{}")
+        except ValidationError:
+            continue
+        for draft in output.drafts:
+            if draft.status == "drafted":
+                found.setdefault(draft_key(draft.room_type, draft.photos), draft)
+    return found
+
+
+def carried_draft(
+    room: PlannedRoom, earlier: dict[DraftKey, RoomDraftOut], model: str, prompt_version: str
+) -> RoomDraftOut | None:
+    """The earlier draft of ``room``, as this execution's, when it answered the same question:
+    the same type and photos, the model and the prompt version of today's settings. Its cost is
+    0 here (it was paid for when it was made)."""
+    draft = earlier.get(draft_key(room.room_type, room.photos))
+    if draft is None or draft.model != model or draft.prompt_version != prompt_version:
+        return None
+    return draft.model_copy(update={"room_id": str(room.room_id), "cost_usd": 0.0})
+
+
 class MeasureRooms:
     def __init__(self, deps: Deps) -> None:
         self._deps = deps
@@ -131,10 +198,33 @@ class MeasureRooms:
             done = claimed is not None and claimed.status == COMPLETED
             planned = [] if done else await plan(session, study_id, input.revision)
             origin = await call_origin(session, study_id)
+            earlier = (
+                await earlier_drafts(session, study_id, input.idempotency_key)
+                if planned and settings.measure_drafts_interior and settings.measure_drafts_carry
+                else {}
+            )
         if done or not settings.measure_drafts_interior:
             return await self._complete(input, MeasureRoomsOutput())
         if not planned:
             return await self._complete(input, MeasureRoomsOutput())
+        # The rooms an earlier execution already drafted from these photos (module doc): no
+        # call, so no provider is needed when every room is carried.
+        prompt_version = prompts.load(
+            measure_interior.PROMPT, measure_interior.PROMPT_VERSION
+        ).version_id
+        carried = {
+            room.room_id: draft
+            for room in planned
+            if (
+                draft := carried_draft(
+                    room, earlier, settings.measure_interior_model, prompt_version
+                )
+            )
+        }
+        every = planned
+        planned = [room for room in every if room.room_id not in carried]
+        if not planned:
+            return await self._complete(input, self._output(every, carried, [], 0.0))
         if self._deps.llm is None:
             raise ApplicationError(
                 tag(
@@ -180,14 +270,27 @@ class MeasureRooms:
             ) from exc
         except ProviderAccountError as exc:
             raise provider_failure(exc, f"room measurements of study {study_id}") from exc
-        output = MeasureRoomsOutput(
-            rooms=len(planned),
+        return await self._complete(
+            input, self._output(every, carried, drafts, round(budget.spent_usd, 6))
+        )
+
+    @staticmethod
+    def _output(
+        rooms: Sequence[PlannedRoom],
+        carried: dict[uuid.UUID, RoomDraftOut],
+        asked: Sequence[RoomDraftOut],
+        cost: float,
+    ) -> MeasureRoomsOutput:
+        """The step's output with the rooms in their planned order, carried or asked."""
+        by_room = {**{str(k): v for k, v in carried.items()}, **{d.room_id: d for d in asked}}
+        drafts = tuple(by_room[str(room.room_id)] for room in rooms)
+        return MeasureRoomsOutput(
+            rooms=len(rooms),
             drafted=sum(d.status == "drafted" for d in drafts),
             not_drafted=sum(d.status != "drafted" for d in drafts),
-            cost_usd=round(budget.spent_usd, 6),
-            drafts=tuple(drafts),
+            cost_usd=cost,
+            drafts=drafts,
         )
-        return await self._complete(input, output)
 
     async def _prepare(self, room: PlannedRoom) -> list[bytes]:
         """The room's photos prepared (decode, orient, resize, re-encode) on a thread; a photo

@@ -8,7 +8,10 @@ counts it: windows on a neighbour's house across the street, furniture whose row
 removed. Until this rule those were drawn and numbered too, with no line beside them (71 of
 333 marks in live run 8's signed report), which reads as the study identifying property it
 does not include. A photograph with nothing to mark stays in the exhibit, as the record of
-what was inspected, with its file name and room alone.
+what was inspected.
+
+The caption also names what the study records in the photograph and never outlines (a floor,
+a driveway, siding), with the line it supports (:func:`caption`, EVAL_REPORT 116).
 
 The outline is drawn here, on the image, before the PDF is rendered (the renderer only
 places JPEGs, which keeps the PDF engine out of the geometry): the mask's edge when the
@@ -160,10 +163,24 @@ def caption(
     room_id: str | None,
     objects: Sequence[PhotoObjectView],
     index: Mapping[tuple[str | None, str], list[int]],
+    shown: Sequence[str] = (),
 ) -> str:
     """``title`` and, per run of numbers, the label and its report lines. ``objects`` are the
     marked ones (:func:`supported`), numbered 1..n as :func:`compose` numbers them; an object
-    with no line is given no number here either. Nothing marked: the title alone."""
+    with no line is given no number here either.
+
+    ``shown`` are the labels the study records in this photograph (its own component rows).
+    One with a report line in the photograph's room and no outline here is named after the
+    numbers ("also shown: hardwood floor (line 44)"): a floor, a driveway or a wall is never
+    outlined, so without this the photograph that documents it names no line (EVAL_REPORT
+    116). It says what Appendix 1 already says of the line ("seen in" the room), nothing more.
+    Nothing marked and nothing shown: the title alone."""
+
+    def cite(label: str) -> str:
+        lines = lines_of(label, room_id, index)
+        listed = ", ".join(map(str, lines[:4])) + ("..." if len(lines) > 4 else "")
+        return f"{label.replace('_', ' ')} (line{'s' if len(lines) > 1 else ''} {listed})"
+
     # Consecutive numbers with the same label read as one range: "1-9 outdoor lighting".
     runs: list[tuple[int, int, str]] = []
     for n, obj in enumerate(supported(objects, room_id, index), start=1):
@@ -171,14 +188,19 @@ def caption(
             runs[-1] = (runs[-1][0], n, obj.label)
         else:
             runs.append((n, n, obj.label))
-    parts = []
-    for first, last, label in runs:
-        lines = lines_of(label, room_id, index)
-        shown = ", ".join(map(str, lines[:4])) + ("..." if len(lines) > 4 else "")
-        numbers = str(first) if first == last else f"{first}-{last}"
-        parts.append(
-            f"{numbers} {label.replace('_', ' ')} (line{'s' if len(lines) > 1 else ''} {shown})"
-        )
+    parts = [
+        f"{first if first == last else f'{first}-{last}'} {cite(label)}"
+        for first, last, label in runs
+    ]
+    # A category that has an outline here is already cited by its numbers.
+    outlined = {category_name(label)[0] for _, _, label in runs}
+    named: dict[str, str] = {}
+    for label in sorted(set(shown)):
+        key = category_name(label)[0]
+        if key not in outlined and key not in named and lines_of(label, room_id, index):
+            named[key] = cite(label)
+    if named:
+        parts.append(("also shown: " if parts else "shown: ") + ", ".join(named.values()))
     return f"{title}: " + "; ".join(parts) if parts else title
 
 
@@ -189,13 +211,15 @@ def exhibit_photo(
     room_id: str | None,
     objects: Sequence[PhotoObjectView],
     lines: Mapping[tuple[str | None, str], list[int]],
+    shown: Sequence[str] = (),
 ) -> ExhibitPhoto:
-    """The photograph with the objects a report line counts marked, and its caption."""
+    """The photograph with the objects a report line counts marked, and its caption
+    (``shown``: the labels the study records in this photograph, :func:`caption`)."""
     marked = supported(objects, room_id, lines)
     return ExhibitPhoto(
         name=f"photo-{index_name:03d}.jpg",
         jpeg=compose(jpeg, marked),
-        caption=caption(title, room_id, marked, lines),
+        caption=caption(title, room_id, marked, lines, shown),
     )
 
 
