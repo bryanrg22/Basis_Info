@@ -22,7 +22,13 @@ from typing import Annotated, Any, Final, Literal
 
 from pydantic import ConfigDict, Discriminator, Field, StrictBool, Tag
 
-from basis.api.schemas.common import JSON_NUMBER, NO_NUL_PATTERN, RequestModel, ResponseModel
+from basis.api.schemas.common import (
+    JSON_NUMBER,
+    NO_NUL_PATTERN,
+    NOT_BLANK_PATTERN,
+    RequestModel,
+    ResponseModel,
+)
 from basis.vision.schemas import ComponentLabel
 
 Unit = Annotated[float, Field(ge=0.0, le=1.0), JSON_NUMBER]
@@ -201,7 +207,10 @@ class ExcludeIn(RequestModel):
     reason: str = Field(
         min_length=1,
         max_length=MAX_EXCLUSION_REASON,
-        pattern=r"\S",
+        # Not ``\S``: the server's engine does not count U+001C to U+001F as whitespace, so a
+        # reason of one of them passed, was trimmed to nothing and answered 500, and a NUL
+        # reached PostgreSQL (EVAL_REPORT 124).
+        pattern=NOT_BLANK_PATTERN,
         description="Why, 1 to 500 characters and not blank (kept as written, trimmed).",
     )
 

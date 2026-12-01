@@ -36,6 +36,7 @@ from basis.api.errors import Conflict, NotFound
 from basis.api.operators import require_operator
 from basis.api.routes.common import get_storage, problems, read_router
 from basis.api.routes.documents import _content_disposition
+from basis.api.schemas.common import NOT_BLANK_PATTERN
 from basis.api.schemas.ops_documents import OpsDocumentOut, OpsStudyDocumentsOut
 from basis.api.users import CurrentUserDep, SessionmakerDep, StudyIdPath
 from basis.db.models import Org, Study
@@ -63,8 +64,11 @@ Reason = Annotated[
     Query(
         min_length=MIN_REASON_CHARS,
         max_length=MAX_REASON_CHARS,
-        description="Why the file is opened (what support is helping with); recorded on the "
-        "study's timeline, which the firm sees. No client figures.",
+        # Not blank and no NUL: three spaces used to be recorded as an empty reason on the
+        # firm's timeline, and a NUL answered 500 (EVAL_REPORT 124).
+        pattern=NOT_BLANK_PATTERN,
+        description="Why the file is opened (what support is helping with), not blank; "
+        "recorded on the study's timeline, which the firm sees. No client figures.",
     ),
 ]
 ClientErrorId = Annotated[

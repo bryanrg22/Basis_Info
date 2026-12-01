@@ -7873,10 +7873,11 @@
               "type": "string",
               "minLength": 3,
               "maxLength": 300,
-              "description": "Why the file is opened (what support is helping with); recorded on the study's timeline, which the firm sees. No client figures.",
+              "pattern": "^[\\x09-\\x0d\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028-\\u2029\\u202f\\u205f\\u3000]*[^\\x00\\x09-\\x0d\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028-\\u2029\\u202f\\u205f\\u3000][^\\x00]*$",
+              "description": "Why the file is opened (what support is helping with), not blank; recorded on the study's timeline, which the firm sees. No client figures.",
               "title": "Reason"
             },
-            "description": "Why the file is opened (what support is helping with); recorded on the study's timeline, which the firm sees. No client figures."
+            "description": "Why the file is opened (what support is helping with), not blank; recorded on the study's timeline, which the firm sees. No client figures."
           },
           {
             "name": "client_error_id",
@@ -22416,7 +22417,7 @@
             "type": "string",
             "maxLength": 500,
             "minLength": 1,
-            "pattern": "\\S",
+            "pattern": "^[\\x09-\\x0d\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028-\\u2029\\u202f\\u205f\\u3000]*[^\\x00\\x09-\\x0d\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028-\\u2029\\u202f\\u205f\\u3000][^\\x00]*$",
             "title": "Reason",
             "description": "Why, 1 to 500 characters and not blank (kept as written, trimmed)."
           }
@@ -28476,7 +28477,7 @@
             "type": "string",
             "maxLength": 4000,
             "minLength": 1,
-            "pattern": "^[^\\x00]*$",
+            "pattern": "^[\\x09-\\x0d\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028-\\u2029\\u202f\\u205f\\u3000]*[^\\x00\\x09-\\x0d\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028-\\u2029\\u202f\\u205f\\u3000][^\\x00]*$",
             "title": "Reason",
             "description": "Why the assets are rebuilt (recorded on the correction and the event); not blank."
           },
