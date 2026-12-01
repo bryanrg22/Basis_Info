@@ -329,6 +329,11 @@ inconsistent class or an unverified citation (`_from_cache`, `errors_only=True`)
 | `cost:MATERIAL_ASSUMED` | The cost table prices the label by material and the row's material was not identified (none, `unknown`, `other`, or free text outside the material vocabulary): priced on the label's row and the material that row assumes (docs/api/COST_MATERIALS.md) | `COST_MATERIALS` | BASIS-COST-007 |
 | `cost:MATERIAL_ROW_MISSING` | The row's material is identified and the cost table has no row for its label in that material: the row is written **unpriced** (another material's price is not used) | `COST_MATERIALS` (`strict`, the default) | BASIS-COST-008; also a blocker (`cost_material`) |
 | `cost:MATERIAL_MISMATCH` | The same case under `COST_MATERIALS=flag`: priced on the label's row | `COST_MATERIALS=flag` | BASIS-COST-009 |
+| `cost:ENGINEER_MATERIAL_NOT_PRICED` | One item seen in several rows that share one quantity: an engineer set the material on a row that does not carry the quantity, and the carrying row's material is a different one, so the engineer's material changes neither the price nor the printed line. On both rows; each row's `takeoff.inputs.material_not_priced` names the other row's photo group and the two materials in words. Not written when the two agree, when the other row's material is the photo analysis's reading, or once the engineer clears or matches it (docs/api/REVISIONS.md section 8) | `ROW_ORDER=stable` (the default) | BASIS-COST-010 |
+
+The three `cost:MATERIAL_*` reasons above are written only on a row with a quantity of its own:
+a row whose quantity another row carries has no dollars, so the cost table is not asked about
+its material and it is never unpriced or a `cost_material` blocker for it (EVAL_REPORT 118.9).
 | `takeoff:upper_bound` | The quantity is an upper bound (landscaping: the whole unbuilt lot) | none | BASIS-ASSETS-010 |
 | `measure:IMAGE_UNDATED` | The engineer's traced measurement names no capture date for its image | none | BASIS-ASSETS-021 |
 | `measure:IMAGE_AFTER_SERVICE` | The traced image was captured more than **365 days** after the intake's placed-in-service date (it may show work done after the purchase; no intake, no check) | `MEASURE_IMAGE_AFTER_SERVICE_DAYS` | BASIS-ASSETS-022 |
@@ -435,7 +440,10 @@ again for the whole revision:
   quantity replaces the standing one, and a traced shape and a typed quantity replace each
   other. The row is followed by its component's `carried_from` chain, so a rejection at any
   gate, a reopen and a restore keep it; a concealed row of the building model is followed by
-  its label. A removed row has no component in the new revision, so nothing stands for it.
+  its label. The corrections that stand are those of the revision the rows descend from: after
+  a restore of revision *n* they are revision *n*'s (or, when *n* built no assets, the nearest
+  revision before it that did), and a correction made in a later revision does not come back
+  (EVAL_REPORT 120). A row's age and its removal by a renovation follow the same rule. A removed row has no component in the new revision, so nothing stands for it.
   The row's takeoff says so: `inputs.asset_correction` (`from_asset_id`, `after`). Before
   this, a second round of corrections rebuilt every row and silently undid the first (on live
   run 8, eleven drafts verified in revision 2 were unverified again in revision 3). A unit

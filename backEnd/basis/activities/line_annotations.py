@@ -28,7 +28,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from basis.db.models import Asset, Component, Takeoff
@@ -95,11 +95,7 @@ async def load(
         found = changes(correction, revision)
         if found:
             edits.setdefault(correction.entity_id, {}).update(found)
-    source = await session.scalar(
-        select(func.max(Asset.revision)).where(
-            Asset.study_id == study_id, Asset.revision < revision
-        )
-    )
+    source = await source_revision(session, study_id, revision, components)
     if source is None:
         return Annotations()
     old_assets = (
@@ -150,6 +146,51 @@ async def load(
         if concealed and label is not None:
             by_label[label] = dict(records[asset.id])
     return Annotations(by_component, by_label)
+
+
+async def source_revision(
+    session: AsyncSession, study_id: uuid.UUID, revision: int, components: Sequence[Component]
+) -> int | None:
+    """The earlier revision whose rows this revision's descend from and that has assets: the
+    one a row's annotations and standing corrections are read from (EVAL_REPORT 120).
+
+    Usually the revision before. After a restore it is not: revision 4 restored from revision
+    2 holds copies of revision 2's components, and revision 3's are their cousins, not their
+    ancestors. The latest earlier revision with assets was read (revision 3), the lineage found
+    none of its rows, and every correction of the restored revision was lost. This follows
+    ``carried_from`` back from ``components`` and returns the nearest revision on the way that
+    has assets, so a revision that built none (a rejection at the components gate) is passed
+    over. When no component has a parent (nothing was carried), the latest earlier revision
+    with assets, for the rows followed by label; None when there is none."""
+    with_assets = set(
+        (
+            await session.scalars(
+                select(Asset.revision)
+                .where(Asset.study_id == study_id, Asset.revision < revision)
+                .distinct()
+            )
+        ).all()
+    )
+    if not with_assets:
+        return None
+    frontier = {p for c in components if (p := _parent(c.raw)) is not None}
+    if not frontier:
+        return max(with_assets)
+    for _ in range(MAX_HOPS):
+        if not frontier:
+            break
+        rows = (
+            await session.execute(
+                select(Component.revision, Component.raw).where(
+                    Component.study_id == study_id, Component.id.in_(frontier)
+                )
+            )
+        ).all()
+        found = {int(r) for r, _ in rows if r in with_assets}
+        if found:
+            return max(found)
+        frontier = {p for _, raw in rows if (p := _parent(raw)) is not None}
+    return None
 
 
 async def lineage(

@@ -658,7 +658,9 @@ def _dispositions(
     )
     out: list[DispositionOut] = []
     disposed_from_building = ZERO
-    for line in sorted(removals, key=lambda a: (a.disposition_date or pis, a.asset_id)):
+    # By date, and lines of one date in the order they were given: the result's row order
+    # (asset id order for a revision built before EVAL_REPORT 118, as it always was).
+    for line in sorted(removals, key=lambda a: a.disposition_date or pis):
         project = doc.project(line.removal_project or "")
         when = line.disposition_date
         assert when is not None
