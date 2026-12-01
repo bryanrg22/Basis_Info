@@ -295,3 +295,70 @@ history and the diff on the seeded two-revision study, the pagination, the resto
 and two concurrent reopens. Not verified: a reopen through a deployed API and worker (the API
 tests use the fake Temporal, the lifecycle tests bypass the API; the two halves are the same
 code as `restart`'s, whose live path is also unverified); the frontend.
+
+## 8. The same content gives the same rows in the same order (EVAL_REPORT 118)
+
+Every revision is a copy: its rooms and components are written again under new ids, each
+naming the row it was copied from. Wherever two rows were equal on everything a sort looked
+at, the id decided, and ids are random, so two revisions with nothing changed between them
+could still differ: another of several rows carried a quantity measured once for all of them,
+another of two rows with equal prices took the allocation's last cent, lines equal but for a
+quantity swapped places in the report (live run 8, revisions 8 and 9: 19 rows).
+
+With `ROW_ORDER=stable` (the default) a tie is broken by what the row is, then by where it came
+from, and by its id only when both are equal (`basis/domain/row_order.py`):
+
+1. the photographs the row was seen in (document ids are given at upload and never change);
+2. what it says: its room's name, floor and type, its material, attachment and count;
+3. the **root** of its lineage, the first row of its `carried_from` chain (the same root the
+   diff of section 3 pairs rows by);
+4. its id.
+
+Where it applies:
+
+| What | Order | Tie |
+|---|---|---|
+| the rows `process_assets` builds (which row carries a quantity measured once per room or property) | rows with an engineer's quantity first, then document and label as before | the key above |
+| `GET /v1/studies/{id}/result`: `allocation.assets`, `structure.concealed`, every list of rows; which rows take the last cents of the depreciation and of the allocation | room, label, category | the key above |
+| the export's `assets` (and `assets.csv`), `summary.assets_without_cost`, `assets_without_evidence` | room, label, category, as before | the key above |
+| the export's `rooms` and `components` | name; photograph and label, as before | floor, type and photographs, then lineage; the key above |
+| the report's lines and the schedule (`schedule.csv`, `schedule.xlsx`) | class, category, location, description, as before | the row's place in the export |
+
+Each row `process_assets` builds records its root on its takeoff: `takeoffs.inputs.lineage`
+(the export's `takeoff_inputs.lineage`; `GET .../assets` items carry it under
+`takeoff.inputs`). For a concealed row of the structure model it is the id its label always
+has. Two revisions' rows with the same `lineage` are the same row, so an export can be compared
+with another row by row without the database.
+
+**A revision built before this is not touched.** Its takeoffs record no lineage, and every
+reader orders a row without one exactly as it always did (the result by asset id, the export
+by room, label, category and asset id, the report's ties by asset id). So the result of a
+signed revision still agrees to the cent with the report that was signed, and a recorded
+export renders the report it rendered before.
+
+**A study in progress** takes the order at the next revision whose assets are built (any
+rejection, a reopen below the assets review): once. On that revision a quantity measured once
+may be carried by another of its rows, and a last cent may move between two rows whose
+remainders tie; no quantity, price, class total or basis changes, and a row carrying an
+engineer's quantity keeps it (those rows are always first). A reopen at the assets review
+copies the assets as they are, so it keeps the order of the revision it copied. From then on
+every revision of the study has the same rows in the same order. `ROW_ORDER=id` is the order
+before, with nothing recorded.
+
+**One item seen in several rows** (the gutter read as metal in two photograph groups and as
+aluminum in a third) is one line of the report. Its material is what the rows state together:
+an engineer's material first (a `component` correction on any of the rows or on a row one was
+copied from, or a row an engineer added: the export's `components[].material_by` is
+`"engineer"`), else the material most rows state, the first in alphabetical order when two are
+stated equally often. It no longer depends on which row carries the quantity. A material that
+says nothing (none, `other`, `unknown`) is not counted.
+
+**A reopen at the assets review** copies each asset; a row whose quantity was measured with
+another row (`takeoff.inputs.measured_with_asset`) now names that row's copy, in its takeoff,
+its formula and its cost trail. It named the asset of the revision before, so the report
+printed each such row as a line of its own at $0.00 (32 extra lines on live run 8).
+
+Not verified: through a deployed API and worker (the tests run the activities on Postgres and
+the replay ran them on a copy of live run 8's database, both without Temporal); a revision
+whose room inventories are rebuilt by a new model answer (a reopen below the components
+review) has new rows with no lineage, ordered by what they say.

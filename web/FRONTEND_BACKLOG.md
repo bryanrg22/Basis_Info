@@ -714,6 +714,28 @@ Open, each the maintainer's to design:
   row is priced as 4-inch concrete whatever its material (EVAL_REPORT 116.4); the dialog shows
   "Cost table: $5.81" with no word of what that row assumes.
 
+## 28. Rows that are the same row in every revision (EVAL_REPORT 118, November 2026)
+
+Backend only; nothing in the app was changed. What the API now gives that the app does not use:
+
+* **`takeoff.inputs.lineage`** on every asset of a revision built with `ROW_ORDER=stable` (the
+  default): the id of the first row of the row's `carried_from` chain, the same in every
+  revision. Two revisions' assets with the same `lineage` are the same row, so the Assets
+  table can keep a row's place, its selection and its open panel across a rejection or a
+  reopen without asking for the diff (docs/api/REVISIONS.md section 8). Absent on a revision
+  built before.
+* **The order of `GET .../result` `allocation.assets`** is no longer asset-id order for such a
+  revision: by room, label and category, the same in every revision. The app looks rows up by
+  `asset_id`, so nothing breaks; a table that showed them in the order given now shows a
+  meaningful one.
+* **`GET .../assets` is still paged by asset id** (`OutputRepository`: the cursor is the id),
+  so the Assets table's own order changes with every revision unless the app sorts it. Not
+  changed here: it needs a keyset on the stable order, which is its own piece of API work.
+* **A quantity measured once for several rows** keeps its carrying row from one revision to
+  the next, so "measured with <row>" on the other rows points at the same row each time, and
+  after a reopen at the assets review it points at a row of the open revision (it pointed at
+  the revision before).
+
 ## 17. The traced measurement: what the API offers and the app does not use (EVAL_REPORT 97)
 
 The backend accepts a measurement the engineer **traced** instead of typed

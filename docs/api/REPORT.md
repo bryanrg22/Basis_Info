@@ -34,6 +34,18 @@ each) and `draft`, or `skipped` (`code`, `message`) when there is nothing to rep
 Systems with no priced line (`summary.basis.not_produced`) are disclosed in the limiting
 conditions, not refused.
 
+## Order of the lines (EVAL_REPORT 118)
+
+Lines are ordered by class, category, location and description. Lines equal on all four keep
+the order of the export's assets, which is the same in every revision of a study
+(docs/api/REVISIONS.md section 8), so two revisions with the same content print the same
+schedule: the reports differ in the revision number and the signature only. A line that
+stands for several rows (a quantity measured once for all of them) lists the carrying row
+first, then the others in the export's order, and prints the material the rows state together
+(an engineer's first, else the one most rows state), not the carrying row's. An export whose
+rows record no lineage (written before EVAL_REPORT 118) is reported as it always was: ties by
+asset id, the carrying row's material.
+
 ## Renovations (EVAL_REPORT 102)
 
 A study whose result has `renovations` or `component_ages` (docs/api/RENOVATIONS.md) adds, in

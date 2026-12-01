@@ -34,7 +34,7 @@ copy is one transaction, so a failure leaves no partial revision.
 from __future__ import annotations
 
 import uuid
-from typing import Final
+from typing import Any, Final
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -48,7 +48,7 @@ from basis.activities.apply_corrections import (
 )
 from basis.activities.appraisal_sources import recorded_pdf
 from basis.activities.deps import Deps
-from basis.db.models import Citation, Component, Extraction, PhotoObject
+from basis.db.models import Asset, Citation, Component, Extraction, PhotoObject
 from basis.db.repositories.asset import AssetRepository
 from basis.db.repositories.room import RoomRepository
 from basis.db.repositories.study_event import StudyEventRepository
@@ -61,6 +61,8 @@ from basis.workflow.contracts import (
 
 INVENTORIES: Final = "room_inventories"
 ASSETS: Final = "assets"
+# ``takeoffs.inputs``: the asset that carries a quantity this row shares (``process_assets``).
+MEASURED_WITH: Final = "measured_with_asset"
 
 
 class CarryRevision:
@@ -188,7 +190,11 @@ async def _carry_assets(
     """Copy the assets of ``from_revision`` with their takeoffs, cost estimates and citations;
     an asset of a component goes on the component's copy (``raw.carried_from``), a concealed
     row (no component) is copied as it is. A component with no copy (its room was dropped: no
-    photo, no engineer-added row) loses its asset with it."""
+    photo, no engineer-added row) loses its asset with it. A row whose quantity was measured
+    with another row (``inputs.measured_with_asset``) names that row's copy, in its takeoff
+    and in the copy of the takeoff its cost trail keeps: it named the asset of
+    ``from_revision``, which the report could not find in this revision, so the row became a
+    line of its own at $0 instead of part of the measured line (EVAL_REPORT 118)."""
     copies: dict[uuid.UUID, uuid.UUID] = {}
     for component in new_components:
         raw = component.raw if isinstance(component.raw, dict) else {}
@@ -203,7 +209,7 @@ async def _carry_assets(
     by_asset: dict[uuid.UUID, list[Citation]] = {}
     for citation in await repo.citations(ids):
         by_asset.setdefault(citation.asset_id, []).append(citation)
-    copied = 0
+    made: list[tuple[Asset, Asset]] = []
     for old in old_assets:
         heartbeat("asset")
         if old.component_id is not None and old.component_id not in copies:
@@ -222,14 +228,19 @@ async def _carry_assets(
             review_reason=old.review_reason,
             convention=dict(old.convention) if isinstance(old.convention, dict) else None,
         )
+        made.append((old, new))
+    new_ids = {old.id: new.id for old, new in made}
+    for old, new in made:
+        heartbeat("asset")
         takeoff = takeoffs.get(old.id)
+        named: tuple[str, str] | None = None
         if takeoff is not None:
-            inputs = dict(takeoff.inputs) if isinstance(takeoff.inputs, dict) else takeoff.inputs
+            inputs, formula, named = _measured_with(takeoff.inputs, takeoff.formula, new_ids)
             await repo.add_takeoff(
                 asset=new,
                 quantity=takeoff.quantity,
                 unit=takeoff.unit,
-                formula=takeoff.formula,
+                formula=formula,
                 inputs=inputs,
             )
         cost = costs.get(old.id)
@@ -241,7 +252,7 @@ async def _carry_assets(
                 source_row=cost.source_row,
                 location_factor=cost.location_factor,
                 cost_year=cost.cost_year,
-                trail=dict(cost.trail) if isinstance(cost.trail, dict) else None,
+                trail=_renamed(dict(cost.trail), named) if isinstance(cost.trail, dict) else None,
             )
         for citation in by_asset.get(old.id, []):
             row = await repo.add_citation(
@@ -251,6 +262,39 @@ async def _carry_assets(
                 verification_method=citation.verification_method,
             )
             row.verified_at = citation.verified_at
-        copied += 1
     await session.flush()
-    return copied
+    return len(made)
+
+
+def _measured_with(
+    inputs: Any, formula: str | None, new_ids: dict[uuid.UUID, uuid.UUID]
+) -> tuple[Any, str | None, tuple[str, str] | None]:
+    """A copied takeoff's inputs and formula, the row it was measured with
+    (``measured_with_asset``, and the id the formula quotes) replaced by that row's copy, and
+    ``(the id named, the copy's)``. Unchanged, and None, when it names no row or a row that
+    was not copied."""
+    if not isinstance(inputs, dict):
+        return inputs, formula, None
+    named = inputs.get(MEASURED_WITH)
+    try:
+        host = new_ids.get(uuid.UUID(str(named))) if named else None
+    except ValueError:
+        host = None
+    if host is None:
+        return dict(inputs), formula, None
+    renamed = (str(named), str(host))
+    return _renamed(dict(inputs), renamed), _renamed(formula, renamed), renamed
+
+
+def _renamed(value: Any, named: tuple[str, str] | None) -> Any:
+    """``value`` with every mention of the asset id ``named[0]`` replaced by ``named[1]``, in
+    its strings at any depth (a cost trail keeps the takeoff's inputs and formula)."""
+    if named is None:
+        return value
+    if isinstance(value, str):
+        return value.replace(*named)
+    if isinstance(value, dict):
+        return {key: _renamed(item, named) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_renamed(item, named) for item in value]
+    return value

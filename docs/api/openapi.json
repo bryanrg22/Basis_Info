@@ -14265,7 +14265,7 @@
             },
             "type": "array",
             "title": "Assets",
-            "description": "Every row, in asset id order."
+            "description": "Every row, in the revision's row order: by room, label and category, and rows equal on those in an order that is the same in every revision of the study (EVAL_REPORT 118). A revision built before that order was recorded lists them in asset id order."
           },
           "checks": {
             "items": {

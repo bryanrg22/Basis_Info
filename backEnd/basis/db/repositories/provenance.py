@@ -188,6 +188,34 @@ class ProvenanceResolver:
             found[row.id] = self._component(row, lineage, corrections)
         return found
 
+    async def material_set_by_engineer(self, rows: Sequence[Component]) -> set[uuid.UUID]:
+        """The rows whose material is an engineer's: a ``component`` correction set it on the
+        row or on any row it was copied from, or an engineer added the row. A component's
+        provenance names only the latest correction of its lineage, so a later correction of
+        another field would hide an earlier one of the material; this follows the whole chain
+        (EVAL_REPORT 118: a line that stands for several rows prints an engineer's material
+        before what the photographs were read as)."""
+        corrections = await self._load()
+        lineage = await self._component_lineage(rows)
+        found: set[uuid.UUID] = set()
+        for row in rows:
+            current = row
+            while True:
+                parent_id = _parent_of(current)
+                parent = lineage.get(parent_id) if parent_id is not None else None
+                if parent is None:
+                    if is_room_manual(current.raw, current.document_id):
+                        found.add(row.id)
+                    break
+                if any(
+                    isinstance(c.after, dict) and "material" in c.after
+                    for c in corrections.of("component", parent.id, parent.revision)
+                ):
+                    found.add(row.id)
+                    break
+                current = parent
+        return found
+
     def _component(
         self,
         row: Component,

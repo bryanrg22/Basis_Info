@@ -121,6 +121,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import itertools
 import logging
 import uuid
 from collections import Counter
@@ -187,11 +188,19 @@ from basis.db.models import (
 from basis.db.repositories.activity_result import COMPLETED, ActivityResultRepository
 from basis.db.repositories.asset import AssetRepository
 from basis.db.repositories.extraction import ExtractionRepository
+from basis.db.repositories.lineage import component_roots
 from basis.db.repositories.room import RoomRepository
 from basis.db.repositories.study import StudyRepository
 from basis.db.repositories.study_event import StudyEventRepository
 from basis.db.session import session_scope
-from basis.domain import component_age, price_overrides, removals, renovations, traced
+from basis.domain import (
+    component_age,
+    price_overrides,
+    removals,
+    renovations,
+    row_order,
+    traced,
+)
 from basis.domain import measure_drafts as md
 from basis.domain.cost_table import CostTable, cost_table_for
 from basis.domain.cost_trail import (
@@ -437,6 +446,9 @@ class _Prepared:
     exterior: md.ShellSource | None = None
     exterior_reason: str | None = None
     room_drafts: dict[uuid.UUID, md.RoomDraft] = field(default_factory=dict)
+    # EVAL_REPORT 118: the first row of each component's ``carried_from`` chain, by component
+    # id (``basis.db.repositories.lineage``); empty with ROW_ORDER=id.
+    roots: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
 
 
 async def _ensure_cost_year(deps: Deps, prepared: _Prepared) -> None:
@@ -628,6 +640,9 @@ async def _prepare(
         drafted_rooms = await draft_inputs.room_drafts(
             session, study_id, input.revision, rooms, input.room_drafts
         )
+    roots: dict[uuid.UUID, uuid.UUID] = {}
+    if settings.row_order == "stable":
+        roots = await component_roots(session, study_id, components)
     return _Prepared(
         components,
         rooms,
@@ -653,6 +668,7 @@ async def _prepare(
         exterior=exterior,
         exterior_reason=exterior_reason,
         room_drafts=drafted_rooms,
+        roots=roots,
     )
 
 
@@ -743,12 +759,18 @@ async def _write(
         building = _building(structure)
         if building is not None and settings.structure_overhead_allocation == "pro_rata":
             markup = overhead_markup(building.model)
-    # A quantity measured once per property or room is carried by the first row of its kind;
-    # the components are ordered by (document, label, id) with ids new on every revision, so the
-    # row the engineer verified, measured or typed could come second and the other row price
-    # today's formula (or a draft) beside the engineer's quantity: the roof counted twice
-    # (EVAL_REPORT 110.6.1). The rows carrying an engineer's quantity go first, always (stable:
-    # every other row keeps its order, so a study with no quantity correction is unchanged).
+    # A quantity measured once per property or room is carried by the first row of its kind.
+    # The components come ordered by (document, label, id) and ids are new on every revision,
+    # so between two revisions of the same content another row carried it (EVAL_REPORT 116.4).
+    # Rows of one document and label now keep one order in every revision
+    # (:func:`carry_order`, EVAL_REPORT 118; ROW_ORDER=id is the order before it).
+    stable = settings.row_order == "stable"
+    if stable:
+        components = carry_order(components, rooms, prepared.roots)
+    # And the row the engineer verified, measured or typed could come second, the other row
+    # pricing today's formula (or a draft) beside the engineer's quantity: the roof counted
+    # twice (EVAL_REPORT 110.6.1). The rows carrying an engineer's quantity go first, always
+    # (a stable sort: every other row keeps its place).
     components = sorted(components, key=lambda c: not _quantity_override(overrides.get(c.id)))
     for component in components:
         heartbeat(str(component.id))
@@ -904,6 +926,9 @@ async def _write(
             **prepared.annotations.for_component(component.id),
             **_renovation_inputs(prepared, project),
         }
+        if stable:
+            # What the row is across revisions: every reader orders by it (EVAL_REPORT 118).
+            takeoff_inputs[row_order.LINEAGE] = str(prepared.roots.get(component.id, component.id))
         await assets.add_takeoff(
             asset=asset,
             quantity=takeoff.quantity,
@@ -1176,6 +1201,9 @@ async def _write_structure(
         }
         if prepared.model_override is not None:
             takeoff_inputs[STRUCTURE_MODEL_INPUT] = override_record(prepared.model_override)
+        if settings.row_order == "stable":
+            # A concealed row is one per label in every revision (EVAL_REPORT 118).
+            takeoff_inputs[row_order.LINEAGE] = str(structure_id(row.label))
         await assets.add_takeoff(
             asset=asset,
             quantity=row.quantity,
@@ -1257,6 +1285,30 @@ def asset_components(components: list[Component]) -> list[Component]:
             else c.room_id is None or c.room_id not in reconciled
         )
     ]
+
+
+def carry_order(
+    components: list[Component],
+    rooms: dict[uuid.UUID, Room],
+    roots: dict[uuid.UUID, uuid.UUID],
+) -> list[Component]:
+    """``components`` (ordered by document and label, as the repository returns them) with
+    the rows of one document and label in the order that is the same in every revision
+    (:func:`basis.domain.row_order.component_key`: the photographs a row was seen in, what
+    it says, the root of its lineage, and its id only last) instead of by id. The order of
+    the documents and labels themselves is the repository's, untouched, so a revision in
+    which no two rows share a document and label is processed exactly as before."""
+    out: list[Component] = []
+    for _, group in itertools.groupby(components, key=lambda c: (c.document_id, c.label)):
+        out.extend(
+            sorted(
+                group,
+                key=lambda c: row_order.component_key(
+                    c, rooms.get(c.room_id) if c.room_id else None, roots.get(c.id)
+                ),
+            )
+        )
+    return out
 
 
 def component_view(component: Component, room: Room | None, property_class: str) -> ComponentView:
@@ -2223,6 +2275,7 @@ __all__ = [
     "ProcessAssets",
     "TakeoffPlan",
     "asset_components",
+    "carry_order",
     "component_view",
     "corpus_versions",
     "study_measurements",

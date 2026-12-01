@@ -55,6 +55,7 @@ from basis.db.models import (
 from basis.db.repositories.asset import AssetRepository
 from basis.db.repositories.room import RoomRepository
 from basis.db.repositories.study import StudyRepository
+from basis.domain import row_order
 from basis.domain.intake import StudyIntake
 from basis.domain.renovations import StudyRenovations
 from basis.domain.structure import StructureInputs
@@ -65,6 +66,7 @@ from basis.evidence.result import (
     compute_result,
     concealed_label,
     load_result_inputs,
+    stable_order,
 )
 from basis.retrieval.verify import normalize_text
 
@@ -167,7 +169,8 @@ def _variant(entry: EvidenceEntry) -> tuple[str, str]:
     return (entry.excerpt, entry.verification_method or "")
 
 
-def _sort_key(asset: AssetEvidence) -> tuple[str, str, str, str]:
+def _sort_key(asset: AssetEvidence) -> tuple[str, ...]:
+    """The order before EVAL_REPORT 118, still that of a row with no lineage recorded."""
     return (asset.room_name or "", asset.label or "", asset.category, asset.id)
 
 
@@ -194,7 +197,7 @@ def assemble_pack(
     for citation in citations:
         by_asset.setdefault(citation.asset_id, []).append(citation)
 
-    rows: list[tuple[AssetEvidence, list[EvidenceEntry]]] = []
+    rows: list[tuple[AssetEvidence, list[EvidenceEntry], tuple[str, ...]]] = []
     for asset in assets:
         component = components.get(asset.component_id) if asset.component_id else None
         room = rooms.get(component.room_id) if component and component.room_id else None
@@ -262,10 +265,13 @@ def assemble_pack(
             convention=asset.convention,
             cost_trail=cost.trail if cost else None,
         )
-        rows.append((row, ordered))
+        # A row with its lineage recorded takes the order that is the same in every revision
+        # (EVAL_REPORT 118: the same leading keys, then what the row is in place of its id).
+        stable = stable_order(asset, component, room, takeoff.inputs if takeoff else None)
+        rows.append((row, ordered, stable or _sort_key(row)))
 
-    rows.sort(key=lambda pair: _sort_key(pair[0]))
-    all_entries = [e for _, entries in rows for e in entries]
+    rows.sort(key=lambda entry: entry[2])
+    all_entries = [e for _, entries, _ in rows for e in entries]
     by_stage: dict[str, list[str]] = {}
     by_component: dict[str, list[str]] = {}
     by_document: dict[str, list[str]] = {}
@@ -273,7 +279,7 @@ def assemble_pack(
         by_stage.setdefault(e.stage, []).append(e.id)
         by_component.setdefault(e.component_id or "", []).append(e.id)
         by_document.setdefault(e.doc_id, []).append(e.id)
-    asset_rows = tuple(row for row, _ in rows)
+    asset_rows = tuple(row for row, _, _ in rows)
     return EvidencePack(
         study_id=str(study_id),
         revision=revision,
@@ -331,11 +337,23 @@ def summarize(
         for bucket in sorted(counts)
     }
     with_evidence = {e.asset_id for e in entries}
+    # EVAL_REPORT 118: ``assets`` come in the pack's order; a row with its lineage recorded
+    # keeps that place in the result (the allocation's last cents) and in the lists below. A
+    # pack of rows without one is listed and allocated in asset id order, as it always was.
+    place = {
+        a.id: (f"{n:09d}",)
+        for n, a in enumerate(assets)
+        if row_order.lineage_of(a.takeoff_inputs) is not None
+    }
+
+    def listed(ids: list[str]) -> list[str]:
+        return sorted(ids, key=lambda i: (place.get(i, ()), i))
+
     return {
         "assets": len(assets),
         "needs_review": sum(a.needs_review for a in assets),
-        "assets_without_cost": sorted(a.id for a in assets if a.total is None),
-        "assets_without_evidence": sorted(a.id for a in assets if a.id not in with_evidence),
+        "assets_without_cost": listed([a.id for a in assets if a.total is None]),
+        "assets_without_evidence": listed([a.id for a in assets if a.id not in with_evidence]),
         "total_citations": len(entries),
         "unique_documents": len({e.doc_id for e in entries}),
         "total_cost": str(grand),
@@ -354,6 +372,7 @@ def summarize(
                     concealed=concealed_label(a.takeoff_inputs)[1],
                     # The missing inputs that hold a row are blockers by name (EVAL_REPORT 78).
                     review_reason=a.review_reason,
+                    order=place.get(a.id, ()),
                     **annotations_of(a.takeoff_inputs),
                 )
                 for a in assets
