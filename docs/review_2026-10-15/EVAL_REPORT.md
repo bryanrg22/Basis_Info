@@ -18943,3 +18943,41 @@ uncommitted tree on `80ccd11`).
 stored facade drawn on the asset page and edited with its original; the counts written to the window
 and door rows; picking the wall on the diagram; the photo's date from the EXIF (a facade is flagged
 undated today); the live-stack walk-through once the stack is back.
+
+## 113. A polling loop's outage is logged once, not on every pass (2026-11-30)
+
+**Found on live run 8 (section 112).** The local disk filled and Postgres stopped itself. The
+outbox relay polls every 2 s (`RELAY_POLL_SECONDS`) and logged each failed poll with its full
+traceback (`logger.exception("outbox poll failed")`): in the two days until someone looked,
+11.5 million lines and 1.0 GB, on the disk whose fullness had caused the outage. The heartbeat
+monitor did the same every 60 s.
+
+**The standard.** Rate-limited loggers and alert managers report a state, not each observation:
+everything once when it starts, a reminder at a fixed interval while it lasts, one line when it
+ends; and a client retrying a dependency that is down backs off to a cap instead of holding its
+healthy interval (the retry guidance of the AWS and Google client libraries: exponential backoff
+with a maximum).
+
+**Built** (`basis/obs/outage.py`, `RepeatedFailure`, used by `Relay.run` and
+`HeartbeatMonitor.run`): the first failure of a run at ERROR with the traceback; later ones
+counted and written as one WARNING line at most every 5 minutes with the count, the duration and
+the exception's type; one INFO line on recovery. The relay's wait doubles per consecutive failure
+to a 30 s cap (never below its own interval) and returns to the interval on the first good poll.
+The monitor keeps its interval.
+
+| Two days with the database down | Before | After |
+| --- | --- | --- |
+| Relay polls | 86,400 (every 2 s) | under 6,000 (every 30 s) |
+| Relay log | 86,400 tracebacks, about 11.5 million lines, 1.0 GB | 1 traceback, 576 reminder lines, 1 recovery line |
+| Delay to deliver after recovery | up to 2 s | up to 30 s |
+
+The "after" row is `tests/unit/obs/test_outage.py` run on a simulated clock; the "before" row is
+the measured log. The delivery delay after an outage is the trade: 30 s once, against a poll every
+2 s for the whole outage.
+
+**Tests.** The helper on a fake clock (two days down, recovery and a second outage, a different
+error named in the reminder, the wait's doubling, cap and floor at eight settings, bad settings
+refused); the relay's loop through six failed polls with a decision waiting in the outbox (one
+ERROR, one "recovered", the decision delivered); the old per-poll logging fails that test with
+six ERROR records. Not verified: a real two-day outage after the change.
+

@@ -110,6 +110,7 @@ from basis.email.sender import (
 from basis.errors.codes import E
 from basis.notify.render import MalformedAlert, render_alert
 from basis.obs.logging import bound
+from basis.obs.outage import RepeatedFailure
 from basis.temporal.names import (
     DECIDE_UPDATE,
     STATUS_QUERY,
@@ -597,7 +598,8 @@ class Relay:
     # ------------------------------------------------------------------ the loop
 
     async def run(self, stop: asyncio.Event) -> None:
-        """Poll until ``stop`` is set. A failing poll (database down) is logged and retried."""
+        """Poll until ``stop`` is set. A failing poll (database down) is retried with backoff and
+        logged once, not on every pass."""
         logger.info(
             "outbox relay started",
             extra={
@@ -608,16 +610,21 @@ class Relay:
                 "demo_request_recipient_set": self.demo_request_to is not None,
             },
         )
+        # A poll that keeps failing (the database down) is logged once with its traceback,
+        # then as a reminder line, and polled with backoff (basis.obs.outage, EVAL_REPORT 113).
+        outage = RepeatedFailure(logger, "outbox poll")
         while not stop.is_set():
             try:
                 report = await self.run_once()
-            except Exception:
-                logger.exception("outbox poll failed")
+            except Exception as exc:
+                outage.failed(exc)
                 report = BatchReport(claimed=0)
+            else:
+                outage.succeeded()
             if report.claimed == self.batch_size:
                 continue  # a full batch: more may be due, poll again at once
             try:
-                await asyncio.wait_for(stop.wait(), timeout=self.poll_seconds)
+                await asyncio.wait_for(stop.wait(), timeout=outage.delay(self.poll_seconds))
             except TimeoutError:
                 pass
         logger.info("outbox relay stopped")
