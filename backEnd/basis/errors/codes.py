@@ -353,6 +353,7 @@ class E:
     CHECK_CLASSIFY_NO_ANSWER = "BASIS-CHECK-066"
     CHECK_RENOVATION_ROOM_MIXED = "BASIS-CHECK-067"
     CHECK_SAME_ITEM_SUGGESTED = "BASIS-CHECK-068"
+    CHECK_COUNT_SUMMED_OVER_VIEWS = "BASIS-CHECK-069"
 
     # ---------------------------------------------------------------- cost indices
     COST_YEAR_INDEX_MISSING = "BASIS-COST-001"

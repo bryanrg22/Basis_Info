@@ -138,6 +138,8 @@ _QUANTITY_SOURCES: Final[Mapping[str, str]] = {
     "structure_model": "from the cost source's building model",
     # EVAL_REPORT 119: a row that is another row's item (basis.domain.site_items).
     "same_item": "the same item as another line, seen in another photograph",
+    # EVAL_REPORT 120: an opening counted once for the property (basis.domain.counted_items).
+    "counted_once": "counted in the photographs, once for the property",
 }
 _ROOM_AREA_SOURCES: Final[Mapping[str, str]] = {
     "gla_share": "from the room's share of the gross living area",

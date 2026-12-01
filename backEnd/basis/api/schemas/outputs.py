@@ -415,10 +415,14 @@ class CostTrailItemOut(ResponseModel):
     asset: uuid.UUID = Field(description="The carrying row's asset id.")
     component: uuid.UUID = Field(description="The carrying row's component id.")
     by: Literal["basis", "engineer"] = Field(
-        description="`basis`: the once-per-property rule (`SITE_ITEMS`); `engineer`: the "
-        "engineer's `same_item_as`."
+        description="`basis`: a once-per-property rule (`SITE_ITEMS`, `COUNTED_ITEMS`); "
+        "`engineer`: the engineer's `same_item_as`."
     )
-    rule: str = Field(description="`once_per_property` or `same_item_as`.")
+    rule: str = Field(
+        description="`once_per_property` (a site item, EVAL_REPORT 119), "
+        "`opening_counted_once` (a window or door seen from the other side of the wall, "
+        "EVAL_REPORT 120) or `same_item_as`."
+    )
 
 
 class CostTrailOut(ResponseModel):

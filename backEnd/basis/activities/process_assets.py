@@ -33,6 +33,12 @@ an engineer added to a room at the rooms review always), with the quantity of ea
    an engineer linked with ``same_item_as``; a row the engineer measured or marked
    ``own_item`` is never folded, and a second patio, pad, deck, porch or retaining wall row
    is only suggested (``site:SAME_ITEM_SUGGESTED``);
+   A window, an exterior door or a garage door with a row inside and a row outside is counted
+   once per property (EVAL_REPORT 120, :mod:`basis.domain.counted_items`, ``COUNTED_ITEMS``):
+   the row with the largest count on the side that counts more carries that side's count
+   (``counted_once``; ``site:COUNT_SUMMED_OVER_VIEWS`` when it is a sum of several groups) and
+   every other row of the label is written as its item, as above; outside equipment in
+   several groups (an air conditioner, a panel, a sign) is only suggested;
 3. price it (:func:`basis.domain.costs.estimate_cost`: the six legacy rows, else the
    ``COST_TABLE_PATH`` table's row for the component's label). The cost year and the
    location factor come from the study (``COST_INDEX=study``: the year of the intake's
@@ -200,6 +206,7 @@ from basis.db.repositories.study_event import StudyEventRepository
 from basis.db.session import session_scope
 from basis.domain import (
     component_age,
+    counted_items,
     price_overrides,
     removals,
     renovations,
@@ -773,8 +780,21 @@ async def _write(
     # EVAL_REPORT 119: which rows are one item (a driveway four photo groups show). A row that
     # is another row's item is written after the row that carries it (stable: with no shared
     # item, every row keeps its place).
-    items = _item_plan(prepared, plan, results, settings.site_items, components)
-    components = sorted(components, key=lambda c: c.id in items.followers)
+    # EVAL_REPORT 120: an opening seen inside and outside is one of those items, and the row
+    # that carries it holds the count of the side that counts more (``totals``).
+    items, totals = _counted_plan(
+        prepared,
+        plan,
+        results,
+        settings.counted_items,
+        components,
+        _item_plan(prepared, plan, results, settings.site_items, components),
+    )
+    # A row suggested to be the item of a row that comes after it (the outside row with the
+    # largest count, EVAL_REPORT 120) is written after that row too: it names its asset.
+    place = {c.id: n for n, c in enumerate(components)}
+    late = {r for r, named in items.suggested.items() if place.get(named, -1) > place.get(r, -1)}
+    components = sorted(components, key=lambda c: 2 * (c.id in items.followers) + (c.id in late))
     written: dict[uuid.UUID, _Written] = {}
     for component in components:
         heartbeat(str(component.id))
@@ -820,6 +840,15 @@ async def _write(
                 with_item["quantity_set_aside"] = True
         else:
             takeoff, draft = _draft_takeoff(component, room, rule_key, plan, measured, asset.id)
+        # EVAL_REPORT 120: the row that carries an opening's count for the property.
+        total = None if with_item is not None else totals.get(component.id)
+        if total is not None and (
+            takeoff.is_measured or takeoff.inputs.get(MISSING_INPUT) or _quantity_override(override)
+        ):
+            total = None  # not a count Basis priced: the row stands as it is
+        if total is not None:
+            takeoff = _counted_once(takeoff, total)
+            extra_inputs = {**extra_inputs, counted_items.COUNTED_INPUT: total.record()}
         measure_reasons: list[str] = []
         # A row priced on Basis's draft (EVAL_REPORT 110): its record, its shape when it has
         # one (the measure tool draws it), and the draft's review flag.
@@ -932,6 +961,10 @@ async def _write(
         # The traced measurement's flags (basis.domain.traced.review_flags): for the reviewer,
         # never a change of the quantity.
         extra_reasons += measure_reasons
+        if total is not None and total.summed:
+            # A sum of several photograph groups whose views may overlap: the engineer's to
+            # confirm or correct, in this one place.
+            extra_reasons.append(counted_items.SUMMED_REASON)
         if with_item is not None:
             extra_inputs = {**extra_inputs, site_items.ITEM_INPUT: with_item}
         else:
@@ -1788,6 +1821,59 @@ def _item_plan(
     return site_items.plan(rows, mode)
 
 
+def _counted_plan(
+    prepared: _Prepared,
+    plan: TakeoffPlan,
+    results: dict[uuid.UUID, ClassificationResult],
+    mode: counted_items.Mode,
+    components: list[Component],
+    items: site_items.Plan,
+) -> tuple[site_items.Plan, dict[uuid.UUID, counted_items.Total]]:
+    """``items`` with ``COUNTED_ITEMS`` on the rows it left alone
+    (:func:`basis.domain.counted_items.extend`, EVAL_REPORT 120), and the count each row that
+    carries an opening holds for the property. The rule leaves alone what :func:`_item_plan`
+    does, a row the engineer marked its own, and a label waiting for a property-level input."""
+    rows = []
+    for component in components:
+        key = takeoff_key(_rule_key(component, prepared, results) or component.label)
+        room = prepared.rooms.get(component.room_id) if component.room_id else None
+        rows.append(
+            counted_items.Row(
+                id=component.id,
+                key=key,
+                side=counted_items.side_of(room.room_type if room else None),
+                count=_count(component),
+                quantity=_quantity_override(prepared.overrides.get(component.id)),
+                free=key not in plan.property
+                and key not in plan.drafts
+                and key not in plan.property_missing
+                and component.id not in prepared.membership.projects
+                and component.id not in prepared.links.own,
+            )
+        )
+    return counted_items.extend(items, rows, mode)
+
+
+def _counted_once(takeoff: Takeoff, total: counted_items.Total) -> Takeoff:
+    """The counted takeoff of the row that carries an opening's count for the property
+    (:mod:`basis.domain.counted_items`): the count of the side that counts more, in place of
+    the row's own (kept as ``own_count``)."""
+    return Takeoff(
+        component=takeoff.component,
+        quantity=Decimal(total.count).quantize(Decimal("0.01")),
+        unit=takeoff.unit,
+        formula=total.formula(),
+        inputs={
+            **takeoff.inputs,
+            "own_count": takeoff.inputs.get("count"),
+            "count": total.count,
+            "quantity_source": counted_items.QUANTITY_SOURCE,
+        },
+        method=takeoff.method,
+        assumptions=takeoff.assumptions,
+    )
+
+
 def _item_takeoff(
     component: Component, rule_key: str | None, member: site_items.Membership, host: _Written
 ) -> Takeoff:
@@ -1796,7 +1882,7 @@ def _item_takeoff(
     the first: ``measured_with_asset``)."""
     said = (
         "counted once per property"
-        if member.rule == site_items.RULE_ONCE
+        if member.rule in (site_items.RULE_ONCE, counted_items.RULE_OPENING)
         else "the same item, set by the engineer"
     )
     return Takeoff(

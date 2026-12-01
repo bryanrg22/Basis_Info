@@ -3472,14 +3472,36 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         "basis.domain.site_items",
         "Another row of the study has the same site label (a patio, a pad, a deck, a porch, a "
         "retaining wall; with `SITE_ITEMS=suggest` also a driveway, a parking lot, a sidewalk "
-        "or a fence): the two may be one item seen in two photograph groups. Basis does not "
-        "fold them; `takeoff.inputs.same_item_suggested` names the row it would fold this one "
-        "onto (EVAL_REPORT 119).",
+        "or a fence), or the same piece of outside equipment in another outside photograph "
+        "group (an air conditioner, an electrical panel, a sign, a shed, a pool; "
+        "`COUNTED_ITEMS`, EVAL_REPORT 120; with `COUNTED_ITEMS=suggest` also a window, an "
+        "exterior door or a garage door seen from the other side of the wall): the two may be "
+        "one item seen in two photograph groups. Basis does not fold them; "
+        "`takeoff.inputs.same_item_suggested` names the row it would fold this one onto "
+        "(EVAL_REPORT 119). An equipment row is priced as it stands until the engineer says.",
         "`site:SAME_ITEM_SUGGESTED` on the second and later rows of the label.",
         "At the assets review, send `same_item_as` (the two are one item) or `own_item: true` "
         "(they are two) on the row; a quantity stated on the row also settles it.",
         "after fix",
         signal="site:SAME_ITEM_SUGGESTED",
+    ),
+    _e(
+        E.CHECK_COUNT_SUMMED_OVER_VIEWS,
+        "flag",
+        "process_assets",
+        "basis.domain.counted_items",
+        "A window, an exterior door or a garage door is counted once for the property "
+        "(`COUNTED_ITEMS=once`, EVAL_REPORT 120), and the count on this row is the sum of "
+        "several photograph groups of the side that was counted. Two views of one wall, or of "
+        "a corner, show some of the same openings, so the sum can be over the property's "
+        "count; the rows cannot say by how much. `takeoff.inputs.counted_once` has the count "
+        "from outside, the count from inside and the number of rows of each.",
+        "`site:COUNT_SUMMED_OVER_VIEWS` on the row that carries the label's count.",
+        "At the assets review, confirm the count or type the property's count on this row "
+        "(`quantity`, `quantity_unit`, `quantity_source`): it is the one place the label is "
+        "counted. `own_item: true` on another row of the label counts that row apart.",
+        "after fix",
+        signal="site:COUNT_SUMMED_OVER_VIEWS",
     ),
     # ------------------------------------------------------------------ COST
     _e(

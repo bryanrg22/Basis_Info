@@ -720,6 +720,22 @@ class Settings(BaseSettings):
     # row folded onto another line of the engineer's schedule (119.3). The engineer's own
     # ``same_item_as`` and ``own_item`` are applied whatever the setting.
     site_items: Literal["per_group", "suggest", "once"] = "once"
+    # COUNTED_ITEMS (EVAL_REPORT 120, basis.domain.counted_items): what Basis does with a
+    # counted, priced label that several photo groups show. ``once`` (the default): a window,
+    # an exterior door or a garage door with a row inside and a row outside is one item per
+    # property, counted on the side whose rows count more (outside on a tie); that side's row
+    # with the largest count carries the count, flagged when it is a sum of several groups,
+    # and every other row is written at quantity 0 naming it. Outside equipment in several
+    # groups (an air conditioner, a panel, a sign, a shed, a pool) is only suggested as the
+    # same item. ``suggest``: nothing is folded; the uncounted side's rows are suggested too.
+    # ``per_group``: every row is priced on its own count, as before the setting. On seven
+    # runs of the client property the seven labels measured were priced 3.0 to 8.4 % of the
+    # study's cost total beyond the property's count under ``per_group`` and 0.9 to 3.1 %
+    # under ``once`` (120.3); the rest is the overlap between outside views, which no rule on
+    # the rows removes. Folding equipment by itself merged two different items in 8 of 22
+    # cases, so it is not offered. The engineer's ``same_item_as``, ``own_item`` and quantity
+    # are applied whatever the setting.
+    counted_items: Literal["per_group", "suggest", "once"] = "once"
 
     # Property pictures (docs/review_2026-10-15/PROPERTY_CAPTURE.md, docs/api/PROPERTY_CAPTURE.md,
     # EVAL_REPORT section 98): a separate worker (`python -m basis.capture`) opens the property in

@@ -525,3 +525,16 @@ for a row that cannot be named): the cases listed in REVIEW_RULES 7.6.
  "reason": "The same driveway as the Front row; measured there"}
 ```
 
+**Counted items (EVAL_REPORT 120, REVIEW_RULES 7.7).** The same two fields settle a counted,
+priced row. A second air conditioner, panel or sign row in another outside photo group is
+suggested as the same item and priced as it stands until the engineer sends `same_item_as`
+(one unit seen twice) or `own_item: true` (two units). A window, an exterior door or a garage
+door seen inside and outside is folded by Basis onto one row that carries the property's
+count (`COUNTED_ITEMS`, default `once`):
+
+| What | Correction (`asset`) | Notes |
+|---|---|---|
+| The property has this many | `quantity`, `quantity_unit` `EA`, `quantity_source` on the row that carries the count | the one place the label is counted; clears `site:COUNT_SUMMED_OVER_VIEWS` |
+| Count this group apart | `{"own_item": true}` on a folded row | the row is priced on its own count beside the property's (a detached building's windows) |
+| A quantity on a folded row | the quantity fields on that row | that row now carries the property's count and the others are its item (7.6's rule 2): to add a group, use `own_item` instead |
+

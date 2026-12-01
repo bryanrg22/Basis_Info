@@ -759,6 +759,45 @@ What the app does not show or offer yet:
 * **The sample API** (`live/sample-api.js`) does not fold or link: mock mode shows every row
   alone, as `SITE_ITEMS=per_group`.
 
+## 28. One counted item priced in several photo groups: what the API offers and the app does not use (EVAL_REPORT 120, November 2026)
+
+Backend only; nothing in `web/` was changed and nothing was looked at in a browser. The rules
+are docs/api/REVIEW_RULES.md 7.7. A window, an exterior door or a garage door that has a row
+inside and a row outside is now one row carrying the property's count and the other rows at
+quantity 0 and $0.00 (`COUNTED_ITEMS`, default `once`); a second air conditioner, panel or
+sign row in another outside group is suggested as the same item and priced as it stands.
+
+What the Assets page gets with no change, read from the code and not seen running: the folded
+rows are section 27's folded rows (`takeoff.inputs.same_item`, `cost.trail.kind` `same_item`),
+so whatever is built for a folded driveway row shows a folded window row.
+
+What the app does not show or offer yet:
+
+* **The row that carries the count reads as its photo group's row** ("Front: windows 43").
+  It is the property's count: `takeoff.inputs.counted_once` is `{rule, count, counted_on:
+  "outside" | "inside", outside, inside, outside_rows, inside_rows}` and `own_count` is what
+  its own group showed. "Windows, whole property: 43 counted outside in 9 groups; 26 seen
+  again from inside" is the reading, with the folded rows under it by group and their own
+  `count`.
+* **The count is the one place to correct the label.** The row carries `review_reasons`
+  `site:COUNT_SUMMED_OVER_VIEWS` when the count is a sum of several groups (outside views
+  overlap, so it can be high). Typing a quantity on it (the existing quantity fields) sets
+  the property's count. Typing a quantity on one of the folded rows makes that row carry the
+  property's count instead: say so before the engineer does it, or offer the field on the
+  carrying row only and `own_item` ("count this group apart") on the others.
+* **A suggestion with dollars on it.** `site:SAME_ITEM_SUGGESTED` on a second air
+  conditioner, panel, sign, shed or pool row is section 27's question ("The same air
+  conditioner as the AC Condenser row?"), but here both rows are priced in full until it is
+  answered, so it belongs with the things to settle before approving, with the row's dollars
+  beside it.
+* **Merging the outside photo groups at the rooms review** (`room` correction `merge_into`,
+  already offered) makes the room step count the outside photographs together. In stored
+  predictions that counted low where the separate groups count high (EVAL_REPORT 120.3), so
+  it is a second reading for the engineer, not the answer; nothing in the app relates it to
+  the flag above.
+* **The sample API** (`live/sample-api.js`) counts every row alone, as
+  `COUNTED_ITEMS=per_group`.
+
 ## 17. The traced measurement: what the API offers and the app does not use (EVAL_REPORT 97)
 
 The backend accepts a measurement the engineer **traced** instead of typed
