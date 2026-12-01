@@ -595,7 +595,9 @@ def photo_with_exif() -> bytes:
     sub[0x920A], sub[0xA405] = IFDRational(6765, 1000), 24
     sub[0x9003], sub[0xA431] = "2025:06:02 10:11:12", "F2LZK0ABC"
     gps = exif.get_ifd(0x8825)
-    gps[1], gps[2] = "N", (IFDRational(38), IFDRational(52), IFDRational(12))
+    # 77 degrees: no clock reading has it, so "77." in a response can only be the latitude
+    # (a timestamp at second 38 failed this test once in sixty, EVAL_REPORT 120).
+    gps[1], gps[2] = "N", (IFDRational(77), IFDRational(52), IFDRational(12))
     out = io.BytesIO()
     Image.new("RGB", (80, 60), (40, 90, 30)).save(out, format="JPEG", exif=exif.tobytes())
     return out.getvalue()
@@ -633,7 +635,7 @@ async def test_a_photos_camera_is_kept_and_nothing_else_of_its_exif(
     # Nothing of the location, the date, the owner or the serial reaches the API or the row.
     columns = {c: getattr(row, c) for c in Document.__table__.columns.keys()}  # noqa: SIM118
     for shown in (response.text, str(listed), str(columns)):
-        for private in ("38.", "2025:06:02", "Owner", "F2LZK0ABC", "gps", "GPS"):
+        for private in ("77.", "2025:06:02", "Owner", "F2LZK0ABC", "gps", "GPS"):
             assert private not in shown
     again = await api.post("alice", complete_path(study["id"], doc_id))
     assert again.json()["camera"] == camera
