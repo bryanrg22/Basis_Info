@@ -101,7 +101,11 @@ def fingerprint(
     """sha256 of every input the rebuild would price with: the study, the revision, the
     intake version, the cost year with its index value and store version, the location
     factor and its row, the property class, the square-foot model override and the pricing
-    settings. Any change to one of them changes the fingerprint."""
+    settings, ``COST_MATERIALS`` among them (EVAL_REPORT 117: it decides which cost row prices
+    a component and whether a row is priced at all, and it is not part of the recorded pricing
+    method). Any change to one of them changes the fingerprint. The settings are this
+    process's: the preview is computed in the API and the rebuild in the worker, so the two
+    must run the same ``COST_MATERIALS`` and cost table (docs/api/COST_MATERIALS.md section 7)."""
     current = None if pricing is None else pricing.current
     document: dict[str, Any] = {
         "study_id": str(study.id),
@@ -112,6 +116,7 @@ def fingerprint(
         "location_setting": str(settings.cost_location_factor),
         "rcn_source": settings.structure_rcn_source,
         "cost_table": settings.cost_table_path,
+        "cost_materials": settings.cost_materials,
         "structure_step": settings.structure_step,
         "current": None if current is None else current.model_dump(mode="json"),
         "override": None if override is None else override.record(),

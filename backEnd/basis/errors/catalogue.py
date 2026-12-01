@@ -2314,6 +2314,21 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         temporal_type="ValidationError",
     ),
     _e(
+        E.CORRECT_COMPONENT_MATERIAL,
+        "error",
+        "corrections",
+        "basis.domain.counts",
+        "A `component` correction's `material` is not a value of the material vocabulary (or "
+        "null). The cost table prices a component by its material (EVAL_REPORT 117, "
+        "docs/api/COST_MATERIALS.md), so free text would name no cost row. The decision route "
+        "refuses the same with a 422 that lists the values.",
+        "`ValidationError: unknown material '<text>': one of <values> [BASIS-CORRECT-049]`; "
+        "the rejection's corrections are refused.",
+        "Send one of the listed materials (`unknown` when it cannot be told).",
+        "no",
+        temporal_type="ValidationError",
+    ),
+    _e(
         E.CORRECT_UNIT_COST_CONCEALED,
         "error",
         "corrections",
@@ -3531,6 +3546,56 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         "rerun the assets step.",
         "no",
         signal="cost:LOCATION_STATE_MISMATCH",
+    ),
+    _e(
+        E.COST_MATERIAL_ASSUMED,
+        "flag",
+        "process_assets",
+        "basis.domain.cost_table",
+        "The cost table prices the component's label by material (its row lists the materials "
+        "its cost line is for) and the component's material was not identified (none, "
+        "`unknown` or `other`); the row is priced on the label's row and the material that row "
+        "assumes (EVAL_REPORT 117, docs/api/COST_MATERIALS.md).",
+        "`cost:MATERIAL_ASSUMED` on the asset; the cost trail's `base.material_match` "
+        "`assumed` with `base.materials` (what was assumed) and `base.assumption`.",
+        "Confirm the material: correct it at the components review (the next revision prices "
+        "the row for it), or set the unit price at the assets review; approving the assets "
+        "review as it is accepts the assumption.",
+        "no",
+        signal="cost:MATERIAL_ASSUMED",
+    ),
+    _e(
+        E.COST_MATERIAL_ROW_MISSING,
+        "flag",
+        "process_assets",
+        "basis.domain.cost_table",
+        "The component's material is identified and the cost table has no row for its label "
+        "in that material (the table prices the label in other materials only). Another "
+        "material's price is a substitute value, so the row is left unpriced "
+        "(`COST_MATERIALS=strict`, the default; EVAL_REPORT 117).",
+        "`cost:MATERIAL_ROW_MISSING` on the asset; the cost row has no amounts and its source "
+        "names the material and the materials the table prices; the result's `blockers` list "
+        "`cost_material` and the allocation is withheld.",
+        "Set the unit price at the assets review (the cost book's line for the material), or "
+        "correct the material at the components review; an operator can add the material's "
+        "row to the cost table for the studies that follow.",
+        "after fix",
+        signal="cost:MATERIAL_ROW_MISSING",
+    ),
+    _e(
+        E.COST_MATERIAL_MISMATCH,
+        "flag",
+        "process_assets",
+        "basis.domain.cost_table",
+        "`COST_MATERIALS=flag` only: the component's material is identified, the cost table "
+        "has no row for its label in that material, and the label's row (another material's "
+        "cost line) priced it (EVAL_REPORT 117).",
+        "`cost:MATERIAL_MISMATCH` on the asset; the cost trail's `base.material_match` `other` "
+        "with `base.material` (the component's) and `base.materials` (the row's).",
+        "Set the unit price at the assets review, or correct the material at the components "
+        "review.",
+        "no",
+        signal="cost:MATERIAL_MISMATCH",
     ),
     # ------------------------------------------------------------------ REPORT
     _e(

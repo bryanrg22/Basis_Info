@@ -112,7 +112,7 @@ async def test_rooms_reject_applies_room_and_component_corrections_and_skips_fla
         CorrectionInput(
             entity_type="component",
             entity_id=str(target_component.id),
-            after={"label": "millwork", "material": "oak"},
+            after={"label": "millwork", "material": "wood"},
         ),
         CorrectionInput(entity_type="photo", entity_id=str(flagged), after={}),
     )
@@ -133,7 +133,7 @@ async def test_rooms_reject_applies_room_and_component_corrections_and_skips_fla
     assert len(corrected) == 1
     assert (corrected[0].label, corrected[0].material, corrected[0].confidence) == (
         "millwork",
-        "oak",
+        "wood",
         1.0,
     )
     assert corrected[0].raw["carried_from"] == str(target_component.id)
@@ -578,6 +578,9 @@ async def test_a_component_added_to_a_merged_room_lands_in_the_target(
         ("component", {"count": 0}, "whole number from 1"),
         ("component", {"count": True}, "whole number from 1"),
         ("component", {"count": "3"}, "whole number from 1"),
+        # EVAL_REPORT 117: a component's material is one of the vocabulary's, never free text.
+        ("component", {"material": "asphalt paving"}, "unknown material 'asphalt paving': one of"),
+        ("component", {"material": "Asphalt shingle"}, "BASIS-CORRECT-049"),
         ("room_component", {"label": "skylight", "count": 1}, "unknown component label"),
         ("room_component", {"label": "window"}, "needs count"),
         ("room_component", {"label": "window", "count": 1, "material": "oak"}, "material"),

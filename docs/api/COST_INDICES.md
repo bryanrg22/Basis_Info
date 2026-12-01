@@ -167,6 +167,11 @@ The rules for a reader:
   method (`cost_basis`, `overhead_allocation`, `modifications`, `specialties_residual`,
   `rcn_source`), which the result applies when it rebuilds the structure model for that
   revision (docs/api/REPRICE.md).
+* `base.row` is the row's name in the table: the label, or `<label>@<material>` for the label's
+  row in another material. `base.materials` (what the row's line is for), `base.material` (the
+  component's, as compared) and `base.material_match` (`material`, `label`, `assumed`, `other`,
+  or null on a row priced before EVAL_REPORT 117) say which row priced the asset and why;
+  docs/api/COST_MATERIALS.md.
 
 Every Decimal is a string exactly as used (`"1.2330"`, not `1.233`); dates are ISO 8601.
 
