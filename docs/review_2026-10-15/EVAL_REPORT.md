@@ -20243,6 +20243,24 @@ Built for the measurement, none of it on the pipeline's path:
 and the room step's golden replay (`tests/unit/vision/test_room_step_unchanged.py`) passes
 untouched. No setting, no migration, no workflow patch, no route, no error code.
 
+**Mutation.** 38 deliberate breaks, one at a time, each run against its tests: in the
+harness (16) a side word matched inside another word, the elevation rule counting every
+group, the smallest group taken for the largest, an opening priced on both sides or a light
+on one, a row with no side counted inside, a label counted on a photograph it was not
+verified on, an inside photograph's boxes counted, an inside room read as outside, a call
+with no answer added as zero, slices claimed for one call per room, the larger slice taken
+for the sum, an inside room's calls added, the ledger's cost ignored, a reading priced
+against one run only, a missing figure printed as 0; in the take-off's check (9) a repeated
+or reserved elevation id kept, an uncounted label kept, an entry on an unlisted elevation or
+with an image outside the request kept, the id's case not folded, the elevation left out of
+the note, the request captioned or given the room call's answer shape; in the room call (4)
+the limit ignored by the split or by the guard, any limit accepted, the default raised; in
+the two runners (9) the room filter not applied, an unknown room accepted, the image limit
+not passed or unbounded, the outside scope run without its group, sent the room call's
+request, or written without its elevations. 37 failed a test as written; the outside scope
+sending the room call's request passed until the test asserted the request's answer shape
+and text, and fails now.
+
 ### 121.7 Verified, and not
 
 **Verified:** the three rules on seven recorded runs and on the verified boxes; eleven

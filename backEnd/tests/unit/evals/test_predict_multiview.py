@@ -291,6 +291,9 @@ def test_outside_scope_is_one_call_for_the_named_group_with_its_elevations(
     # Only the named group is called: one call per repeat, both of its photos in it.
     assert len(provider.requests) == 2
     assert sum(len(m.images) for m in provider.requests[0].messages) == 2
+    # The take-off's own request and answer shape, not the room call's.
+    assert provider.requests[0].response_model is mv.ModelElevationTakeoff
+    assert "List the elevations they show" in provider.requests[0].messages[-1].content
     inventory = json.loads((a.out / "room_inventory.json").read_text())
     assert inventory == {
         "1_kitchen": {"repeats": [{"outdoor_lighting": 2, "window": 3}, {"window": 1}]}
