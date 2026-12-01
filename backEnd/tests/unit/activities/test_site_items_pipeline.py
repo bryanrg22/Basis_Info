@@ -30,17 +30,18 @@ from typing import Any
 
 import pytest
 from lifecycletest_support import SeededStudy
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from basis.activities import Deps
 from basis.activities.apply_corrections import ApplyCorrections
 from basis.activities.carry_revision import CarryRevision
 from basis.activities.process_assets import ProcessAssets
 from basis.api.schemas.outputs import CostTrailOut
-from basis.db.models import Asset, Component, CostEstimate, Room, Takeoff
+from basis.db.models import Asset, Component, CostEstimate, Room, Study, Takeoff
 from basis.db.repositories.room import RoomRepository
 from basis.db.session import session_scope
 from basis.domain import cost_trail, site_items
+from basis.domain.renovations import StudyRenovations
 from basis.workflow.contracts import (
     ApplyCorrectionsInput,
     CarryRevisionInput,
@@ -844,6 +845,68 @@ async def test_a_property_with_one_row_per_site_label_is_untouched_by_the_defaul
     for _, takeoff, cost in rows.values():
         assert not {site_items.ITEM_INPUT, site_items.SUGGESTED_INPUT} & set(takeoff.inputs)
         assert cost.trail["kind"] != "same_item"
+
+
+async def test_a_renovation_projects_driveway_is_not_the_acquisitions(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    tmp_path: Path,  # noqa: F811
+) -> None:
+    """A driveway in a photograph tagged after a project is the project's new driveway
+    (EVAL_REPORT 102): Basis's rule folds neither it onto the acquisition's nor the
+    acquisition's onto it."""
+    site = Site(deps, analyzed, activity_env, tmp_path)
+    sid = analyzed.study_id
+    async with session_scope(deps.sessionmaker) as session:
+        photo, room = (
+            await session.execute(
+                select(Component.document_id, Component.room_id).where(
+                    Component.study_id == sid,
+                    Component.revision == 1,
+                    Component.document_id.is_not(None),
+                )
+            )
+        ).first()  # type: ignore[misc]
+        await RoomRepository(session).add_component(
+            study_id=sid,
+            revision=1,
+            document_id=photo,
+            room_id=room,
+            label="driveway",
+            material=None,
+            attachment=None,
+            confidence=0.9,
+            raw={"source": "vision", "count": 1, "group": "Project"},
+        )
+        doc = StudyRenovations.model_validate(
+            {
+                "projects": [
+                    {
+                        "key": "drive-2025",
+                        "kind": "after_service",
+                        "scope": "New driveway",
+                        "work_start_date": "2025-03-03",
+                        "placed_in_service_date": "2025-05-30",
+                        "invoice_total": "1000.00",
+                        "after_photos": [str(photo)],
+                    }
+                ]
+            }
+        )
+        await session.execute(
+            update(Study).where(Study.id == sid).values(renovations=doc, renovations_version=1)
+        )
+    rows = await site.first()
+    drive = of(rows, "driveway")
+    assert len(drive) == 4
+    project, project_t, _ = drive["Project"]
+    assert project_t.inputs["renovation_project"] == "drive-2025"
+    assert not {"measured_with_asset", site_items.ITEM_INPUT} & set(project_t.inputs)
+    assert (project_t.quantity, project_t.unit) == (D("1.00"), "EA")
+    (kept,) = [g for g in carriers(rows, "driveway") if g != "Project"]
+    for group in set(drive) - {"Project", kept}:
+        assert folded_on(rows, "driveway", group).id == drive[kept][0].id != project.id
 
 
 def test_a_same_item_trail_is_served_and_is_never_recomputed_as_a_price() -> None:

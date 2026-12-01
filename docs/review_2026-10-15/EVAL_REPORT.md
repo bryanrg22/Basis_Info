@@ -19560,24 +19560,26 @@ The test reopens twice and fails on the old copy.
 | File | Tests | What |
 |---|---|---|
 | `tests/unit/domain/test_site_items.py` | 38 | The rule: each label's list, the three settings, the engineer's quantity, `own_item`, links (any label, chains, cycles, a missing target), the fields accepted and refused |
-| `tests/unit/activities/test_site_items_pipeline.py` | 25 | `process_assets` on Postgres: one driveway in three groups; the engineer's quantity on either row counted once through four revisions; split, both measured, cleared, reset; suggested and confirmed or declined; a link over a standing quantity; a removal of a folded row, of the carrier and of the measured row; a link to a removed row; a rejection at each of the three earlier gates twice in a row; a reopen at the components and the assets gates; `per_group` and `suggest`; the regression below |
+| `tests/unit/activities/test_site_items_pipeline.py` | 26 | `process_assets` on Postgres: one driveway in three groups; the engineer's quantity on either row counted once through four revisions; split, both measured, cleared, reset; suggested and confirmed or declined; a link over a standing quantity; a removal of a folded row, of the carrier and of the measured row; a link to a removed row; a rejection at each of the three earlier gates twice in a row; a reopen at the components and the assets gates; a renovation project's driveway left out of the acquisition's item; `per_group` and `suggest`; the regression below |
 | `tests/api/test_decisions.py` | 14 added | The link is accepted and recorded as sent; eight ways it is refused with a 422 and nothing written; a row of the building model takes none |
 | `tests/unit/report/test_same_item.py` | 4 | One line seen in three groups, every photograph naming it; the removed duplicate's photograph naming none (the path replaced); the quantity source in words |
 | `tests/unit/evals/test_site_items_eval.py` | 9 | The harness on rows whose answers can be worked out by hand |
 | `tests/unit/config/test_site_items_settings.py` | 10 | The default and the three values |
+| `tests/unit/domain/test_cost_trail.py` | 1 added | The `same_item` trail: total 0.00, no base, nothing to recompute, served unchanged |
 
 **Regression.** The same components built under `per_group` (revision 1) and under `once` and
 `suggest` (revisions 2 and 3): the eight roof, siding, gutter and landscaping rows and every
 other row that is not a site label are the same to the formula, the inputs and the cent. The
 85 existing tests of the assets step pass unchanged with the default on.
 
-**Mutation.** 14 deliberate breaks, one at a time: the reopen copying inputs or the trail as
+**Mutation.** 15 deliberate breaks, one at a time: the reopen copying inputs or the trail as
 written; a link's target not followed to the new revision; reset not clearing a link; a row
 with the engineer's quantity folded; `own_item` ignored; a suggested label folded; a folded
 row applying its own typed quantity, asking the cost table, or left with no total; rows not
-ordered carriers first; the default set to `per_group`; the route not checking the target; the
-report's words dropped. 13 failed a test at once; the fourteenth (a folded row asking the cost
-table once its carrier is measured) survived, a test was tightened, and it fails now.
+ordered carriers first; a project's rows folded with the acquisition's; the default set to
+`per_group`; the route not checking the target; the report's words dropped. 14 failed a test at
+once; one (a folded row asking the cost table once its carrier is measured) survived, a test
+was tightened, and it fails now.
 
 ### 119.7 Verified, and not
 
