@@ -46,7 +46,8 @@ revision, once the photo is localized: the same gate as `POST` and `DELETE` on t
 {"counted": true, "reason": "It is a second window after all"}
 ```
 
-* `counted: false` with a `reason` (1 to 500 characters, not blank; stored trimmed) marks a
+* `counted: false` with a `reason` (1 to 500 characters, no NUL, not blank as
+  [REPRICE.md](REPRICE.md) section 4 defines it; stored trimmed) marks a
   **counted** instance Not counted, a model detection or an engineer's own object alike. The
   row stays (a model detection is the photo's evidence): it gets `excluded_at`,
   `excluded_by`, `exclusion_reason` and `counted: false` (migration 0033).
@@ -79,7 +80,7 @@ same place. There is no relabel endpoint: the model's detection stays as it was 
 
 | Status | `type` ends with | Code | When |
 |---|---|---|---|
-| 422 | `validation` | `BASIS-API-013` | `counted` is not a JSON boolean (`errors[].loc` `["body"]`); a missing, blank or over-500-character reason to exclude (`["body", "not_counted", "reason"]`); a reason over 500 to count again (`["body", "counted", "reason"]`); an unknown member |
+| 422 | `validation` | `BASIS-API-013` | `counted` is not a JSON boolean (`errors[].loc` `["body"]`); a missing, blank or over-500-character reason to exclude, or one with a NUL (`["body", "not_counted", "reason"]`); a reason over 500 to count again (`["body", "counted", "reason"]`); an unknown member |
 | 403 | `forbidden` | | a viewer |
 | 404 | `not-found` | `BASIS-OBJECT-005` | no such photo in the study (or a study the caller cannot see) |
 | 404 | `not-found` | `BASIS-OBJECT-004` | no such object on this photo at the current revision (another photo's, a deleted one, one of an older revision) |
