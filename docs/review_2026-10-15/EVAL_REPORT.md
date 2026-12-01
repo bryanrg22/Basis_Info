@@ -19673,7 +19673,7 @@ taken out without undercounting a property that really has two?
 database): seven independent readings of the same 52 photographs. Truth, a new private label
 file (`labels/counted_items_v1.json`): for seven labels, the property's count and the range
 the photographs allow, read from the 13 exterior photographs and the entry's, against the
-hand-labelled room inventory of 10-15 (section 6), with, for a label whose rows are single
+hand-labelled room inventory of 10-15 (section 7), with, for a label whose rows are single
 things, which photo groups show which thing. It is this section's reading and is **not yet
 verified by the maintainer**.
 
@@ -19710,7 +19710,21 @@ model already gave.
 | Once (`once`, shipped default) | An opening with rows on both sides is one row carrying the larger side's count; equipment is suggested | None | $0 | under 1 ms |
 | Once, counted inside (not shipped) | As once, always the inside count | None | $0 | under 1 ms |
 | Once, equipment folded (not shipped) | As once, and outside equipment is one item per property by label | None | $0 | under 1 ms |
-| One outside group, then once (not built) | The room step reconciles every outside photograph as one group (what merging the outside groups at the rooms review does) | The room step's: `gpt-6-luna`, reasoning effort low, prompt `room_inventory/v3`, temperature not sent (the shipped settings); one variant on `claude-sonnet-5-5`, low | One more room call; not separated in the stored records (the whole room step cost $0.04 to $0.96 per three repeats of the property) | not recorded per call |
+| One outside group, then once (not built) | The room step reconciles every outside photograph as one group (what merging the outside groups at the rooms review does) | The room step's: `gpt-6-luna`, reasoning effort low, prompt `room_inventory/v3`, temperature 0.0 in the request (the shipped settings); one variant on `claude-sonnet-5-5`, low | One more room call; not separated in the stored records (the whole room step cost $0.04 to $0.96 per three repeats of the property) | not recorded per call |
+
+The 13 one-outside-group readings (stored `room_inventory.json` files under
+`$BASIS_EVAL_DATA_DIR/predictions/`; in each the outside photographs but the shed's are one
+room, by the labels' aliases or by the grouping of the time):
+
+| Reading | Per-photo answers it reconciled | Room model | Readings |
+|---|---|---|---|
+| `rooms_split_luna_sonnet_prod` | stored, `vision_decomposed_v2_opus55` | `gpt-6-luna`, effort low, `room_inventory/v3`; materials `claude-sonnet-5-5` (the shipped room settings) | 3 |
+| `rooms19_v3_opus55` | stored, `vision_decomposed_v3_opus55` | `claude-sonnet-5-5`, effort low, `room_inventory/v3` | 3 |
+| `rooms_cmp_gpt6luna` | stored, `vision_decomposed_v2_opus55` | `gpt-6-luna`, effort low, `room_inventory/v3`; materials `gpt-6-luna` | 3 |
+| `s25_rooms_replay_defaults` | a live study's (v0.7.0, vision setting `gpt-6.1-sol`) | `claude-sonnet-5-5`, effort low | 1 |
+| `live_e2e_v070`, `live_e2e_v070_defaults`, `s27_live` | live studies of v0.7.0 and section 27, as they ran | as those studies ran; not in the stored files | 1 each |
+
+The first three are called "stored replays" below and the last four "live answers".
 
 **Openings (the two sides of the wall).** **Priced**: units when the assets review opens.
 **Outside the range**: percent over the top (+) or under the bottom (-) of what the property
@@ -19810,8 +19824,8 @@ What the numbers say:
   2 to 3 doors of 3 to 5: under on every label that is several. Separate groups overcount,
   one group undercounts, and the truth is between them. It is not built: it would trade a
   flagged overcount for an unflagged undercount, it changes what a photo group is for every
-  step after the rooms review (sections 110, 111 and 119 work per outside group), and
-  nothing verifies it short of a paid study. It is reachable today by merging the outside
+  step after the rooms review (section 119's rows are per outside group), and nothing
+  verifies it short of a paid study. It is reachable today by merging the outside
   groups at the rooms review, read from the code and not run.
 
 ### 120.4 The rule, and who can change it
