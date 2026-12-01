@@ -22,7 +22,7 @@ Numbers are never reused. Source of truth: `backEnd/basis/errors/catalogue.py` (
 rendered from it: `uv run python -m basis.errors.catalogue --write`; a test fails while it is
 stale).
 
-393 codes in 28 areas.
+394 codes in 28 areas.
 
 ## API: API: request plumbing (authentication, idempotency, limits, dependencies)
 
@@ -310,6 +310,7 @@ stale).
 | `BASIS-CORRECT-046` | error | corrections; `basis.domain.traced` | An asset correction's traced `measurement` is invalid (an unknown key, a unit other than SF, SY or LF, a shape that crosses itself, a cutout outside its ring, a scale missing on an image, a quantity out of range, ...), or comes with `quantity`, `quantity_unit` or `quantity_source` (one way to state a quantity). The message names what is wrong and where; the decision route refuses the same with a 422 (EVAL_REPORT 97, docs/api/OVERRIDES.md section 4). | `ValidationError: measurement... [BASIS-CORRECT-046]`; the rejection's corrections are refused. (Temporal `ValidationError`) | Fix what the message names, or send a typed quantity instead. | no |
 | `BASIS-CORRECT-047` | error | corrections; `basis.activities.corrections` | A component age on an `asset` correction is invalid: exactly one of `effective_age` (years from 0, below 200) and `year_installed` (a calendar year), an `economic_life` above the age, an `age_source` from the list, an `age_source_detail` (1 to 300 characters) and the correction's `reason`; or `effective_age: null` alone to clear (EVAL_REPORT 102, docs/api/OVERRIDES.md section 7). The decision route refuses the same with a 422. | `ValidationError: ... [BASIS-CORRECT-047]`; the rejection's corrections are refused. (Temporal `ValidationError`) | Send the age, the life, the source and a reason together. | no |
 | `BASIS-CORRECT-048` | error | corrections; `basis.activities.corrections` | A removal on an `asset` correction is invalid: `removed_by_project` (a project key of the study's renovations) with a `disposition_date` (ISO date) and an optional `removed_share` (above 0, at most 1), and the correction's `reason`; or `removed_by_project: null` alone to clear (EVAL_REPORT 102, docs/api/RENOVATIONS.md). The decision route refuses the same, and a key the renovations do not list, with a 422. | `ValidationError: ... [BASIS-CORRECT-048]`; the rejection's corrections are refused. (Temporal `ValidationError`) | Name a project of the study's renovations, the disposition date and a reason. | no |
+| `BASIS-CORRECT-049` | error | corrections; `basis.domain.counts` | A `component` correction's `material` is not a value of the material vocabulary (or null). The cost table prices a component by its material (EVAL_REPORT 117, docs/api/COST_MATERIALS.md), so free text would name no cost row. The decision route refuses the same with a 422 that lists the values. | `ValidationError: unknown material '<text>': one of <values> [BASIS-CORRECT-049]`; the rejection's corrections are refused. (Temporal `ValidationError`) | Send one of the listed materials (`unknown` when it cannot be told). | no |
 
 ## ASSETS: process_assets
 

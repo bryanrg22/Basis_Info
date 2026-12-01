@@ -37,8 +37,10 @@ takeoff unit.
   refrigerator, a light fixture: the book does not price it by a material of the vocabulary).
   A table written before section 117 has no `materials` anywhere and prices exactly as before.
 * A row with `variants` must list its own `materials`; no material appears twice under one
-  label; `unknown` and `other` are never listed (they name no material); a variant is in the
-  label's takeoff unit. A table that breaks any of these is refused when the worker starts.
+  label; every listed material is a value of the vocabulary (a misspelt one would match no
+  component and leave that material unpriced); `unknown` and `other` are never listed (they
+  name no material); a variant is in the label's takeoff unit. A table that breaks any of
+  these is refused when the worker starts.
 * A variant's name is `<label>@<its first material>`: `driveway@asphalt`.
 
 The prices are licensed and stay in the private file. In the firm's table today 15 of the 72
@@ -50,7 +52,7 @@ labels are priced by material, with 25 rows in other materials (section 117.3 li
 |---|---|---|---|
 | listed by one of the label's rows | that row | `material` | as any priced row |
 | the label's row lists no materials | the label's row | `label` | as any priced row |
-| not identified (none, `unknown`, `other`) | the label's row, with the material it assumes | `assumed` | priced; flagged `cost:MATERIAL_ASSUMED` |
+| not identified: none, `unknown`, `other`, or a word outside the vocabulary (free text an older revision holds: `Asphalt shingle`) | the label's row, with the material it assumes | `assumed` | priced; flagged `cost:MATERIAL_ASSUMED` |
 | identified, and no row of the label lists it | none | (no base: the row is unpriced) | **not priced**; `cost:MATERIAL_ROW_MISSING`; the result's blocker `cost_material` |
 
 The last row is the money rule (`AGENTS.md`, EVAL_REPORT 78): another material's price is a
@@ -66,7 +68,18 @@ The engineer clears it in one of two ways, both existing controls:
    cost book's line for the material as its source. The trail becomes `engineer_price` and
    keeps the table's refusal as `replaced` (`kind` `unpriced`, `missing` the text above).
 2. **Correct the material at the components review** (`component` correction, `material`).
-   The next revision prices the row for the corrected material.
+   The next revision prices the row for the corrected material. The value is one of the
+   vocabulary's (or null): anything else is refused with a 422 at the correction's `after`
+   whose message lists the allowed values (`BASIS-CORRECT-049` in the workflow), so a
+   correction can never name a material the table cannot compare. Before this change the
+   field took any text.
+
+**"Identified" means one of the vocabulary's.** A component whose stored material is free
+text (typed before the check existed, or written by an older revision) is not an identified
+material with no row: it is a material that was not identified, priced on the label's row and
+flagged, and its cost source names the word ("priced as vinyl: the material 'Painted timber'
+is not one of the material list's"). Only a material the vocabulary names and the table does
+not price (an aluminum window, brick paving) is left unpriced.
 
 An operator can also add the material's row to the cost table; it prices the studies that run
 after the worker restarts, never a revision already priced.
@@ -136,9 +149,27 @@ their material that its earlier revisions did not have; an engineer's unit price
 stands through it (docs/api/OVERRIDES.md section 8). The setting is not part of the recorded
 pricing method (`pricing.priced_with.method`), so changing it does not mark any revision stale.
 
-## 7. Deployment
+## 7. Deployment: the API prices too
 
-The worker reads the cost table; deploy the worker before the API (the API only gains the three
-optional members on `CostTrailBaseOut`). An older worker reads a table with `materials` and
-`variants` as a table without them (it ignores the members), so the table file can be updated
-first.
+Two processes price. The worker prices every revision (`process_assets`). The API prices the
+**reprice preview** (`GET /v1/studies/{id}/assets/reprice`, docs/api/REPRICE.md): it runs the
+rebuild's own code in the API process, inside a rolled-back savepoint, with the API's settings
+and the API's copy of the cost table. So:
+
+* **The API and the worker must run the same `COST_MATERIALS` and the same cost table file.**
+  With both `strict`, the preview shows the row its rebuild will leave unpriced (its `after`
+  has no total) and the rebuild writes exactly the previewed amounts (tested). If the API is on
+  `label` and the worker on `strict`, the preview shows no change and the rebuild unprices a
+  row; the reverse shows a loss that does not happen.
+* `COST_MATERIALS` is part of the reprice fingerprint (with the table's path), so a preview
+  computed before the API's setting changed is refused at the POST (409
+  `reprice-inputs-changed`). The fingerprint is the API's view only: it cannot see the worker's
+  setting, and it carries the table's path, not its contents.
+* `COST_MATERIALS` is not part of the recorded pricing method
+  (`pricing.priced_with.method`), so a revision is never marked stale because the setting
+  changed; each row's trail says how it was priced (`base.material_match`).
+* Each process reads the table once, at start: after the file changes, restart the worker and
+  the API together. An older build reads a table with `materials` and `variants` as a table
+  without them (it ignores the members), so the file can be updated before the code.
+* Order: worker before API, as for every change both run; then check one preview against its
+  rebuild.

@@ -280,6 +280,10 @@ inventories with the corrections applied. A correction of a row that is rebuilt 
 so it is refused up front (422 `correction_rebuilt`). (`activities/apply_corrections.py`
 table; `activities/reconcile_rooms.py`; `api/routes/decisions.py`.)
 
+A `component` correction's `material` is a value of the material vocabulary or null (422
+`correction_value` listing the values otherwise; EVAL_REPORT 117): the cost table prices the
+row by it (docs/api/COST_MATERIALS.md), so free text would name no cost row.
+
 ## 7. Assets gate
 
 ### 7.1 What is flagged
@@ -322,7 +326,7 @@ inconsistent class or an unverified citation (`_from_cache`, `errors_only=True`)
 | `cost:YEAR_INDEX_MISSING` | No cost index is loaded for the study's cost year; the latest one is applied | none | BASIS-COST-001 |
 | `cost:YEAR_INDEX_CONVERTED` | The year's index is converted from a public price series, not published by RSMeans | none | BASIS-COST-002 |
 | `cost:LOCATION_STATE_MISMATCH` | The study's ZIP is listed under another state; the state's average factor is used | none | BASIS-COST-006 |
-| `cost:MATERIAL_ASSUMED` | The cost table prices the label by material and the row's material was not identified (none, `unknown`, `other`): priced on the label's row and the material that row assumes (docs/api/COST_MATERIALS.md) | `COST_MATERIALS` | BASIS-COST-007 |
+| `cost:MATERIAL_ASSUMED` | The cost table prices the label by material and the row's material was not identified (none, `unknown`, `other`, or free text outside the material vocabulary): priced on the label's row and the material that row assumes (docs/api/COST_MATERIALS.md) | `COST_MATERIALS` | BASIS-COST-007 |
 | `cost:MATERIAL_ROW_MISSING` | The row's material is identified and the cost table has no row for its label in that material: the row is written **unpriced** (another material's price is not used) | `COST_MATERIALS` (`strict`, the default) | BASIS-COST-008; also a blocker (`cost_material`) |
 | `cost:MATERIAL_MISMATCH` | The same case under `COST_MATERIALS=flag`: priced on the label's row | `COST_MATERIALS=flag` | BASIS-COST-009 |
 | `takeoff:upper_bound` | The quantity is an upper bound (landscaping: the whole unbuilt lot) | none | BASIS-ASSETS-010 |

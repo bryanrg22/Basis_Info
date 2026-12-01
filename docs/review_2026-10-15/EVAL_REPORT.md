@@ -19496,9 +19496,9 @@ private file; the last column is each row's price as a multiple of the label's o
 
 Choices a reviewer would ask about: the asphalt row is line 0021, 2-inch asphaltic concrete
 with no base, the same subsection and the same "no base" footing as the concrete row beside
-it (0310); the book's Total Incl O&P column is cropped in the scan after `1.2`, so the last
-digit is derived from the crew table (B-37) as the concrete row's was (the same derivation
-reproduces line 0101's visible figure). The vocabulary's generic `metal` goes to the common
+it (0310); the book's Total Incl O&P column is cropped in the scan, so that figure is derived
+from the crew table (B-37) as the concrete row's was (the same derivation reproduces the
+neighbouring line's visible figure; the figure is in the private table). The vocabulary's generic `metal` goes to the common
 residential metal product of the item and the row's assumption says which (aluminum gutters
 and siding, chain link, aluminum roof panels: the Residential book prints no standing-seam
 steel roof). `plastic` goes with vinyl, as the book files vinyl under "Plastic Siding" and
@@ -19603,7 +19603,7 @@ app does not print it yet: `web/FRONTEND_BACKLOG.md` section 27. A revision alre
 keeps its dollars and its trail; the rows apply at the next pricing (a new revision or a
 reprice), and the setting is not part of the recorded pricing method, so no revision goes stale.
 
-Tests: `tests/unit/domain/test_cost_table_materials.py` (74: the table, the row chosen for each
+Tests (counts as first written; 117.9 adds to them): `tests/unit/domain/test_cost_table_materials.py` (74: the table, the row chosen for each
 kind of material, every schema break, the estimate under each setup, the trail, and the
 regression checks that a table without the new members and a caller passing no material price
 as before); `tests/unit/activities/test_cost_materials.py` (6, on Postgres: each material
@@ -19651,3 +19651,66 @@ Cost: $0. No model call, no cloud change.
   price (117.6).
 * **The firm's table is one file for every firm.** A firm that prices a driveway by the
   assembly, or wood windows from another line, changes the shared file today.
+
+### 117.9 After review: what "identified" means, and four smaller corrections (2026-11-30)
+
+A review of the change before merge found one defect and four smaller ones. All are fixed in
+the same pull request.
+
+* **Defect: a material outside the vocabulary withheld the report.** The comparison only
+  lower-cased the stored material, and a `component` correction's `material` was never checked
+  against the vocabulary (the app's Correct dialog takes free text). So an engineer following
+  the documented fix for `cost:MATERIAL_ASSUMED` and typing "Asphalt shingle" turned a priced
+  row into an unpriced one with the blocker, where the same correction changed no dollars
+  before; and any component already holding free text would have gone unpriced at its next
+  pricing. Fixed on both sides. A `component` correction's `material` is a vocabulary value
+  or null, refused otherwise with a 422 whose message lists the values (the workflow's check:
+  `BASIS-CORRECT-049`), as a `room_component`'s already was. And a stored material outside
+  the vocabulary is a material that was **not identified**: the label's row and the flag, with
+  the cost source naming the word, never "identified, no row". The latter is kept for a
+  material the vocabulary names and the table does not price. The numbers of 117.2 and 117.5
+  do not change: every material on the seven exports is the vocabulary's (the photo analysis
+  can answer nothing else).
+* **The table's own materials are checked at load.** A row listing a word outside the
+  vocabulary (a misspelling) parsed, matched nothing, and would have left every component of
+  the material it meant unpriced. It is now refused when the worker starts, like every other
+  break of the table's schema. The private table passes.
+* **The Assets page's "rows have no price" panel** (`web/live/row-removal.js`) knew two
+  blockers; with `cost_material` alone it left out the sentence that the report is withheld and
+  told the engineer "no row in the cost table: set a price, or remove it". It now counts the
+  blocker and gives these rows their own need: "the cost table has no row for this material:
+  correct the material, set a price, or remove it"; a queued price answers such a row.
+* **The reprice preview prices in the API.** `GET .../assets/reprice` runs the rebuild's code
+  in the API process with the API's settings and table, so the API and the worker must run the
+  same `COST_MATERIALS` and table or a preview and its rebuild differ. Tested with both
+  `strict`: the preview shows the row losing its price and the rebuild writes exactly the
+  previewed amounts; a preview under `label` shows no change. `COST_MATERIALS` is now in the
+  reprice fingerprint (a preview from before the API's setting changed is refused at the POST);
+  it stays out of the recorded pricing method. docs/api/COST_MATERIALS.md section 7.
+* **Licensed figures.** A partial figure of the cost book's cropped column was quoted in 117.3,
+  and three numbers and one wording in the synthetic test fixtures coincided with the private
+  rows'. Removed; the fixtures' numbers and wording are plainly invented.
+
+Tests after the review: `tests/unit/domain/test_cost_table_materials.py` 87 (free text chosen as
+not identified, priced so with the source saying why, three vocabulary breaks of the table
+refused); `tests/unit/domain/test_counts.py` 55 (33 added: every vocabulary value and null is a
+material; free text, another case, a number are refused with the values listed);
+`tests/unit/activities/test_cost_materials.py` 8 (a row already holding free text is priced and
+flagged, and corrected to a vocabulary value is priced by its row; a free-text correction is
+refused before anything is written; the strict preview against its rebuild);
+`tests/unit/activities/test_apply_corrections.py` and `tests/api/test_decisions.py` (the
+refusal at the activity and the 422 at the route; one existing test sent the free-text
+material "oak" on a `component` correction and now sends "wood");
+`web/tests/row-removal.test.cjs` (2 added).
+
+Also seen during the review: the private cost table was extended by the follow-up work while
+this branch was open (26 labels by material when last read). The numbers of this section are
+those of the run record (code `8c4ff2b`, 15 labels); the private-data test now holds for the
+15 labels of this section and any declared since.
+
+Two questions put to Bryan, not changed here. The default is `strict`, so a property whose
+photo analysis answers a material the table has no row for opens with `cost_material`
+blockers until the engineer prices those rows. And a material that was not identified is still
+priced on the label's row with a flag, which the sentence this change adds to `AGENTS.md` can
+be read as contradicting; 117.6 gives the reasoning (nothing contradicts the row's stated
+material, and blocking would withhold every report on a field the photo analysis left empty).

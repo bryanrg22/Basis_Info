@@ -43,6 +43,14 @@ material and says how it matched (:data:`MaterialMatch`); what a caller does wit
 the table has no row for is the caller's (:func:`basis.domain.costs.estimate_cost`). No material
 is listed twice under one label, and ``unknown`` and ``other`` are never listed: they name no
 material.
+
+The vocabulary bounds both sides (:data:`MATERIALS`). A row that lists a word outside it (a
+misspelling, ``asphalt shingle``) would match no component and leave every component of the
+material it meant unpriced, so the table is refused at load. And a component whose stored
+material is outside it (free text an engineer typed before corrections were checked, an older
+revision's value) is a material that was **not identified**: it takes the label's row with the
+flag, never the "identified, no row" case, which is kept for a material the vocabulary names
+and the table does not price.
 """
 
 from __future__ import annotations
@@ -54,11 +62,16 @@ from functools import cache
 from pathlib import Path
 from typing import Any, Final, Literal
 
+from basis.vision.schemas import Material
+
 SCHEMA_VERSION: Final = 1
 UNITS: Final = frozenset({"EA", "SF", "LF", "SY"})
 # Values of the material vocabulary that name no material: a row never lists them, and a
 # component carrying one (or none) is of a material that was not identified.
 UNIDENTIFIED: Final = frozenset({"", "unknown", "other"})
+# The materials a row may list and a component may be compared by: the component
+# vocabulary's values that name a material (module doc, "The vocabulary bounds both sides").
+MATERIALS: Final = frozenset(m.value for m in Material) - UNIDENTIFIED
 # Between a label and the material of one of its other rows in a row's key: ``driveway@asphalt``.
 VARIANT_SEPARATOR: Final = "@"
 # How a row was chosen for a component (:meth:`CostTable.choose`):
@@ -109,12 +122,23 @@ class RowChoice:
 
 
 def normalize_material(material: object) -> str | None:
-    """A component's material as the table compares it: lower case, or None when it names no
-    material (none given, ``unknown``, ``other``)."""
+    """A component's material as the table compares it: the vocabulary's value, lower case,
+    or None when it is not identified: none given, ``unknown``, ``other``, or a word outside
+    the vocabulary (:data:`MATERIALS`; module doc)."""
     if not isinstance(material, str):
         return None
     name = material.strip().lower()
-    return None if name in UNIDENTIFIED else name
+    return name if name in MATERIALS else None
+
+
+def outside_vocabulary(material: object) -> str | None:
+    """The material as written when it is a word the vocabulary does not have (so it was
+    compared as not identified), else None: for the text that tells the engineer why."""
+    if not isinstance(material, str):
+        return None
+    written = material.strip()
+    name = written.lower()
+    return written if name and name not in UNIDENTIFIED and name not in MATERIALS else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,6 +201,13 @@ def _materials(raw: Any, what: str) -> tuple[str, ...]:
     for name in names:
         if name in UNIDENTIFIED:
             raise CostTableError(f"{what}: {name!r} names no material")
+        if name not in MATERIALS:
+            # It would match no component: every component of the material it meant would
+            # go unpriced under COST_MATERIALS=strict.
+            raise CostTableError(
+                f"{what}: {name!r} is not a material of the component vocabulary "
+                f"({', '.join(sorted(MATERIALS))})"
+            )
     if len(set(names)) != len(names):
         raise CostTableError(f"{what}: a material is listed twice")
     return names
@@ -280,6 +311,7 @@ def cost_table_for(path: str | None) -> CostTable | None:
 
 
 __all__ = [
+    "MATERIALS",
     "UNIDENTIFIED",
     "VARIANT_SEPARATOR",
     "CostRow",
@@ -290,5 +322,6 @@ __all__ = [
     "cost_table_for",
     "load_cost_table",
     "normalize_material",
+    "outside_vocabulary",
     "parse_cost_table",
 ]

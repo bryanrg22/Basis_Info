@@ -742,8 +742,21 @@ on a row the engineer priced) and on the result.
 * **Review & send** for a `component` correction's `material` could say when the new material
   has a cost row and when it has none; the API does not offer that lookup (the table's
   materials per label are not on any route). Recorded as not built.
-* **The catalogue** (`web/live/error-catalogue.js`, regenerated with this change: 393 codes)
-  carries BASIS-COST-007 to 009, so a flagged row's "what and fix" text already reads from it.
+* **The catalogue** (`web/live/error-catalogue.js`, regenerated with this change: 394 codes)
+  carries BASIS-COST-007 to 009 and BASIS-CORRECT-049, so a flagged row's "what and fix" text
+  already reads from it.
+* **The Correct dialog's Material field is free text, and the API now refuses free text.** A
+  `component` correction's `material` must be one of the material vocabulary's values (or null);
+  anything else is a 422 at the correction's `after`, whose message lists the values
+  (docs/api/COST_MATERIALS.md section 2). The Add a component dialog already offers the list
+  (`M.MATERIALS`); the Correct dialog should offer the same list instead of a text box. Until
+  it does, an engineer who types "Asphalt shingle" gets the API's refusal when sending. The
+  sample API (mock mode) still accepts free text. Not changed here: the dialog is the app's.
+* **Done here (a plain bug in a live helper, with node tests):** the Assets page's "rows have
+  no price" panel (`web/live/row-removal.js`) counts `cost_material` among the blockers that
+  withhold the report and words these rows' need as "the cost table has no row for this
+  material: correct the material, set a price, or remove it"; a queued price answers such a
+  row. The wording and the panel's design are open to change.
 
 ## 17. The traced measurement: what the API offers and the app does not use (EVAL_REPORT 97)
 

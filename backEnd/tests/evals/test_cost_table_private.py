@@ -1,9 +1,11 @@
-"""The engineer's private cost table, as section 117 left it (EVAL_REPORT 117).
+"""The engineer's private cost table, with the rows section 117 added (EVAL_REPORT 117).
 
 Runs only where ``BASIS_EVAL_DATA_DIR`` holds ``costs/unit_costs_rsmeans_2020.json`` (licensed
 RSMeans lines: never in the repository, never in CI); skipped with the reason otherwise and
 marked ``eval_data``. Checks the file against the code and the component vocabulary, and the
 shape of what section 117 added: no price is quoted here, only orderings the cost book prints.
+The table is a private file that later work extends (more labels read for material), so the
+checks hold for the 15 labels of section 117 and for any label declared since.
 """
 
 from __future__ import annotations
@@ -75,9 +77,9 @@ def test_the_table_loads_and_every_material_is_one_of_the_vocabulary() -> None:
     found = table()
     vocabulary = {m.value for m in Material} - UNIDENTIFIED
     labels = {c.value for c in ComponentLabel}
-    assert {label for label, row in found.rows.items() if row.materials} == BY_MATERIAL
-    assert set(found.variants) <= BY_MATERIAL
-    for label in BY_MATERIAL:
+    declared = {label for label, row in found.rows.items() if row.materials}
+    assert declared >= BY_MATERIAL and set(found.variants) <= declared
+    for label in declared:
         assert label in labels
         assert set(found.priced_materials(label)) <= vocabulary, label
         for row in (found.rows[label], *found.variants.get(label, ())):
@@ -128,12 +130,16 @@ def test_a_material_with_no_row_and_one_not_identified() -> None:
     ):
         choice = found.choose(label, material)
         assert choice is not None and choice.match == "other", (label, material)
-    for label in BY_MATERIAL:
-        choice = found.choose(label, None)
-        assert choice is not None and (choice.match, choice.row.key) == ("assumed", label)
-    # Regression: the 57 other labels are priced whatever the component is made of.
-    others = set(found.rows) - BY_MATERIAL
-    assert len(others) == 57
+    declared = {label for label, row in found.rows.items() if row.materials}
+    for label in declared:
+        for material in (None, "unknown", "Asphalt shingle"):  # free text is not identified
+            choice = found.choose(label, material)
+            assert choice is not None and (choice.match, choice.row.key) == ("assumed", label)
+    # Regression: every other label is priced whatever the component is made of (57 of them
+    # when section 117 was written).
+    others = set(found.rows) - declared
+    assert others and len(others) <= 57
     for label in others:
-        choice = found.choose(label, "wood")
-        assert choice is not None and (choice.match, choice.row.key) == ("label", label)
+        for material in ("wood", "Asphalt shingle", None):
+            choice = found.choose(label, material)
+            assert choice is not None and (choice.match, choice.row.key) == ("label", label)

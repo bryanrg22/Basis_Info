@@ -108,7 +108,7 @@ from basis.db.repositories.extraction import ExtractionRepository
 from basis.db.repositories.room import RoomRepository
 from basis.db.session import SessionDep
 from basis.domain import component_age, price_overrides, removals, renovations, traced
-from basis.domain.counts import count_problem, room_component_problems
+from basis.domain.counts import count_problem, material_problem, room_component_problems
 from basis.domain.rooms import room_field_problems
 from basis.errors.codes import E
 from basis.extraction import added_fields
@@ -214,7 +214,8 @@ def check_correction_values(
     facade_measure: bool = False,
 ) -> None:
     """422 naming every count the rooms review would refuse (:mod:`basis.domain.counts`): a
-    ``component`` ``count`` that is not a whole number from 1, or a ``room_component`` that
+    ``component`` ``count`` that is not a whole number from 1 or ``material`` that is not one
+    of the vocabulary's (the message lists them), or a ``room_component`` that
     is not a known label with a count (and known material and attachment), and a
     ``photo_room`` that is not exactly a ``room_id`` UUID, and a ``room`` whose ``name``,
     ``room_type`` or ``floor`` it could not store (:mod:`basis.domain.rooms`). Refused here, because
@@ -229,9 +230,14 @@ def check_correction_values(
         errors += measurement_errors(index, item, enabled=traced_measurement, facade=facade_measure)
         errors += annotation_errors(index, item)
         problems: list[str] = []
-        if item.entity_type == "component" and "count" in item.after:
-            problem = count_problem(item.after["count"])
-            problems = [problem] if problem is not None else []
+        if item.entity_type == "component":
+            found = [
+                count_problem(item.after["count"]) if "count" in item.after else None,
+                # EVAL_REPORT 117: the cost table prices by the material, so it is one of
+                # the vocabulary's (the 422 lists them), never free text.
+                material_problem(item.after["material"]) if "material" in item.after else None,
+            ]
+            problems = [p for p in found if p is not None]
         elif item.entity_type == "room_component":
             problems = room_component_problems(item.after)
         elif item.entity_type == "photo_room" and not _is_move(item.after):

@@ -37,7 +37,7 @@ from typing import Any, Final
 from basis.activities._support import validation_error
 from basis.db.enums import Bucket
 from basis.domain import component_age, price_overrides, renovations, traced
-from basis.domain.counts import count_problem, room_component_problems
+from basis.domain.counts import count_problem, material_problem, room_component_problems
 from basis.domain.validators import (
     VALID_SECTION_BUCKETS,
     check_recovery_period,
@@ -145,11 +145,16 @@ def parse_recovery_period(value: Any) -> Decimal:
 
 
 def check_component(after: dict[str, Any]) -> None:
-    """Known fields and, when given, a count (:func:`basis.domain.counts.count_problem`)."""
+    """Known fields and, when given, a count (:func:`basis.domain.counts.count_problem`) and a
+    material of the vocabulary (:func:`basis.domain.counts.material_problem`, EVAL_REPORT 117:
+    the cost table prices by it)."""
     check_fields("component", after, COMPONENT_FIELDS)
     problem = count_problem(after["count"]) if "count" in after else None
     if problem is not None:
         raise validation_error(problem, E.CORRECT_COUNT)
+    problem = material_problem(after["material"]) if "material" in after else None
+    if problem is not None:
+        raise validation_error(problem, E.CORRECT_COMPONENT_MATERIAL)
 
 
 def check_unit_cost(after: dict[str, Any], reason: str | None) -> None:

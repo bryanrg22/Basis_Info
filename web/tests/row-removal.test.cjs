@@ -74,6 +74,36 @@ async function sample(){
 }
 const body=c=>({entity_type:c.entity_type,entity_id:c.entity_id,after:c.after,reason:c.reason});
 
+// EVAL_REPORT 117 (docs/api/COST_MATERIALS.md): a row whose material the cost table has no row for
+// is unpriced with cost:MATERIAL_ROW_MISSING, and the result's blocker for it is cost_material.
+const MATERIAL=[row('20','window',{reasons:['rule:window','cost:MATERIAL_ROW_MISSING']}),row('21','window',{reasons:['cost:MATERIAL_ROW_MISSING']}),row('22','wall_finish',{reasons:['cost:MATERIAL_ROW_MISSING']}),row('23','window',{total:'560.00',reasons:['cost:MATERIAL_ASSUMED']})];
+test('a row with no cost row for its material has its own need, and its blocker withholds the report',()=>{
+ const n=RR.need(MATERIAL[0]);
+ assert.deepEqual([n.kind,n.unit,n.text],['no-material-row',null,'the cost table has no row for this material: correct the material, set a price, or remove it']);
+ assert.equal(RR.need(ITEMS[0]).kind,'no-row','a label with no cost row at all keeps its own wording');
+ assert.equal(RR.need(row('30','driveway',{priced_per:'SF',reasons:['cost:MATERIAL_ROW_MISSING']})).kind,'measure','a row that needs a quantity first says so');
+ assert.equal(RR.unpriced(MATERIAL[3]),false,'a row priced on an assumed material is priced');
+ const k=RR.kinds(MATERIAL,new Map());
+ assert.deepEqual(k.map(g=>[g.label,g.rows.length,g.need.kind]),[['window',2,'no-material-row'],['wall_finish',1,'no-material-row']]);
+ // cost_material alone withholds the report: the panel says so and gives this row's fix.
+ const t=text(RR.panelHtml(MATERIAL,{open:true,corrections:new Map(),blockers:[{code:'cost_material',assets:3}]}));
+ assert.match(t,/^3 rows have no price yet The report is withheld until each one is priced or removed\. /);
+ assert.match(t,/Window 2 rows The cost table has no row for this material: correct the material, set a price, or remove it\. Show Remove all 2/);
+ assert.doesNotMatch(t,/No row in the cost table/);
+ // A blocker of another kind (an unverified draft) is not about these rows: no withheld sentence.
+ assert.doesNotMatch(text(RR.panelHtml(MATERIAL,{open:true,corrections:new Map(),blockers:[{code:'measure:draft_unverified',assets:1}]})),/The report is withheld/);
+ for(const code of ['unpriced','cost_material','input:gla'])assert.equal(RR.holdsReport({code}),true,code);
+ for(const code of ['unclassified','measure:draft_unverified',undefined])assert.equal(RR.holdsReport({code}),false,String(code));
+});
+
+test('a price answers a row with no row for its material; a quantity does not',()=>{
+ const priced=new Map([['20',{after:{unit_cost:410,unit_cost_source:'the cost book’s aluminum window line'}}]]);
+ assert.equal(RR.pendingFix(MATERIAL[0],priced),true);
+ assert.equal(RR.pendingFix(MATERIAL[0],new Map([['20',{after:{quantity:4,quantity_unit:'EA'}}]])),false,'the quantity was never what is missing');
+ const t=text(RR.panelHtml(MATERIAL,{open:true,corrections:priced,blockers:[{code:'cost_material',assets:3}]}));
+ assert.match(t,/1 row is measured or priced; 2 rows are left\./);assert.match(t,/Window 2 rows · 1 priced/);
+});
+
 test('the sample API takes a removal at the assets review: the row is not in the next revision, the rest is',async()=>{
  const x=await sample(),target=x.items.find(a=>RR.unpriced(a))||x.items.find(a=>a.component_id);
  assert.ok(target,'the sample has a row to remove');

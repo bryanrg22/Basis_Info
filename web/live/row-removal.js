@@ -28,20 +28,28 @@
  const unpriced=a=>removable(a)&&(a.cost==null||a.cost.total==null);
  const pendingRemoval=(a,corrections)=>{const k=keyOf(a);return k&&corrections?.get?corrections.get(k)||null:null};
  // What the row needs: the unit the cost table prices it per (measure it), an input the takeoff
- // lacks (enter it), or a cost row the table does not have (price it or remove it).
+ // lacks (enter it), a cost row for its material (the table prices the label in other materials
+ // only: EVAL_REPORT 117, docs/api/COST_MATERIALS.md; the material is corrected at the components
+ // review), or a cost row the table does not have at all (price it or remove it).
+ const NO_MATERIAL_ROW='cost:MATERIAL_ROW_MISSING';
+ // The blockers that withhold the report for a row with no price (GET .../result `blockers`).
+ const holdsReport=b=>b.code==='unpriced'||b.code==='cost_material'||String(b.code||'').startsWith('input:');
+ const priceAnswers=kind=>kind==='no-row'||kind==='no-material-row';
  function need(a){
   const t=a?.cost?.trail||{},reasons=a?.review_reasons||[],input=reasons.find(r=>r.startsWith('input:'));
   if(['SF','LF','SY'].includes(t.priced_per))return {kind:'measure',unit:t.priced_per,text:`priced per ${t.priced_per}: measure ${t.priced_per==='LF'?'its length':'its area'}`};
   if(input)return {kind:'input',unit:null,text:'a quantity the takeoff could not work out: enter it'};
+  if(reasons.includes(NO_MATERIAL_ROW))return {kind:'no-material-row',unit:null,text:'the cost table has no row for this material: correct the material, set a price, or remove it'};
   return {kind:'no-row',unit:null,text:'no row in the cost table: set a price, or remove it'};
  }
  // A row the engineer has already answered in the pending corrections: a quantity (typed or
- // traced) where one was missing, or a price where the cost table has no row. A price never
+ // traced) where one was missing, or a price where the cost table has no row (for the label, or
+ // for the row's material). A price never
  // stands in for a missing quantity (docs/api/REVIEW_RULES.md 7.2), so it does not count there.
  function pendingFix(a,corrections){
   const c=corrections?.get?corrections.get(a.id)?.after:null;if(!c)return false;
   const quantity=c.quantity!==undefined||c.measurement!==undefined,price=typeof c.unit_cost==='number';
-  return need(a).kind==='no-row'?price:quantity;
+  return priceAnswers(need(a).kind)?price:quantity;
  }
  // The unpriced rows by kind (the label), most rows first, then by name.
  function kinds(items,corrections){
@@ -66,9 +74,9 @@
  function panelHtml(items,{open=false,corrections=null,blockers=[]}={}){
   const list=kinds(items,corrections),total=list.reduce((n,g)=>n+g.rows.length,0);if(!total)return '';
   const gone=list.reduce((n,g)=>n+g.removed,0),fixed=list.reduce((n,g)=>n+g.fixed,0),left=total-gone-fixed;
-  const holds=blockers.some(b=>b.code==='unpriced'||String(b.code||'').startsWith('input:'));
+  const holds=blockers.some(holdsReport);
   const li=g=>{const all=g.removed===g.rows.length,open_=g.rows.length-g.removed-g.fixed,done=!open_;
-   const state=[g.removed&&!all?`${g.removed} removed`:'',g.fixed?`${g.fixed} ${g.need.kind==='no-row'?'priced':'measured'}`:''].filter(Boolean).join(' · ');
+   const state=[g.removed&&!all?`${g.removed} removed`:'',g.fixed?`${g.fixed} ${priceAnswers(g.need.kind)?'priced':'measured'}`:''].filter(Boolean).join(' · ');
    const show=`<button class="button small" data-nd="asset-filter-kind" data-value="${esc(g.label)}">Show</button>`;
    const act=!open?'':all?`<span class="nd-status nd-status-ok">Removed · Review &amp; send</span><button class="button small" data-live="rows-remove-undo" data-value="${esc(g.label)}">Undo</button>`
     :done?`<span class="nd-status nd-status-ok">Answered · Review &amp; send</span>${show}`
@@ -82,7 +90,7 @@
  // A row whose removal is queued, as the Assets table shows it.
  const removedCell=(a,c)=>`<s>${esc(human(a.label)||a.category)}</s><small class="live-edited-chip is-removed">Removed by you · pending</small>${c?.reason?`<small class="live-row-reason">“${esc(c.reason)}”</small>`:''}`;
 
- const api={KEY,keyOf,removable,unpriced,pendingRemoval,pendingFix,need,kinds,removalCorrection,panelHtml,removedCell,human};
+ const api={KEY,keyOf,removable,unpriced,pendingRemoval,pendingFix,need,kinds,removalCorrection,panelHtml,removedCell,human,holdsReport,NO_MATERIAL_ROW};
  if(typeof module==='object'&&module.exports){module.exports=api;return}
  scope.BasisRowRemoval=api;
 

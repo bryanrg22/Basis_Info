@@ -282,6 +282,7 @@ class E:
     CORRECT_MEASUREMENT = "BASIS-CORRECT-046"
     CORRECT_COMPONENT_AGE = "BASIS-CORRECT-047"
     CORRECT_REMOVAL = "BASIS-CORRECT-048"
+    CORRECT_COMPONENT_MATERIAL = "BASIS-CORRECT-049"
 
     # ---------------------------------------------------------------- process_assets
     ASSETS_CORRECTION_TYPE = "BASIS-ASSETS-001"

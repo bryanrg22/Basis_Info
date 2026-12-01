@@ -2314,6 +2314,21 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         temporal_type="ValidationError",
     ),
     _e(
+        E.CORRECT_COMPONENT_MATERIAL,
+        "error",
+        "corrections",
+        "basis.domain.counts",
+        "A `component` correction's `material` is not a value of the material vocabulary (or "
+        "null). The cost table prices a component by its material (EVAL_REPORT 117, "
+        "docs/api/COST_MATERIALS.md), so free text would name no cost row. The decision route "
+        "refuses the same with a 422 that lists the values.",
+        "`ValidationError: unknown material '<text>': one of <values> [BASIS-CORRECT-049]`; "
+        "the rejection's corrections are refused.",
+        "Send one of the listed materials (`unknown` when it cannot be told).",
+        "no",
+        temporal_type="ValidationError",
+    ),
+    _e(
         E.CORRECT_UNIT_COST_CONCEALED,
         "error",
         "corrections",
