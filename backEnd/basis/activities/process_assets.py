@@ -27,7 +27,12 @@ an engineer added to a room at the rooms review always), with the quantity of ea
    a second photo of the same kitchen floor gets quantity 0 with a formula naming the
    component that carries the area;
 3. price it (:func:`basis.domain.costs.estimate_cost`: the six legacy rows, else the
-   ``COST_TABLE_PATH`` table's row for the component's label). The cost year and the
+   ``COST_TABLE_PATH`` table's row for the component's label and, where the table prices
+   the label by material, its material: ``COST_MATERIALS``, EVAL_REPORT 117. A material that
+   was not identified is priced on the label's row and flagged ``cost:MATERIAL_ASSUMED``; an
+   identified material the table has no row for leaves the row unpriced,
+   ``cost:MATERIAL_ROW_MISSING``, which holds the report until the engineer prices it or
+   corrects the material). The cost year and the
    location factor come from the study (``COST_INDEX=study``: the year of the intake's
    ``placed_in_service_date`` and the factor of the intake's ``state``, else the
    appraisal's effective-date year and the appraisal's state, else the setting, with the
@@ -204,10 +209,16 @@ from basis.domain.cost_trail import (
 )
 from basis.domain.costs import (
     DEFAULT_COST_BASIS,
+    DEFAULT_MATERIAL_PRICING,
+    MATERIAL_ASSUMED_REASON,
+    MATERIAL_MISMATCH_REASON,
+    MATERIAL_ROW_MISSING_REASON,
     CostBasis,
     CostError,
     CostEstimate,
     Markup,
+    MaterialNotPriced,
+    MaterialPricing,
     MissingCostRow,
     NeedsQuantity,
     estimate_cost,
@@ -282,6 +293,12 @@ CONVERTED_REASON: Final = "cost:YEAR_INDEX_CONVERTED"
 # The study's ZIP was skipped for a location factor because its row is in another state
 # (the catalogue's COST_LOCATION_STATE_MISMATCH, EVAL_REPORT 89).
 LOCATION_MISMATCH_REASON: Final = "cost:LOCATION_STATE_MISMATCH"
+# Material pricing (EVAL_REPORT 117; basis.domain.costs names the reasons): the review reason
+# of a row the table priced on a material it assumed, by how the row was chosen.
+MATERIAL_MATCH_REASONS: Final = {
+    "assumed": MATERIAL_ASSUMED_REASON,
+    "other": MATERIAL_MISMATCH_REASON,
+}
 # Review reasons the pricing, the structure model and a traced measurement write:
 # recomputed by every pricing, so a carried classification (a reprice) drops them and keeps
 # the classification's own.
@@ -832,6 +849,8 @@ async def _write(
             component.label,
             settings.cost_basis,
             markup if inside_model(component.label) else None,
+            material=component.material,
+            materials=settings.cost_materials,
         )
         # The engineer's unit price (module doc): the table's pricing is kept as ``replaced``.
         price = price_overrides.active(component.raw)
@@ -870,6 +889,10 @@ async def _write(
             extra_reasons.append(CONVERTED_REASON)
         if indexed and plan.index.location_mismatch is not None:
             extra_reasons.append(LOCATION_MISMATCH_REASON)
+        if indexed and (material_reason := _material_reason(cost)) is not None:
+            # The table priced the row on a material it had to assume (EVAL_REPORT 117); an
+            # engineer's price stands on no row, so it carries no such flag.
+            extra_reasons.append(material_reason)
         project = prepared.membership.projects.get(component.id)
         if component.document_id is None and component.room_id in prepared.membership.mixed_rooms:
             # A room mixing the acquisition's photographs and a project's (EVAL_REPORT 102).
@@ -1023,6 +1046,8 @@ async def _write_structure(
             label,
             settings.cost_basis,
             markup if inside_model(label) else None,
+            # A concealed row is no photographed component: it has no material.
+            materials=settings.cost_materials,
         )
 
     small = small_system_inputs(inputs.measurements, inputs.cost_approach, itemized)
@@ -1096,6 +1121,8 @@ async def _write_structure(
                 reasons.append(CONVERTED_REASON)
             if cost is not None and plan.index.location_mismatch is not None:
                 reasons.append(LOCATION_MISMATCH_REASON)
+            if (material_reason := _material_reason(cost)) is not None:
+                reasons.append(material_reason)
         extra_inputs: dict[str, Any] = {}
         if override is not None:
             # The engineer's correction of the rejected revision's row: their classification,
@@ -1915,13 +1942,19 @@ def _cost(
     label: str,
     basis: CostBasis = DEFAULT_COST_BASIS,
     markup: Markup | None = None,
+    *,
+    material: str | None = None,
+    materials: MaterialPricing = DEFAULT_MATERIAL_PRICING,
 ) -> tuple[CostEstimate | None, str | None, NotPriced | None]:
     """``(estimate, priced_per, not_priced)``: the estimate; or None with the unit a table
     row prices the label in when the takeoff is in another unit (``NeedsQuantity``); or None
     with why it is not priced. A takeoff missing an input (``inputs[MISSING_INPUT]``) is
     never priced, and an error other than a missing row (a cost year before the index, a
     table on another base year, a bad location factor) is named, not reported as a missing
-    row (it was until EVAL_REPORT 78). ``basis`` and ``markup`` as
+    row (it was until EVAL_REPORT 78). A component whose identified ``material`` no row of
+    its label lists is not priced either (``materials`` ``strict``, EVAL_REPORT 117): the
+    reason and the source name the material and what the table prices instead. ``basis``,
+    ``markup``, ``material`` and ``materials`` as
     :func:`basis.domain.costs.estimate_cost` takes them."""
     code = takeoff.inputs.get(MISSING_INPUT)
     if isinstance(code, str):
@@ -1938,14 +1971,35 @@ def _cost(
             year=index.year,
             basis=basis,
             markup=markup,
+            material=material,
+            materials=materials,
         )
     except NeedsQuantity as exc:
         return None, exc.unit, None
+    except MaterialNotPriced as exc:
+        assumes = f", assuming {exc.assumption}" if exc.assumption else ""
+        return (
+            None,
+            None,
+            NotPriced(
+                MATERIAL_ROW_MISSING_REASON,
+                f"missing: {exc} ({exc.row}{assumes}); not priced as another material",
+            ),
+        )
     except MissingCostRow:
         return None, None, None
     except CostError as exc:
         return None, None, NotPriced("cost:not_priced", f"not priced: {exc}")
     return estimate, None, None
+
+
+def _material_reason(cost: CostEstimate | None) -> str | None:
+    """The review reason of a row the table priced on a material it assumed (EVAL_REPORT 117):
+    the material was not identified (``cost:MATERIAL_ASSUMED``), or, under
+    ``COST_MATERIALS=flag``, no row lists it (``cost:MATERIAL_MISMATCH``); None otherwise."""
+    if cost is None or cost.row is None or cost.row.material_match is None:
+        return None
+    return MATERIAL_MATCH_REASONS.get(cost.row.material_match)
 
 
 def _source_row(takeoff: Takeoff, cost: CostEstimate | None, why: NotPriced | None = None) -> str:

@@ -609,6 +609,27 @@ and `summary` recomputed, so `structure_replay` then rebuilds them on the same f
 `e2e_report` scores the result. The stored dollars are checked against the row (`base_mismatch`
 counts an asset whose old unit cost over the old factors is not the row's base). Deterministic,
 no model call.
+`--materials label|flag|strict` (default `label`: no material is looked at, as the exports were
+priced) prices each row by the table's row for its label and the export's material (EVAL_REPORT
+117): under `strict` a row whose material has no row loses its price, as the pipeline leaves
+it. A row the engineer priced (`cost_trail.kind` `engineer_price`) is never repriced.
+
+### `cost_materials` (pricing by material, on stored exports; EVAL_REPORT 117)
+
+`python -m evals.cost_materials <rev-n.json>... --cost-table <table> [--supplement <hci>]
+[--labels-dir <labels>] --out <run>` answers three questions without a paid call: what the
+table prices by material (per label, the materials its own row is for, its rows in other
+materials and each one's price as a ratio of the label's own; ratios only, the prices are
+licensed); how many of an export's rows stand on a material their label's row is not for, and
+the share of the itemized dollars on them; and what pricing by material changes: each export
+is repriced as `label`, `flag` and `strict` (`reprice_export`) and the structure model rebuilt
+on each (`structure_sweep.run_cell`), with the final class shares, their error against the
+engineer's report and the reconciliation side by side. Two regression checks ride along: the
+exports' recorded base prices against today's table (`stored_base_differs`), and the rows
+material pricing must not touch (`unchanged_rows_changed`, expected 0, the case's pass
+criterion). An export with engineer-priced rows is replayed a second time with the table
+pricing them. `--dry-run` runs a synthetic table and export (what CI runs); `--no-structure`
+skips the structure model and needs no labels. Output: the run record and `cost_materials.json`.
 
 ### `photo_counts` (derived from `detection_boxes`, no file)
 

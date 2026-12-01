@@ -523,6 +523,18 @@ class Settings(BaseSettings):
     # without that column by RSMeans' conversion (material +10 %, labor +72 %, equipment
     # +10 %); bare: material + labor + equipment (the behaviour before 2026-10-31).
     cost_basis: Literal["installed", "bare"] = "installed"
+    # COST_MATERIALS (EVAL_REPORT 117): what pricing does with a component's material where
+    # the cost table lists the materials its rows are for (basis.domain.cost_table).
+    # strict: the row that lists the material prices it; a material that was not identified
+    # takes the label's row, flagged cost:MATERIAL_ASSUMED; an identified material the table
+    # has no row for is left unpriced (cost:MATERIAL_ROW_MISSING, a blocker), because another
+    # material's price is a substitute value. flag: as strict, but that last case is priced on
+    # the label's row and flagged cost:MATERIAL_MISMATCH. label: the label's row prices every
+    # material (the behaviour before section 117). Section 117 measured the three on seven
+    # recorded exports: strict withholds 1 to 4 rows a study (0.3 to 0.7 % of the itemized
+    # dollars) that flag would price on another material's line, and both bring the class
+    # shares closer to the engineer's report than label on six of the seven.
+    cost_materials: Literal["strict", "flag", "label"] = "strict"
 
     # Object localization (basis.vision.localize): SAM 3 on Replicate, for trials only
     # (production self-hosts it; VISION_DETECTION_RESEARCH.md section 4). The community
