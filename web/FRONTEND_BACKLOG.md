@@ -742,8 +742,8 @@ on a row the engineer priced) and on the result.
 * **Review & send** for a `component` correction's `material` could say when the new material
   has a cost row and when it has none; the API does not offer that lookup (the table's
   materials per label are not on any route). Recorded as not built.
-* **The catalogue** (`web/live/error-catalogue.js`, generated) carries BASIS-COST-007 to 009
-  after the next regeneration.
+* **The catalogue** (`web/live/error-catalogue.js`, regenerated with this change: 393 codes)
+  carries BASIS-COST-007 to 009, so a flagged row's "what and fix" text already reads from it.
 
 ## 17. The traced measurement: what the API offers and the app does not use (EVAL_REPORT 97)
 

@@ -602,3 +602,29 @@ def test_a_row_whose_material_the_table_has_no_row_for_has_its_own_blocker() -> 
     ]
     result = compute_result(assumed, intake(purchase_price="180000.00"), 1, clean())  # type: ignore[arg-type]
     assert result.blockers == [] and result.allocation is not None
+
+
+def test_the_operators_record_names_the_rows_each_blocker_holds() -> None:
+    """EVAL_REPORT 117: the record of `cost_material` (what an operator adds a cost row for)
+    lists the rows with no row for their material, and `unpriced` no longer counts them."""
+    from basis.evidence.input_records import FIX_STAGE, held_assets
+
+    rows = [
+        ScheduleRow(_id(1), "Carpet", "y5", D("10.00"), label="carpet"),
+        ScheduleRow(
+            _id(7),
+            "Windows",
+            "y39",
+            None,
+            label="window",
+            review_reason="cost:MATERIAL_ROW_MISSING",
+        ),
+        ScheduleRow(
+            _id(8), "Deck", "y15", None, label="deck", review_reason="cross:COST_ROW_MISSING"
+        ),
+        ScheduleRow(_id(9), "Tile", "y5", None, label="tile", review_reason="input:gla"),
+    ]
+    assert held_assets(rows, "cost_material") == [_id(7)]
+    assert held_assets(rows, "unpriced") == [_id(8)]
+    assert held_assets(rows, "input:gla") == [_id(9)]
+    assert FIX_STAGE["cost_material"] == "assets_review"

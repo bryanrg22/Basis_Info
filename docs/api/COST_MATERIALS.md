@@ -104,9 +104,11 @@ was not identified". On an engineer-priced row the same members are under `repla
 
 `GET /v1/studies/{id}/result` `blockers` lists `cost_material` with the number of rows left
 unpriced for their material; the allocation and the report are withheld while it is there, as
-for any unpriced row. A row that is only `cost:MATERIAL_ASSUMED` is priced and holds nothing:
-approving the assets review as it is accepts the assumption, which the trail and the report's
-cost source state.
+for any unpriced row. Like the other blockers it is recorded for the operators with the rows it
+holds (`GET /v1/ops/client-errors`, kind `study_input`; docs/api/CLIENT_ERRORS.md), which is
+where a row the cost table lacks shows up across firms. A row that is only
+`cost:MATERIAL_ASSUMED` is priced and holds nothing: approving the assets review as it is
+accepts the assumption, which the trail and the report's cost source state.
 
 A row the engineer priced carries none of the three (the engineer's price stands on no row).
 
@@ -128,8 +130,11 @@ A revision's dollars never change: a revision priced before this change keeps it
 its trails (`material_match` null). The material rows apply to the next pricing of the study:
 a new revision after a rejection or a reopen, or a reprice (`POST
 /v1/studies/{id}/assets/reprice`, docs/api/REPRICE.md), which carries every classification and
-prices every row again with no model call. The setting is not part of the recorded pricing
-method (`pricing.priced_with.method`), so changing it does not mark any revision stale.
+prices every row again with no model call. So a study signed before this change, when it is
+reopened or repriced, can show rows flagged `cost:MATERIAL_ASSUMED` and rows left unpriced for
+their material that its earlier revisions did not have; an engineer's unit price on a row
+stands through it (docs/api/OVERRIDES.md section 8). The setting is not part of the recorded
+pricing method (`pricing.priced_with.method`), so changing it does not mark any revision stale.
 
 ## 7. Deployment
 

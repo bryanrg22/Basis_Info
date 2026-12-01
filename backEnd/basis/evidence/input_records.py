@@ -41,11 +41,13 @@ from basis.domain.measure_drafts import BLOCKER as DRAFT_BLOCKER
 from basis.domain.money_inputs import codes_in
 from basis.errors.codes import E
 from basis.evidence.result import (
+    MATERIAL_BLOCKER,
     UNCLASSIFIED_PREFIX,
     ScheduleRow,
     compute_result,
     load_result_inputs,
     load_schedule,
+    material_row_missing,
 )
 
 logger = logging.getLogger(__name__)
@@ -59,6 +61,7 @@ FIX_STAGE: Final[dict[str, str]] = {
     "input:room_type": "rooms_review",
     "unclassified": "assets_review",
     "unpriced": "assets_review",
+    MATERIAL_BLOCKER: "assets_review",
     "input:exterior_area": "assets_review",
     "input:room": "assets_review",
     "input:cabinet_run": "assets_review",
@@ -75,8 +78,13 @@ def held_assets(rows: Sequence[ScheduleRow], code: str) -> list[str]:
     if code.startswith("input:"):
         wanted = code[len("input:") :]
         return [r.asset_id for r in rows if wanted in codes_in(r.review_reason)]
+    # A row with no cost and no missing input: the table has no row for its material
+    # (EVAL_REPORT 117), or no row for its label at all, or one in another unit.
+    unpriced = [r for r in rows if r.rcn is None and not codes_in(r.review_reason)]
+    if code == MATERIAL_BLOCKER:
+        return [r.asset_id for r in unpriced if material_row_missing(r.review_reason)]
     if code == "unpriced":
-        return [r.asset_id for r in rows if r.rcn is None and not codes_in(r.review_reason)]
+        return [r.asset_id for r in unpriced if not material_row_missing(r.review_reason)]
     if code == "unclassified":
         return [r.asset_id for r in rows if r.category.startswith(UNCLASSIFIED_PREFIX)]
     return []

@@ -112,7 +112,8 @@ from basis.evidence.renovations import compute as compute_renovations
 MATERIAL_BLOCKER: Final = "cost_material"
 
 
-def _material_row_missing(review_reason: str | None) -> bool:
+def material_row_missing(review_reason: str | None) -> bool:
+    """Whether an asset's review reasons say the cost table has no row for its material."""
     return MATERIAL_ROW_MISSING_REASON in (review_reason or "").split("; ")
 
 
@@ -776,9 +777,9 @@ def report_blockers(
     unpriced = [r for r in rows if r.rcn is None and not codes_in(r.review_reason)]
     # EVAL_REPORT 117: a row the table prices in other materials only has its own blocker,
     # because its fix is not the missing row's (the label has a row; the material has none).
-    no_material_row = [r for r in unpriced if _material_row_missing(r.review_reason)]
+    no_material_row = [r for r in unpriced if material_row_missing(r.review_reason)]
     if no_material_row:
-        unpriced = [r for r in unpriced if not _material_row_missing(r.review_reason)]
+        unpriced = [r for r in unpriced if not material_row_missing(r.review_reason)]
         out.append(
             Blocker(
                 MATERIAL_BLOCKER,
