@@ -19259,3 +19259,102 @@ study differs in Exhibit A and in the methodology table and nowhere else.
   row the engineer kept among three duplicates, and a material is corrected at the components
   review, not at the assets review.
 * The property description prints the redacted appraisal's placeholder address (112.3).
+
+## 116. Live run 8 reopened: the open items of 114 and 115 closed on the real study, and what the reopen found (2026-11-30)
+
+Sections 114.5 and 115.4 left five items open. Bryan asked why they were not simply done. This
+section does them on the live study through the web app (revisions 5 to 9, two more signed
+reports) and records what doing them found. Client figures are in the private report.
+
+### 116.1 What was done, revision by revision
+
+| Revision | How it started | What the engineer did | Result |
+|---|---|---|---|
+| 5 | Change Components on the signed study (a reopen) | In the photo view, marked the nine windows on the neighbouring houses Not counted (one in the page, eight with the same call the page makes). Removed the roof and siding rows of that photo group (the neighbours'), and set the kept driveway row's material to asphalt | 3 corrections sent |
+| 6 | the components rejection | Approved components | 299 rows, all priced, no blockers. **14 of 14 standing corrections carried** through the reopen and the rejection (the rows are two copies from revision 4's) |
+| 7 | an assets rejection | Reset one verified row to Basis's values (Reset to Basis AI in the Correct dialog). Set a unit price on the driveway from the cost book's asphalt line, on top of its standing traced quantity | The reset row is Basis's draft again, unverified, and the report is withheld by `measure:draft_unverified`. The driveway keeps its traced quantity at the engineer's price. 13 standing |
+| 8 | an assets rejection | Typed the verified figure back on the reset row | No blockers, 14 standing. Approved, signed (signing without the attestation refused first) |
+| 9 | a second reopen at the components gate, on the worker with 116.3 | Approved components and assets | No room measured again, no quantity or price changed against revision 8. Signed |
+
+So reset, a price over a standing measurement, Not counted, a removal at the components gate
+and the standing corrections through a reopen are verified on a real study, not only by tests.
+
+### 116.2 Built: a caption names what the photograph shows and never outlines
+
+Section 115.4 left the driveway photograph with no line number, because a surface is never
+outlined. The caption now also names each label the study records in the photograph (its own
+component rows) that has a schedule line in the photograph's room and no outline there:
+"also shown: hardwood floor (line 44)" after the numbered marks, or "shown: ..." when nothing is
+outlined (`report/exhibit.py` `caption`; `activities/export_report.py` passes the photograph's
+labels). It asserts nothing the report did not already say: Appendix 1 lists the rooms a
+whole-property line is "seen in". On the live study it adds 155 names over the 52 photographs
+(floors, tile, baseboards, siding, the driveway); the marks stay at 262.
+
+Naming what the record says exposed two wrong rows of the record: the per-photo analysis had
+listed a roof and siding for the photograph taken toward the street, which are the
+neighbours'. Removed at the components gate in revision 5, as an engineer would; the caption of
+that photograph then names its one line.
+
+### 116.3 Defect found and fixed: a reopen drew the room drafts again
+
+`measure_rooms` runs once per execution, and a reopen is a new execution. It asked the model
+about every room again:
+
+| | Revision 6 (before) | Revision 9 (after) |
+|---|---|---|
+| Model calls by `measure_rooms` | 23, $0.184 | 0 |
+| Unverified room drafts whose quantity changed, with nothing about the room edited | 5 of 28 rows (wall finish +29 % and -13 %, baseboard +7 %, concrete floor +3 %, tile -5 %) | 0 of 45 |
+| Rows whose quantity or price differs from the revision before | (the five above) | 8 of 286, each the same quantity carried by another row of the same item (116.4) |
+
+The verified rows were not touched (section 114's standing corrections held), but an
+under-threshold draft the engineer had approved in a signed revision came back with another
+number. That breaks the rule docs/api/REVIEW_RULES.md section 8 states for photos, outlines and
+rooms: a reopen never asks again.
+
+**Built.** A room is drafted once per study (`activities/measure_rooms.py` `earlier_drafts`,
+`carried_draft`; `MEASURE_DRAFTS_CARRY`, default on). A room of the same type with the same
+photographs in the same order, at today's `MEASURE_INTERIOR_MODEL` and prompt version, takes the
+draft the latest earlier execution of the study made, with no call and no cost. A room whose
+photographs changed, a refused or failed room, and every room after a change of model or prompt
+are asked as before. The activity's input and output are unchanged, so no workflow patch.
+
+### 116.4 Found, not fixed
+
+* **The cost table prices a label, not a material.** A driveway is one row, assumed 4-inch
+  concrete; the cost book's asphalt line is about a third of it. With the engineer's price the
+  row's cost fell 73 % and the 15-year class went from 6.8 % to 5.4 % of the basis. The control
+  today is the engineer's unit price (used here, with the book's line as its source); the
+  defect is that nothing tells the engineer the table ignored the material. The same holds for
+  every label whose price depends on material (siding, roofing, fencing, flooring is by label).
+  Its own piece of measured work.
+* **One site item seen in several photo groups is several rows.** The driveway was four rows
+  and the fence three; the engineer removed the five duplicates in revision 3. The roof, siding,
+  gutter and landscaping are measured once per property; a driveway and a fence are not.
+* **Which row carries a once-measured quantity is not fixed between revisions.** Between two
+  signed reports of the same content (revisions 8 and 9) 18 lines differ: rows of equal sort
+  order swapped, a cent of allocation moved between two identical rows, and the gutter's
+  material read "metal" then "aluminum" (the carrying row's). No total changes, and a typed
+  quantity on either row of such an item is never counted twice (tested), but two renderings of
+  one study should be identical.
+* **The photo view's first action for outlines the room does not list is "Use 9"**, which would
+  have added the neighbours' nine windows; Not counted is one object at a time with a reason
+  each. Recorded in `web/FRONTEND_BACKLOG.md` section 26.
+* **An engineer-priced row's MasterFormat column lists both lines**, the engineer's source and
+  the table's replaced one.
+* In the scripted run the study-details form did not save an edit made just before signing (no
+  request reached the API). The script had opened the dialog twice; whether the form has a
+  defect is not established.
+
+### 116.5 Tests, cost
+
+`tests/unit/report/test_exhibit.py` (11: three added for what is shown);
+`tests/unit/activities/test_measure_rooms.py` (14: seven added: a later execution makes no
+call, a new revision's rooms take the drafts by their photographs, a room whose photographs
+changed is asked again and the other is not, a refused room is asked again, another model asks
+every room, the same question only, the latest earlier draft and the setting off; dropping the
+carried drafts fails five of them); `tests/unit/activities/test_standing_corrections.py` (18:
+a typed quantity on either of two rows that share one measurement is never counted twice);
+`web/tests/standing-corrections.test.cjs` (6: a queued reset reads in words in Review & send).
+
+The whole study through revision 9: 398 paid calls, $4.14. Revisions 5 to 9 added 23 calls and
+$0.18, all of it the re-draw at revision 6 that 116.3 removes.

@@ -168,6 +168,12 @@ async def build_report_files(
             by_photo.setdefault(str(o.document_id), []).append(
                 PhotoObjectView(o.label, (o.x1, o.y1, o.x2, o.y2), o.mask)
             )
+    # What the study records in each photograph: its own component rows (a room-level row has
+    # no photograph). The caption names the ones with a line and no outline (EVAL_REPORT 116).
+    shown: dict[str, list[str]] = {}
+    for c in document.get("components") or []:
+        if c.get("document_id") and c.get("label"):
+            shown.setdefault(str(c["document_id"]), []).append(str(c["label"]))
     photos = []
     for n, (doc_id, doc) in enumerate(
         sorted(documents.items(), key=lambda d: (d[1].filename, d[0]))
@@ -181,7 +187,14 @@ async def build_report_files(
         title = f"{doc.filename} ({rooms.get(room_id) or 'room unknown'})"
         photos.append(
             await asyncio.to_thread(
-                exhibit_photo, n, title, jpeg, room_id, by_photo.get(doc_id, []), lines
+                exhibit_photo,
+                n,
+                title,
+                jpeg,
+                room_id,
+                by_photo.get(doc_id, []),
+                lines,
+                shown.get(doc_id, ()),
             )
         )
     try:

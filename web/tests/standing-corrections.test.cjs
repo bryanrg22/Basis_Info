@@ -75,3 +75,11 @@ test('the dialog says whose value stands under each field: Basis AI’s, or the 
  assert.match(none(null,'quantity'),/Basis AI: —/);
  for(const call of ["ai(a.category,'category')","ai(BUCKETS[a.bucket]||a.bucket,'bucket')","ai(a.recovery_period,'recovery_period','bucket')","ai(a.irs_section,'irs_section')","'quantity','measurement')","ai(a.takeoff?.unit,'quantity_unit','measurement')"])assert.ok(src.includes(call),call);
 });
+
+test('a queued reset reads in words in Review & send, not as a field',()=>{
+ const src=read('live/live-review.js');
+ const fn=new Function('Live','return ('+src.match(/Live\.correctionLines=(c=>c\.entity_type==='asset'&&c\.after\?\.reset===true\?\[[^\]]*\])/)[1]+':null)')({});
+ assert.deepEqual(fn({entity_type:'asset',before:{quantity:20.78},after:{reset:true}}),['back to Basis AI’s values (your earlier correction of this row is dropped)']);
+ assert.equal(fn({entity_type:'asset',after:{bucket:'y5'}}),null,'any other correction keeps its own lines');
+ assert.equal(fn({entity_type:'component',after:{reset:true}}),null,'only an asset correction resets');
+});

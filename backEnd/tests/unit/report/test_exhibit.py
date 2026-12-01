@@ -160,3 +160,46 @@ def test_a_line_with_no_room_supports_its_category_in_any_photograph() -> None:
     assert lines_of("window", "any-room", lines) == [5]
     assert caption("z", "any-room", window, lines) == "z: 1 window (line 5)"
     assert lines_of("carpet", "any-room", lines) == []  # the carpet line is the bedroom's
+
+
+# ------------------------------------------------ what a photograph shows and never outlines
+
+
+def test_a_surface_the_photograph_shows_is_named_with_its_line() -> None:
+    lines = line_index(build_report(export()), ROOMS)
+    # Nothing outlined: the bedroom photograph still documents the carpet's line.
+    assert caption("IMG.jpg (Bedroom)", "room-bed", [], lines, ["carpet"]) == (
+        "IMG.jpg (Bedroom): shown: carpet (line 1)"
+    )
+    # Beside outlines, after the numbers.
+    window = [PhotoObjectView("window", (0, 0, 1, 1), None)] * 2
+    assert caption("F.jpg (Front)", "room-front", window, lines, ["landscaping"]) == (
+        "F.jpg (Front): 1-2 window (line 5); also shown: landscaping (line 3)"
+    )
+
+
+def test_what_is_shown_is_named_once_in_order_and_only_with_a_line_in_its_room() -> None:
+    lines = line_index(build_report(export()), ROOMS)
+    window = [PhotoObjectView("window", (0, 0, 1, 1), None)]
+    shown = ["window", "landscaping", "landscaping", "carpet", "furniture", "other", "roof"]
+    # window: already cited by its number; carpet: the bedroom's line, not this room's;
+    # furniture, other, roof: no line (a removed row, a thing never priced).
+    assert caption("F.jpg (Front)", "room-front", window, lines, shown) == (
+        "F.jpg (Front): 1 window (line 5); also shown: landscaping (line 3)"
+    )
+    # A room none of whose lines the photograph shows: the title alone, as before.
+    assert caption("D.jpg (Drive)", "room-drive", [], lines, shown) == "D.jpg (Drive)"
+    assert caption("D.jpg (Drive)", "room-drive", [], lines, []) == "D.jpg (Drive)"
+    # The same labels in any order give the same caption.
+    assert caption("F", "room-front", [], lines, ["landscaping", "window"]) == caption(
+        "F", "room-front", [], lines, ["window", "landscaping"]
+    )
+
+
+def test_the_exhibit_photo_carries_what_is_shown_and_draws_nothing_for_it() -> None:
+    lines = line_index(build_report(export()), ROOMS)
+    photo = exhibit_photo(3, "IMG.jpg (Bedroom)", jpeg(), "room-bed", [], lines, ["carpet"])
+    assert photo.caption == "IMG.jpg (Bedroom): shown: carpet (line 1)"
+    # Naming a surface draws nothing: the picture is the photograph, re-encoded only.
+    bare = exhibit_photo(3, "IMG.jpg (Bedroom)", jpeg(), "room-bed", [], lines)
+    assert photo.jpeg == bare.jpeg and bare.caption == "IMG.jpg (Bedroom)"

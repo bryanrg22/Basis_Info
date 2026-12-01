@@ -451,8 +451,10 @@ again for the whole revision:
 | Reopen at the assets gate | same | the same, plus the assets with their quantities, costs and citations | Export (and the conventions step, which skips what this study already taught) | assets | same |
 | Restore revision *n* | Engineer, on a `completed` study, *n* not the current revision | Revision *n*'s rows, up to the last gate *n* reached | Everything after that gate | That gate and the ones after it | `api/routes/revisions.py` `restore_revision`; `db/repositories/revision.py` `gate_reached` |
 
-What a reopen or restore never does: analyze a photo again, outline it again, or re-vote the
-rooms. Flags are copied with the rows they are on, so a flagged asset or appraisal is still
+What a reopen or restore never does: analyze a photo again, outline it again, re-vote the
+rooms, or draft a room's measurements again when its photos are unchanged
+(`MEASURE_DRAFTS_CARRY`, default on: the room takes the draft an earlier run of the study made
+from the same photos, at the same model and prompt version; EVAL_REPORT 116). Flags are copied with the rows they are on, so a flagged asset or appraisal is still
 flagged in the new revision. The earlier revision's export, report and signature are kept.
 The steps after the gate run again in full: the room step rebuilds every room's inventory
 after a reopen at the appraisal or rooms gate (model calls), and the assets step classifies
