@@ -32,6 +32,7 @@ from basis.db.models import Alert, ServiceHeartbeat
 from basis.db.repositories.alert import AlertRepository
 from basis.db.session import session_scope
 from basis.errors.codes import E
+from basis.obs.outage import RepeatedFailure
 
 DEFAULT_SERVICES: Final[tuple[str, ...]] = ("worker", "relay")
 
@@ -104,7 +105,8 @@ class HeartbeatMonitor:
     async def run(self, stop: asyncio.Event) -> None:
         """Check every ``check_every`` seconds until ``stop`` is set, starting one interval
         after start-up (a fresh deployment's worker has not written yet; alerting on it at
-        second zero would be noise). A failing check (database down) is logged and retried."""
+        second zero would be noise). A failing check (database down) is retried and logged
+        once, not on every pass."""
         logger.debug(
             "heartbeat monitor started",
             extra={
@@ -113,6 +115,9 @@ class HeartbeatMonitor:
                 "services": list(self.services),
             },
         )
+        # A check that keeps failing is logged once with its traceback, then as a reminder
+        # line (basis.obs.outage, EVAL_REPORT 113); the interval is the check's own.
+        outage = RepeatedFailure(logger, "heartbeat check")
         while not stop.is_set():
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), timeout=self.check_every)
@@ -120,5 +125,7 @@ class HeartbeatMonitor:
                 return
             try:
                 await self.check_once()
-            except Exception:
-                logger.exception("heartbeat check failed")
+            except Exception as exc:
+                outage.failed(exc)
+            else:
+                outage.succeeded()
