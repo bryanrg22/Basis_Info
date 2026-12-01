@@ -107,7 +107,14 @@ from basis.db.repositories import CorrectionInput, ReviewRepository, VisibleStud
 from basis.db.repositories.extraction import ExtractionRepository
 from basis.db.repositories.room import RoomRepository
 from basis.db.session import SessionDep
-from basis.domain import component_age, price_overrides, removals, renovations, traced
+from basis.domain import (
+    component_age,
+    price_overrides,
+    removals,
+    renovations,
+    site_items,
+    traced,
+)
 from basis.domain.counts import count_problem, room_component_problems
 from basis.domain.rooms import room_field_problems
 from basis.errors.codes import E
@@ -372,6 +379,9 @@ def annotation_errors(index: int, item: CorrectionIn) -> list[dict[str, Any]]:
         found += component_age.problems(item.after, "-")
     if renovations.has_removal(item.after):
         found += renovations.removal_problems(item.after, "-")
+    # The row's link to another row (EVAL_REPORT 119): the values; the target is checked
+    # against the revision by :func:`check_item_link_targets`.
+    found += site_items.problems(item.after)
     errors = [_correction_error(index, "after", p, CORRECTION_VALUE_ERROR) for p in found]
     carries = component_age.has_age(item.after) or renovations.has_removal(item.after)
     if carries and (item.reason is None or not item.reason.strip()):
@@ -457,6 +467,68 @@ async def check_unit_cost_targets(
         for index, asset_id in priced.items()
         if asset_id in concealed
     ]
+    if errors:
+        raise RequestValidationError(errors)
+
+
+async def check_item_link_targets(
+    session: AsyncSession, study_id: uuid.UUID, revision: int, corrections: Sequence[CorrectionIn]
+) -> None:
+    """422 naming every asset correction whose link cannot be applied (EVAL_REPORT 119,
+    :mod:`basis.domain.site_items`): the corrected row is a row of the building model (it has
+    no component; its total is a share of the building), or ``same_item_as`` names the row
+    itself, an asset that is not in the decided revision, or a row of the building model.
+    Runs after the target check (the values were checked before)."""
+    linked = {
+        index: item
+        for index, item in enumerate(corrections)
+        if item.entity_type == "asset" and site_items.has_link(item.after)
+    }
+    if not linked:
+        return
+    named: dict[int, uuid.UUID] = {}
+    for index, item in linked.items():
+        link = site_items.link_of(item.after)
+        if link is not None and link.target is not None:
+            named[index] = link.target
+    wanted = {item.entity_id for item in linked.values()} | set(named.values())
+    found = await session.execute(
+        select(Asset.id, Asset.component_id).where(
+            Asset.study_id == study_id, Asset.revision == revision, Asset.id.in_(list(wanted))
+        )
+    )
+    component_of = dict(found.tuples().all())
+    errors: list[dict[str, Any]] = []
+    for index, item in linked.items():
+        if component_of.get(item.entity_id) is None:
+            errors.append(
+                _correction_error(
+                    index,
+                    "after",
+                    f"asset {item.entity_id} is a row of the building model, not a row of the "
+                    "photographs: it is not another row's item and cannot be split from one",
+                    CORRECTION_VALUE_ERROR,
+                )
+            )
+            continue
+        target = named.get(index)
+        if target is None:
+            continue
+        if target == item.entity_id:
+            problem = f"{site_items.SAME_ITEM_AS} names the row itself"
+        elif target not in component_of:
+            problem = (
+                f"{site_items.SAME_ITEM_AS} {target} is not an asset of revision {revision} "
+                "of this study"
+            )
+        elif component_of[target] is None:
+            problem = (
+                f"{site_items.SAME_ITEM_AS} {target} is a row of the building model, not a row "
+                "of the photographs"
+            )
+        else:
+            continue
+        errors.append(_correction_error(index, "after", problem, CORRECTION_TARGET_ERROR))
     if errors:
         raise RequestValidationError(errors)
 
@@ -773,6 +845,7 @@ async def record_decision(
     await check_removal_targets(session, access.study.id, body.revision, body.corrections)
     await check_field_add_targets(session, access.study.id, body.corrections)
     await check_unit_cost_targets(session, access.study.id, body.corrections)
+    await check_item_link_targets(session, access.study.id, body.revision, body.corrections)
     await check_measurement_targets(session, access.study.id, body.corrections)
     await check_removal_projects(session, access.study.id, body.corrections)
     return DecisionAccepted(

@@ -57,6 +57,7 @@ from basis.api.routes.decisions import (
     check_correction_targets,
     check_correction_types,
     check_field_add_targets,
+    check_item_link_targets,
     check_measurement_targets,
     check_removal_projects,
     check_removal_targets,
@@ -276,6 +277,7 @@ async def put_draft(
     await check_removal_targets(session, study.id, body.revision, body.corrections)
     await check_field_add_targets(session, study.id, body.corrections)
     await check_unit_cost_targets(session, study.id, body.corrections)
+    await check_item_link_targets(session, study.id, body.revision, body.corrections)
     await check_measurement_targets(session, study.id, body.corrections)
     await check_removal_projects(session, study.id, body.corrections)
     condition = parse_if_match(if_match)

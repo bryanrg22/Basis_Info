@@ -2314,6 +2314,23 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         temporal_type="ValidationError",
     ),
     _e(
+        E.CORRECT_ITEM_LINK,
+        "error",
+        "corrections",
+        "basis.activities.corrections",
+        "The link on an `asset` correction is invalid (EVAL_REPORT 119, "
+        "docs/api/REVIEW_RULES.md section 7.6): `same_item_as` is the asset id of another row "
+        "of the decided revision (a component row, not a row of the building model, not the "
+        "row itself) or `null`; `own_item` is `true`, `false` or `null`; the two are not sent "
+        "together as a link and a split; and a row linked to another states no quantity or "
+        "measurement in the same correction. The decision route refuses the same with a 422.",
+        "`ValidationError: ... [BASIS-CORRECT-049]`; the rejection's corrections are refused.",
+        "Name another row of the same revision, or send `own_item` alone; state the quantity "
+        "on the row that carries the item.",
+        "no",
+        temporal_type="ValidationError",
+    ),
+    _e(
         E.CORRECT_UNIT_COST_CONCEALED,
         "error",
         "corrections",
@@ -3447,6 +3464,22 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         "every photograph of the room alike.",
         "after fix",
         signal="renovation:ROOM_MIXED",
+    ),
+    _e(
+        E.CHECK_SAME_ITEM_SUGGESTED,
+        "flag",
+        "process_assets",
+        "basis.domain.site_items",
+        "Another row of the study has the same site label (a patio, a pad, a deck, a porch, a "
+        "retaining wall; with `SITE_ITEMS=suggest` also a driveway, a parking lot, a sidewalk "
+        "or a fence): the two may be one item seen in two photograph groups. Basis does not "
+        "fold them; `takeoff.inputs.same_item_suggested` names the row it would fold this one "
+        "onto (EVAL_REPORT 119).",
+        "`site:SAME_ITEM_SUGGESTED` on the second and later rows of the label.",
+        "At the assets review, send `same_item_as` (the two are one item) or `own_item: true` "
+        "(they are two) on the row; a quantity stated on the row also settles it.",
+        "after fix",
+        signal="site:SAME_ITEM_SUGGESTED",
     ),
     # ------------------------------------------------------------------ COST
     _e(

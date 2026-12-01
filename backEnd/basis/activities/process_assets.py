@@ -26,6 +26,13 @@ an engineer added to a room at the rooms review always), with the quantity of ea
    Area and perimeter takeoffs are measured once per room (or property) and takeoff row:
    a second photo of the same kitchen floor gets quantity 0 with a formula naming the
    component that carries the area;
+   A site item several photo groups show is one item (EVAL_REPORT 119,
+   :mod:`basis.domain.site_items`, ``SITE_ITEMS``): the first driveway, parking lot, sidewalk
+   or fence row carries it and the others are written at quantity 0 and $0.00 naming that
+   row (``measured_with_asset``, ``same_item``; cost trail ``same_item``), as are the rows
+   an engineer linked with ``same_item_as``; a row the engineer measured or marked
+   ``own_item`` is never folded, and a second patio, pad, deck, porch or retaining wall row
+   is only suggested (``site:SAME_ITEM_SUGGESTED``);
 3. price it (:func:`basis.domain.costs.estimate_cost`: the six legacy rows, else the
    ``COST_TABLE_PATH`` table's row for the component's label). The cost year and the
    location factor come from the study (``COST_INDEX=study``: the year of the intake's
@@ -133,7 +140,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from temporalio import activity
 
-from basis.activities import draft_inputs, line_annotations, standing_corrections
+from basis.activities import draft_inputs, item_links, line_annotations, standing_corrections
 from basis.activities._model_calls import call_origin, heartbeating, provider_failure
 from basis.activities._support import (
     budget_exceeded,
@@ -191,7 +198,14 @@ from basis.db.repositories.room import RoomRepository
 from basis.db.repositories.study import StudyRepository
 from basis.db.repositories.study_event import StudyEventRepository
 from basis.db.session import session_scope
-from basis.domain import component_age, price_overrides, removals, renovations, traced
+from basis.domain import (
+    component_age,
+    price_overrides,
+    removals,
+    renovations,
+    site_items,
+    traced,
+)
 from basis.domain import measure_drafts as md
 from basis.domain.cost_table import CostTable, cost_table_for
 from basis.domain.cost_trail import (
@@ -199,6 +213,7 @@ from basis.domain.cost_trail import (
     engineer_trail,
     priced_trail,
     quantity_block,
+    same_item_trail,
     structure_block,
     structure_residual_trail,
 )
@@ -437,6 +452,9 @@ class _Prepared:
     exterior: md.ShellSource | None = None
     exterior_reason: str | None = None
     room_drafts: dict[uuid.UUID, md.RoomDraft] = field(default_factory=dict)
+    # EVAL_REPORT 119 (basis.activities.item_links): the engineer's links between rows (the
+    # same item as another row, or its own item), carried and corrected.
+    links: item_links.Links = field(default_factory=item_links.Links)
 
 
 async def _ensure_cost_year(deps: Deps, prepared: _Prepared) -> None:
@@ -529,6 +547,7 @@ async def _prepare(
     annotations = await line_annotations.load(
         session, study_id, input.revision, components, input.corrections
     )
+    links = await item_links.load(session, study_id, input.revision, components, input.corrections)
     membership = renovations.Membership({}, frozenset())
     renovations_version: int | None = None
     if study is not None and study.renovations is not None:
@@ -653,6 +672,7 @@ async def _prepare(
         exterior=exterior,
         exterior_reason=exterior_reason,
         room_drafts=drafted_rooms,
+        links=links,
     )
 
 
@@ -750,6 +770,12 @@ async def _write(
     # (EVAL_REPORT 110.6.1). The rows carrying an engineer's quantity go first, always (stable:
     # every other row keeps its order, so a study with no quantity correction is unchanged).
     components = sorted(components, key=lambda c: not _quantity_override(overrides.get(c.id)))
+    # EVAL_REPORT 119: which rows are one item (a driveway four photo groups show). A row that
+    # is another row's item is written after the row that carries it (stable: with no shared
+    # item, every row keeps its place).
+    items = _item_plan(prepared, plan, results, settings.site_items, components)
+    components = sorted(components, key=lambda c: c.id in items.followers)
+    written: dict[uuid.UUID, _Written] = {}
     for component in components:
         heartbeat(str(component.id))
         room = rooms.get(component.room_id) if component.room_id else None
@@ -775,7 +801,25 @@ async def _write(
             asset = await _write_classified(assets, component, input.revision, result)
             rule_key, extra_inputs = result.rule_key, {}
             citations = result.citations
-        takeoff, draft = _draft_takeoff(component, room, rule_key, plan, measured, asset.id)
+        member = items.followers.get(component.id)
+        host = written.get(member.host) if member is not None else None
+        with_item: dict[str, Any] | None = None
+        if member is not None and host is not None:
+            # Another row's item, seen in another photograph: no quantity of its own.
+            takeoff, draft = _item_takeoff(component, rule_key, member, host), None
+            with_item = {
+                "role": "with",
+                "asset": str(host.asset_id),
+                "component": str(member.host),
+                "by": member.by,
+                "rule": member.rule,
+            }
+            if _quantity_override(override):
+                # The engineer's link says the other row's quantity is this item's: the
+                # quantity standing on this row is set aside while the link stands.
+                with_item["quantity_set_aside"] = True
+        else:
+            takeoff, draft = _draft_takeoff(component, room, rule_key, plan, measured, asset.id)
         measure_reasons: list[str] = []
         # A row priced on Basis's draft (EVAL_REPORT 110): its record, its shape when it has
         # one (the measure tool draws it), and the draft's review flag.
@@ -786,7 +830,9 @@ async def _write(
             if draft.measurement is not None and draft.shape is not None:
                 extra_inputs = {**extra_inputs, traced.MEASUREMENT: draft.measurement}
                 measure_reasons += _measure_flags(draft.shape, prepared, settings)
-        if override is not None and traced.MEASUREMENT in override.after:
+        if with_item is not None:
+            pass  # no quantity of its own
+        elif override is not None and traced.MEASUREMENT in override.after:
             # The engineer's traced shape (EVAL_REPORT 97): geometry, so off the event loop.
             shape = await asyncio.to_thread(check_measurement, override.after)
             assert shape is not None
@@ -825,16 +871,20 @@ async def _write(
                         k: v for k, v in extra_inputs.items() if k != traced.MEASUREMENT
                     }
                 measure_reasons = []
-        cost, priced_per, not_priced = _cost(
-            takeoff,
-            plan.index,
-            table,
-            component.label,
-            settings.cost_basis,
-            markup if inside_model(component.label) else None,
-        )
+        if with_item is not None:
+            # No dollars of its own either: the cost table is not asked (EVAL_REPORT 119).
+            cost, priced_per, not_priced = None, None, None
+        else:
+            cost, priced_per, not_priced = _cost(
+                takeoff,
+                plan.index,
+                table,
+                component.label,
+                settings.cost_basis,
+                markup if inside_model(component.label) else None,
+            )
         # The engineer's unit price (module doc): the table's pricing is kept as ``replaced``.
-        price = price_overrides.active(component.raw)
+        price = None if with_item is not None else price_overrides.active(component.raw)
         table_priced = (cost, priced_per, not_priced)
         engineer: CostEstimate | None = None
         if price is not None and not isinstance(takeoff.inputs.get(MISSING_INPUT), str):
@@ -855,8 +905,9 @@ async def _write(
                 priced_per=priced_per,
             )
             if i.needs_review
-            # A row not priced for a named reason is not a missing cost row.
-            and not (not_priced is not None and i.code in UNPRICED_CODES)
+            # A row not priced for a named reason is not a missing cost row; nor is a row
+            # that is another row's item.
+            and not ((not_priced is not None or with_item is not None) and i.code in UNPRICED_CODES)
         ]
         extra_reasons = [f"cross:{i.code}" for i in issues]
         if not_priced is not None:
@@ -881,6 +932,34 @@ async def _write(
         # The traced measurement's flags (basis.domain.traced.review_flags): for the reviewer,
         # never a change of the quantity.
         extra_reasons += measure_reasons
+        if with_item is not None:
+            extra_inputs = {**extra_inputs, site_items.ITEM_INPUT: with_item}
+        else:
+            carried_rows = items.carried.get(component.id)
+            if carried_rows:
+                extra_inputs = {
+                    **extra_inputs,
+                    site_items.ITEM_INPUT: {
+                        "role": "carrier",
+                        "components": [str(c) for c in carried_rows],
+                        "by": sorted({items.followers[c].by for c in carried_rows}),
+                    },
+                }
+            named = items.suggested.get(component.id)
+            first = written.get(named) if named is not None else None
+            if named is not None and first is not None:
+                # Probably the same item as an earlier row of the label: said, not applied.
+                extra_inputs = {
+                    **extra_inputs,
+                    site_items.SUGGESTED_INPUT: {
+                        "asset": str(first.asset_id),
+                        "component": str(named),
+                    },
+                }
+                extra_reasons.append(site_items.SUGGESTED_REASON)
+        link = prepared.links.records.get(component.id)
+        if link is not None:
+            extra_inputs = {**extra_inputs, site_items.LINK_INPUT: link}
         if draft_record is not None:
             # Pricing rule (a): a pending draft's exposure, and whether it holds the report.
             if md.pending(draft_record):
@@ -923,6 +1002,15 @@ async def _write(
             missing=None if table_cost is not None else table_source,
             priced_per=table_per,
         )
+        written[component.id] = _Written(asset.id, takeoff.unit, takeoff.method)
+        if with_item is not None and host is not None:
+            source_row = f"same item as asset {host.asset_id}: its dollars are on that row"
+            trail = same_item_trail(
+                quantity,
+                plan.index,
+                context=context,
+                item={k: with_item[k] for k in ("asset", "component", "by", "rule")},
+            )
         if engineer is not None:
             assert price is not None
             trail = engineer_trail(
@@ -931,10 +1019,11 @@ async def _write(
         elif price is not None:
             # Waiting for its quantity: unpriced, with the engineer's price on record.
             trail = {**trail, "override": price}
+        zero = Decimal("0.00") if with_item is not None else None
         await assets.add_cost_estimate(
             asset=asset,
             unit_cost=None if cost is None else cost.unit_cost,
-            total=None if cost is None else cost.total,
+            total=zero if cost is None else cost.total,
             source_row=source_row,
             location_factor=plan.index.location_factor,
             cost_year=plan.index.cost_year,
@@ -953,6 +1042,8 @@ async def _write(
             # A project's row is the renovation's, not the acquisition's: the structure model
             # carves the building the taxpayer bought (EVAL_REPORT 102).
             continue
+        if with_item is not None:
+            continue  # the row that carries the item is the one the model carves
         itemized.append(
             # An unknown count credits nothing found (the study is withheld for it anyway).
             ItemizedRow(
@@ -1635,6 +1726,95 @@ def _draft_takeoff(
     return zero, None
 
 
+@dataclass(frozen=True, slots=True)
+class _Written:
+    """A row already written in this revision: what a row that is its item needs of it."""
+
+    asset_id: uuid.UUID
+    unit: str
+    method: Method
+
+
+def _rule_key(
+    component: Component,
+    prepared: _Prepared,
+    results: dict[uuid.UUID, ClassificationResult],
+) -> str | None:
+    """The rule key the row's takeoff will be keyed by, before the row is written: the
+    classification's, a carried classification's, or the rules table's for a row the
+    engineer classified (as :func:`_write_manual` looks it up)."""
+    if component.id in prepared.overrides:
+        room = prepared.rooms.get(component.room_id) if component.room_id else None
+        hit = lookup(
+            component.label,
+            component.material,
+            component.attachment,
+            prepared.property_class,
+            room_type=room.room_type if room else None,
+        )
+        return None if hit is None else hit.key
+    if component.id in prepared.carried:
+        return prepared.carried_keys.get(component.id)
+    result = results.get(component.id)
+    return None if result is None else result.rule_key
+
+
+def _item_plan(
+    prepared: _Prepared,
+    plan: TakeoffPlan,
+    results: dict[uuid.UUID, ClassificationResult],
+    mode: site_items.Mode,
+    components: list[Component],
+) -> site_items.Plan:
+    """Which rows of the revision are one item (:func:`basis.domain.site_items.plan`): the
+    engineer's links, then ``SITE_ITEMS``. Basis's own rule leaves alone a label the plan
+    already sizes once per property (a patio on the sketch) and a renovation project's rows
+    (a project's new driveway is not the acquisition's)."""
+    rows = []
+    for component in components:
+        key = takeoff_key(_rule_key(component, prepared, results) or component.label)
+        rows.append(
+            site_items.Row(
+                id=component.id,
+                key=key,
+                quantity=_quantity_override(prepared.overrides.get(component.id)),
+                own=component.id in prepared.links.own,
+                same_as=prepared.links.same.get(component.id),
+                eligible=key not in plan.property
+                and key not in plan.drafts
+                and component.id not in prepared.membership.projects,
+            )
+        )
+    return site_items.plan(rows, mode)
+
+
+def _item_takeoff(
+    component: Component, rule_key: str | None, member: site_items.Membership, host: _Written
+) -> Takeoff:
+    """The takeoff of a row that is another row's item, seen in another photograph: quantity
+    0 in the carrying row's unit, naming the row that carries it (as a second roof row names
+    the first: ``measured_with_asset``)."""
+    said = (
+        "counted once per property"
+        if member.rule == site_items.RULE_ONCE
+        else "the same item, set by the engineer"
+    )
+    return Takeoff(
+        component=takeoff_key(rule_key or component.label),
+        quantity=Decimal("0.00"),
+        unit=host.unit,
+        formula=f"{said}: see asset {host.asset_id}",
+        inputs={
+            "component": takeoff_key(rule_key or component.label),
+            "count": _count(component) or 1,
+            "room_area_sf": None,
+            "quantity_source": site_items.QUANTITY_SOURCE,
+            "measured_with_asset": str(host.asset_id),
+        },
+        method=host.method,
+    )
+
+
 def _not_used(takeoff: Takeoff, plan: TakeoffPlan, key: str) -> Takeoff:
     """A shell label's row with why the lidar shell did not draft it (MEASURE_DRAFTS_EXTERIOR
     on; the catalogue's MEASURE_EXTERIOR_NOT_DRAFTED). Unchanged with the setting off."""
@@ -2018,6 +2198,9 @@ async def _overrides(
         check_removal(correction.after, correction.reason)
         after, _ = component_age.split(after)
         after, _ = renovations.split_removal(after)
+        # The row's link to another row (EVAL_REPORT 119) is not a classification either:
+        # ``basis.activities.item_links`` carries it.
+        after, _ = site_items.split(after)
         if price and old.component_id is None:
             raise validation_error(
                 f"asset {old.id} is a concealed row of the structure model; it has no unit "

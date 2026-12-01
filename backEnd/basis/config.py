@@ -709,6 +709,17 @@ class Settings(BaseSettings):
     # engineer changes or resets it. Off: it applies to the one revision its rejection builds,
     # as before the setting (a second rejection then forgets the first's corrections).
     corrections_stand: bool = True
+    # SITE_ITEMS (EVAL_REPORT 119, basis.domain.site_items): what Basis does with a site label
+    # that several photo groups show. ``once`` (the default): a driveway, parking lot,
+    # sidewalk or fence is one item per property (its first row carries the measurement, the
+    # others are written at quantity 0 and the report names where it was seen), and a second
+    # patio, pad, deck, porch or retaining wall row is only suggested as the same item.
+    # ``suggest``: nothing is folded, every such row is suggested. ``per_group``: every row
+    # stands alone, as before the setting. On seven runs of the client property ``once`` left
+    # 21 rows waiting for a measurement where ``per_group`` and ``suggest`` left 69, with no
+    # row folded onto another line of the engineer's schedule (119.3). The engineer's own
+    # ``same_item_as`` and ``own_item`` are applied whatever the setting.
+    site_items: Literal["per_group", "suggest", "once"] = "once"
 
     # Property pictures (docs/review_2026-10-15/PROPERTY_CAPTURE.md, docs/api/PROPERTY_CAPTURE.md,
     # EVAL_REPORT section 98): a separate worker (`python -m basis.capture`) opens the property in

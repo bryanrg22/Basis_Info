@@ -282,6 +282,7 @@ class E:
     CORRECT_MEASUREMENT = "BASIS-CORRECT-046"
     CORRECT_COMPONENT_AGE = "BASIS-CORRECT-047"
     CORRECT_REMOVAL = "BASIS-CORRECT-048"
+    CORRECT_ITEM_LINK = "BASIS-CORRECT-049"
 
     # ---------------------------------------------------------------- process_assets
     ASSETS_CORRECTION_TYPE = "BASIS-ASSETS-001"
@@ -351,6 +352,7 @@ class E:
     CHECK_CLASSIFY_PROVIDER_ERROR = "BASIS-CHECK-065"
     CHECK_CLASSIFY_NO_ANSWER = "BASIS-CHECK-066"
     CHECK_RENOVATION_ROOM_MIXED = "BASIS-CHECK-067"
+    CHECK_SAME_ITEM_SUGGESTED = "BASIS-CHECK-068"
 
     # ---------------------------------------------------------------- cost indices
     COST_YEAR_INDEX_MISSING = "BASIS-COST-001"

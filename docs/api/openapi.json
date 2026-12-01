@@ -19423,6 +19423,45 @@
         "title": "CostTrailIndexOut",
         "description": "One Historical Cost Index value exactly as used."
       },
+      "CostTrailItemOut": {
+        "properties": {
+          "asset": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Asset",
+            "description": "The carrying row's asset id."
+          },
+          "component": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Component",
+            "description": "The carrying row's component id."
+          },
+          "by": {
+            "type": "string",
+            "enum": [
+              "basis",
+              "engineer"
+            ],
+            "title": "By",
+            "description": "`basis`: the once-per-property rule (`SITE_ITEMS`); `engineer`: the engineer's `same_item_as`."
+          },
+          "rule": {
+            "type": "string",
+            "title": "Rule",
+            "description": "`once_per_property` or `same_item_as`."
+          }
+        },
+        "type": "object",
+        "required": [
+          "asset",
+          "component",
+          "by",
+          "rule"
+        ],
+        "title": "CostTrailItemOut",
+        "description": "The row that carries a `same_item` row's quantity and dollars."
+      },
       "CostTrailLocationOut": {
         "properties": {
           "factor": {
@@ -19670,10 +19709,11 @@
               "unit_price",
               "unpriced",
               "structure_residual",
-              "engineer_price"
+              "engineer_price",
+              "same_item"
             ],
             "title": "Kind",
-            "description": "`unit_price`: base x year factor x location factor x quantity; `unpriced`: no cost row (see `missing`); `structure_residual`: a concealed row whose total is the residual of the building RCN; `engineer_price`: the engineer's unit price x quantity, no factor applied (`override`; the table's pricing in `replaced`)."
+            "description": "`unit_price`: base x year factor x location factor x quantity; `unpriced`: no cost row (see `missing`); `structure_residual`: a concealed row whose total is the residual of the building RCN; `engineer_price`: the engineer's unit price x quantity, no factor applied (`override`; the table's pricing in `replaced`); `same_item`: the row is another row's item seen in another photograph, with no dollars of its own (total 0.00; `item` names the row that carries it)."
           },
           "quantity": {
             "$ref": "#/components/schemas/CostTrailQuantityOut"
@@ -19859,6 +19899,17 @@
               }
             ],
             "description": "For `engineer_price`: the cost table's own pricing of the same quantity (kept, never lost)."
+          },
+          "item": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CostTrailItemOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For `same_item`: the row that carries this row's item (EVAL_REPORT 119)."
           }
         },
         "type": "object",

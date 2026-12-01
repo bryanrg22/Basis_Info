@@ -165,7 +165,8 @@ def readable(trail: dict[str, Any]) -> None:
     assert stored == trail
     sent = CostTrailOut.model_validate(stored).model_dump(mode="json", by_alias=True)
     # EVAL_REPORT 90: `override` and `replaced` are null unless the engineer priced the row.
-    assert sent == {"override": None, "replaced": None, **stored}
+    # EVAL_REPORT 119: `item` is null unless the row is another row's item (kind `same_item`).
+    assert sent == {"override": None, "replaced": None, "item": None, **stored}
 
 
 # --------------------------------------------------------------------------- the base row
@@ -573,3 +574,37 @@ def test_the_installed_basis_and_the_model_markup_are_recorded() -> None:
     assert estimate.unit_cost > bare.unit_cost
     # The table's printed Total Incl O&P column, when it has one, is the installed base.
     agrees(estimate, trail)
+
+
+def test_a_row_that_is_another_rows_item_has_no_dollars_and_names_the_row() -> None:
+    """EVAL_REPORT 119: one driveway seen in four photo groups is one row with a quantity and
+    three that name it; the cost table is not asked for those three."""
+    from basis.domain.cost_trail import SAME_ITEM, SAME_ITEM_ROUNDING, same_item_trail
+
+    zero = Takeoff(
+        "driveway", D("0.00"), "SF", "counted once per property: see asset a-1", {}, "area"
+    )
+    item = {
+        "asset": "0d3b1a52-6c1e-4f55-9d1b-2f1c7d8e9a10",
+        "component": "4b0c9f1e-52aa-4c07-8d5e-0e5a5d3d2c11",
+        "by": "basis",
+        "rule": "once_per_property",
+    }
+    index = resolve_cost_index(
+        None, cost_year=2026, location_factor=D("1"), state="NY", zip_code="12345"
+    )
+    trail = same_item_trail(
+        quantity_block(zero, {"measured_with_asset": item["asset"]}),
+        index,
+        context=CONTEXT,
+        item=item,
+    )
+    assert (trail["kind"], trail["total"], trail["unit_cost"]) == (SAME_ITEM, "0.00", None)
+    assert trail["base"] is None and trail["missing"] is None and trail["priced_per"] is None
+    assert trail["item"] == item and trail["rounding"] == SAME_ITEM_ROUNDING
+    assert trail["quantity"]["value"] == "0.00"
+    assert trail["year"] is not None and trail["location"] is not None  # the study's index
+    assert check(trail) == []  # nothing to recompute
+    stored = json.loads(json.dumps(trail))
+    sent = CostTrailOut.model_validate(stored).model_dump(mode="json", by_alias=True)
+    assert sent == {"override": None, "replaced": None, **stored}

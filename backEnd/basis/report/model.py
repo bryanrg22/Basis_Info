@@ -136,6 +136,8 @@ _QUANTITY_SOURCES: Final[Mapping[str, str]] = {
     "draft": "drafted by Basis from the photographs and public records",
     "appraisal_derived": "from the appraisal's dimensions",
     "structure_model": "from the cost source's building model",
+    # EVAL_REPORT 119: a row that is another row's item (basis.domain.site_items).
+    "same_item": "the same item as another line, seen in another photograph",
 }
 _ROOM_AREA_SOURCES: Final[Mapping[str, str]] = {
     "gla_share": "from the room's share of the gross living area",

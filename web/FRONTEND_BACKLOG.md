@@ -714,6 +714,51 @@ Open, each the maintainer's to design:
   row is priced as 4-inch concrete whatever its material (EVAL_REPORT 116.4); the dialog shows
   "Cost table: $5.81" with no word of what that row assumes.
 
+## 27. One item seen in several photo groups: what the API offers and the app does not use (EVAL_REPORT 119, November 2026)
+
+Backend only; nothing in `web/` was changed and nothing was looked at in a browser. The rules
+are docs/api/REVIEW_RULES.md 7.6, the fields docs/api/OVERRIDES.md 9. One driveway seen in four
+photo groups is now one row that waits for a measurement and three rows at quantity 0 and
+$0.00 (`SITE_ITEMS`, default `once`).
+
+What the Assets page gets with no change, read from the code and not seen running:
+
+* The "rows have no price yet" panel lists rows whose `cost.total` is null
+  (`live/row-removal.js` `unpriced`). A folded row's total is `0.00`, so the panel lists the
+  one driveway row where it listed four.
+* Measure is offered on a row priced per area or length that is not measured with another row
+  (`live/property-model.js`, `takeoff.inputs.measured_with_asset`). A folded row carries that
+  member, so Measure is offered on the row that carries the item only.
+
+What the app does not show or offer yet:
+
+* **A folded row reads as an ordinary row at 0.** It should read as the other row's item:
+  `takeoff.inputs.same_item` is `{role: "with", asset, component, by, rule}` (`by` `basis`:
+  folded by the rule; `engineer`: linked by hand), and `cost.trail.kind` is `same_item` with
+  `cost.trail.item`. Grouping the folded rows under the row that carries them, with "seen in
+  Street, Front, Side", is the natural reading; the carrying row has `same_item` `{role:
+  "carrier", components: [...]}`.
+* **Keep separate** on a folded row: an `asset` correction `{"own_item": true}` (the back
+  fence, the second patio). The row then waits for its own measurement.
+* **Same item as...** on any row: an `asset` correction `{"same_item_as": "<asset id>"}`, with
+  a picker of the other rows (the same label first). This is the control that replaces
+  removing a duplicate: the photograph keeps its link to the report line. The API refuses a
+  quantity in the same correction; offer it on rows with no quantity of their own, or say
+  that the row's quantity is set aside.
+* **A suggestion to confirm or decline.** A second patio, pad, deck, porch or retaining wall
+  row carries `review_reasons` `site:SAME_ITEM_SUGGESTED` and `takeoff.inputs.
+  same_item_suggested` `{asset, component}`: "The same porch as the Front row?" with Yes
+  (`same_item_as` that asset) and No (`own_item: true`). On live run 8's rows that is four
+  questions for the one porch, so a "yes to all of this label" belongs with it.
+* **Undo** for both: `{"same_item_as": null}` or `{"own_item": false}`; Reset to Basis AI
+  clears them too. The row's standing link is `takeoff.inputs.item_link` (`own`, or
+  `same_as_component`, with the reason and the revision it was set in), the same way a standing
+  correction is `takeoff.inputs.asset_correction`.
+* **Review & send** shows a queued `same_item_as` and `own_item` as raw fields; they need words
+  ("the same item as the Front row", "kept as its own item").
+* **The sample API** (`live/sample-api.js`) does not fold or link: mock mode shows every row
+  alone, as `SITE_ITEMS=per_group`.
+
 ## 17. The traced measurement: what the API offers and the app does not use (EVAL_REPORT 97)
 
 The backend accepts a measurement the engineer **traced** instead of typed

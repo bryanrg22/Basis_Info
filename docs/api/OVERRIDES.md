@@ -501,3 +501,27 @@ The app: the Assets page's panel of unpriced rows and the Correct dialog's Remov
 (`web/live/row-removal.js`); Reset to Basis AI in the Correct dialog on a row whose correction
 stands (`web/live/live-review.js` `Live.standingCorrection`). The sample API follows all three.
 
+## 9. Two rows that are one item, and a row that is its own (EVAL_REPORT 119)
+
+One driveway seen in four photo groups was four rows. Basis now folds the paving, the walks
+and the fencing onto one row by itself (`SITE_ITEMS`, default `once`) and suggests the rest;
+the engineer merges and splits with two fields of an `asset` correction. The rules, with what a
+folded row looks like on `GET /v1/studies/{id}/assets`, are docs/api/REVIEW_RULES.md 7.6; in
+short:
+
+| What | Correction (`asset`) | Notes |
+|---|---|---|
+| This row is that row's item | `after` `{"same_item_as": "<asset id of the other row>"}` | any two rows of the photographs, any labels, whatever `SITE_ITEMS` is; the row holds no quantity and no dollars and the report folds it into the other's line; never with a quantity or a measurement in the same correction (422) |
+| This row is its own item | `after` `{"own_item": true}` | Basis no longer folds or suggests it; it waits for its own measurement |
+| Undo either | `{"same_item_as": null}`, `{"own_item": false}`, or `{"reset": true}` | the row is Basis's again |
+
+Both stand in every later revision, as a row's age does. Either may ride with a class or a
+price in the same correction. Refused with a 422 (`correction_value`, or `correction_target`
+for a row that cannot be named): the cases listed in REVIEW_RULES 7.6.
+
+```json
+{"entity_type": "asset", "entity_id": "<the Side row's asset id>",
+ "after": {"same_item_as": "<the Front row's asset id>"},
+ "reason": "The same driveway as the Front row; measured there"}
+```
+

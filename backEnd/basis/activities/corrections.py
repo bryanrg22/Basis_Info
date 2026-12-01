@@ -36,7 +36,7 @@ from typing import Any, Final
 
 from basis.activities._support import validation_error
 from basis.db.enums import Bucket
-from basis.domain import component_age, price_overrides, renovations, traced
+from basis.domain import component_age, price_overrides, renovations, site_items, traced
 from basis.domain.counts import count_problem, room_component_problems
 from basis.domain.validators import (
     VALID_SECTION_BUCKETS,
@@ -77,6 +77,9 @@ ASSET_FIELDS: Final = frozenset(
         # EVAL_REPORT 102 (RENOVATIONS.md): the row's own age, and its removal by a renovation.
         *component_age.FIELDS,
         *renovations.REMOVAL_FIELDS,
+        # EVAL_REPORT 119 (basis.domain.site_items): the row is the same item as another row,
+        # or its own item.
+        *site_items.FIELDS,
     }
 )
 QUANTITY_FIELDS: Final = frozenset({"quantity", "quantity_unit", "quantity_source"})
@@ -168,6 +171,16 @@ def check_component_age(after: dict[str, Any], reason: str | None) -> None:
         raise validation_error("; ".join(problems), E.CORRECT_COMPONENT_AGE)
 
 
+def check_item_link(after: dict[str, Any]) -> None:
+    """A row's link on an ``asset`` correction (:func:`basis.domain.site_items.problems`):
+    ``same_item_as`` or ``own_item``, or nothing when it carries neither. That the target is
+    another component row of the rejected revision is checked where the revision is read
+    (the decision route, ``basis.activities.item_links``)."""
+    problems = site_items.problems(after)
+    if problems:
+        raise validation_error("; ".join(problems), E.CORRECT_ITEM_LINK)
+
+
 def check_removal(after: dict[str, Any], reason: str | None) -> None:
     """A removal by a renovation project on an ``asset`` correction
     (:func:`basis.domain.renovations.removal_problems`), or nothing when it carries none."""
@@ -239,6 +252,7 @@ def check_asset(after: dict[str, Any]) -> None:
                 E.CORRECT_UNKNOWN_FIELDS,
             )
         return
+    check_item_link(after)
     check_measurement(after)
     check_quantity(after)
     bucket = parse_bucket(after["bucket"]) if "bucket" in after else None
