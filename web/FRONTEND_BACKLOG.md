@@ -783,6 +783,14 @@ Backend only; nothing in the app was changed. What the API now gives that the ap
   row in the next revision. The item is priced and printed as the carrying row's material; the
   other rows' readings are shown on their own rows only, and nothing says when they differ.
   The Correct dialog on a row at 0 that is "measured with" another does not say so yet.
+* **`cost:ENGINEER_MATERIAL_NOT_PRICED`** (BASIS-COST-010, in the regenerated
+  `web/live/error-catalogue.js`: 395 codes) on two rows of one item: the engineer set a
+  material on a row that does not carry the item's quantity, and the carrying row's material
+  is another, so the engineer's material is not the one priced or printed. Each row's
+  `takeoff.inputs.material_not_priced` is a sentence naming the other row's photo group and
+  the two materials, ready to show under the flag; the app shows the catalogue's "what and
+  fix" for the reason today and not that sentence. The fix is a `component` correction of
+  `material` on either row (docs/api/COST_MATERIALS.md section 4).
 * **`takeoff.inputs.ordered_as`** on the rows of a revision that is a copy (a reopen at the
   assets review) of one built before the lineage was recorded: the id of the asset each row
   copies. Not for display.

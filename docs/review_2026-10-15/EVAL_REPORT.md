@@ -19893,15 +19893,17 @@ every tie falls the other way, every time.
 | `tests/unit/report/test_row_order.py` | 7 | tied lines keep the export's order; a shared line's rows; a shared line prints the carrying row's material, whatever the other rows or the export's `material_by` say, and is the carrying row's throughout when its rows are different rules; a copy of an older row ordered as the row it copies; two exports of one content under other ids print the same lines; without lineage, exactly the old rules |
 | `tests/unit/config/test_row_order_setting.py` | 5 | the setting: `stable` unless set, `id`, anything else refused at startup |
 | `tests/unit/evals/test_row_order.py` | 7 | the harness: rows pair by lineage, by the asset each copies or by a pairs file, a concealed row by its label; the same content under other ids is the same content; another carrying row, a moved cent, a reordered list and a missing row are each counted where they belong; the dry run and its record |
-| `tests/unit/activities/test_row_order.py` | 28 | on Postgres with the real activities. Carried forward with no change: an assets rejection, a components rejection, a reopen at the components review and at the assets review each change no row, no order and no cent, and `build_report` on the two exports gives equal lines. Who carries (118.8): a first revision gives the carry to the first row by what it is; the row that carried keeps it when the order is first applied; an engineer's class on the carrying row keeps its dollars; a row added later does not take the carry; a class, a unit price, an age and a removal each bring the carry to the engineer's row; an engineer's typed quantity still comes first. A reopen at the assets review of a revision built before is that revision, to the cent, twice over. The material priced is the material printed in each case of 118.9 (ten tests on a cost table with a roof row per material). A first revision; `ROW_ORDER=id`; the roots |
+| `tests/unit/activities/test_row_order.py` | 39 | on Postgres with the real activities. Carried forward with no change: an assets rejection, a components rejection, a reopen at the components review and at the assets review each change no row, no order and no cent, and `build_report` on the two exports gives equal lines. Who carries (118.8): a first revision gives the carry to the first row by what it is; the row that carried keeps it when the order is first applied; an engineer's class on the carrying row keeps its dollars; a row added later does not take the carry; a class, a unit price, an age and a removal each bring the carry to the engineer's row; an engineer's typed quantity still comes first. A reopen at the assets review of a revision built before is that revision, to the cent, twice over. The material priced is the material printed in each case of 118.9 (ten tests on a cost table with a roof row per material). The flag of 118.10 in its five cases (eight tests). A revision restored from an older one keeps the row that carried in it. A failed write leaves nothing and a retry writes every row; the heartbeats while building and while writing. A first revision; `ROW_ORDER=id`; the roots |
 
-Mutation check (`work/row_order/mutate.py`): fifteen changes undone one at a time (the build
+Mutation check (`work/row_order/mutate.py`): eighteen changes undone one at a time (the build
 order; the previous carrying row; the engineer's rows first; the result's order, the export's,
 the report's tie; an engineer's material bringing the carry; an added row with no material
-not bringing it; a row that carries nothing not priced by its own material; the copied
+not bringing it; a row that carries nothing not priced by its own material; the flag of
+118.10 whatever the two materials, for a material no engineer set, and left off the carrying
+row; the copied
 pointer in the takeoff and in the cost trail; the copy of an older row ordered as the row it
 copies; the root in the key; the export's rooms and components; the whole-chain material
-history). Each fails at least 1 of the 83 tests of the six files (between 1 and 27).
+history). Each fails at least 1 of the 92 tests of the six files (between 1 and 27).
 
 Changed: `tests/unit/activities/test_traced_measurement.py` (the pinned inputs of a typed
 quantity gain the one key, checked on its own) and `web/tests/fixtures/measure-drafts-api.json`
@@ -19939,8 +19941,9 @@ carrying row or total moving.
   item is priced and printed as the carrying row's material (118.9); the other rows' readings
   are in the Assets table and nowhere else. A review flag for it is its own piece of work.
 * **When the engineer decided something on two rows of one item**, the row that carried keeps
-  the carry, so a material said on the other is not the one priced. Both are the engineer's
-  words about one thing; merging them into one row is not built.
+  the carry, so a material said on the other is not the one priced. Both rows are flagged and
+  name each other (118.10); merging the engineer's words about one thing into one row is not
+  built.
 * The branch of section 119 fixes the same copied-pointer defect in `carry_revision`; whichever
   lands second keeps one.
 
@@ -20027,4 +20030,60 @@ the one-time change is 8 printed lines, not 10 (no material changes); no carryin
 The replay prices with the cost table as the run had it (no row lists a material), so it
 measures the order and not section 117's prices.
 
-Still open from this: two of the engineer's rows on one item (118.7).
+Section 117's description of its blocker now says this in `docs/api/COST_MATERIALS.md`
+section 4 and `docs/api/REVIEW_RULES.md`: the three `cost:MATERIAL_*` reasons are written only
+on a row with a quantity of its own.
+
+### 118.10 An engineer's material that is not the one priced is flagged
+
+The limit 118.9 left: the engineer decided something on two rows of one item, the row that
+carried keeps the carry, and a material the engineer set on the other row changes neither the
+price nor the printed line, with nothing saying so. Who carries is not changed (the carrying
+row holds the engineer's quantity, or a decision and the carry from the revision before). The
+case is now flagged.
+
+* **When.** A row whose quantity another row carries has an engineer's material (118.9's
+  reading) that is not the carrying row's material.
+* **What.** `cost:ENGINEER_MATERIAL_NOT_PRICED` on both rows (BASIS-COST-010, `flag`), and on
+  each row's takeoff inputs `material_not_priced`, a sentence naming the other row's photo
+  group and the two materials. The carrying row's copy of its inputs in the cost trail has it
+  too.
+* **Recomputed.** The reason has the `cost:` prefix, one of those every build writes again and
+  a carried classification drops (`PRICING_REASON_PREFIXES`), so a reprice never keeps a stale
+  one.
+* **A change in how the rows are written.** The carrying row is built before the rows that
+  share with it, and a cost row is append-only (the database refuses an update), so the
+  carrying row cannot be annotated after it is written. `process_assets` now builds every
+  component's row in the loop and writes the takeoff and cost rows after it, in the same
+  order and the same transaction. What was checked for it:
+  - **The same rows.** Live run 8 replayed again (118.4) with the rows written after the
+    loop, against the outputs of the code that wrote each row as it went: revisions 10 to 13,
+    299 rows each, 0 rows differing in any field with every id read as the row it names, 0
+    positions, 0 allocation rows or cents; the rendered reports are the same text, the
+    `schedule.csv` files identical and the `schedule.xlsx` files the same bytes. (The
+    comparison reports a cent added to one total, two rows swapped and one rounding cent
+    when given them.) The recorded exports of 118.5 are read by the report and never built
+    by this activity, so they do not test this change; their 74 reports are identical again.
+  - **Nothing in the loop read them back.** The carrying row's asset id comes from the
+    loop's own map (`measured`), filled when the asset is created, and assets are still
+    written in the loop; no query of the loop reads this revision's takeoff or cost rows,
+    and the structure rows and the reprice preview read them after `_write` has written all.
+  - **One transaction.** `_write` runs inside `run_once`'s transaction, as before. With the
+    fifth cost row made to fail, the database has no asset, takeoff or cost row of the
+    revision; the retry with the same key writes every row, equal row by row to a build
+    that never failed, and a third execution writes nothing.
+  - **Heartbeats.** One per row built, as before, and now one per row written (the writes
+    are two flushes a row); the test reads them in order, the last row built before the
+    first is written. `test_process_assets.py`'s count for six components is 18, was 12.
+
+| Case (`tests/unit/activities/test_row_order.py`) | Flag |
+|---|---|
+| The carrying row holds the engineer's class, or the engineer's quantity; the engineer sets another row to metal while the carrying row is asphalt | on both rows, each naming the other; who carries and the price unchanged; still there after a rejection with nothing said and after a reprice, once |
+| The engineer makes the other row match, clears it, or makes the carrying row match | gone from both, and still gone a revision later |
+| The other row reads metal by the photo analysis, not by an engineer | none |
+| The engineer's material on the other row is the carrying row's | none |
+| A reprice after the case stops holding (`ROW_ORDER=id` between the two revisions) | none on the carried classifications |
+
+Not done: the app shows the catalogue's text for the reason and not the sentence
+(`web/FRONTEND_BACKLOG.md` section 28); rows of one item that read different materials with no
+engineer's word on any are still not flagged (118.7).

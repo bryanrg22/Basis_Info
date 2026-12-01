@@ -65,9 +65,11 @@ looked at no material) and ``base.material_match`` how the row was chosen: ``mat
 row lists the component's material), ``label`` (the row is for any material), ``assumed`` (the
 material was not identified, so the row's is assumed: flagged ``cost:MATERIAL_ASSUMED``),
 ``other`` (``COST_MATERIALS=flag`` only: no row lists the material, the label's row priced it,
-flagged ``cost:MATERIAL_MISMATCH``) or null (``COST_MATERIALS=label``, and every row priced
-before section 117). A material no row lists leaves the row ``unpriced`` under
-``COST_MATERIALS=strict``, ``missing`` naming the material and what the table prices instead.
+flagged ``cost:MATERIAL_MISMATCH``) or null (``COST_MATERIALS=label``, every row priced
+before section 117, and a row whose quantity another row carries: it has no dollars, so its
+own material is not looked at, EVAL_REPORT 118.9). A material no row lists leaves the row
+``unpriced`` under ``COST_MATERIALS=strict``, ``missing`` naming the material and what the
+table prices instead.
 
 ``engineer_price`` (EVAL_REPORT 90): the engineer set the unit price
 (:mod:`basis.domain.price_overrides`). ``unit_cost`` is ``override.unit_cost`` exactly as

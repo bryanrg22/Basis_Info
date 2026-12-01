@@ -168,7 +168,9 @@ async def test_every_component_gets_asset_takeoff_and_cost(
     for label, asset in rows:
         assert asset.review_reason and "citation_unverified" in asset.review_reason, label
     assert await count_rows(deps.sessionmaker, LlmCall, study_id=analyzed.study_id) == MODEL_CALLS
-    assert len(activity_env.heartbeats) == 12  # one per classification, one per write
+    # One per classification, one per row built and one per row written (the takeoff and
+    # cost rows are written after the loop that builds them, EVAL_REPORT 118.10).
+    assert len(activity_env.heartbeats) == 18
 
 
 async def test_rule_and_model_values_and_takeoffs(

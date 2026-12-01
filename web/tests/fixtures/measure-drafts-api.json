@@ -2148,7 +2148,7 @@
         "source": "general contractor's overhead and profit pro rata (Average 2 Story item 10 17.24 / components 1-9 101.51 per SF, RSMeans Residential Costs 2020, Average 2 Story model, printed p.43 (PDF p.57); ATG ch. 4 C.11(2))"
        },
        "material": null,
-       "material_match": "label",
+       "material_match": null,
        "materials": [],
        "row": "roof",
        "row_unit": "Sq.",

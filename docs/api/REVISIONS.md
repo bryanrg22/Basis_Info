@@ -362,8 +362,16 @@ priced, in each of the three cases above (the engineer's row, the row that carri
 by the key). To change what the item is, correct the material of any of its rows: that row
 then carries. A row that carries nothing has no dollars, so the cost table is not asked about
 its own material: it is never left unpriced or flagged for it (`cost:MATERIAL_ROW_MISSING`,
-`cost:MATERIAL_ASSUMED`), whatever `COST_MATERIALS` is. Nothing yet tells the engineer that the
-rows of one item read different materials.
+`cost:MATERIAL_ASSUMED`), whatever `COST_MATERIALS` is.
+
+When the engineer's material is on a row that does not carry (the carrying row holds the
+engineer's quantity, or another of the engineer's decisions and the carry from the revision
+before) and it is not the carrying row's material, it changes neither the price nor the line.
+Both rows are then flagged `cost:ENGINEER_MATERIAL_NOT_PRICED`, each naming the other's photo
+group and the two materials in words (`takeoff.inputs.material_not_priced`); who carries does
+not change. The flag is written again by every build and goes when the materials agree or the
+other row's is cleared (REVIEW_RULES.md, COST_MATERIALS.md section 4). Nothing yet tells the
+engineer that the rows of one item read different materials when no engineer set any of them.
 
 **A revision built before this is not touched.** Its takeoffs record no lineage, and every
 reader orders a row without one exactly as it always did (the result by asset id, the export

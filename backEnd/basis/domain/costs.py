@@ -90,6 +90,11 @@ DEFAULT_MATERIAL_PRICING: Final[MaterialPricing] = "strict"
 MATERIAL_ASSUMED_REASON: Final = "cost:MATERIAL_ASSUMED"
 MATERIAL_ROW_MISSING_REASON: Final = "cost:MATERIAL_ROW_MISSING"
 MATERIAL_MISMATCH_REASON: Final = "cost:MATERIAL_MISMATCH"
+# An engineer set a material on a row of an item several rows share, another row carries the
+# item's quantity, and that row's material is a different one: the engineer's material is not
+# the one priced or printed (the catalogue's COST_ENGINEER_MATERIAL_NOT_PRICED, EVAL_REPORT
+# 118.10). Written on both rows by ``process_assets``, which never changes who carries for it.
+ENGINEER_MATERIAL_NOT_PRICED_REASON: Final = "cost:ENGINEER_MATERIAL_NOT_PRICED"
 COST_BASES: Final[tuple[CostBasis, ...]] = ("bare", "installed")
 DEFAULT_COST_BASIS: Final[CostBasis] = "installed"
 MATERIAL_PROFIT: Final = Decimal("1.10")

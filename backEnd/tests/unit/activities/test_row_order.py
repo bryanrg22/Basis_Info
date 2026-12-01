@@ -42,12 +42,19 @@ from basis.activities import Deps
 from basis.activities.apply_corrections import ApplyCorrections
 from basis.activities.carry_revision import CarryRevision
 from basis.activities.export_report import build_export
-from basis.activities.process_assets import ProcessAssets
+from basis.activities.process_assets import (
+    CARRIED_CLASSIFICATION,
+    MATERIAL_NOT_PRICED,
+    PRICING_REASON_PREFIXES,
+    ProcessAssets,
+)
 from basis.db.models import Asset, Component, Correction, CostEstimate, Room, Takeoff
+from basis.db.repositories.asset import AssetRepository
 from basis.db.repositories.lineage import component_roots, room_roots
 from basis.db.repositories.room import RoomRepository
 from basis.db.session import session_scope
 from basis.domain import row_order
+from basis.domain.costs import ENGINEER_MATERIAL_NOT_PRICED_REASON as NOT_PRICED
 from basis.evidence.result import compute_result, load_result_inputs, load_schedule
 from basis.report.model import ReportError, StudyReport, build_report
 from basis.storage import LocalStorage
@@ -61,7 +68,13 @@ from basis.workflow.contracts import (
 
 from .conftest import Env
 from .test_measure_drafts_pipeline import settings_for
-from .test_process_assets import MEASURED_FIELDS, STRUCTURE_FIELDS, process, seed_extraction
+from .test_process_assets import (
+    MEASURED_FIELDS,
+    STRUCTURE_FIELDS,
+    process,
+    reprice,
+    seed_extraction,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -150,13 +163,19 @@ class House:
         self, *, against_the_key: bool = False, roofs: tuple[str, str, str] = ROOFS
     ) -> list[dict[str, Any]]:
         """Revision 1, with the Front, Rear and Side roof rows read as ``roofs``."""
+        await self.seed(against_the_key=against_the_key, roofs=roofs)
+        await self.env.run(ProcessAssets(self.deps).run, self.process())
+        return await self.rows()
+
+    async def seed(
+        self, *, against_the_key: bool = False, roofs: tuple[str, str, str] = ROOFS
+    ) -> None:
+        """Everything revision 1's assets are built from, and no asset."""
         await seed_extraction(self.base, self.seeded, {**MEASURED_FIELDS, **STRUCTURE_FIELDS})
         await set_intake(self.base.sessionmaker, self.sid, self.intake)
         await build_rows(self.base, self.seeded, roofs)
         if against_the_key:
             await ids_against_the_key(self.base, self.sid)
-        await self.env.run(ProcessAssets(self.deps).run, self.process())
-        return await self.rows()
 
     def set(self, **settings: Any) -> None:
         """Change the settings from the next revision on (a deploy between two revisions)."""
@@ -226,6 +245,46 @@ class House:
         if through != "assets_review":
             await reverse_ids(self.base, self.sid, self.revision)
             await self.env.run(ProcessAssets(self.deps).run, self.process())
+        return await self.rows()
+
+    async def reprice(self) -> list[dict[str, Any]]:
+        """A reprice (``POST .../assets/reprice``): the next revision's rows are copies and
+        every asset the engineer did not correct keeps its classification from this one."""
+        self.env.with_info(activity_id=f"apply_corrections:reprice:r{self.revision}")
+        await self.env.run(
+            ApplyCorrections(self.deps).run,
+            ApplyCorrectionsInput(
+                study_id=str(self.sid),
+                stage="assets_review",
+                from_revision=self.revision,
+                to_revision=self.revision + 1,
+                corrections=(),
+            ),
+        )
+        self.revision += 1
+        await reverse_ids(self.base, self.sid, self.revision)
+        await self.env.run(ProcessAssets(self.deps).run, self.process(reprice(self.sid)))
+        return await self.rows()
+
+    async def restore(self, revision: int) -> list[dict[str, Any]]:
+        """Restore ``revision`` as the next one, through the components gate as the API's
+        restore of a revision that got that far does: its rows are copied and its assets
+        built again."""
+        self.env.with_info(activity_id=f"carry_revision:restore:r{self.revision}")
+        await self.env.run(
+            CarryRevision(self.deps).run,
+            CarryRevisionInput(
+                study_id=str(self.sid),
+                from_revision=revision,
+                to_revision=self.revision + 1,
+                through="components_review",
+                reason="restore",
+                idempotency_key=f"k-restore-{revision}-to-{self.revision + 1}",
+            ),
+        )
+        self.revision += 1
+        await reverse_ids(self.base, self.sid, self.revision)
+        await self.env.run(ProcessAssets(self.deps).run, self.process())
         return await self.rows()
 
     async def rows(self, revision: int | None = None) -> list[dict[str, Any]]:
@@ -367,6 +426,13 @@ async def rows_of(deps: Deps, study_id: uuid.UUID, revision: int) -> list[dict[s
                 "root": roots[component.id],
                 "host": host,
                 "lineage": takeoff.inputs.get(row_order.LINEAGE),
+                "reasons": [r for r in (asset.review_reason or "").split("; ") if r],
+                "needs_review": asset.needs_review,
+                "note": takeoff.inputs.get(MATERIAL_NOT_PRICED),
+                "trail_note": ((cost.trail or {}).get("quantity") or {})
+                .get("inputs", {})
+                .get(MATERIAL_NOT_PRICED),
+                "carried_classification": CARRIED_CLASSIFICATION in takeoff.inputs,
                 "label": component.label,
                 "material": component.material,
                 "room": f"{room.name}/{room.floor}",
@@ -899,6 +965,36 @@ async def test_the_engineers_row_takes_the_carry_from_a_row_they_said_nothing_ab
     assert carrying_roof(third)["total"] == now["total"]
 
 
+async def test_a_restored_revision_keeps_the_row_that_carried_in_it(
+    make_house: MakeHouse,
+) -> None:
+    """Found in review. Revision 1 is built by id, so the last roof row by the key (Side)
+    carries; revision 2 is the first in the stable order and Side keeps the roof. In revision
+    3 the engineer types the roof's area on the Rear row, which takes the carry. Revision 2 is
+    then restored as revision 4: its rows are copies of revision 2's, and revision 3's are
+    their cousins, not their ancestors. The row that carried in revision 2 carries in 4.
+
+    Before, "the revision before" was the latest earlier revision with assets (3): none of its
+    rows is an ancestor of revision 4's, the row that carried was forgotten without a word,
+    and the roof went to the first row by the key (Front)."""
+    house = make_house(row_order="id")
+    first = await house.first(against_the_key=True)
+    house.set(row_order="stable")
+    second = await house.reject("assets_review", reverse=False)
+    side = carrying_roof(second)
+    assert side["room"] == "Side/None" and carriers(second) == carriers(first)
+    rear = next(r for r in roofs_of(second) if r["room"] == "Rear/None")
+    typed = asset_correction(rear, quantity=2000, quantity_unit="SF", quantity_source="tape")
+    third = await house.reject("assets_review", typed)
+    assert carrying_roof(third)["root"] == rear["root"]
+    fourth = await house.restore(2)
+    assert house.revision == 4
+    assert carrying_roof(fourth)["root"] == side["root"]
+    assert_same_rows(second, fourth)  # revision 2 again: every row, and who carries
+    # And the revision after the restore reads revision 4, as any other.
+    assert_same_rows(fourth, await house.reject("assets_review"))
+
+
 async def test_a_reopen_at_the_assets_review_of_a_revision_built_before_is_that_revision(
     make_house: MakeHouse,
 ) -> None:
@@ -1196,3 +1292,214 @@ async def test_a_row_that_carries_nothing_is_never_flagged_for_its_own_material(
         ).all()
     assert len(reasons) == 3 and len(roofs_of(first)) == 3
     assert not any("cost:MATERIAL" in (reason or "") for reason in reasons), reasons
+
+
+# Two rows of one item each hold an engineer's decision, and the one that does not carry has
+# an engineer's material that is not the carrying row's: that material changes neither the
+# price nor the line, so both rows say so (EVAL_REPORT 118.10). Who carries does not change.
+
+
+def material(row: dict[str, Any], value: str | None) -> CorrectionInput:
+    return CorrectionInput(
+        entity_type="component", entity_id=str(row["component"]), after={"material": value}
+    )
+
+
+def flagged(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """The roof rows that carry the flag, by room."""
+    return {r["room"].split("/")[0]: r for r in roofs_of(rows) if NOT_PRICED in r["reasons"]}
+
+
+def the(rows: list[dict[str, Any]], room: str) -> dict[str, Any]:
+    (row,) = [r for r in roofs_of(rows) if r["room"] == f"{room}/None"]
+    return row
+
+
+async def two_engineers_rows(
+    make_house: MakeHouse, table: str, decision: dict[str, Any]
+) -> tuple[House, list[dict[str, Any]]]:
+    """Three asphalt roof rows; the engineer decides ``decision`` on the Front row, which
+    carries, and then says the Side row is metal."""
+    house = make_house(cost_table_path=table)
+    first = await house.first(roofs=("asphalt", "asphalt", "asphalt"))
+    assert carrying_roof(first)["room"] == "Front/None"
+    second = await house.reject(
+        "assets_review", asset_correction(the(first, "Front"), reason="site visit", **decision)
+    )
+    assert flagged(second) == {}
+    return house, await house.reject("components_review", material(the(second, "Side"), "metal"))
+
+
+def test_the_flag_is_one_every_build_writes_again() -> None:
+    """A classification carried from the revision before keeps its own reasons and drops the
+    pricing's, which are written again by every build: the flag is one of those."""
+    assert NOT_PRICED.startswith(PRICING_REASON_PREFIXES)
+
+
+@pytest.mark.parametrize(
+    "decision",
+    [
+        pytest.param({"bucket": "y15"}, id="a class on the carrying row"),
+        pytest.param(
+            {"quantity": 2000, "quantity_unit": "SF", "quantity_source": "tape"},
+            id="a quantity on the carrying row",
+        ),
+    ],
+)
+async def test_an_engineers_material_that_is_not_the_one_priced_is_flagged_on_both_rows(
+    make_house: MakeHouse, roofs_by_material: str, decision: dict[str, Any]
+) -> None:
+    house, third = await two_engineers_rows(make_house, roofs_by_material, decision)
+    for rows in (third, await house.reject("assets_review")):  # and it stays, nothing said
+        front, side = the(rows, "Front"), the(rows, "Side")
+        assert carrying_roof(rows)["root"] == front["root"]  # who carries is not changed
+        assert set(flagged(rows)) == {"Front", "Side"}
+        assert front["needs_review"] and side["needs_review"]
+        # Each names the other's photo group and the two materials, in words.
+        assert front["note"] == (
+            'An engineer set this item\'s material to metal on the row in "Side". The quantity '
+            "is carried by this row, so the item is priced and printed as asphalt, this row's "
+            "material."
+        )
+        assert side["note"] == (
+            "An engineer set this row's material to metal. The item's quantity is carried by "
+            'the row in "Front", so the item is priced and printed as asphalt, that row\'s '
+            "material."
+        )
+        assert front["trail_note"] == front["note"] and side["trail_note"] == side["note"]
+        rear = the(rows, "Rear")
+        assert (rear["note"], rear["trail_note"]) == (None, None)
+        assert_priced_as_printed(roof_line(await house.export()), "asphalt")
+
+
+@pytest.mark.parametrize(
+    ("room", "value", "priced"),
+    [
+        pytest.param("Side", "asphalt", "asphalt", id="the other row is made to match"),
+        pytest.param("Side", None, "asphalt", id="the other row's material is cleared"),
+        pytest.param("Front", "metal", "metal", id="the carrying row is made to match"),
+    ],
+)
+async def test_the_flag_goes_when_the_engineer_clears_or_matches_the_material(
+    make_house: MakeHouse, roofs_by_material: str, room: str, value: str | None, priced: str
+) -> None:
+    house, third = await two_engineers_rows(make_house, roofs_by_material, {"bucket": "y15"})
+    assert set(flagged(third)) == {"Front", "Side"}
+    fourth = await house.reject("components_review", material(the(third, room), value))
+    for rows in (fourth, await house.reject("assets_review")):
+        assert flagged(rows) == {}
+        assert [(r["note"], r["trail_note"]) for r in roofs_of(rows)] == [(None, None)] * 3
+        front = the(rows, "Front")
+        assert carrying_roof(rows)["root"] == front["root"] and front["bucket"] == "y15"
+        line = roof_line(await house.export())
+        if value is not None or room == "Front":
+            assert_priced_as_printed(line, priced)
+
+
+async def test_no_flag_when_the_materials_agree_or_the_other_reading_is_basiss(
+    make_house: MakeHouse, roofs_by_material: str
+) -> None:
+    """The Side row reads metal by the photo analysis while the engineer's Front row carries
+    as asphalt: nothing an engineer said is unpriced, so no flag (the rows of an item reading
+    different materials is 118.7's open point, not this one). Then the engineer says the Rear
+    row is asphalt, which is what the carrying row is: no flag either."""
+    house = make_house(cost_table_path=roofs_by_material)
+    first = await house.first(roofs=("asphalt", "asphalt", "metal"))
+    second = await house.reject(
+        "assets_review", asset_correction(the(first, "Front"), bucket="y15")
+    )
+    assert carrying_roof(second)["room"] == "Front/None" and flagged(second) == {}
+    third = await house.reject("components_review", material(the(second, "Rear"), "asphalt"))
+    assert carrying_roof(third)["room"] == "Front/None" and flagged(third) == {}
+    assert_priced_as_printed(roof_line(await house.export()), "asphalt")
+    assert not any(NOT_PRICED in r["reasons"] for r in third)
+
+
+async def test_a_carried_classification_keeps_no_stale_flag(
+    make_house: MakeHouse, roofs_by_material: str
+) -> None:
+    """A reprice carries each asset's classification, with its reasons, from the revision
+    before. The flag is the pricing's, so it is written again by the build and never copied:
+    present once while the case holds, and gone from a carried row when it no longer does
+    (here the carry rules are switched off between the two revisions, ``ROW_ORDER=id``)."""
+    house, third = await two_engineers_rows(make_house, roofs_by_material, {"bucket": "y15"})
+    assert set(flagged(third)) == {"Front", "Side"}
+    fourth = await house.reprice()
+    side = the(fourth, "Side")
+    assert side["carried_classification"] and set(flagged(fourth)) == {"Front", "Side"}
+    assert [r["reasons"].count(NOT_PRICED) for r in (side, the(fourth, "Front"))] == [1, 1]
+    house.set(row_order="id")
+    fifth = await house.reprice()
+    assert the(fifth, "Side")["carried_classification"]
+    assert flagged(fifth) == {}
+    assert [(r["note"], r["trail_note"]) for r in roofs_of(fifth)] == [(None, None)] * 3
+
+
+# The rows are built in one loop and their takeoff and cost rows written after it (118.10:
+# the carrying row of a flagged item names rows built after it, and a cost row is never
+# updated). One transaction, as before.
+
+
+async def written_rows(house: House) -> tuple[int, int, int]:
+    """How many assets, takeoffs and cost rows the study has."""
+    async with session_scope(house.base.sessionmaker) as session:
+        counts = [
+            len((await session.scalars(select(model.id).where(model.study_id == house.sid))).all())
+            for model in (Asset, Takeoff, CostEstimate)
+        ]
+    return counts[0], counts[1], counts[2]
+
+
+async def test_a_failure_while_the_rows_are_written_leaves_nothing_and_a_retry_writes_them(
+    make_house: MakeHouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The fifth cost row fails to write, after every asset and four rows' takeoffs and costs
+    were sent to the database. The transaction is rolled back whole: no asset is left for a
+    retry to mistake for a finished revision. The retry (the same key) writes every row, and
+    they are the rows a build that never failed writes."""
+    house = make_house()
+    await house.seed()
+    real = AssetRepository.add_cost_estimate
+    calls = 0
+
+    async def failing(self: AssetRepository, **kwargs: Any) -> CostEstimate:
+        nonlocal calls
+        calls += 1
+        if calls == 5:
+            raise RuntimeError("the database went away")
+        return await real(self, **kwargs)
+
+    monkeypatch.setattr(AssetRepository, "add_cost_estimate", failing)
+    with pytest.raises(RuntimeError, match="the database went away"):
+        await house.env.run(ProcessAssets(house.deps).run, house.process())
+    assert calls == 5 and await written_rows(house) == (0, 0, 0)
+    monkeypatch.setattr(AssetRepository, "add_cost_estimate", real)
+    out = await house.env.run(ProcessAssets(house.deps).run, house.process())
+    first = await house.rows()
+    assets, takeoffs, costs = await written_rows(house)
+    assert assets == takeoffs == costs == out.assets + out.concealed and len(first) == out.assets
+    # A third execution with the key returns what was stored and writes nothing.
+    again = await house.env.run(ProcessAssets(house.deps).run, house.process())
+    assert again == out and await written_rows(house) == (assets, takeoffs, costs)
+    # The retried build is the build of a revision that never failed.
+    assert_same_rows(first, await house.reject("assets_review"))
+
+
+async def test_the_activity_heartbeats_while_it_builds_and_while_it_writes(
+    make_house: MakeHouse,
+) -> None:
+    house = make_house()
+    await house.seed()
+    house.env.heartbeats.clear()
+    out = await house.env.run(ProcessAssets(house.deps).run, house.process())
+    rows = await house.rows()
+    components = {str(r["component"]) for r in rows}
+    beats = house.env.heartbeats
+    wrote = [h[0] for h in beats if h[1:] == ("written",)]
+    assert len(wrote) == out.assets == len(components) and set(wrote) == components
+    # The loop that builds the rows heartbeats once a row, as it always did, and is over
+    # before the first row is written: the beats just before it are the rows, in the order
+    # they are then written.
+    start = beats.index((wrote[0], "written"))
+    assert beats[start - len(wrote) : start] == [(component,) for component in wrote]
+    assert beats[start : start + len(wrote)] == [(component, "written") for component in wrote]

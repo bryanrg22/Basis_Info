@@ -363,6 +363,7 @@ class E:
     COST_MATERIAL_ASSUMED = "BASIS-COST-007"
     COST_MATERIAL_ROW_MISSING = "BASIS-COST-008"
     COST_MATERIAL_MISMATCH = "BASIS-COST-009"
+    COST_ENGINEER_MATERIAL_NOT_PRICED = "BASIS-COST-010"
 
     # ---------------------------------------------------------------- the study report
     REPORT_NOT_AN_EXPORT = "BASIS-REPORT-001"
