@@ -20520,7 +20520,10 @@ first time this section's code ran on the client's rows rather than on a made-up
 The row-order replay of 118.4 (the worker's own composition, no provider key, 0 model calls,
 $0, the run's storage read-only) on copies of the run's database, one copy per column;
 exports compared row by row with `evals.row_order`. Scripts, exports and comparisons:
-`$BASIS_EVAL_DATA_DIR/work/site_items/replay_merge/`.
+`$BASIS_EVAL_DATA_DIR/work/site_items/replay_merge/`. Every column read the same cost table:
+the firm's table as it stood before two rows were taken out of it later the same day (all
+replays ended before that change; the table they read is kept beside it as
+`unit_costs_rsmeans_2020.json.bak-20261201-pre-removal`, sha256 `f4f19036d697...c697`).
 
 *From revision 9 (the signed one: one driveway row and one fence row left, both measured by
 the engineer), carried forward as 118.4 did: a reopen at the assets review (10), an assets
