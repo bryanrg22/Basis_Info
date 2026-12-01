@@ -644,6 +644,32 @@ not read from the EXIF, so a facade is flagged undated); deleting a finished wal
 another opening is half clicked is refused until that one is finished or dropped (Escape); phones
 (measuring needs a larger screen).
 
+## 25. Found walking a real study (live run 8, EVAL_REPORT 112, November 2026)
+
+Fixed in `live/property.js` and `live/property-model.js`: Measure on a row counted EA and priced
+per SF or LF (`cost.trail.priced_per`); the appraisal's address prefilled from the extracted
+fields; the public records started by confirming the house; the Draft it box carried by the
+georeference. Open, each the maintainer's to design:
+
+* **The order.** The roof, siding and gutter drafts need the house confirmed and the public
+  records gathered before the assets are priced. Say so where the engineer approves components
+  (a line with a link to Property while the pin is unconfirmed), or reprice when the shell arrives.
+* **A lidar draft in the measure tool** carries the hand trace's flags ("no capture date", "too
+  coarse") and the trace's error bound beside the draft's own; show one error (the draft's) and
+  the survey's year as its date.
+* **Two error figures on Draft it** (the method's "up to 33 %" in the banner, the trace bound
+  under the total): one figure, with what it means.
+* **Exterior drafts in the held list** read "Siding · Electrical Meter" (the photo group it was
+  seen in): say "Whole building".
+* **Type another number on a room draft's card** (today: Use this number, or trace; typing is in
+  Correct).
+* **89 unpriced rows one at a time**: a way to handle a kind together ("other", furniture: not
+  counted, or one price), and the outside items listed with Measure first.
+* **The Property page's length** (about three screens): the public image by year and the compare
+  as one picture area with the main picture, not three stacked.
+* **Many-cornered drafts**: 49 handles hide the outline at 100 %; show handles on hover or thin
+  the outline.
+
 ## 17. The traced measurement: what the API offers and the app does not use (EVAL_REPORT 97)
 
 The backend accepts a measurement the engineer **traced** instead of typed

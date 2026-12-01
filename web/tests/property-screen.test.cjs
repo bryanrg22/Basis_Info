@@ -66,7 +66,7 @@ test('public records gathered around an earlier pin say so and offer to gather a
  const html=await x.page(),t=text(html);
  assert.match(t,/Public records · Gathered around an earlier pin/);
  assert.match(t,/The pin moved after these records were gathered/);
- assert.match(html,/data-live="pa-gather"[^>]*>[^<]*Gather them again|Gather them again/);
+ assert.match(html,/data-live="pa-gather"[^>]*>[^<]*Gather the public records again|Gather the public records again/);
 });
 test('street level is not available, with the reason the capture gave; the four sides say they are not for measuring',async()=>{
  const x=await boot();await x.page();
@@ -88,7 +88,7 @@ test('the capture states in plain words: paused until a time, waiting its turn, 
 });
 test('public records only: no capture status and no street level; the public image is the stage',async()=>{
  const x=await boot({caps:{public_geo:true}}),t=text(await x.page());
- assert.doesNotMatch(t,/Property pictures ·|Street level|Take them again/);assert.match(t,/Public image/);assert.match(t,/Lot area/);
+ assert.doesNotMatch(t,/Property pictures ·|Street level|Take the pictures again/);assert.match(t,/Public image/);assert.match(t,/Lot area/);
 });
 test('measuring: the fence traced on the suggested view goes to the assets review’s corrections as a measurement',async()=>{
  const x=await boot({variant:'confirmed'}),items=(await x.api.assets(x.study.id,x.study.revision)).items,f=items.find(a=>a.label==='fence');
@@ -120,5 +120,38 @@ test('a pin write that lost the race (412) reloads and says so; a capture refuse
  assert.ok(![...x.cache.keys()].includes('property:'+x.study.id),'the property is read again');
  await x.page();await x.Live.actions['pa-capture'](null,'force');
  assert.match(x.toasts.at(-1),/Try again in 30 seconds/);
- assert.match(x.Live.screens.property(),/disabled>Take them again \(in 30 s\)/);
+ assert.match(x.Live.screens.property(),/disabled>Take the pictures again \(in 30 s\)/);
+});
+
+/* ---------- found on live run 8 (a real study through the real API) ---------- */
+test('no pin yet: the address is the appraisal’s, from the extracted fields when the study has no summary (the real API)',async()=>{
+ const x=await boot({variant:'nopin'});
+ delete x.study.summary;// GET /v1/studies/{id} has no `summary` (the sample's is a proposal)
+ const fields=[['subject.property_address','12 Sample Way'],['subject.city','Ventura'],['subject.state','CA'],['subject.zip','93001']].map(([key,value_text])=>({key,value_text}));
+ let asked=0;x.Live.api.fields=async()=>{asked++;return {items:fields}};
+ const html=await x.page();
+ assert.match(html,/id="pa-address"[^>]*value="12 Sample Way, Ventura, CA 93001"/,'the form is filled, for the engineer to check');
+ assert.match(text(html),/12 Sample Way, Ventura, CA 93001 \(from the appraisal\)/);
+ assert.equal(asked,1,'through the appraisal review’s cache: one request');
+ let card='';for(let i=0;i<4;i++){card=x.Live.studyProperty(x.study);await Promise.all([...x.cache.values()].filter(e=>!e.done).map(e=>e.promise))}
+ assert.match(text(card),/12 Sample Way, Ventura, CA 93001 From the appraisal\. Check it, and Basis takes dated pictures of the house\. Check the address/);assert.doesNotMatch(text(card),/Add the property/);
+ // still reading the appraisal: nothing is asked, nothing is invented
+ const early=await boot({variant:'nopin'});delete early.study.summary;early.study.current_stage='extracting';early.Live.api.fields=async()=>{throw new Error('not asked')};
+ assert.match(await early.page(),/id="pa-address"[^>]*value=""/);
+});
+
+test('confirming the house starts the public records; a busy service does not block the confirmation',async()=>{
+ const posts=[];
+ const x=await boot({intercept:(p,init)=>{if(init.method==='POST'&&p.endsWith('/property/public'))posts.push(JSON.parse(init.body||'{}'));return null}});
+ await x.page();await x.Live.actions['pa-pin-confirm']();
+ assert.deepEqual(posts,[{}],'one gather, not forced: a recent one is kept');
+ assert.match(x.toasts.at(-1),/House confirmed\. Gathering the public records \(parcel, lidar, imagery\) in the background\./);
+ assert.equal((await x.api.request('GET',`/v1/studies/${x.study.id}/property`)).pin.confirmed,true);
+ const busy=await boot({intercept:(p,init)=>init.method==='POST'&&p.endsWith('/property/public')?new Response(JSON.stringify({title:'Service Unavailable',status:503,detail:'busy'}),{status:503,headers:{'content-type':'application/problem+json','retry-after':'30'}}):null});
+ await busy.page();await busy.Live.actions['pa-pin-confirm']();
+ assert.match(busy.toasts.at(-1),/Pin confirmed: the pictures are of the right house\./);
+ assert.equal((await busy.api.request('GET',`/v1/studies/${busy.study.id}/property`)).pin.confirmed,true,'the pin is confirmed all the same');
+ // public records off: nothing is asked
+ const off=[],none=await boot({caps:{property_capture:true,traced_measurement:true},intercept:(p,init)=>{if(init.method==='POST'&&p.endsWith('/property/public'))off.push(1);return null}});
+ await none.page();await none.Live.actions['pa-pin-confirm']();assert.equal(off.length,0);
 });
