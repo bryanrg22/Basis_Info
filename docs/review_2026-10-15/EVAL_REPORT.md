@@ -19473,8 +19473,10 @@ variant with no materials, a row with variants and no materials of its own, or `
 
 The private table: 15 of the 72 labels are priced by material, with 25 rows in other
 materials, each read from the cost book's page image with its line and printed page as the
-existing rows are (the numbers are in the private file; the last column is each row's price
-as a multiple of the label's own row):
+existing rows are, and each confirmed a second time: a second read from a zoomed crop for 18
+of the 23 book lines the rows use, and agreement of all four figures with the PDF's text layer
+for the other 5 (the text layer alone is not trusted for numbers). The numbers are in the
+private file; the last column is each row's price as a multiple of the label's own row:
 
 | Label | Unit | Its own row is for | Rows added (x the label's own row) |
 |---|---|---|---|
