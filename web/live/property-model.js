@@ -266,8 +266,12 @@
  // have none and no room) and holds its own quantity (not a copy that points at the row the
  // property's measurement is on, takeoff.inputs.measured_with_asset). Live check 2026-11-24.
  const MEASURE_REASONS=['input:exterior_area','input:room','cross:COST_NEEDS_QUANTITY','unpriced'];
+ // The unit a row is measured in: what the cost table prices it per. On a row the takeoff could
+ // not size the API says it as `cost.trail.priced_per` ("SF" for a driveway counted EA; the trail's
+ // `base` is null on an unpriced row), found on live run 8: reading only `base` left Measure off
+ // every such row of a real study.
  function measureUnit(a){
-  const cand=[a?.cost?.trail?.base?.unit,a?.cost?.trail?.base?.row_unit,a?.takeoff?.unit].find(u=>UNITS.includes(u));
+  const cand=[a?.cost?.trail?.priced_per,a?.cost?.trail?.base?.unit,a?.cost?.trail?.base?.row_unit,a?.takeoff?.unit].find(u=>UNITS.includes(u));
   return cand||null;
  }
  function needsMeasurement(a){
@@ -325,7 +329,7 @@
  }
  const noteText=n=>n?.message||CAPTURE_PART[n?.code]||FAILED_OTHER;
  function gatherStatus(gather){
-  if(!gather)return {state:'none',tone:'idle',title:'Not gathered yet',text:'Public imagery, the parcel and the building’s heights are gathered once the pin is on the house.',polling:false};
+  if(!gather)return {state:'none',tone:'idle',title:'Not gathered yet',text:'The parcel, the lidar heights and public imagery are gathered when you confirm the house.',polling:false};
   const failedAll=gather.status==='succeeded'&&(gather.sources||[]).length&&(gather.sources||[]).every(s=>s.status==='failed');
   switch(gather.status){
    case 'queued':case 'running':return {state:gather.status,tone:'progress',title:gather.status==='queued'?'Queued':'Gathering',text:gather.message||'Gathering public records of the property.',polling:true};

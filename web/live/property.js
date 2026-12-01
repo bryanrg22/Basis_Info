@@ -100,10 +100,10 @@
   const out=[],engineer=canEdit(s),wait=Math.max(0,Math.ceil((u.retryAt-Date.now())/1000));
   if(!engineer)return '';
   if(caps().propertyCapture&&prop.pin&&['retake','retake-optional','start'].includes(st?.action)){
-   const label=st.action==='start'?'Take the pictures':'Take them again';
+   const label=st.action==='start'?'Take the pictures':'Take the pictures again';
    out.push(`<button class="button ${st.action==='retake'||st.action==='start'?'primary':''}" data-live="pa-capture" data-value="${st.action==='retake'?'force':''}" ${wait?'disabled':''}>${label}${wait?` (in ${wait} s)`:''}</button>`);
   }
-  if(caps().publicGeo&&prop.pin?.lat!=null&&gs&&['ready','failed','none'].includes(gs.state)&&(gs.stale||gs.state!=='ready'))out.push(`<button class="button" data-live="pa-gather" ${wait?'disabled':''}>${gs.state==='none'?'Gather public records':'Gather them again'}</button>`);
+  if(caps().publicGeo&&prop.pin?.lat!=null&&gs&&['ready','failed','none'].includes(gs.state)&&(gs.stale||gs.state!=='ready'))out.push(`<button class="button" data-live="pa-gather" ${wait?'disabled':''}>${gs.state==='none'?'Gather public records':'Gather the public records again'}</button>`);
   return out.join('');
  }
  const canEdit=s=>{const role=((Live.me?.()?.memberships)||[]).find(m=>m.org_id===s.org_id)?.role;return role?role!=='viewer':true};
@@ -119,8 +119,19 @@
   if(!p.confirmed)return `<section class="pa-card is-ask"><h2>Is this the right house?</h2><p>${where}</p><p class="pa-address">${esc(p.address||'')}</p>${engineer&&p.lat!=null?`<div class="row wrap"><button class="button primary" data-live="pa-pin-confirm">Yes, this is the house</button>${canMove?'<button class="button" data-live="pa-pin-move">No, move the pin</button>':''}</div><p class="pa-muted">Nothing is measured on these pictures until the pin is confirmed.</p>`:''}${engineer?`<details class="pa-more"><summary>Change the address</summary>${addressForm(s,p)}</details>`:''}</section>`;
   return `<section class="pa-card"><h2>The house</h2><p class="pa-address">${esc(p.address||'')}</p><p class="pa-muted">${icon('check',14)} Confirmed${p.confirmed_at?' '+esc(Live.when(p.confirmed_at)):''} · ${p.source==='search'?'found by the address search':'placed by an engineer'}</p>${engineer&&canMove?'<button class="button small" data-live="pa-pin-move">Move the pin</button>':''}</section>`;
  }
+ // The address the appraisal gives: the study's `summary` where the API returns one (the sample's
+ // proposed member), else the extracted subject fields (GET .../fields, the appraisal review's own
+ // cache), so the engineer confirms the appraisal's address instead of typing it again.
+ function appraisalAddress(s){
+  const join=(a,c,st,z)=>[a,c,[st,z].filter(Boolean).join(' ')].map(x=>String(x||'').trim()).filter(Boolean).join(', ');
+  const m=s.summary;if(m)return join(m.address,m.city,m.state,m.zip);
+  if(!Live.api?.fields||s.current_stage==='uploading'||s.current_stage==='extracting')return '';
+  const e=Live.load(`fields:${s.id}:${s.revision}`,()=>Live.api.fields(s.id,s.revision)),it=e.data?.items||[];
+  const v=k=>it.find(x=>x.key===k)?.value_text||'';
+  return join(v('subject.property_address'),v('subject.city'),v('subject.state'),v('subject.zip'));
+ }
  function addressForm(s,p){
-  const m=s.summary||{},guess=p?.address||[m.address,m.city,[m.state,m.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  const guess=p?.address||appraisalAddress(s);
   return `<form class="pa-address-form" data-pa-form="address"><label for="pa-address">Address</label><input id="pa-address" name="address" maxlength="300" value="${esc(guess||'')}" autocomplete="street-address" required><button class="button ${p?'':'primary'}" type="submit">${p?'Save the address':'Save and take pictures'}</button></form>`;
  }
 
@@ -502,12 +513,22 @@ ${toolPanel('property',s,a,t,v,{})}
  }
  // A shape belongs to the ground, not the pixels: on lon/lat views it carries to any other
  // georeferenced view (each converted through lon/lat); a photo's shapes stay on their photo.
+ // The Draft it box belongs to the ground it was dragged over, not to the screen: on another
+ // picture it is moved by the georeference (two pictures differ in scale, so the same pixels were
+ // the neighbour's lot on live run 8), dropped when it would leave the new picture or there is no
+ // georeference, and the old picture's refusal goes with it.
+ function carryBox(t,move,w,h){
+  t.draftMsg=null;if(!t.box)return;
+  if(!move){t.box=null;return}
+  const a=move([t.box[0],t.box[1]]),b=move([t.box[2],t.box[3]]),box=[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])];
+  t.box=box[0]>=0&&box[1]>=0&&box[2]<=w&&box[3]<=h?box:null;
+ }
  function carryTrace(u,v){
   const all=allViews(L.study),from=all.find(x=>x.id===u.trace.viewId),t=u.trace;
   const gFrom=from&&PM.georef(from),gTo=PM.georef(v),move=p=>rp(gTo.toPixel(...gFrom.toLonLat(p[0],p[1])));
   if(gFrom&&gTo&&t.space==='lonlat'){
-   t.shapes=t.shapes.map(sh=>sh.kind==='line'?{kind:'line',path:sh.path.map(move)}:{kind:'area',ring:sh.ring.map(move),...(sh.cutouts?{cutouts:sh.cutouts.map(c=>c.map(move))}:{})});t.draft=t.draft.map(move);
-  }else{if(t.shapes.length||t.draft.length)toast('The tracing was cleared: a shape belongs to the picture it was drawn on.');t.shapes=[];t.draft=[]}
+   t.shapes=t.shapes.map(sh=>sh.kind==='line'?{kind:'line',path:sh.path.map(move)}:{kind:'area',ring:sh.ring.map(move),...(sh.cutouts?{cutouts:sh.cutouts.map(c=>c.map(move))}:{})});t.draft=t.draft.map(move);carryBox(t,move,v.width,v.height);
+  }else{if(t.shapes.length||t.draft.length)toast('The tracing was cleared: a shape belongs to the picture it was drawn on.');t.shapes=[];t.draft=[];carryBox(t,null,v.width,v.height)}
   t.viewId=v.id;t.sel=null;t.edit=null;t.k=null;originalPixels(t,v,v.width,v.height);
  }
 
@@ -616,7 +637,7 @@ ${toolPanel('property',s,a,t,v,{})}
   if(pick.kind==='photo'&&facadeOffered(a)){D.mode??=a.label==='siding'?'facade':'trace';if(D.mode==='facade'){D.facadeShown=true;return wrap(facadeDialog(s,a,D,pick,w,h,imgHtml,views,title))}}
   if(!D.trace||D.trace.assetId!==a.id)D.trace=newTrace(a,v,{space,doc,w,h});
   else if(D.trace.viewId!==v.id){
-   const t=D.trace;if(t.space==='lonlat'&&space==='lonlat'){const from=views.find(x=>x.key===t.viewId)?.view;if(from){const g1=PM.georef(from),g2=PM.georef(v),mv=p=>rp(g2.toPixel(...g1.toLonLat(p[0],p[1])));t.shapes=t.shapes.map(sh=>sh.kind==='line'?{kind:'line',path:sh.path.map(mv)}:{kind:'area',ring:sh.ring.map(mv),...(sh.cutouts?{cutouts:sh.cutouts.map(c=>c.map(mv))}:{})});t.draft=t.draft.map(mv)}}
+   const t=D.trace;if(t.space==='lonlat'&&space==='lonlat'){const from=views.find(x=>x.key===t.viewId)?.view;if(from){const g1=PM.georef(from),g2=PM.georef(v),mv=p=>rp(g2.toPixel(...g1.toLonLat(p[0],p[1])));t.shapes=t.shapes.map(sh=>sh.kind==='line'?{kind:'line',path:sh.path.map(mv)}:{kind:'area',ring:sh.ring.map(mv),...(sh.cutouts?{cutouts:sh.cutouts.map(c=>c.map(mv))}:{})});t.draft=t.draft.map(mv);carryBox(t,mv,w,h)}else carryBox(t,null,w,h)}
    else{const keep=t.shapes.length||t.draft.length;D.trace=newTrace(a,v,{space,doc,w,h});if(keep&&!(D.trace.shapes.length))toast('The tracing was cleared: a shape belongs to the picture it was drawn on.')}
    D.trace.viewId=v.id;D.trace.k=null;D.trace.sel=null;D.trace.edit=null;originalPixels(D.trace,v,w,h);
   }
@@ -967,7 +988,7 @@ ${table}
   if(L.docId&&v&&(!u.trace||u.trace.assetId!==L.docId)){const a=(assetsEntry(s).data?.items||[]).find(x=>x.id===L.docId);if(a)u.trace=newTrace(a,v)}
   if(u.trace&&v&&u.trace.viewId!==v.id)carryTrace(u,v);
   if(L.docId&&v&&u.mode!=='pin')u.mode='measure';else if(!L.docId&&u.mode==='measure')u.mode=null;
-  const address=prop.pin?.address||'No address yet';
+  const fromAppraisal=!prop.pin?appraisalAddress(s):'',address=prop.pin?.address||(fromAppraisal?`${fromAppraisal} (from the appraisal)`:'No address yet');
   const main=u.view==='sides'&&cap?sidesGrid(s,cap):u.view==='street'?streetCard(s,cap):stage(s,v,prop,pub,u);
   const noViews=!cap?.views?.length&&!pub?.current;
   const earlier=cap&&prop.capture&&cap.id!==prop.capture.id?`<p class="pa-note pa-earlier">Showing the pictures taken ${esc(Live.when(cap.finished_at||cap.requested_at))} until the new ones are ready.</p>`:'';
@@ -984,12 +1005,13 @@ ${noViews?'':`<section class="pa-history" aria-label="Dated views">${strips(s,ca
   if(!shows())return '';
   const e=propEntry(s);if(!e.done)return `<section class="panel pa-hub">${Live.loading('Loading the property…')}</section>`;
   if(e.error)return '';
+  const fromAppraisal=!e.data.pin?appraisalAddress(s):'';
   const prop=e.data,cap=shownCapture(s,prop),st=caps().propertyCapture?PM.captureStatus(prop.capture,{pin:prop.pin}):null,V=PM.viewsOf(cap),v=V.close||V.wide;pinNow=prop.pin;
   if(st?.polling)schedulePoll(s,true);
   const ask=prop.pin&&prop.pin.lat!=null&&!prop.pin.confirmed;
   const g=v&&PM.georef(v),pin=g&&prop.pin?.lat!=null?g.toPixel(prop.pin.lon,prop.pin.lat):null;
   const thumb=v?`<a class="pa-hub-thumb" href="${Live.route('property',s.id)}" style="aspect-ratio:${v.width}/${v.height}">${img(s,v,'Aerial of the property','pa-photo')}${pin?`<svg viewBox="0 0 ${v.width} ${v.height}" preserveAspectRatio="none" aria-hidden="true">${marker(pin[0],pin[1],v.width*2.5,'pa-pin')}</svg>`:''}</a>`:'';
-  return `<section class="panel pa-hub" aria-labelledby="pa-hub-title"><header><h2 id="pa-hub-title">Property</h2>${ask?pill('House not confirmed','review'):st?pill(st.title,st.tone):''}</header>${thumb}<p class="pa-address">${esc(prop.pin?.address||'No address yet')}</p>${st&&st.state!=='ready'?`<p class="pa-muted">${esc(st.text)}</p>`:''}<a class="button ${ask||!prop.pin?'primary':''} small" href="${Live.route('property',s.id)}">${ask?'Is this the right house?':!prop.pin?'Add the address':'Open the property'}</a></section>`;
+  return `<section class="panel pa-hub" aria-labelledby="pa-hub-title"><header><h2 id="pa-hub-title">Property</h2>${ask?pill('House not confirmed','review'):st?pill(st.title,st.tone):''}</header>${thumb}${prop.pin?`<p class="pa-address">${esc(prop.pin.address||'')}</p>`:fromAppraisal?`<p class="pa-address">${esc(fromAppraisal)}</p><p class="pa-muted">From the appraisal. Check it, and Basis takes dated pictures of the house.</p>`:'<p class="pa-address">No address yet</p>'}${st&&st.state!=='ready'&&!(fromAppraisal&&!prop.pin)?`<p class="pa-muted">${esc(st.text)}</p>`:''}<a class="button ${ask||!prop.pin?'primary':''} small" href="${Live.route('property',s.id)}">${ask?'Is this the right house?':!prop.pin?(fromAppraisal?'Check the address':'Add the address'):'Open the property'}</a></section>`;
  };
 
  /* ---------- actions ---------- */
@@ -1013,9 +1035,17 @@ ${noViews?'':`<section class="pa-history" aria-label="Dated views">${strips(s,ca
   try{await api.request('PUT',`${base(s.id)}/property/pin`,{body,headers:{'If-Match':`"${version}"`}});return true}
   catch(e){if(e.status===412){reload(s);toast('Someone changed the pin since this page loaded. It has been reloaded: check it and try again.');return false}throw e}
  }
- A['pa-pin-confirm']=()=>Live.guarded('pa-pin',async()=>{const s=L.study,p=propEntry(s).data?.pin;if(!p||p.lat==null)return;if(await putPin(s,{address:p.address,lat:p.lat,lon:p.lon,confirmed:true})){toast('Pin confirmed: the pictures are of the right house.');reload(s)}});
+ A['pa-pin-confirm']=()=>Live.guarded('pa-pin',async()=>{const s=L.study,p=propEntry(s).data?.pin;if(!p||p.lat==null)return;if(await putPin(s,{address:p.address,lat:p.lat,lon:p.lon,confirmed:true})){const g=await gatherAfterPin(s,false);toast(g?'House confirmed. Gathering the public records (parcel, lidar, imagery) in the background.':'Pin confirmed: the pictures are of the right house.');reload(s)}});
  A['pa-pin-save']=()=>Live.guarded('pa-pin',async()=>{const s=L.study,u=ui(s),p=propEntry(s).data?.pin;if(!u.candidate)return;const [lon,lat]=u.candidate.map(n=>Math.round(n*1e7)/1e7);
-  if(await putPin(s,{address:p?.address||null,lat,lon,confirmed:true})){u.mode=null;u.candidate=null;toast('Pin moved and confirmed. Take the pictures again around it.');reload(s)}});
+  if(await putPin(s,{address:p?.address||null,lat,lon,confirmed:true})){u.mode=null;u.candidate=null;await gatherAfterPin(s,true);toast('Pin moved and confirmed. Take the pictures again around it; the public records are gathered around it.');reload(s)}});
+ // The page says the public records are gathered once the pin is on the house: confirming (or
+ // moving) the pin starts them, so the engineer does not look for a second button. A gather in
+ // progress or a busy service leaves the button for later; nothing here blocks the confirmation.
+ async function gatherAfterPin(s,force){
+  if(!caps().publicGeo)return false;
+  try{await api.request('POST',`${base(s.id)}/property/public`,{body:force?{force:true}:{}});return true}
+  catch(e){return e.status===409&&e.kind==='geo-in-progress'}
+ }
  async function capture(force){
   const s=L.study,u=ui(s);
   try{const r=await api.request('POST',`${base(s.id)}/property/captures`,{body:force?{force:true}:{}});toast(r?.status==='succeeded'?'These pictures were taken in the last few hours; they are shown.':'Taking the pictures in the background. You can keep working.');reload(s)}
