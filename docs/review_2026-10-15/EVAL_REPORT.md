@@ -19414,7 +19414,7 @@ schedule lines are the engineer's.
 |---|---|---|---|---|---|
 | driveway | 7 | 35 | 4 to 7 | 1 | 1 |
 | fence | 7 | 18 | 2 to 3 | 2 (one fence, one screen) | 1 |
-| sidewalk | 7 | 16 | 1 to 3 | 2 (front and rear walks) | 1 |
+| sidewalk | 7 | 16 | 1 to 3 | 1 to 2 (front and rear walks) | 1 |
 | porch | 7 | 39 | 5 to 6 | 1 | 1 (with the stairs) |
 | concrete pad | 6 | 7 | 1 to 2 | 1 to 2 | 1 |
 | patio | 6 | 6 | 1 | 1 (a slab read as a patio) | none |
