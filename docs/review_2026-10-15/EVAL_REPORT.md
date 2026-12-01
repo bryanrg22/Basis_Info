@@ -19566,6 +19566,7 @@ The test reopens twice and fails on the old copy.
 | `tests/unit/evals/test_site_items_eval.py` | 9 | The harness on rows whose answers can be worked out by hand |
 | `tests/unit/config/test_site_items_settings.py` | 10 | The default and the three values |
 | `tests/unit/domain/test_cost_trail.py` | 1 added | The `same_item` trail: total 0.00, no base, nothing to recompute, served unchanged |
+| `tests/unit/activities/test_sketch_takeoff.py` | 1 added | A patio the sketch dimensions is left to its own once-per-property path and never suggested |
 
 **Regression.** The same components built under `per_group` (revision 1) and under `once` and
 `suggest` (revisions 2 and 3): the eight roof, siding, gutter and landscaping rows and every

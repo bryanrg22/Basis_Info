@@ -143,3 +143,32 @@ def test_the_tolerance_setting_admits_it() -> None:
     yard = room("exterior")
     plan = plan_for(fields("2400"), [yard], takeoff_sketch="on", takeoff_sketch_gla_tolerance=0.15)
     assert take("roof", yard, plan).inputs["footprint_source"] == "sketch"
+
+
+def test_a_patio_the_sketch_dimensions_is_left_to_that_and_never_suggested() -> None:
+    """EVAL_REPORT 119: a second patio row is suggested as the same item only while a patio
+    is a row the engineer must measure. Dimensioned by the sketch it is measured once for the
+    property already (the test above), and the site rule adds nothing to it."""
+    from types import SimpleNamespace
+
+    from basis.activities.item_links import Links
+    from basis.activities.process_assets import _item_plan
+    from basis.domain.renovations import Membership
+
+    front, rear = room("exterior"), room("exterior")
+    rows = [component("patio", front), component("patio", rear), component("fence", rear)]
+    prepared: Any = SimpleNamespace(
+        overrides={},
+        carried={},
+        carried_keys={},
+        rooms={front.id: front, rear.id: rear},
+        property_class="residential_rental",
+        links=Links(),
+        membership=Membership({}, frozenset()),
+    )
+    on = plan_for(fields(), [front, rear], takeoff_areas="appraisal", takeoff_sketch="on")
+    assert "patio" in on.property
+    assert not _item_plan(prepared, on, {}, "once", rows)
+    off = plan_for(fields(), [front, rear], takeoff_areas="appraisal")
+    assert "patio" not in off.property
+    assert _item_plan(prepared, off, {}, "once", rows).suggested == {rows[1].id: rows[0].id}
