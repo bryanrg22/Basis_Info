@@ -92,7 +92,7 @@
  const sameSpot=v=>!!pinNow&&pinNow.lat!=null&&Math.abs(v.lat-pinNow.lat)<1e-7&&Math.abs(v.lon-pinNow.lon)<1e-7;
  function statusBlock(st,gs){
   const rows=[];
-  if(caps().propertyCapture&&st&&(st.state!=='ready'||st.stale))rows.push(`<div class="pa-status is-${st.tone}" role="status"><span class="pa-dot" aria-hidden="true"></span><div><strong>Property pictures · ${esc(st.title)}</strong><p>${esc(st.text)}</p>${st.code&&['failed','paused'].includes(st.state)?`<p class="pa-code">For support: <code>${esc(st.code)}</code>${globalThis.BasisErrorHelp?.explain(st.code).known?` · ${esc(BasisErrorHelp.explain(st.code).what)}`:''}</p>`:''}</div></div>`);
+  if(caps().propertyCapture&&st&&(st.state!=='ready'||st.stale))rows.push(`<div class="pa-status is-${st.tone}" role="status"><span class="pa-dot" aria-hidden="true"></span><div><strong>Property pictures · ${esc(st.title)}</strong><p>${esc(st.text)}</p>${st.code&&['failed','paused'].includes(st.state)?`<p class="pa-code">For support: <code>${esc(st.code)}</code></p>`:''}</div></div>`);
   if(caps().publicGeo&&gs&&(gs.state!=='ready'||gs.stale))rows.push(`<div class="pa-status is-${gs.tone}" role="status"><span class="pa-dot" aria-hidden="true"></span><div><strong>Public records · ${esc(gs.title)}</strong><p>${esc(gs.text)}</p></div></div>`);
   return rows.length?`<div class="pa-statuses">${rows.join('')}</div>`:'';
  }
@@ -320,7 +320,16 @@
    }
    if(frame){
     const sum=PM.shapeSummary(sh,frame,{unit:t.unit,heightFt:Number(heightOf(t))||null}),font=MT_FONT*k;
-    if(sh.kind==='area'){const [x,y]=PM.labelPoint(sh.ring,sh.cutouts);labels.push(`<g class="mt-total" transform="translate(${f1(x)} ${f1(y)})"><text font-size="${f1(font*1.2)}">${esc(sum.area)}</text><text y="${f1(font*1.35)}" font-size="${f1(font*0.95)}">${esc(sum.perimeter)}</text></g>`)}
+    if(sh.kind==='area'){let [x,y]=PM.labelPoint(sh.ring,sh.cutouts),lead=null;
+     // The total at its point unless it would sit on an edge's length (a narrow strip): then where the
+     // diagram's name placer finds room, inside or beside the shape with a short leader.
+     const box={w:Math.max(sum.area.length*1.2,sum.perimeter.length*0.95)*0.62*font+8*k,h:font*2.7},taken=[];
+     for(const {pts:rp,closed} of ringsOf(sh))for(const l of PM.edgeLabels(rp,closed,PM.edgeLengths(rp,closed,frame),{k,font:MT_FONT}))if(l.mode!=='hidden'){const tb=PM.turnedBox(labelBox(l.text,k),l.angle);taken.push({at:[l.x,l.y],w:tb.w,h:tb.h})}
+     if(taken.some(b=>PM.boxesMeet({at:[x,y+font*0.4],...box},b,2*k))){
+      const spot=PM.placeName(sh.ring,box,{boxes:taken,gap:3*k,start:[x,y+font*0.4],avoid:sh.cutouts||[],bounds:[v.width,v.height],near:4*k});
+      if(spot){x=spot.at[0];y=spot.at[1]-font*0.4;lead=spot.leader}}
+     if(lead)labels.push(`<line class="mt-total-leader" x1="${f1(lead.from[0])}" y1="${f1(lead.from[1])}" x2="${f1(lead.to[0])}" y2="${f1(lead.to[1])}"/>`);
+     labels.push(`<g class="mt-total" transform="translate(${f1(x)} ${f1(y)})"><text font-size="${f1(font*1.2)}">${esc(sum.area)}</text><text y="${f1(font*1.35)}" font-size="${f1(font*0.95)}">${esc(sum.perimeter)}</text></g>`)}
     else if(sh.path.length>2||Number(heightOf(t))>0){const q=sh.path[sh.path.length-1];labels.push(`<g class="mt-total is-line" transform="translate(${f1(q[0]+10*k)} ${f1(q[1]-10*k)})"><text font-size="${f1(font*1.05)}">${esc(sum.text)}</text></g>`)}
    }
   });

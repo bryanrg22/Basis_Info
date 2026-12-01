@@ -714,6 +714,20 @@ Open, each the maintainer's to design:
   row is priced as 4-inch concrete whatever its material (EVAL_REPORT 116.4); the dialog shows
   "Cost table: $5.81" with no word of what that row assumes.
 
+## 27. Found in the UI polish at tablet widths (November 2026)
+
+* **Error catalogue texts name internal settings.** `basis/errors/catalogue.py`'s `what` lines put
+  setting names in backticks (BASIS-CAPTURE-007: "took longer than its limit
+  (`CAPTURE_PAGE_TIMEOUT_S`)"), and the app shows `what` to engineers in its error guidance
+  (`live/error-help.js`, `Live.errorText`). The Property status line now shows only the code for
+  support beside its own plain sentence; the catalogue's customer-facing wording is the backend's
+  to change (or a separate operator-only field).
+* **Open from the review, not changed:** the measure tool's pinned foot (Verified with Undo to
+  Save) covers the bottom of the scrolling inspector at 1280 x 800 and, stacked at tablet width,
+  the field just above it until scrolled; a toast can sit over the last table row for its few
+  seconds; a lot's "5,210 SF (dashed)" can break across lines at tablet width; captions of the four
+  sides wrap to different heights at 1280; the diagram's caption box sits over the drawing's corner.
+
 ## 17. The traced measurement: what the API offers and the app does not use (EVAL_REPORT 97)
 
 The backend accepts a measurement the engineer **traced** instead of typed

@@ -1,5 +1,45 @@
 # Basis visual design review
 
+## November 2026: tablet widths and one app (UI polish after the Property area)
+
+The app's smallest supported screen is a tablet (834 px); phones get the sign-in notice (PR #186).
+Every screen was captured at 1440 x 900, 1280 x 800 and 834 x 1112 on the sample, with automated
+checks for clipped text, sideways page scroll, console errors and serious axe issues, and scored by
+a council over three rounds. What changed, each the maintainer's to redirect:
+
+* **Home's study rows share one set of columns** (CSS subgrid), each as wide as its widest entry:
+  a status is never cut ("Failed at Appraisal · retry") and the columns line up from row to row.
+* **The assets schedule** wraps names and categories, puts a quantity's tag (Draft, Traced) under
+  its number, and below 1000 px keeps asset, quantity, total, status and actions: the room moves
+  under the category, the unit cost stays on the asset's page, and Details gives way to the name,
+  which opens the same page. Hidden columns are zero-width, not removed, because the group rows'
+  colspan counts every column.
+* **Library** stacks the stage above its status below 1380 px; at tablet width its columns size to
+  their content and the client gives way. **Team** drops the open-studies count and an invitation's
+  sent date at tablet width.
+* **One stepper.** Below 1000 px the step bar is the compact stepper (number above label, as
+  Material's alternative-label stepper; a done step's check says Completed). Study progress's stage
+  list uses the review pages' tile for the current step, and the same compact form at tablet width.
+  The step waiting for review keeps its amber number. Done steps use the icon set's check.
+* **The measure dialog stacked (below 1000 px)** sizes its picture row to the picture (a 1fr row in
+  an auto-height grid was 0 and let the picture spill over the controls). The picture chips wrap.
+  The pinned foot holds the Verified mark with Undo to Save, so the whole statement is on screen
+  when saving. An area with cut-outs puts its total at the interior point farthest from every edge
+  (the pole of inaccessibility, as Mapbox's polylabel), never on a cut-out; when the total would
+  sit on an edge's length (a narrow strip) it goes where the diagram's name placer finds room, beside
+  the shape with a short leader if need be.
+* **Rows of figures** (an asset's facts, Results' totals) keep each value on one line, wrap whole
+  figures when narrow, and draw their own dividers. A step's status wraps inside its tile.
+* **Correction dialogs:** a "Basis AI" or "Set by you" line wraps flush under its label and fields
+  in a row line up by their inputs. A disabled button keeps its disabled look under the pointer.
+* **Accessibility:** the account menu, the edge labels and the Edges table's lengths are named so
+  their visible text is in their names (WCAG 2.5.3); the measuring overlays are labelled groups,
+  since they hold focusable corners.
+
+Open, not changed: the two error figures on Draft it (FRONTEND_BACKLOG section 25); the measure
+tool's pinned foot covers the bottom of the scrolling inspector at 1280 x 800 (scroll to see the
+last edge rows); edge labels of a small cut-out sit close to the outer edge's labels.
+
 ## November 2026: Measure tool
 
 A length on every edge of a traced shape, as Fusion 360 and EagleView show them, editing after

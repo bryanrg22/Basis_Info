@@ -481,3 +481,16 @@ body:has(.review-decision) #toast{bottom:118px}
 .modal:has(#live-asset-category) .field{vertical-align:bottom}
 /* A done step's check is the icon set's check (not a text glyph), weighted to read at marker size. */
 #app :is(.step-marker,.hub-progress-marker,.hub-step-marker,.live-report-mark) svg{stroke-width:2.4;display:block}
+
+/* Rows of figures (an asset's facts, Results' totals): each figure keeps its value on one line
+   (a five-way split had broken "$27,086.62" after its last digit), the row wraps whole figures when
+   narrow, and the dividers are drawn by each figure, so a wrapped row has no stray lines. */
+#app .asset-facts{grid-template-columns:repeat(auto-fit,minmax(140px,1fr));overflow:hidden}
+#app .asset-facts dd{overflow-wrap:normal}
+#app .asset-facts div+div,#app .nd-figures div+div{border-left:0}
+#app .asset-facts div,#app .nd-figures div{box-shadow:1px 0 0 #e1e9e3,0 1px 0 #e1e9e3}
+#app .nd-figures{overflow:hidden}
+@media(max-width:1100px){#app .asset-facts{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}}
+/* A step's status wraps inside its tile rather than running past it ("Needs signature" at 1280 px). */
+#app .workspace:not([data-screen="viewer"]) .study-navigation .step small{width:auto;max-width:100%;white-space:normal}
+#app .workspace:not([data-screen="viewer"]) .study-navigation .step .step-copy{min-width:0}

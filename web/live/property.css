@@ -242,6 +242,7 @@
 /* On the diagram's light ground the photo's white-on-dark outline reads as doubled text: dark text, light halo. */
 .pa-canvas.is-diagram .mt-total text{fill:#10201a;stroke:#f7f8f5;stroke-width:3px}
 .mt-total.is-line text{text-anchor:start}
+.mt-total-leader{stroke:#fff;stroke-width:1.5;vector-effect:non-scaling-stroke;stroke-linecap:round;filter:drop-shadow(0 0 1px rgba(16,30,23,.9));pointer-events:none}
 .mt-vertex,.mt-mid{cursor:grab}
 .mt-vertex:active{cursor:grabbing}
 .mt-hit{fill:transparent}
@@ -381,7 +382,7 @@
 .fc-tools{margin:0 0 8px}
 .fc-length,.fc-lens{margin:8px 0}
 .fc-length label,.fc-lens label{display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600}
-.fc-length input,.fc-lens input{width:9em;font:inherit;font-size:14px;padding:6px 8px;border:1px solid #d5dfd8;border-radius:8px}
+.fc-length input,.fc-lens input{width:11.5em;max-width:100%;font:inherit;font-size:14px;padding:6px 8px;border:1px solid #d5dfd8;border-radius:8px}
 .fc-length .mt-known{margin:6px 0}
 /* AI-drafted measurements (EVAL_REPORT 110, live/measure-drafts.js): the asset page's card, the
  * held rows on Assets and Results, the factor in the measure tool. The Property tokens; amber for
