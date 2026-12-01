@@ -233,7 +233,7 @@
   const check=sc?`<div class="pa-check is-${sc.tone}" ${sc.flag?'role="alert"':''}><strong>${esc(sc.title)}</strong><p>${esc(sc.text)}</p>${sc.flag?`<a class="button small" href="${Live.route('appraisal',s.id)}">Open the appraisal</a>`:''}</div>`:pub.site_check?.status==='no_appraisal'?`<p class="pa-muted">${esc(pub.site_check.message||'The appraisal prints no site area to compare.')}</p>`:'';
   const heights=l?.building?`<dl class="pa-dl"><div><dt>Roof peak</dt><dd>${fmt(l.building.peakFt,1)} ft above the ground</dd></div><div><dt>Eaves</dt><dd>${fmt(l.building.eaveFt,1)} ft</dd></div><div><dt>Roof outline</dt><dd>${fmt(l.building.footprintSf)} SF <span class="pa-muted">including the overhangs</span></dd></div><div><dt>Surveyed</dt><dd>${esc(String(l.year||'year unknown'))} · ${esc(l.project||'')}</dd></div></dl>`:l?`<p class="pa-muted">${esc(l.text)}</p>`:'';
   if(!rows.length&&!check&&!heights)return '';
-  return `<section class="pa-card"><h2>Lot and building</h2>${rows.length?`<dl class="pa-dl">${rows.join('')}</dl>`:''}${check}${heights?`<h3 class="pa-sub">Heights from the elevation survey</h3>${heights}`:''}${under?`<p class="pa-credit">${esc(under.credit)}${pub.lidar?' · '+esc(pub.lidar.credit):''}</p>`:''}</section>`;
+  return `<section class="pa-card pa-facts"><h2>Lot and building</h2>${rows.length?`<dl class="pa-dl">${rows.join('')}</dl>`:''}${check}${heights?`<h3 class="pa-sub">Heights from the elevation survey</h3>${heights}`:''}${under?`<p class="pa-credit">${esc(under.credit)}${pub.lidar?' · '+esc(pub.lidar.credit):''}</p>`:''}</section>`;
  }
 
  /* ---------- the measure tool (EVAL_REPORT 104; docs/review_2026-10-15/AI_MEASUREMENT_PLAN.md sections 3 and 6) ----------
@@ -325,8 +325,12 @@
      // diagram's name placer finds room, inside or beside the shape with a short leader.
      const box={w:Math.max(sum.area.length*1.2,sum.perimeter.length*0.95)*0.62*font+8*k,h:font*2.7},taken=[];
      for(const {pts:rp,closed} of ringsOf(sh))for(const l of PM.edgeLabels(rp,closed,PM.edgeLengths(rp,closed,frame),{k,font:MT_FONT}))if(l.mode!=='hidden'){const tb=PM.turnedBox(labelBox(l.text,k),l.angle);taken.push({at:[l.x,l.y],w:tb.w,h:tb.h})}
-     if(taken.some(b=>PM.boxesMeet({at:[x,y+font*0.4],...box},b,2*k))){
-      const spot=PM.placeName(sh.ring,box,{boxes:taken,gap:3*k,start:[x,y+font*0.4],avoid:sh.cutouts||[],bounds:[v.width,v.height],near:4*k});
+     // ...and the tag never straddles the shape's own edges: on a strip narrower than the tag it
+     // goes beside the shape with a leader.
+     const edges=[sh.ring,...(sh.cutouts||[])].flatMap(r=>r.map((p,i)=>[p,r[(i+1)%r.length]]));
+     const straddles=edges.some(([p,q])=>PM.segmentMeetsBox(p,q,{at:[x,y+font*0.4],...box}));
+     if(straddles||taken.some(b=>PM.boxesMeet({at:[x,y+font*0.4],...box},b,2*k))){
+      const spot=PM.placeName(sh.ring,box,{boxes:taken,gap:3*k,start:[x,y+font*0.4],avoid:sh.cutouts||[],bounds:[v.width,v.height],near:4*k,lines:edges});
       if(spot){x=spot.at[0];y=spot.at[1]-font*0.4;lead=spot.leader}}
      if(lead)labels.push(`<line class="mt-total-leader" x1="${f1(lead.from[0])}" y1="${f1(lead.from[1])}" x2="${f1(lead.to[0])}" y2="${f1(lead.to[1])}"/>`);
      labels.push(`<g class="mt-total is-tag" transform="translate(${f1(x)} ${f1(y)})"><rect class="mt-total-bg" x="${f1(-box.w/2)}" y="${f1(-font*1.2)}" width="${f1(box.w)}" height="${f1(font*2.9)}" rx="${f1(4*k)}"/><text font-size="${f1(font*1.2)}">${esc(sum.area)}</text><text y="${f1(font*1.35)}" font-size="${f1(font*0.95)}">${esc(sum.perimeter)}</text></g>`)}

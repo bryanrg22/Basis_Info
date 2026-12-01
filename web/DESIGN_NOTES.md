@@ -21,10 +21,15 @@ a council over three rounds. What changed, each the maintainer's to redirect:
   Material's alternative-label stepper; a done step's check says Completed). Study progress's stage
   list uses the review pages' tile for the current step, and the same compact form at tablet width.
   The step waiting for review keeps its amber number. Done steps use the icon set's check.
-* **The measure dialog stacked (below 1000 px)** sizes its picture row to the picture (a 1fr row in
-  an auto-height grid was 0 and let the picture spill over the controls). The picture chips wrap.
-  The pinned foot holds the Verified mark with Undo to Save, so the whole statement is on screen
-  when saving. An area with cut-outs puts its total at the interior point farthest from every edge
+* **The measure tool's foot has its own space.** The controls scroll in their own body (with a
+  shadow only when there is more) above a short foot: the Verified mark, Clear and Save, so the
+  whole statement is on screen when saving and the foot never covers a row. Undo, Redo and Delete
+  corner sit in the picture's toolbar beside the zoom, as a drawing canvas keeps them by the
+  drawing (Excalidraw, tldraw); Ctrl or Cmd+Z and the Delete key still do the same. At 1280 x 800
+  a drafted patio's four edge rows show whole. Below 1000 px the dialog stacks: the picture takes
+  the height left, and under it the controls sit on the left with the result and its edges on the
+  right, the foot under both. The picture chips wrap. An area's total is a tag like the edge
+  lengths (two lines on one plate), not a halo. An area with cut-outs puts its total at the interior point farthest from every edge
   (the pole of inaccessibility, as Mapbox's polylabel), never on a cut-out; when the total would
   sit on an edge's length (a narrow strip) it goes where the diagram's name placer finds room, beside
   the shape with a short leader if need be.
@@ -32,13 +37,24 @@ a council over three rounds. What changed, each the maintainer's to redirect:
   figures when narrow, and draw their own dividers. A step's status wraps inside its tile.
 * **Correction dialogs:** a "Basis AI" or "Set by you" line wraps flush under its label and fields
   in a row line up by their inputs. A disabled button keeps its disabled look under the pointer.
+* **One icon set at one weight.** Every icon is drawn with a 1.5 px stroke on screen whatever its
+  size (non-scaling stroke, as Lucide's absoluteStrokeWidth), and interface icons snap to four
+  sizes: 12 inline with small text, 14 in small buttons, 16 by default, 20 in the navigation
+  (they were drawn at nine sizes from 12 to 22). The zoom buttons, the disclosures (the Edges
+  table, the passed checks) and the updated-study pill use the set instead of text characters or
+  the browser's triangle. Measure carries a ruler as Edit carries a pencil; the Property page's
+  "again" actions carry the refresh mark. At tablet width a row's actions are text only.
+* **Lot facts and captions:** a figure and its unit never break apart (5,210 SF); the four sides'
+  captions all have the same lines (the face and where it looks, then the date, then the source);
+  the diagram's source sits in the key strip under the drawing, not in a box on its corner.
+* **Messages** sit on the review's decision bar (its own chrome), not over the table's last rows.
 * **Accessibility:** the account menu, the edge labels and the Edges table's lengths are named so
   their visible text is in their names (WCAG 2.5.3); the measuring overlays are labelled groups,
   since they hold focusable corners.
 
-Open, not changed: the two error figures on Draft it (FRONTEND_BACKLOG section 25); the measure
-tool's pinned foot covers the bottom of the scrolling inspector at 1280 x 800 (scroll to see the
-last edge rows); edge labels of a small cut-out sit close to the outer edge's labels.
+Open, not changed: the two error figures on Draft it (FRONTEND_BACKLOG section 25, the
+maintainer's decision); edge labels of a small cut-out sit close to the outer edge's labels; the
+rest is in FRONTEND_BACKLOG section 31.
 
 ## November 2026: Measure tool
 

@@ -54,13 +54,17 @@
  .nd-schedule .nd-col-room,.nd-schedule .nd-col-unit{width:0}
  .nd-schedule :is(th.nd-col-room,th.nd-col-unit,td.nd-room,td.nd-unit){visibility:hidden;padding:0!important;border-left:0;border-right:0;font-size:0;overflow:hidden}
  .nd-asset small.nd-asset-room{display:block}
- .nd-col-qty{width:15%}.nd-col-total{width:15%}.nd-col-status{width:16%}.nd-col-actions,.nd .nd-schedule.has-measure .nd-col-actions{width:168px}
+ /* the status column fits "Needs review" on one line, so flagged rows are as tall as the others */
+ .nd-col-qty{width:13%}.nd-col-total{width:14%}.nd-col-status{width:18%}.nd-col-actions,.nd .nd-schedule.has-measure .nd-col-actions{width:168px}
  .nd-schedule td,.nd-schedule thead th{padding-left:9px;padding-right:9px}
  .nd-schedule td:nth-last-child(2){white-space:normal;overflow:visible}.nd-schedule td:nth-last-child(2) .nd-status{white-space:normal}
  .nd-schedule td.nd-actions a.button.quiet{display:none}
 }
 .nd-schedule td{overflow:hidden;text-overflow:ellipsis}.nd-schedule td.nd-asset,.nd-schedule td.nd-actions{overflow:visible}
 .nd-schedule thead th{position:sticky;top:var(--ui-bar-height,46px);z-index:3;background:#f1f5f2;text-align:left;font-size:12px;font-weight:600;color:#3f5247;padding:9px 12px;border-bottom:1px solid var(--nd-line)}
+/* The sticky header is a layer over the rows that pass under it: its rule and a soft shadow stay with
+   it (a collapsed table's border scrolls away with the row). */
+.nd-schedule thead th{box-shadow:inset 0 -1px 0 var(--nd-line),0 6px 8px -6px rgba(16,30,23,.22)}
 .nd-schedule td{padding:7px 12px;border-bottom:1px solid #e7eee9;vertical-align:middle;line-height:1.35}
 .nd-schedule .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 /* A quantity's tag (Draft, Traced, Verified) and a corrected value's struck original sit on their

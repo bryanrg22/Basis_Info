@@ -766,11 +766,13 @@ on a row the engineer priced) and on the result.
   (`live/error-help.js`, `Live.errorText`). The Property status line now shows only the code for
   support beside its own plain sentence; the catalogue's customer-facing wording is the backend's
   to change (or a separate operator-only field).
-* **Open from the review, not changed:** the measure tool's pinned foot (Verified with Undo to
-  Save) covers the bottom of the scrolling inspector at 1280 x 800 and, stacked at tablet width,
-  the field just above it until scrolled; a toast can sit over the last table row for its few
-  seconds; a lot's "5,210 SF (dashed)" can break across lines at tablet width; captions of the four
-  sides wrap to different heights at 1280; the diagram's caption box sits over the drawing's corner.
+* **Done in round four of the polish:** the measure tool's foot has its own space (the controls
+  scroll above it); a lot's area keeps its figure whole; the four sides' captions have the same
+  lines; the diagram's source moved off the drawing's corner; a message sits on the decision bar,
+  not on the last table row.
+* **The sample's &costrow=material** gives the primary bedroom's windows a material the cost table
+  has no row for (`cost:MATERIAL_ROW_MISSING`, blocker `cost_material`), to see section 27's
+  sentence in the "rows have no price" panel. It fits at 834 px.
 
 ## 17. The traced measurement: what the API offers and the app does not use (EVAL_REPORT 97)
 

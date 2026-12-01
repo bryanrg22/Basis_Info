@@ -185,6 +185,9 @@
 
 /* Tablet: the side column goes under the pictures. */
 @media (max-width:1100px){.pa-layout{grid-template-columns:minmax(0,1fr)}.pa-side{position:static;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}}
+/* Two columns of cards under the picture: each card keeps its own height, and the tall lot facts span
+   two rows, so the card after the short house card sits under it instead of below a blank. */
+@media (max-width:1100px) and (min-width:701px){.pa-side{align-items:start;grid-template-rows:min-content}.pa-side>.pa-facts{grid-row:span 2}}
 /* Phone: one column of what reads on a phone (web/DESIGN_NOTES.md "Property"): the status, the
  * house question, one picture at a time, the dates as a swipeable strip, the compare as a slider.
  * No zoom buttons, no tracing (a message says why), the four sides as a swipeable row. */
@@ -457,3 +460,15 @@
 .rr-kind.is-removed strong{text-decoration:line-through}
 .rr-need{display:block;font-size:12.5px;color:var(--nd-muted,#4f6258);margin-top:2px}
 @media (max-width:640px){.rr-kind{grid-template-columns:1fr auto}.rr-kind>div{grid-column:1/-1}}
+/* Beside the picture (1001 px and wider) the answer leads: the note on who drew it, the result and
+   its edges or openings, then the controls, so the rows an engineer checks are whole on a 1280 x 800
+   screen and what scrolls is the instructions. The two groups are dissolved here and kept as the
+   two columns of the stacked layout. */
+@media (min-width:1001px){
+ .mt-dialog-side>.mt-side-body{display:flex;flex-direction:column}
+ .mt-dialog-side :is(.mt-side-controls,.mt-side-result){display:contents}
+ .mt-dialog-side .mt-side-controls>*{order:3}
+ .mt-dialog-side .mt-side-controls>.mt-prov{order:0}
+ .mt-dialog-side .mt-side-result>.pa-readout{order:1;margin-top:0}
+ .mt-dialog-side .mt-side-result>*:not(.pa-readout){order:2}
+}
