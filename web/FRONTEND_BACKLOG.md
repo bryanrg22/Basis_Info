@@ -778,10 +778,11 @@ Backend only; nothing in the app was changed. What the API now gives that the ap
 * **A quantity measured once for several rows** keeps its carrying row from one revision to
   the next, so "measured with <row>" on the other rows points at the same row each time, and
   after a reopen at the assets review it points at a row of the open revision (it pointed at
-  the revision before). The carrying row follows the engineer: a class, a unit price, an age
-  or a removal set on one of the rows moves the quantity and its dollars to that row in the
-  next revision. The Correct dialog on a row at 0 that is "measured with" another does not
-  say so yet.
+  the revision before). The carrying row follows the engineer: a class, a unit price, an age,
+  a removal or a material set on one of the rows moves the quantity and its dollars to that
+  row in the next revision. The item is priced and printed as the carrying row's material; the
+  other rows' readings are shown on their own rows only, and nothing says when they differ.
+  The Correct dialog on a row at 0 that is "measured with" another does not say so yet.
 * **`takeoff.inputs.ordered_as`** on the rows of a revision that is a copy (a reopen at the
   assets review) of one built before the lineage was recorded: the id of the asset each row
   copies. Not for display.

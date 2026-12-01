@@ -5,11 +5,13 @@ Pure, on the synthetic export with two windows equal in everything printed and t
 landscaping seen in three places and read as three materials:
 
 * an export whose rows record their lineage: lines that tie keep the export's order, a line
-  that stands for several rows lists them in it and prints the material they state together
-  (an engineer's first), and two exports of the same content under other ids give the same
-  lines;
+  that stands for several rows lists them in it, and two exports of the same content under
+  other ids give the same lines;
 * an export whose rows record none (written before the order was): ties by asset id, the
-  rows of a shared line by id, the carrying row's material. Exactly what it printed before.
+  rows of a shared line by id. Exactly what it printed before;
+* either way a line that stands for several rows is the carrying row's in everything it
+  prints: category, class, dollars and material (the material the cost table priced it on,
+  EVAL_REPORT 117), whatever the other rows or the export's ``material_by`` say.
 """
 
 from __future__ import annotations
@@ -133,21 +135,39 @@ def test_a_shared_line_lists_its_rows_in_the_exports_order() -> None:
     assert line(build_report(document), "a5").asset_ids == ("a5", "a3", "a4")
 
 
-def test_a_shared_lines_material_is_the_rows_not_the_carrying_rows() -> None:
-    # Front reads mulch, Rear and Side grass: grass, whichever of the three carries it.
-    for carrier in ("a3", "a4", "a5"):
-        report = build_report(tying(stamped=True, carrier=carrier))
-        assert line(report, carrier).description == "Landscaping (grass)", carrier
-    # Before, and for an export without lineage: the carrying row's.
-    said = {
-        carrier: line(build_report(tying(stamped=False, carrier=carrier)), carrier).description
-        for carrier in ("a3", "a4", "a5")
-    }
-    assert said == {
+def test_a_shared_line_prints_the_carrying_rows_material() -> None:
+    """Front reads mulch, Rear and Side grass. The carrying row is the row the cost table
+    priced, by its material, so its material is the one printed: never the others' majority
+    and never another row's because an engineer set it (that row would carry)."""
+    wanted = {
         "a3": "Landscaping (mulch)",
         "a4": "Landscaping (grass)",
         "a5": "Landscaping (grass)",
     }
+    for stamped in (True, False):
+        said = {
+            carrier: line(
+                build_report(tying(stamped=stamped, carrier=carrier)), carrier
+            ).description
+            for carrier in wanted
+        }
+        assert said == wanted, stamped
+    # The export says an engineer set the material of a row that does not carry: the report
+    # prints what the export priced, the carrying row's.
+    document = tying(stamped=True, carrier="a4")
+    for component in document["components"]:
+        if component["id"] == "c-a3":
+            component["material_by"] = "engineer"
+    assert line(build_report(document), "a4").description == "Landscaping (grass)"
+    # A material that says nothing is not printed, and the others' is not borrowed.
+    nothing = tying(stamped=True, materials=(None, "grass", "grass"))
+    assert line(build_report(nothing), "a3").description == "Landscaping"
+    other = tying(stamped=True, materials=("other", "grass", "grass"))
+    assert line(build_report(other), "a3").description == "Landscaping"
+    # An export without the components section (a hand-built one) reads the same.
+    document = tying(stamped=True, carrier="a4")
+    del document["components"]
+    assert line(build_report(document), "a4").description == "Landscaping (grass)"
 
 
 def flooring(*, stamped: bool, carrier: str, materials: tuple[str, str, str]) -> dict[str, Any]:
@@ -165,9 +185,10 @@ def flooring(*, stamped: bool, carrier: str, materials: tuple[str, str, str]) ->
 
 def test_a_shared_line_whose_rows_are_different_rules_is_the_carrying_rows_throughout() -> None:
     """Found in review: the vinyl row carries, two rows read hardwood, and the line printed
-    "Hardwood flooring" beside the vinyl row's class and dollars. The category, the class and
-    the dollars are one row's; the rows' material is only printed where it is the same rule."""
+    "Hardwood flooring" beside the vinyl row's class and dollars. The category, the class,
+    the dollars and the material are one row's, with or without a lineage."""
     materials = ("vinyl", "hardwood", "hardwood")
+    said = ("description", "category", "category_key", "asset_class", "asset_class_source")
     for carrier, name in (("a3", "Vinyl flooring"), ("a4", "Hardwood flooring")):
         stamped = line(
             build_report(flooring(stamped=True, carrier=carrier, materials=materials)), carrier
@@ -176,18 +197,12 @@ def test_a_shared_line_whose_rows_are_different_rules_is_the_carrying_rows_throu
             build_report(flooring(stamped=False, carrier=carrier, materials=materials)), carrier
         )
         assert (stamped.description, stamped.category) == (name, name), carrier
-        said = ("description", "category", "category_key", "asset_class", "asset_class_source")
         assert [getattr(stamped, f) for f in said] == [getattr(before, f) for f in said]
         assert (stamped.bucket, stamped.rcn, stamped.allocated) == (
             before.bucket,
             before.rcn,
             before.allocated,
         )
-    # Materials of one rule still print what the rows state together: luxury vinyl and vinyl
-    # are both the vinyl flooring row.
-    same_rule = flooring(stamped=True, carrier="a3", materials=("lvp", "vinyl", "vinyl"))
-    assert line(build_report(same_rule), "a3").description == "Vinyl flooring"
-    assert line(build_report(same_rule), "a3").category == "Vinyl flooring"
     # An engineer's material of another rule on a row that does not carry: still the
     # carrying row's line (the class and the dollars are that row's).
     document = flooring(stamped=True, carrier="a3", materials=("vinyl", "hardwood", "vinyl"))
@@ -224,24 +239,6 @@ def test_a_copy_of_a_row_built_before_is_ordered_as_the_row_it_copies() -> None:
     assert [back[i.asset_ids[0]] for i in swapped.items] != [
         i.asset_ids[0] for i in report_one.items
     ]
-
-
-def test_an_engineers_material_is_the_shared_lines() -> None:
-    document = tying(stamped=True, carrier="a4")
-    for component in document["components"]:
-        if component["id"] == "c-a3":
-            component["material_by"] = "engineer"
-    assert line(build_report(document), "a4").description == "Landscaping (mulch)"
-    # A line of one row prints its own material, an engineer's or not.
-    document = tying(stamped=True, materials=("mulch", None, None))
-    assert line(build_report(document), "a3").description == "Landscaping (mulch)"
-    # No row says what it is: no material is printed.
-    nothing = tying(stamped=True, materials=(None, "other", None))
-    assert line(build_report(nothing), "a3").description == "Landscaping"
-    # An export without the components section (a hand-built one): nobody is the engineer.
-    document = tying(stamped=True, carrier="a4")
-    del document["components"]
-    assert line(build_report(document), "a4").description == "Landscaping (grass)"
 
 
 def test_two_exports_of_one_content_under_other_ids_print_the_same_lines() -> None:

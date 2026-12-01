@@ -37,17 +37,16 @@ row the engineer decided anything else about, then the row that carried in the r
 before, and only then this key. The carrying row is the row whose class and price the dollars
 take, so it follows the engineer's decisions and otherwise stays where it was.
 
-:func:`item_material` is the other half of the same defect: a quantity measured once for
-several rows (the gutter seen in three photographs) printed the material of whichever row
-carried it. The item's material is what the rows say together, an engineer's word first;
-the report prints it where it is the same rules row as the carrying row's
-(``basis.report.model``), since the line's category, class and dollars are that row's.
+A line of the report that stands for several rows is the carrying row's in everything it
+prints: the category, the class, the dollars and the material. The cost table prices a row by
+its material (EVAL_REPORT 117), so the material printed is the material priced, and an
+engineer's material on any of the rows is an engineer's decision that brings the carry to
+that row.
 """
 
 from __future__ import annotations
 
 import uuid
-from collections import Counter
 from collections.abc import Iterable, Mapping
 from typing import Any, Final, Protocol
 
@@ -67,9 +66,6 @@ LINEAGE: Final = "lineage"
 # so it is ordered by this one instead and the copy is in the order of the revision it copies,
 # to the cent. Copied on with the row; gone when ``process_assets`` next builds the assets.
 ORDERED_AS: Final = "ordered_as"
-
-# Materials that say nothing about the item (the report never prints them either).
-NO_MATERIAL: Final = frozenset({"", "other", "unknown"})
 
 
 class ComponentRow(Protocol):
@@ -184,38 +180,14 @@ def asset_key(
     return (room_name or "", label or "", category, *component, str(asset_id))
 
 
-def item_material(materials: Iterable[tuple[str | None, bool]]) -> str | None:
-    """The material of an item measured once for several rows, from each row's
-    ``(material, an engineer set it)``.
-
-    An engineer's material wins over what the photographs were read as. Among the rows that
-    count, the material most rows state; when two are stated equally often, the first in
-    alphabetical order, so the answer never depends on which row carried the quantity. A
-    material that says nothing (none, ``other``, ``unknown``) is not counted; None when no
-    row states one.
-    """
-    stated = [
-        (text, bool(engineer))
-        for material, engineer in materials
-        if (text := (material or "").strip().lower()) not in NO_MATERIAL
-    ]
-    if not stated:
-        return None
-    pool = [m for m, engineer in stated if engineer] or [m for m, _ in stated]
-    counts = Counter(pool)
-    return min(counts, key=lambda m: (-counts[m], m))
-
-
 __all__ = [
     "ComponentRow",
     "Key",
     "LINEAGE",
     "ORDERED_AS",
-    "NO_MATERIAL",
     "RoomRow",
     "asset_key",
     "component_key",
-    "item_material",
     "lineage_of",
     "ordered_as",
     "photographs",

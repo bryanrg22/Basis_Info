@@ -193,7 +193,8 @@ from basis.db.models import (
 from basis.db.repositories.activity_result import COMPLETED, ActivityResultRepository
 from basis.db.repositories.asset import AssetRepository
 from basis.db.repositories.extraction import ExtractionRepository
-from basis.db.repositories.lineage import component_roots, previous_carriers
+from basis.db.repositories.lineage import MEASURED_WITH, component_roots, previous_carriers
+from basis.db.repositories.provenance import ProvenanceResolver
 from basis.db.repositories.room import RoomRepository
 from basis.db.repositories.study import StudyRepository
 from basis.db.repositories.study_event import StudyEventRepository
@@ -469,6 +470,11 @@ class _Prepared:
     # The components whose row carried a shared quantity in the latest earlier revision with
     # assets (``lineage.previous_carriers``): they keep the carry. Empty with ROW_ORDER=id.
     carriers: frozenset[uuid.UUID] = frozenset()
+    # The components whose material is an engineer's word (a ``component`` correction on the
+    # row or a row it was copied from, or a row an engineer added with one): the cost table
+    # prices a row by its material (EVAL_REPORT 117), so it is a decision about the dollars
+    # and brings the carry (EVAL_REPORT 118.9). Empty with ROW_ORDER=id.
+    engineer_materials: frozenset[uuid.UUID] = frozenset()
 
 
 async def _ensure_cost_year(deps: Deps, prepared: _Prepared) -> None:
@@ -662,9 +668,17 @@ async def _prepare(
         )
     roots: dict[uuid.UUID, uuid.UUID] = {}
     carriers: frozenset[uuid.UUID] = frozenset()
+    engineer_materials: frozenset[uuid.UUID] = frozenset()
     if settings.row_order == "stable":
         roots = await component_roots(session, study_id, components)
         carriers = await previous_carriers(session, study_id, input.revision, components)
+        # The same reading the export reports as ``components[].material_by``.
+        by_engineer = await ProvenanceResolver(session, study_id).material_set_by_engineer(
+            components
+        )
+        engineer_materials = frozenset(
+            c.id for c in components if c.id in by_engineer and c.material is not None
+        )
     return _Prepared(
         components,
         rooms,
@@ -692,6 +706,7 @@ async def _prepare(
         room_drafts=drafted_rooms,
         roots=roots,
         carriers=carriers,
+        engineer_materials=engineer_materials,
     )
 
 
@@ -791,16 +806,17 @@ async def _write(
     if stable:
         components = carry_order(components, rooms, prepared.roots)
         # The carry is not only an order. The row that carries is the row whose class, price,
-        # age and removal the dollars take, so: a row the engineer decided something about
-        # (a standing or new asset correction, a unit price, an age or a removal) comes before
-        # one they did not, and the row that carried in the revision before keeps the carry.
+        # material, age and removal the dollars take, so: a row the engineer decided something
+        # about (a standing or new asset correction, a unit price, an age or a removal, or its
+        # material, which picks the cost table's row: EVAL_REPORT 117) comes before one they
+        # did not, and the row that carried in the revision before keeps the carry.
         # Without this an engineer's class on the carrying row lost its dollars to another
         # row the first time the order was applied, or when a row was added (EVAL_REPORT
         # 118.8). Stable sorts: rows equal on these keep the order above.
         components = sorted(
             components,
             key=lambda c: (
-                not _engineers(c, overrides, prepared.annotations),
+                not _engineers(c, overrides, prepared.annotations, prepared.engineer_materials),
                 c.id not in prepared.carriers,
             ),
         )
@@ -892,7 +908,11 @@ async def _write(
             settings.cost_basis,
             markup if inside_model(component.label) else None,
             material=component.material,
-            materials=settings.cost_materials,
+            # A row whose quantity another row carries has no dollars of its own: the item is
+            # priced once, on the carrying row's material. Its own material is not looked at,
+            # so a material the table has no row for does not leave a $0.00 row unpriced and
+            # the report withheld for it (EVAL_REPORT 118.9).
+            materials="label" if MEASURED_WITH in takeoff.inputs else settings.cost_materials,
         )
         # The engineer's unit price (module doc): the table's pricing is kept as ``replaced``.
         price = price_overrides.active(component.raw)
@@ -1940,14 +1960,17 @@ def _engineers(
     component: Component,
     overrides: dict[uuid.UUID, Override],
     annotations: line_annotations.Annotations,
+    engineer_materials: frozenset[uuid.UUID] = frozenset(),
 ) -> bool:
     """Whether an engineer decided something about the row's asset: a correction that stands
-    or is new (a class, a quantity, a measurement), a unit price on the row, or an age or a
-    removal recorded on it."""
+    or is new (a class, a quantity, a measurement), a unit price on the row, an age or a
+    removal recorded on it, or the row's material (``engineer_materials``: the cost table
+    prices the row by it)."""
     return (
         component.id in overrides
         or price_overrides.active(component.raw) is not None
         or bool(annotations.by_component.get(component.id))
+        or component.id in engineer_materials
     )
 
 

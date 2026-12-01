@@ -1,17 +1,14 @@
 """The order that is the same in every revision (EVAL_REPORT 118; ``basis.domain.row_order``).
 
-Pure: the keys, in the order of their rules, and the material of an item several rows share.
+Pure: the keys, in the order of their rules.
 
 * a tie is broken by the photographs a row was seen in, then by what it says (its room, its
   material, attachment and count), then by the root of its lineage, and by its id last;
-* two revisions whose rows are the same but for their ids sort the same, whatever the ids;
-* the item's material is the rows' majority, an engineer's first, alphabetical on a tie, and
-  never a material that says nothing.
+* two revisions whose rows are the same but for their ids sort the same, whatever the ids.
 """
 
 from __future__ import annotations
 
-import itertools
 import random
 import uuid
 from dataclasses import dataclass, field, replace
@@ -24,7 +21,6 @@ from basis.domain.row_order import (
     ORDERED_AS,
     asset_key,
     component_key,
-    item_material,
     lineage_of,
     ordered_as,
     photographs,
@@ -239,40 +235,3 @@ def test_the_photographs_may_be_file_names_as_the_room_step_writes_them() -> Non
     first = inventory(["Kitchen photo 1.jpg"], [P1, P2])
     second = inventory(["Kitchen photo 2.jpg"], [P1, P2], id=uuid.UUID(int=0))
     assert component_key(first, Room()) < component_key(second, Room())
-
-
-def test_the_items_material_is_what_most_rows_say() -> None:
-    rows = [("metal", False), ("metal", False), ("aluminum", False)]
-    assert item_material(rows) == "metal"
-    # Whichever row comes first, or carries the quantity: every order gives the same answer.
-    assert {item_material(p) for p in itertools.permutations(rows)} == {"metal"}
-    assert item_material([("aluminum", False)]) == "aluminum"
-    # Compared as written in any case; underscores kept for the rules table's lookup.
-    assert item_material(
-        [("Asphalt_Shingle ", False), ("asphalt_shingle", False), ("metal", False)]
-    ) == ("asphalt_shingle")
-
-
-def test_a_tie_is_alphabetical_not_the_carrying_rows() -> None:
-    rows = [("metal", False), ("aluminum", False)]
-    assert {item_material(p) for p in itertools.permutations(rows)} == {"aluminum"}
-    four = [("wood", False), ("vinyl", False), ("wood", False), ("vinyl", False)]
-    assert {item_material(p) for p in itertools.permutations(four)} == {"vinyl"}
-
-
-def test_an_engineers_material_comes_before_the_photographs() -> None:
-    rows = [("metal", False), ("metal", False), ("slate", True)]
-    assert {item_material(p) for p in itertools.permutations(rows)} == {"slate"}
-    # Two engineers' words: the one more rows carry, then alphabetical.
-    assert (
-        item_material([("slate", True), ("tile", True), ("tile", True), ("metal", False)]) == "tile"
-    )
-    assert item_material([("slate", True), ("copper", True), ("metal", False)]) == "copper"
-    # An engineer's row that states nothing does not hide what the others say.
-    assert item_material([(None, True), ("other", True), ("metal", False)]) == "metal"
-
-
-def test_a_material_that_says_nothing_is_not_counted() -> None:
-    assert item_material([]) is None
-    assert item_material([(None, False), ("", False), ("other", False), ("Unknown", True)]) is None
-    assert item_material([("other", False), ("other", False), ("metal", False)]) == "metal"

@@ -49,7 +49,7 @@ from basis.db.repositories.room import RoomRepository
 from basis.db.session import session_scope
 from basis.domain import row_order
 from basis.evidence.result import compute_result, load_result_inputs, load_schedule
-from basis.report.model import StudyReport, build_report
+from basis.report.model import ReportError, StudyReport, build_report
 from basis.storage import LocalStorage
 from basis.vision.rooms import ROOM_INVENTORY_SOURCE
 from basis.workflow.contracts import (
@@ -123,6 +123,8 @@ PHOTOS = (
     "Rear photo 1.jpg",
     "Side photo 1.jpg",
 )
+# The Front, Rear and Side roof rows' materials unless a test says otherwise.
+ROOFS = ("asphalt_shingle", "metal", "asphalt_shingle")
 # What a row is, whatever its ids: compared between a row and the row it was copied from.
 SAME = ("label", "material", "room", "quantity", "unit", "formula", "unit_cost", "total", "bucket")
 
@@ -134,7 +136,7 @@ class House:
         self, deps: Deps, seeded: SeededStudy, env: Env, table: Path, **settings: Any
     ) -> None:
         self.base, self.seeded, self.env = deps, seeded, env
-        self.deps = settings_for(deps, cost_table_path=str(table), **settings)
+        self.deps = settings_for(deps, **{"cost_table_path": str(table), **settings})
         self.sid = seeded.study_id
         self.revision = 1
         # A price the structure model reconciles to (the appraisal's cost new less its
@@ -144,10 +146,13 @@ class House:
             purchase_price="330000.00", placed_in_service_date="2020-05-01"
         )
 
-    async def first(self, *, against_the_key: bool = False) -> list[dict[str, Any]]:
+    async def first(
+        self, *, against_the_key: bool = False, roofs: tuple[str, str, str] = ROOFS
+    ) -> list[dict[str, Any]]:
+        """Revision 1, with the Front, Rear and Side roof rows read as ``roofs``."""
         await seed_extraction(self.base, self.seeded, {**MEASURED_FIELDS, **STRUCTURE_FIELDS})
         await set_intake(self.base.sessionmaker, self.sid, self.intake)
-        await build_rows(self.base, self.seeded)
+        await build_rows(self.base, self.seeded, roofs)
         if against_the_key:
             await ids_against_the_key(self.base, self.sid)
         await self.env.run(ProcessAssets(self.deps).run, self.process())
@@ -248,12 +253,12 @@ class House:
         return {str(a.asset_id): (a.allocated, a.rounding_cents) for a in result.allocation.assets}
 
 
-async def build_rows(deps: Deps, seeded: SeededStudy) -> None:
+async def build_rows(deps: Deps, seeded: SeededStudy, roofs: tuple[str, str, str] = ROOFS) -> None:
     """Rooms and inventory rows that tie in every way live run 8 did, every one priced by the
     synthetic cost table:
 
-    * three ``roof`` rows, one per exterior room, sharing the property's one roof area, two
-      read as asphalt shingle and one as metal;
+    * three ``roof`` rows, one per exterior room, sharing the property's one roof area, read
+      as ``roofs`` (two as asphalt shingle and one as metal unless a test says otherwise);
     * three identical ``wall_finish`` rows in the kitchen sharing the room's one wall area
       (equal in everything: only their lineage tells them apart);
     * two ``window`` rows in the kitchen equal but for their count (5 and 2);
@@ -314,9 +319,7 @@ async def build_rows(deps: Deps, seeded: SeededStudy) -> None:
             (await room(name, "exterior", None, [photo]), photo)
             for name, photo in (("Front", front), ("Rear", rear), ("Side", side))
         ]
-        for (where, photo), material in zip(
-            outside, ("asphalt_shingle", "metal", "asphalt_shingle"), strict=True
-        ):
+        for (where, photo), material in zip(outside, roofs, strict=True):
             await row(where, "roof", 1, material, [photo])
         for _ in range(3):
             await row(kitchen, "wall_finish", 1, "paint", [k1, k2])
@@ -424,12 +427,12 @@ def asset_correction(
     return CorrectionInput(entity_type="asset", entity_id=row["id"], after=after, reason=reason)
 
 
-def roofs(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def roofs_of(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [r for r in rows if r["label"] == "roof"]
 
 
 def carrying_roof(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    (row,) = [r for r in roofs(rows) if r["quantity"] > 0]
+    (row,) = [r for r in roofs_of(rows) if r["quantity"] > 0]
     assert row["root"] == carriers(rows)[("roof", "property")]
     return row
 
@@ -640,50 +643,6 @@ async def test_an_engineers_quantity_still_takes_the_carry_and_keeps_it(
     assert carriers(fourth)[kitchen] == carriers(first)[kitchen]
 
 
-async def test_the_shared_quantitys_material_is_the_rows_and_an_engineers_first(
-    make_house: MakeHouse,
-) -> None:
-    house = make_house()
-    first = await house.first()
-
-    def roof_line(report: StudyReport) -> str:
-        (line,) = [i for i in report.items if i.also_in == ("Front", "Rear", "Side")]
-        return line.description
-
-    # Two rows read asphalt shingle and one metal: the line says asphalt shingle whichever
-    # row carries the area.
-    assert roof_line(build_report(await house.export())).endswith("(asphalt shingle)")
-    metal = next(r for r in first if r["label"] == "roof" and r["material"] == "metal")
-    typed = CorrectionInput(
-        entity_type="asset",
-        entity_id=metal["id"],
-        after={"quantity": 2000, "quantity_unit": "SF", "quantity_source": "tape"},
-    )
-    second = await house.reject("assets_review", typed)
-    assert carriers(second)[("roof", "property")] == metal["root"]  # the metal row carries
-    assert roof_line(build_report(await house.export())).endswith("(asphalt shingle)")
-    # The engineer says what the roof is, on one of the three rows: that is the item's.
-    shingle = next(r for r in second if r["label"] == "roof" and r["material"] != "metal")
-    corrected = CorrectionInput(
-        entity_type="component",
-        entity_id=str(shingle["component"]),
-        after={"material": "slate"},
-    )
-    third = await house.reject("components_review", corrected)
-    assert roof_line(build_report(await house.export())).endswith("(slate)")
-    # A later correction of the same row that says nothing of its material does not undo it
-    # (the row's provenance then names only the later correction).
-    slate = next(r for r in third if r["material"] == "slate")
-    counted = CorrectionInput(
-        entity_type="component", entity_id=str(slate["component"]), after={"count": 2}
-    )
-    await house.reject("components_review", counted)
-    document = await house.export()
-    assert roof_line(build_report(document)).endswith("(slate)")
-    by = [c["material_by"] for c in document["components"] if c["label"] == "roof"]
-    assert sorted(by) == ["engineer", "model", "model"]
-
-
 async def test_a_first_revision_is_priced_the_same_in_either_order(
     deps: Deps, activity_env: Env, make_house: MakeHouse
 ) -> None:
@@ -823,7 +782,7 @@ async def test_a_first_revision_gives_the_carry_to_the_first_row_by_what_it_is(
     house = make_house()
     first = await house.first(against_the_key=True)
     carrying = carrying_roof(first)
-    assert carrying["component"] == max(r["component"] for r in roofs(first))  # last by id
+    assert carrying["component"] == max(r["component"] for r in roofs_of(first))  # last by id
 
 
 async def test_the_row_that_carried_keeps_the_carry_when_the_order_is_first_applied(
@@ -834,7 +793,7 @@ async def test_the_row_that_carried_keeps_the_carry_when_the_order_is_first_appl
     row, so every shared quantity stays with the row that had it."""
     house = make_house(row_order="id")
     first = await house.first(against_the_key=True)
-    assert carrying_roof(first)["component"] == min(r["component"] for r in roofs(first))
+    assert carrying_roof(first)["component"] == min(r["component"] for r in roofs_of(first))
     house.set(row_order="stable")
     second = await house.reject("assets_review", reverse=False)
     assert all(r["lineage"] == str(r["root"]) for r in second)
@@ -866,7 +825,7 @@ async def test_an_engineers_class_on_the_carrying_row_keeps_its_dollars(
             carrying["quantity"],
             carrying["total"],
         )
-        assert [r["total"] for r in roofs(rows) if r["root"] != now["root"]] == [D("0.00")] * 2
+        assert [r["total"] for r in roofs_of(rows) if r["root"] != now["root"]] == [D("0.00")] * 2
     assert house.revision == 4
 
 
@@ -888,11 +847,11 @@ async def test_a_row_added_later_does_not_take_the_carry_from_the_engineers_row(
         after={"label": "roof", "count": 1},
     )
     third = await house.reject("components_review", added)
-    assert len(roofs(third)) == 4
+    assert len(roofs_of(third)) == 4
     now = carrying_roof(third)
     assert now["root"] == carrying["root"]
     assert (now["bucket"], now["total"]) == ("y15", carrying["total"])
-    new_row = next(r for r in roofs(third) if r["room"] == "Bath/1")
+    new_row = next(r for r in roofs_of(third) if r["room"] == "Bath/1")
     assert (new_row["quantity"], new_row["total"], new_row["host"]) == (
         D("0"),
         D("0.00"),
@@ -922,7 +881,7 @@ async def test_the_engineers_row_takes_the_carry_from_a_row_they_said_nothing_ab
     house = make_house()
     first = await house.first()
     carrying = carrying_roof(first)
-    other = next(r for r in roofs(first) if r["root"] != carrying["root"])
+    other = next(r for r in roofs_of(first) if r["root"] != carrying["root"])
     second = await house.reject(
         "assets_review", asset_correction(other, reason="site visit 2026-11-30", **decision)
     )
@@ -984,3 +943,256 @@ async def test_a_reopen_at_the_assets_review_of_a_revision_built_before_is_that_
     built = await house.reject("assets_review")
     assert all(r["lineage"] == str(r["root"]) for r in built)
     assert carriers(built) == carriers(first)
+
+
+# The cost table prices a row by its material (EVAL_REPORT 117), so the row that carries a
+# shared quantity decides its dollars by its material too. In each of the three cases the
+# carry distinguishes, the material priced is the carrying row's and the schedule prints it.
+
+ASPHALT, METAL = D("2.0000"), D("5.0000")  # the two roof rows, per SF installed
+
+
+@pytest.fixture
+def roofs_by_material(table: Path) -> str:
+    """The house's cost table with its roof row an asphalt row and a metal row beside it at
+    two and a half times the price."""
+    document = json.loads(table.read_text())
+    roof = document["rows"]["roof"]
+    roof["materials"] = ["asphalt"]
+    roof["variants"] = [
+        {**roof, "total_incl_op": 500, "material": 300, "description": "metal roofing"}
+        | {"materials": ["metal"], "source": "synthetic 07-0002, p. 4"}
+    ]
+    path = table.with_name("cost_table_roofs.json")
+    path.write_text(json.dumps(document))
+    return str(path)
+
+
+def roof_line(document: dict[str, Any]) -> dict[str, Any]:
+    """The roof's line of the schedule: the row that carries it (by its root), the material
+    the cost table priced it on, the cost row, and what the report prints."""
+    by_id = {a["id"]: a for a in document["assets"]}
+    report = build_report(document)
+    (line,) = [i for i in report.items if by_id[i.asset_ids[0]]["label"] == "roof"]
+    carrying = by_id[line.asset_ids[0]]
+    base = carrying["cost_trail"]["base"]
+    quantity, total = D(carrying["quantity"]), D(carrying["total"])
+    assert all(D(by_id[other]["total"]) == 0 for other in line.asset_ids[1:])
+    return {
+        "root": uuid.UUID(carrying["takeoff_inputs"][row_order.LINEAGE]),
+        "material": carrying["material"],
+        "priced_as": base["material"],
+        "cost_row": base["row"],
+        "per_sf": D(base["unit_cost"]),
+        "total": total,
+        "quantity": quantity,
+        "printed": line.description,
+        "rows": len(line.asset_ids),
+    }
+
+
+def assert_priced_as_printed(line: dict[str, Any], material: str) -> None:
+    """The carrying row's material is the one priced and the one printed."""
+    row, per_sf = {"asphalt": ("roof", ASPHALT), "metal": ("roof@metal", METAL)}[material]
+    assert (line["material"], line["priced_as"], line["cost_row"], line["per_sf"]) == (
+        material,
+        material,
+        row,
+        per_sf,
+    )
+    assert line["printed"].endswith(f"({material})"), line["printed"]
+
+
+@pytest.mark.parametrize(
+    "roofs",
+    [("asphalt", "metal", "metal"), ("metal", "asphalt", "asphalt")],
+    ids=["asphalt first", "metal first"],
+)
+async def test_neither_the_first_row_by_the_key_prices_and_prints_its_material(
+    make_house: MakeHouse, roofs_by_material: str, roofs: tuple[str, str, str]
+) -> None:
+    """Nobody decided anything and no row carried before: the Front row carries (first by
+    the photograph it was seen in), whatever the other two rows read and whatever the ids."""
+    house = make_house(cost_table_path=roofs_by_material)
+    first = await house.first(against_the_key=True, roofs=roofs)
+    front = next(r for r in roofs_of(first) if r["room"] == "Front/None")
+    line = roof_line(await house.export())
+    assert (line["root"], line["rows"]) == (front["root"], 3)
+    assert_priced_as_printed(line, roofs[0])
+    for stage in ("assets_review", "components_review"):
+        await house.reject(stage)
+        assert roof_line(await house.export()) == line, stage
+
+
+async def test_the_row_that_carried_keeps_its_material_priced_and_printed(
+    make_house: MakeHouse, roofs_by_material: str
+) -> None:
+    """A study in progress: built by id, the Side row (metal) carried the roof; by the key
+    the Front row (asphalt) would. The first build in the stable order leaves the roof with
+    the Side row, so its price and its printed material do not change."""
+    house = make_house(cost_table_path=roofs_by_material, row_order="id")
+    first = await house.first(against_the_key=True, roofs=("asphalt", "asphalt", "metal"))
+    side = next(r for r in roofs_of(first) if r["room"] == "Side/None")
+    assert carrying_roof(first)["root"] == side["root"]
+    before = build_report(await house.export())
+    house.set(row_order="stable")
+    for _ in range(2):
+        await house.reject("assets_review")
+        line = roof_line(await house.export())
+        assert line["root"] == side["root"]
+        assert_priced_as_printed(line, "metal")
+        assert (line["total"], line["quantity"]) == (side["total"], side["quantity"])
+    (was,) = [i for i in before.items if i.description == line["printed"]]
+    assert was.rcn == line["total"]  # the line printed before, to the cent
+
+
+async def test_the_engineers_row_prices_and_prints_its_material(
+    make_house: MakeHouse, roofs_by_material: str
+) -> None:
+    """The engineer reclasses the Rear row (metal) while the Front row (asphalt) carries:
+    the Rear row carries from then on, at the metal row's price, and the line says metal."""
+    house = make_house(cost_table_path=roofs_by_material)
+    first = await house.first(roofs=("asphalt", "metal", "asphalt"))
+    asphalt = roof_line(await house.export())
+    assert_priced_as_printed(asphalt, "asphalt")
+    rear = next(r for r in roofs_of(first) if r["room"] == "Rear/None")
+    await house.reject("assets_review", asset_correction(rear, bucket="y15"))
+    for _ in range(2):
+        line = roof_line(await house.export())
+        assert line["root"] == rear["root"]
+        assert_priced_as_printed(line, "metal")
+        # The same area at the metal row's price (the base price two and a half times the
+        # asphalt row's; the overhead share on top moves with the building's total).
+        assert line["quantity"] == asphalt["quantity"]
+        assert line["total"] > asphalt["total"] * 2
+        await house.reject("assets_review")
+
+
+async def test_an_engineers_material_brings_the_carry_and_is_priced_and_printed(
+    make_house: MakeHouse, roofs_by_material: str
+) -> None:
+    """The engineer says what the roof is on a row that does not carry it. That is a decision
+    about its dollars (the material picks the cost row), so the row carries: priced on the
+    engineer's material and printed as it, and it stays so with nothing more said and after
+    a later correction of another field of the row."""
+    house = make_house(cost_table_path=roofs_by_material)
+    first = await house.first(roofs=("asphalt", "asphalt", "asphalt"))
+    assert_priced_as_printed(roof_line(await house.export()), "asphalt")
+    side = next(r for r in roofs_of(first) if r["room"] == "Side/None")
+    assert carrying_roof(first)["root"] != side["root"]
+    said = CorrectionInput(
+        entity_type="component", entity_id=str(side["component"]), after={"material": "metal"}
+    )
+    second = await house.reject("components_review", said)
+    line = roof_line(await house.export())
+    assert line["root"] == side["root"] == carrying_roof(second)["root"]
+    assert_priced_as_printed(line, "metal")
+    third = await house.reject("assets_review")
+    assert roof_line(await house.export()) == line
+    # A later correction of the row that says nothing of its material (the row's provenance
+    # then names only that correction) does not undo it.
+    now = next(r for r in third if r["root"] == side["root"])
+    counted = CorrectionInput(
+        entity_type="component", entity_id=str(now["component"]), after={"count": 2}
+    )
+    await house.reject("components_review", counted)
+    document = await house.export()
+    assert roof_line(document) == line
+    by = sorted(c["material_by"] for c in document["components"] if c["label"] == "roof")
+    assert by == ["engineer", "model", "model"]
+
+
+async def test_two_engineers_rows_the_one_that_carried_keeps_it_and_is_what_prints(
+    make_house: MakeHouse, roofs_by_material: str
+) -> None:
+    """The engineer reclassed the carrying row (asphalt) and later says another row is metal.
+    Both are the engineer's rows, so the row that carried keeps the carry; the line is priced
+    and printed as that row's material, never one row's dollars under the other's name."""
+    house = make_house(cost_table_path=roofs_by_material)
+    first = await house.first(roofs=("asphalt", "asphalt", "asphalt"))
+    carrying = carrying_roof(first)
+    second = await house.reject("assets_review", asset_correction(carrying, bucket="y15"))
+    other = next(r for r in roofs_of(second) if r["root"] != carrying["root"])
+    said = CorrectionInput(
+        entity_type="component", entity_id=str(other["component"]), after={"material": "metal"}
+    )
+    third = await house.reject("components_review", said)
+    line = roof_line(await house.export())
+    assert line["root"] == carrying["root"] == carrying_roof(third)["root"]
+    assert_priced_as_printed(line, "asphalt")
+    assert carrying_roof(third)["bucket"] == "y15"
+
+
+@pytest.mark.parametrize(("material", "takes"), [("metal", True), (None, False)])
+async def test_a_row_the_engineer_adds_carries_only_when_it_says_what_the_item_is(
+    make_house: MakeHouse, roofs_by_material: str, material: str | None, takes: bool
+) -> None:
+    """An engineer adds a roof row to another room. With a material it is the only word an
+    engineer gave on what the roof is, so it carries and prices; with none it says nothing
+    and the row that carried keeps the roof."""
+    house = make_house(cost_table_path=roofs_by_material)
+    first = await house.first(roofs=("asphalt", "asphalt", "asphalt"))
+    carrying = carrying_roof(first)
+    bath = await room_named(house, "Bath")
+    after = {"label": "roof", "count": 1} | ({"material": material} if material else {})
+    added = CorrectionInput(entity_type="room_component", entity_id=str(bath.id), after=after)
+    second = await house.reject("components_review", added)
+    line = roof_line(await house.export())
+    new_row = next(r for r in roofs_of(second) if r["room"] == "Bath/1")
+    assert line["rows"] == 4
+    assert (line["root"] == new_row["root"]) is takes
+    assert (line["root"] == carrying["root"]) is not takes
+    assert_priced_as_printed(line, "metal" if takes else "asphalt")
+    await house.reject("assets_review")
+    assert roof_line(await house.export()) == line
+
+
+async def test_a_carrying_row_whose_material_has_no_cost_row_is_fixed_from_any_of_its_rows(
+    make_house: MakeHouse, roofs_by_material: str
+) -> None:
+    """The Front row reads concrete, which the table has no roof row for: the roof is left
+    unpriced and the report is withheld (EVAL_REPORT 117), not priced on another row's
+    material. The engineer corrects the material on the Side row; that row carries and the
+    roof is priced and printed as what the engineer said. The Front row, which now carries
+    nothing, is not held for a price of its own: a row with no quantity has no dollars."""
+    house = make_house(cost_table_path=roofs_by_material)
+    first = await house.first(roofs=("concrete", "asphalt", "asphalt"))
+    front = next(r for r in roofs_of(first) if r["room"] == "Front/None")
+    assert carriers(first)[("roof", "property")] == front["root"]
+    assert [r["total"] for r in roofs_of(first) if r["root"] != front["root"]] == [D("0.00")] * 2
+    assert (front["total"], front["unit_cost"]) == (None, None)
+    with pytest.raises(ReportError, match="in other materials than theirs.*1 assets"):
+        build_report(await house.export())
+    side = next(r for r in roofs_of(first) if r["room"] == "Side/None")
+    said = CorrectionInput(
+        entity_type="component", entity_id=str(side["component"]), after={"material": "metal"}
+    )
+    second = await house.reject("components_review", said)
+    line = roof_line(await house.export())
+    assert line["root"] == side["root"]
+    assert_priced_as_printed(line, "metal")
+    now = next(r for r in roofs_of(second) if r["root"] == front["root"])
+    assert (now["material"], now["quantity"], now["total"]) == ("concrete", D("0"), D("0.00"))
+    assert await house.allocation()  # no blocker: the report is produced
+
+
+@pytest.mark.parametrize("materials", ["strict", "flag"])
+async def test_a_row_that_carries_nothing_is_never_flagged_for_its_own_material(
+    make_house: MakeHouse, roofs_by_material: str, materials: str
+) -> None:
+    """Rows that share the roof and read a material the table has no row for (concrete) or
+    none at all, while the asphalt row carries: they have no quantity, so the table is not
+    asked about their material. No row is left unpriced, and none carries a material flag."""
+    house = make_house(cost_table_path=roofs_by_material, cost_materials=materials)
+    first = await house.first(roofs=("asphalt", "concrete", "unknown"))
+    assert_priced_as_printed(roof_line(await house.export()), "asphalt")
+    async with session_scope(house.base.sessionmaker) as session:
+        reasons = (
+            await session.scalars(
+                select(Asset.review_reason)
+                .join(Component, Component.id == Asset.component_id)
+                .where(Asset.study_id == house.sid, Component.label == "roof")
+            )
+        ).all()
+    assert len(reasons) == 3 and len(roofs_of(first)) == 3
+    assert not any("cost:MATERIAL" in (reason or "") for reason in reasons), reasons

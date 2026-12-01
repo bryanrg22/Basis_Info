@@ -125,6 +125,13 @@ accepts the assumption, which the trail and the report's cost source state.
 
 A row the engineer priced carries none of the three (the engineer's price stands on no row).
 
+**A quantity several rows share** (the roof seen in three photograph groups, measured once) is
+priced once, on the carrying row, by that row's material; the report prints that material on
+the item's line. The other rows have quantity 0 and no dollars, so the table is not asked about
+their own material: they are priced at $0.00 on the label's row with `material_match` null and
+none of the three reasons, whatever the setting. Correcting the material on any of the rows
+makes that row the carrying row (docs/api/REVISIONS.md section 8, EVAL_REPORT 118.9).
+
 ## 5. The setting
 
 `COST_MATERIALS` (default `strict`):

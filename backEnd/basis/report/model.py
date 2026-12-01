@@ -15,11 +15,11 @@ asset is listed as awaiting a measurement, outside the totals. Categories use th
 table's name for the asset's row (one name per row, ATG C.5), else the component label.
 
 Order (EVAL_REPORT 118): lines equal on class, category, location and description keep the
-order of the export's assets, which is the same in every revision of a study, and a line
-that stands for several rows prints the material those rows state together
-(:func:`basis.domain.row_order.item_material`), not the material of whichever row carried
-the quantity. An export whose rows carry no lineage (written before that order was
-recorded) is reported exactly as it was: ties by asset id, the carrying row's material.
+order of the export's assets, which is the same in every revision of a study. A line that
+stands for several rows is the carrying row's in everything it prints: the category, the
+class, the dollars and the material, which is the material the cost table priced it on
+(EVAL_REPORT 117). An export whose rows carry no lineage (written before that order was
+recorded) is reported exactly as it was: ties by asset id.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Final
 
 from basis.db.enums import Bucket
-from basis.domain.row_order import item_material, lineage_of, ordered_as
+from basis.domain.row_order import lineage_of, ordered_as
 from basis.domain.rules import RULES, canonical_key, lookup
 from basis.errors.codes import E
 from basis.report.inputs import ReportInputs, missing_for_final
@@ -590,16 +590,6 @@ def _ranks(assets: Sequence[Mapping[str, Any]]) -> dict[str, str]:
     }
 
 
-def _engineer_materials(document: Mapping[str, Any]) -> frozenset[str]:
-    """The components whose material an engineer set (corrected on the row or a row it was
-    copied from, or added by one): the export's ``components[].material_by``."""
-    return frozenset(
-        str(c.get("id"))
-        for c in document.get("components") or []
-        if c.get("material_by") == "engineer"
-    )
-
-
 def _percent(value: Any) -> str:
     try:
         return f"{Decimal(str(value)) * 100:.1f} %"
@@ -653,7 +643,6 @@ def build_report(
     assets = list(document.get("assets") or [])
     by_id = {str(a["id"]): a for a in assets}
     rank = _ranks(assets)
-    by_engineer = _engineer_materials(document)
     allocated = {str(a["asset_id"]): a for a in allocation.get("assets") or []}
     renovations = basis.get("renovations") or {}
     # EVAL_REPORT 102: a project's rows are on its own schedule, not the acquisition's.
@@ -698,20 +687,12 @@ def build_report(
         stable = lineage_of(a.get("takeoff_inputs")) is not None
         others = folded.get(aid, [])
         whole = bool(others)
-        # The category, the class and the dollars are the carrying row's: one row.
+        # A line that stands for several rows is the carrying row's throughout: its category,
+        # class and dollars, and its material, which is what the cost table priced it on
+        # (EVAL_REPORT 117). Who carries is settled when the assets are built, an engineer's
+        # word first (``process_assets``), and is the same in every revision.
         material = a.get("material")
         key, name = category_name(a.get("label"), material)
-        if whole and stable:
-            # One item seen in several rows: the parenthesis says the material they state
-            # together, but only when that is the same rule as the carrying row's. Where the
-            # material picks the rule (a generic floor read as vinyl and as hardwood) the
-            # rows are not one category, and the line is the carrying row's throughout.
-            stated = item_material(
-                (by_id[o].get("material"), str(by_id[o].get("component_id")) in by_engineer)
-                for o in (aid, *others)
-            )
-            if category_name(a.get("label"), stated)[0] == key:
-                material = stated
         cls, cls_source = _asset_class(a, property_class, bucket)
         seen_in = sorted({_location(by_id[o]) for o in (aid, *others)})
         raw.append(

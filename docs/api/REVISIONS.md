@@ -334,19 +334,36 @@ has. Two revisions' rows with the same `lineage` are the same row, so an export 
 with another row by row without the database (`evals/row_order.py`).
 
 **Who carries a shared quantity.** The row that carries a quantity several rows share is the
-row whose class, unit price, age and removal the dollars take, so the carry is not left to the
-order alone. In this order:
+row whose class, unit price, material, age and removal the dollars take, so the carry is not
+left to the order alone. In this order:
 
 1. a row with the engineer's quantity (typed, traced or verified), as before;
 2. a row the engineer decided anything else about: an asset correction that stands or is new
-   (a class), a unit price on the row, an age or a removal recorded on it;
+   (a class), a unit price on the row, an age or a removal recorded on it, or its material (a
+   `component` correction of `material` on the row or on a row it was copied from, or a row an
+   engineer added with a material: the export's `components[].material_by` is `"engineer"`).
+   The cost table prices a row by its material (COST_MATERIALS.md), so the material is a
+   decision about the dollars like the others;
 3. the row that carried in the revision before (the latest earlier revision with assets, found
    through the lineage);
 4. the key above.
 
 So an engineer's class on one of three roof rows has the roof's dollars, in the revision it is
 made in and in every later one, whether the row carried before or not, and a row added later
-never takes the carry from it. Without any decision the row that carried keeps carrying.
+with nothing said about it never takes the carry from it. Without any decision the row that
+carried keeps carrying. When the engineer decided something on two of the rows, the one that
+carried keeps the carry (rule 3 between them).
+
+**One item seen in several rows is the carrying row's line.** The gutter read as metal in two
+photograph groups and as aluminum in a third is one line of the report, and everything it
+prints is the carrying row's: the category, the class, the dollars and the material. The cost
+table priced the quantity on that row's material, so the material printed is the material
+priced, in each of the three cases above (the engineer's row, the row that carried, the first
+by the key). To change what the item is, correct the material of any of its rows: that row
+then carries. A row that carries nothing has no dollars, so the cost table is not asked about
+its own material: it is never left unpriced or flagged for it (`cost:MATERIAL_ROW_MISSING`,
+`cost:MATERIAL_ASSUMED`), whatever `COST_MATERIALS` is. Nothing yet tells the engineer that the
+rows of one item read different materials.
 
 **A revision built before this is not touched.** Its takeoffs record no lineage, and every
 reader orders a row without one exactly as it always did (the result by asset id, the export
@@ -375,9 +392,8 @@ export renders the report it rendered before.
 
 * every shared quantity stays with the row that carried it (rule 3 above), so no quantity and
   no price moves to another row;
-* lines that tie may print in another order, a last cent may move between two rows whose
-  remainders tie, and a line that stands for several rows prints the material its rows state
-  together (below) instead of the carrying row's;
+* lines that tie may print in another order and a last cent may move between two rows whose
+  remainders tie;
 * no quantity, price, class total or basis changes.
 
 On live run 8 (revision 10, a copy of the revision built before, to revision 11): 0 rows
@@ -385,17 +401,6 @@ changed quantity, price or carrying row; one cent moved between two rows; 10 rep
 print differently (three pairs of tied lines in the other order, the cent, two materials).
 From then on every revision of the study has the same rows in the same order. `ROW_ORDER=id`
 is the order before, with nothing recorded and none of the carrying rules 2 and 3.
-
-**One item seen in several rows** (the gutter read as metal in two photograph groups and as
-aluminum in a third) is one line of the report. Its category, its class and its dollars are
-the carrying row's. The material printed in its parenthesis is what the rows state together:
-an engineer's material first (a `component` correction on any of the rows or on a row one was
-copied from, or a row an engineer added: the export's `components[].material_by` is
-`"engineer"`), else the material most rows state, the first in alphabetical order when two are
-stated equally often. Where the material picks the rule (a generic `flooring` read as vinyl by
-one row and hardwood by another) the rows are not one category, and the line is the carrying
-row's throughout, material included. A material that says nothing (none, `other`, `unknown`)
-is not counted.
 
 **Deploying it.** The worker is deployed before the API, as always. In the window between the
 two, a revision the new worker builds records its lineage and its export and report are in the
