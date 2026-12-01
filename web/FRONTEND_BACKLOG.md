@@ -712,7 +712,38 @@ Open, each the maintainer's to design:
   dropped)" in Review & send (it read "reset: — → true").
 * **The cost table's assumption is not shown** where the engineer sets a price: the driveway's
   row is priced as 4-inch concrete whatever its material (EVAL_REPORT 116.4); the dialog shows
-  "Cost table: $5.81" with no word of what that row assumes.
+  "Cost table: $5.81" with no word of what that row assumes. The API now says it (section 27).
+
+## 27. The cost row's material and assumption (EVAL_REPORT 117, November 2026)
+
+The cost table prices a row by its label **and** material where it has a row per material
+(docs/api/COST_MATERIALS.md). Nothing in the app shows it yet; every item reads fields the API
+already returns on `GET /v1/studies/{id}/assets` (`cost.trail.base`, or `cost.trail.replaced.base`
+on a row the engineer priced) and on the result.
+
+* **Beside "Cost table: $x"** (the Correct dialog and the asset's cost detail), print the row
+  and what it assumes, from `base.row`, `base.materials`, `base.assumption` and `base.source`:
+  "priced as asphalt: 2-inch asphaltic concrete, no base (RSMeans Residential 2020 32 06 10.10
+  0021, p. 644)". `base.materials` empty means the line is for any material: print the
+  assumption and source alone, as the row's cost source does today.
+* **A material that was not identified** (`base.material_match` `assumed`, the review reason
+  `cost:MATERIAL_ASSUMED`): say "priced as vinyl; the material was not identified" and offer the
+  two ways to settle it: the unit price here, or the material at the components review (a
+  reopen when the gate has passed). On live run 8 that is 16 of 286 rows (windows, exterior
+  doors, bathtubs, sinks, a garage door, a countertop).
+* **A material the table has no row for** (the review reason `cost:MATERIAL_ROW_MISSING`; the
+  row has no cost; the result's blocker `cost_material` counts them): the row needs its own
+  state, not the generic "no cost row" one, because the fix is the unit price with the cost
+  book's line for the material, or the material. The cost row's `source_row` names the material
+  and the materials the table does price ("... in aluminum: the cost table prices it in vinyl,
+  plastic, wood"); print it. On live run 8 that is 4 rows.
+* **The result's blocker `cost_material`** needs its line in the blockers list (message and fix
+  come with it, like the others).
+* **Review & send** for a `component` correction's `material` could say when the new material
+  has a cost row and when it has none; the API does not offer that lookup (the table's
+  materials per label are not on any route). Recorded as not built.
+* **The catalogue** (`web/live/error-catalogue.js`, generated) carries BASIS-COST-007 to 009
+  after the next regeneration.
 
 ## 17. The traced measurement: what the API offers and the app does not use (EVAL_REPORT 97)
 

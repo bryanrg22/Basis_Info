@@ -549,3 +549,56 @@ def test_rows_missing_an_input_are_counted_per_input() -> None:
     assert [(b.code, b.assets) for b in result.blockers] == [("input:gla", 2), ("unpriced", 1)]
     gla = result.blockers[0]
     assert "gross living area" in gla.message and "improvements.gla_sqft" in gla.fix
+
+
+def test_a_row_whose_material_the_table_has_no_row_for_has_its_own_blocker() -> None:
+    """EVAL_REPORT 117: the label has a cost row, the material has none, so the fix is the
+    engineer's price or the material, not a missing row; a row with no row at all beside it
+    keeps the ``unpriced`` blocker, and each row is counted once."""
+    rows = [
+        *[r for r in PRODUCED if r.rcn is not None],
+        ScheduleRow(
+            _id(7),
+            "Windows",
+            "y39",
+            None,
+            label="window",
+            review_reason="rule:x; cost:MATERIAL_ROW_MISSING",
+        ),
+        ScheduleRow(
+            _id(8), "Siding", "y39", None, label="siding", review_reason="cost:MATERIAL_ROW_MISSING"
+        ),
+        ScheduleRow(
+            _id(9), "Deck", "y15", None, label="deck", review_reason="cross:COST_ROW_MISSING"
+        ),
+    ]
+    result = compute_result(rows, intake(purchase_price="180000.00"), 1, clean())  # type: ignore[arg-type]
+    assert [(b.code, b.assets) for b in result.blockers] == [("cost_material", 2), ("unpriced", 1)]
+    assert result.allocation is None and "blockers" in result.missing
+    material = result.blockers[0]
+    assert "other materials than theirs" in material.message
+    assert "set the unit price at the assets review" in material.fix
+    assert "correct the material at the components review" in material.fix
+    # Priced by the engineer (the reason is gone with the price): nothing is withheld for it.
+    priced = [
+        replace(r, rcn=D("900.00"), review_reason="rule:x")
+        if r.label in ("window", "siding")
+        else r
+        for r in rows
+    ]
+    result = compute_result(priced, intake(purchase_price="180000.00"), 1, clean())  # type: ignore[arg-type]
+    assert [(b.code, b.assets) for b in result.blockers] == [("unpriced", 1)]
+    # A row that was flagged for an assumed material is priced: it is not a blocker.
+    assumed = [
+        *[r for r in PRODUCED if r.rcn is not None],
+        ScheduleRow(
+            _id(7),
+            "Windows",
+            "y39",
+            D("500.00"),
+            label="window",
+            review_reason="cost:MATERIAL_ASSUMED",
+        ),
+    ]
+    result = compute_result(assumed, intake(purchase_price="180000.00"), 1, clean())  # type: ignore[arg-type]
+    assert result.blockers == [] and result.allocation is not None

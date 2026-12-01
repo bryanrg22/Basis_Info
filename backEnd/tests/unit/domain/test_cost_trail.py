@@ -189,6 +189,10 @@ def test_a_row_in_square_yards_records_the_per_sf_row_and_the_conversion() -> No
         "basis": "bare",
         "basis_how": None,
         "markup": None,
+        # EVAL_REPORT 117: the suite's rows list no materials and this pricing looked at none.
+        "materials": [],
+        "material": None,
+        "material_match": None,
     }
     assert trail["quantity"]["value"] == "18.33" and trail["quantity"]["unit"] == "SY"
     assert trail["rounding"] == UNIT_PRICE_ROUNDING
