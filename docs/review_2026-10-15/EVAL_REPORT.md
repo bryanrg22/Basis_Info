@@ -19752,3 +19752,11 @@ real `CarryRevision` step with `reason="restore"`; both fail on the code before.
 **Not verified.** A restore through the API and the workflow on a running stack (the activity
 is exercised directly); a restore through the rooms or appraisal gate, where the room step
 rebuilds the inventories (whether the rebuilt rows keep a lineage was not checked).
+
+**A test that failed by the clock, found on this change's CI run.**
+`tests/api/test_uploads.py::test_a_photos_camera_is_kept_and_nothing_else_of_its_exif` put a
+latitude of 38 degrees in a photo's EXIF and asserted that `38.` appears nowhere in the API's
+answers. The answers carry timestamps, so the test failed whenever one fell on second 38
+(`...T06:51:38.655600Z` in the failing run: 1 failed, 8,971 passed). Nothing leaked. The test
+photo's latitude is now 77 degrees and the assertion looks for `77.`, which no clock reading
+contains; what the test proves is unchanged.
