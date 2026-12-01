@@ -48,7 +48,11 @@ Three things decide which rows are one item, in this order:
      and the engineer confirms with ``same_item_as`` or declines with ``own_item``. A study's
      rows and dollars are what they were before the setting.
    * ``once``: a label in :data:`ONCE` is one item per property. Its first row carries the
-     measurement; every other row is written at quantity 0 as "the same item, seen in
+     measurement, in the order the rows are given: ``process_assets`` gives them in the
+     order that picks the row carrying a quantity several rows share (a row the engineer
+     decided something about, then the row that carried before, then the order that is the
+     same in every revision: EVAL_REPORT 118), so the carrying row does not move between
+     revisions. Every other row is written at quantity 0 as "the same item, seen in
      another photograph", as a second roof row is, and **flagged**: the folded row with
      ``site:SAME_ITEM_FOLDED:<the carrying row's photo group>`` and the carrying row with
      ``site:SAME_ITEM_CARRIER:<the photo groups folded into it>``, so no fold is silent. A

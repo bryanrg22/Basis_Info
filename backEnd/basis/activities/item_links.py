@@ -7,11 +7,14 @@ it is kept on the row's takeoff (``takeoffs.inputs["item_link"]``) and every lat
 row of the same line gets it again here.
 
 * The row is found by its lineage (the ``carried_from`` chain of its component), in **the
-  nearest revision of that chain that has assets**: an assets rejection's is the one before, a
-  rejection at an earlier gate's is further back, and a restore of an older revision's is the
-  restored revision, not the latest one (EVAL_REPORT 119.8: read from the latest earlier
-  revision with assets, a restore of revision 2 after revision 3 found no row and lost every
-  link). So a rejection at any gate, a reopen and a restore keep it.
+  nearest revision of that chain that has assets**
+  (:func:`basis.activities.line_annotations.source_revision`, the one reading a row's age,
+  its standing corrections and the row that carried use: EVAL_REPORT 120): an assets
+  rejection's is the one before, a rejection at an earlier gate's is further back, and a
+  restore of an older revision's is the restored revision, not the latest one (EVAL_REPORT
+  119.8: read from the latest earlier revision with assets, a restore of revision 2 after
+  revision 3 found no row and lost every link). So a rejection at any gate, a reopen and a
+  restore keep it.
 * The row a link names is found the same way: the record holds the component the target was in
   the revision that wrote it, and ``process_assets`` writes it again with this revision's.
 * This rejection's corrections are applied on top: a link replaces the row's earlier one,
@@ -32,15 +35,13 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from basis.activities import line_annotations
 from basis.db.models import Asset, Component, Takeoff
 from basis.domain import site_items
 from basis.workflow.contracts import CorrectionInput
 
 OWN = "own"
 SAME_AS_COMPONENT = "same_as_component"
-CARRIED_FROM = "carried_from"
-# How many revisions back a lineage is followed (a study has far fewer).
-MAX_HOPS = 100
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,60 +80,6 @@ def _kept(inputs: Any) -> dict[str, Any] | None:
     return dict(record) if isinstance(record, Mapping) else None
 
 
-async def ancestors(
-    session: AsyncSession, study_id: uuid.UUID, components: Sequence[Component]
-) -> dict[uuid.UUID, Component]:
-    """``{current component id: its nearest ancestor in a revision that has assets}`` along
-    ``carried_from`` (two queries per revision walked). A component with no such ancestor
-    (new in this revision, or the first revision's) is absent."""
-    out: dict[uuid.UUID, Component] = {}
-    has_assets: dict[int, bool] = {}
-    frontier = {c.id: p for c in components if (p := _parent(c.raw)) is not None}
-    for _ in range(MAX_HOPS):
-        if not frontier:
-            break
-        rows = (
-            await session.scalars(
-                select(Component).where(
-                    Component.study_id == study_id, Component.id.in_(set(frontier.values()))
-                )
-            )
-        ).all()
-        found = {r.id: r for r in rows}
-        unknown = {r.revision for r in rows} - set(has_assets)
-        if unknown:
-            with_assets = set(
-                (
-                    await session.scalars(
-                        select(Asset.revision)
-                        .where(Asset.study_id == study_id, Asset.revision.in_(unknown))
-                        .distinct()
-                    )
-                ).all()
-            )
-            has_assets.update({revision: revision in with_assets for revision in unknown})
-        nxt: dict[uuid.UUID, uuid.UUID] = {}
-        for current, parent in frontier.items():
-            row = found.get(parent)
-            if row is None:
-                continue
-            if has_assets[row.revision]:
-                out[current] = row
-            elif (grand := _parent(row.raw)) is not None:
-                nxt[current] = grand
-        frontier = nxt
-    return out
-
-
-def _parent(raw: Any) -> uuid.UUID | None:
-    if not isinstance(raw, Mapping):
-        return None
-    try:
-        return uuid.UUID(str(raw[CARRIED_FROM])) if raw.get(CARRIED_FROM) is not None else None
-    except ValueError:
-        return None
-
-
 async def load(
     session: AsyncSession,
     study_id: uuid.UUID,
@@ -144,12 +91,18 @@ async def load(
     assets and when nothing earlier or now carries one. ``revision`` is the one being built
     (written on a new record)."""
     edits = _edits(corrections)
-    lineage_of = await ancestors(session, study_id, components)
+    # The revision these rows descend from, as a row's age and standing corrections are read
+    # (EVAL_REPORT 120): after a restore it is the restored revision, not the latest one.
+    source = await line_annotations.source_revision(session, study_id, revision, components)
+    if source is None:
+        return Links()
+    lineage_of = await line_annotations.lineage(session, study_id, source, components)
     if not lineage_of:
         return Links()
-    current_of = {old.id: current for current, old in lineage_of.items()}
+    current_of = {old: current for current, old in lineage_of.items()}
     old_assets = (
         await session.scalars(
+            # The ancestors are components of ``source``, so these are its assets.
             select(Asset).where(
                 Asset.study_id == study_id, Asset.component_id.in_(list(current_of))
             )
@@ -214,4 +167,4 @@ async def load(
     return Links(frozenset(own), same, records)
 
 
-__all__ = ["OWN", "SAME_AS_COMPONENT", "Links", "ancestors", "load"]
+__all__ = ["OWN", "SAME_AS_COMPONENT", "Links", "load"]

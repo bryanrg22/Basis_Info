@@ -42,14 +42,23 @@ from sqlalchemy import select, update
 from basis.activities import Deps
 from basis.activities.apply_corrections import ApplyCorrections
 from basis.activities.carry_revision import CarryRevision
-from basis.activities.process_assets import ProcessAssets
+from basis.activities.process_assets import MATERIAL_NOT_PRICED, ProcessAssets
 from basis.api.schemas.outputs import CostTrailOut
 from basis.db.enums import DocumentKind
-from basis.db.models import Asset, Component, CostEstimate, Room, Study, Takeoff
+from basis.db.models import (
+    Asset,
+    Component,
+    Correction,
+    CostEstimate,
+    Room,
+    Study,
+    Takeoff,
+)
 from basis.db.repositories.document import DocumentRepository
 from basis.db.repositories.room import RoomRepository
 from basis.db.session import session_scope
 from basis.domain import cost_trail, site_items
+from basis.domain.costs import ENGINEER_MATERIAL_NOT_PRICED_REASON
 from basis.domain.renovations import StudyRenovations
 from basis.workflow.contracts import (
     ApplyCorrectionsInput,
@@ -193,6 +202,21 @@ class Site:
     async def reject(self, *corrections: CorrectionInput, stage: str = "assets_review") -> None:
         """A rejection at ``stage``: the next revision's components (no assets yet)."""
         self.env.with_info(activity_id=f"apply_corrections:{stage}:r{self.revision}")
+        async with session_scope(self.base.sessionmaker) as session:
+            # The rows the decision route stores: whether a row's material is an engineer's
+            # is read from them (``ProvenanceResolver.material_set_by_engineer``).
+            for correction in corrections:
+                session.add(
+                    Correction(
+                        study_id=self.seeded.study_id,
+                        entity_type=correction.entity_type,
+                        entity_id=uuid.UUID(correction.entity_id),
+                        revision=self.revision,
+                        after=correction.after,
+                        reason=correction.reason,
+                        reviewer_id=self.seeded.owner_id,
+                    )
+                )
         await self.env.run(
             ApplyCorrections(self.deps).run,
             ApplyCorrectionsInput(
@@ -1082,9 +1106,10 @@ async def test_a_restore_of_an_older_revision_keeps_the_links_it_had(
     was lost, the back fence folded at $0."""
 
     def linked(rows: dict[str, Row]) -> dict[str, Any]:
-        """The fence and the porch rows (the driveway is unmeasured here: which of its rows
-        carries follows the rows' order, EVAL_REPORT 116.4)."""
-        return {k: v for k, v in state(rows).items() if k.split("@")[0] in ("fence", "porch")}
+        """Every site row: the linked fence and porch rows, and the unmeasured driveway,
+        whose carrying row is revision 2's too (the row that carried keeps the carry, read
+        from the revision restored: EVAL_REPORT 118.11)."""
+        return state(rows)
 
     site = Site(deps, analyzed, activity_env, tmp_path)
     rows = await site.first()
@@ -1356,6 +1381,264 @@ async def test_a_renovation_projects_driveway_is_not_the_acquisitions(
     (kept,) = [g for g in carriers(rows, "driveway") if g != "Project"]
     for group in set(drive) - {"Project", kept}:
         assert folded_on(rows, "driveway", group).id == drive[kept][0].id != project.id
+
+
+# ------------------------------------------------- with the carry order (EVAL_REPORT 118)
+#
+# Main's carry order decides which row carries a quantity several rows share (the roof): a
+# row the engineer decided something about, then the row that carried before, then the stable
+# order. The same order picks the row that carries a site item, the engineer's link outranks
+# it, and a row linked to a row that carries nothing lands on the row that does.
+
+
+def material(row: Row, value: str | None) -> CorrectionInput:
+    """A ``component`` correction of the row's material, as the components review sends it."""
+    return CorrectionInput(
+        entity_type="component", entity_id=str(row[0].component_id), after={"material": value}
+    )
+
+
+async def test_the_row_that_carries_a_site_item_is_the_same_in_every_revision(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    tmp_path: Path,  # noqa: F811
+) -> None:
+    """Nothing of the engineer's on any driveway row: before the stable order the row that
+    carried followed the ids, new in every revision (EVAL_REPORT 116.4). Now the row that
+    carried keeps the carry through an assets rejection, a components rejection and a reopen;
+    and an engineer's class on a folded row takes the carry from a row they said nothing
+    about, and keeps it."""
+    site = Site(deps, analyzed, activity_env, tmp_path)
+    rows = await site.first()
+    (carrier,) = carriers(rows, "driveway")
+    before = state(rows)
+    assert state(await site.correct()) == before
+    await site.reject(stage="components_review")
+    assert state(await site.build()) == before
+    await site.reopen("components_review")
+    rows = await site.build()
+    assert state(rows) == before
+    other = next(g for g in sorted(of(rows, "driveway")) if g != carrier)
+    category = "Site paving (the engineer's)"
+    rows = await site.correct(asset_correction(of(rows, "driveway")[other], {"category": category}))
+    for _ in range(2):
+        assert carriers(rows, "driveway") == [other]
+        assert of(rows, "driveway")[other][0].category == category
+        assert folded_on(rows, "driveway", carrier).id == of(rows, "driveway")[other][0].id
+        rows = await site.correct()
+
+
+async def test_a_link_to_a_row_another_row_carries_lands_on_the_carrying_row(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    tmp_path: Path,  # noqa: F811
+) -> None:
+    """Both rules on one row. The roof is one quantity two rows share: one carries it, the
+    other is 0 and names it. The engineer says a third row is the same item as the row that
+    carries nothing. A row naming a row at 0 would print as a line of its own at $0.00, so
+    the linked row names the row that carries, which lists it; the named row is unchanged."""
+    site = Site(deps, analyzed, activity_env, tmp_path, site_items=None)
+    rows = await site.first()
+    (kept,) = carriers(rows, "roof")
+    (shared,) = [g for g in of(rows, "roof") if g != kept]
+    roof_total = of(rows, "roof")[kept][2].total
+    assert roof_total is not None and roof_total > 0
+    link = asset_correction(
+        of(rows, "porch")["Side"], {"same_item_as": str(of(rows, "roof")[shared][0].id)}
+    )
+    rows = await site.correct(link)
+    for step in ("built", "rejected again", "reopened at the assets review"):
+        carrying, carrying_t, carrying_c = of(rows, "roof")[kept]
+        _, named_t, named_c = of(rows, "roof")[shared]
+        linked, linked_t, linked_c = of(rows, "porch")["Side"]
+        host = str(carrying.id)
+        assert linked_t.inputs["measured_with_asset"] == host, step
+        assert linked_t.inputs[site_items.ITEM_INPUT] == {
+            "role": "with",
+            "asset": host,
+            "component": str(carrying.component_id),
+            "by": "engineer",
+            "rule": site_items.RULE_LINK,
+        }, step
+        assert (linked_t.quantity, linked_c.total, linked_c.trail["kind"]) == (
+            ZERO,
+            ZERO,
+            "same_item",
+        ), step
+        assert linked_c.trail["item"]["asset"] == host and host in linked_c.source_row, step
+        # The row named is the second roof row it was: 0, naming the row that carries.
+        assert named_t.inputs["measured_with_asset"] == host, step
+        assert site_items.ITEM_INPUT not in named_t.inputs and named_c.total == ZERO, step
+        # The row that carries the roof says which row was folded into it, and its dollars
+        # are the roof's, unchanged.
+        record = {
+            "role": "carrier",
+            "components": [str(linked.component_id)],
+            "by": ["engineer"],
+        }
+        assert carrying_t.inputs[site_items.ITEM_INPUT] == record, step
+        assert carrying_c.trail["quantity"]["inputs"][site_items.ITEM_INPUT] == record, step
+        assert carrying_c.total == roof_total, step
+        if step == "built":
+            rows = await site.correct()
+        elif step == "rejected again":
+            await site.reopen("assets_review")
+            rows = await site.rows()
+
+
+async def test_the_engineers_link_outranks_the_carry_order(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    tmp_path: Path,  # noqa: F811
+) -> None:
+    """The row that carries the roof is linked to the other roof row: the engineer said it
+    is that row's item, so the other row carries the roof (its quantity and its dollars, once)
+    though the first carried before. Cleared, the roof is still one row's."""
+    site = Site(deps, analyzed, activity_env, tmp_path, site_items=None)
+    rows = await site.first()
+    (kept,) = carriers(rows, "roof")
+    (other,) = [g for g in of(rows, "roof") if g != kept]
+    _, roof_t, roof_c = of(rows, "roof")[kept]
+    rows = await site.correct(
+        asset_correction(
+            of(rows, "roof")[kept], {"same_item_as": str(of(rows, "roof")[other][0].id)}
+        )
+    )
+    for _ in range(2):
+        assert carriers(rows, "roof") == [other]
+        _, now_t, now_c = of(rows, "roof")[other]
+        assert (now_t.quantity, now_t.unit, now_c.total) == (
+            roof_t.quantity,
+            roof_t.unit,
+            roof_c.total,
+        )
+        _, folded_t, folded_c = of(rows, "roof")[kept]
+        assert (folded_t.quantity, folded_c.total, folded_c.unit_cost) == (ZERO, ZERO, None)
+        assert folded_t.inputs[site_items.ITEM_INPUT]["by"] == "engineer"
+        assert folded_c.trail["kind"] == "same_item"
+        rows = await site.correct()  # and it stands, with nothing more said
+    rows = await site.correct(asset_correction(of(rows, "roof")[kept], {"same_item_as": None}))
+    # Cleared: the roof is a shared quantity again, on the row that carried it last.
+    assert carriers(rows, "roof") == [other]
+    assert of(rows, "roof")[other][2].total == roof_c.total
+    _, cleared_t, cleared_c = of(rows, "roof")[kept]
+    assert site_items.ITEM_INPUT not in cleared_t.inputs and cleared_c.trail["kind"] != "same_item"
+    assert (cleared_t.quantity, cleared_c.total) == (ZERO, ZERO)
+
+
+async def test_an_engineers_material_brings_the_carry_of_a_site_item(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    tmp_path: Path,  # noqa: F811
+) -> None:
+    """The cost table prices a row by its material (EVAL_REPORT 117), so an engineer's
+    material is a decision about the item's dollars, as it is for a shared quantity (118.9):
+    the row carries the driveway, the others fold onto it, and nothing is flagged. A second
+    row with an engineer's material stands beside it (Basis folds no row an engineer decided
+    something about); the row that carried still carries the row nobody touched."""
+    site = Site(deps, analyzed, activity_env, tmp_path)
+    rows = await site.first()
+    (first,) = carriers(rows, "driveway")
+    said, untouched = (g for g in sorted(of(rows, "driveway")) if g != first)
+    await site.reject(material(of(rows, "driveway")[said], "concrete"), stage="components_review")
+    rows = await site.build()
+    assert carriers(rows, "driveway") == [said]
+    for group in (first, untouched):
+        assert folded_on(rows, "driveway", group).id == of(rows, "driveway")[said][0].id
+    for asset, takeoff, _ in of(rows, "driveway").values():
+        assert ENGINEER_MATERIAL_NOT_PRICED_REASON not in (asset.review_reason or "")
+        assert MATERIAL_NOT_PRICED not in takeoff.inputs
+    await site.reject(material(of(rows, "driveway")[first], "asphalt"), stage="components_review")
+    rows = await site.build()
+    assert carriers(rows, "driveway") == sorted([first, said])
+    assert folded_on(rows, "driveway", untouched).id == of(rows, "driveway")[said][0].id
+    for asset, _, _ in of(rows, "driveway").values():
+        assert ENGINEER_MATERIAL_NOT_PRICED_REASON not in (asset.review_reason or "")
+
+
+async def test_an_engineers_material_on_a_row_they_fold_is_flagged_on_both_rows(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    tmp_path: Path,  # noqa: F811
+) -> None:
+    """Two driveway rows hold an engineer's material, concrete and asphalt; the engineer
+    then says the asphalt row is the concrete row's item. The driveway is priced and printed
+    as the carrying row's material, so the asphalt the engineer set is not the one priced:
+    both rows are flagged and each names the other (BASIS-COST-010), as for a shared
+    quantity. The flag goes when the materials agree."""
+    site = Site(deps, analyzed, activity_env, tmp_path)
+    rows = await site.first()
+    (first,) = carriers(rows, "driveway")
+    said = next(g for g in sorted(of(rows, "driveway")) if g != first)
+    await site.reject(
+        material(of(rows, "driveway")[said], "concrete"),
+        material(of(rows, "driveway")[first], "asphalt"),
+        stage="components_review",
+    )
+    rows = await site.build()
+    assert carriers(rows, "driveway") == sorted([first, said])
+    rows = await site.correct(
+        asset_correction(
+            of(rows, "driveway")[first], {"same_item_as": str(of(rows, "driveway")[said][0].id)}
+        )
+    )
+    for _ in range(2):
+        folded, folded_t, folded_c = of(rows, "driveway")[first]
+        carrying, carrying_t, carrying_c = of(rows, "driveway")[said]
+        assert folded_t.inputs["measured_with_asset"] == str(carrying.id)
+        assert folded_t.inputs[site_items.ITEM_INPUT]["by"] == "engineer"
+        assert (folded_c.total, folded_c.trail["kind"]) == (ZERO, "same_item")
+        for asset in (folded, carrying):
+            assert ENGINEER_MATERIAL_NOT_PRICED_REASON in (asset.review_reason or "").split("; ")
+            assert asset.needs_review
+        assert folded_t.inputs[MATERIAL_NOT_PRICED] == (
+            "An engineer set this row's material to asphalt. The item's quantity is carried "
+            f'by the row in "{said}", so the item is priced and printed as concrete, that '
+            "row's material."
+        )
+        assert carrying_t.inputs[MATERIAL_NOT_PRICED] == (
+            f'An engineer set this item\'s material to asphalt on the row in "{first}". The '
+            "quantity is carried by this row, so the item is priced and printed as concrete, "
+            "this row's material."
+        )
+        words = carrying_c.trail["quantity"]["inputs"]
+        assert words[MATERIAL_NOT_PRICED] == carrying_t.inputs[MATERIAL_NOT_PRICED]
+        assert words[site_items.ITEM_INPUT] == carrying_t.inputs[site_items.ITEM_INPUT]
+        rows = await site.correct()
+    await site.reject(material(of(rows, "driveway")[first], "concrete"), stage="components_review")
+    rows = await site.build()
+    for asset, takeoff, _ in of(rows, "driveway").values():
+        assert ENGINEER_MATERIAL_NOT_PRICED_REASON not in (asset.review_reason or "")
+        assert MATERIAL_NOT_PRICED not in takeoff.inputs
+    assert carriers(rows, "driveway") == [said]
+
+
+async def test_row_order_id_reads_no_engineers_material_so_the_row_folds_unflagged(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    tmp_path: Path,  # noqa: F811
+) -> None:
+    """``ROW_ORDER=id`` is the order before the carry order and reads no engineer's material
+    (for a shared quantity either, EVAL_REPORT 118): under it and ``once`` a row whose
+    material the engineer set is folded as any other, with the fold's own flags and no
+    material flag. Pinned so the two settings together are a known path, not a surprise."""
+    site = Site(deps, analyzed, activity_env, tmp_path, row_order="id")
+    rows = await site.first()
+    (first,) = carriers(rows, "driveway")
+    said = next(g for g in sorted(of(rows, "driveway")) if g != first)
+    await site.reject(material(of(rows, "driveway")[said], "concrete"), stage="components_review")
+    rows = await site.build()
+    assert len(carriers(rows, "driveway")) == 1
+    for asset, takeoff, _ in of(rows, "driveway").values():
+        assert ENGINEER_MATERIAL_NOT_PRICED_REASON not in (asset.review_reason or "")
+        folded = "measured_with_asset" in takeoff.inputs
+        assert (site_items.FOLDED_REASON in (asset.review_reason or "")) is folded
 
 
 def test_a_same_item_trail_is_served_and_is_never_recomputed_as_a_price() -> None:

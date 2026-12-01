@@ -712,12 +712,93 @@ Open, each the maintainer's to design:
   dropped)" in Review & send (it read "reset: — → true").
 * **The cost table's assumption is not shown** where the engineer sets a price: the driveway's
   row is priced as 4-inch concrete whatever its material (EVAL_REPORT 116.4); the dialog shows
-  "Cost table: $5.81" with no word of what that row assumes.
+  "Cost table: $5.81" with no word of what that row assumes. The API now says it (section 27).
 
-## 27. One item seen in several photo groups: what the API offers and the app does not use (EVAL_REPORT 119, November 2026)
+## 27. The cost row's material and assumption (EVAL_REPORT 117, November 2026)
+
+The cost table prices a row by its label **and** material where it has a row per material
+(docs/api/COST_MATERIALS.md). Nothing in the app shows it yet; every item reads fields the API
+already returns on `GET /v1/studies/{id}/assets` (`cost.trail.base`, or `cost.trail.replaced.base`
+on a row the engineer priced) and on the result.
+
+* **Beside "Cost table: $x"** (the Correct dialog and the asset's cost detail), print the row
+  and what it assumes, from `base.row`, `base.materials`, `base.assumption` and `base.source`:
+  "priced as asphalt: 2-inch asphaltic concrete, no base (RSMeans Residential 2020 32 06 10.10
+  0021, p. 644)". `base.materials` empty means the line is for any material: print the
+  assumption and source alone, as the row's cost source does today.
+* **A material that was not identified** (`base.material_match` `assumed`, the review reason
+  `cost:MATERIAL_ASSUMED`): say "priced as vinyl; the material was not identified" and offer the
+  two ways to settle it: the unit price here, or the material at the components review (a
+  reopen when the gate has passed). On live run 8 that is 16 of 286 rows (windows, exterior
+  doors, bathtubs, sinks, a garage door, a countertop).
+* **A material the table has no row for** (the review reason `cost:MATERIAL_ROW_MISSING`; the
+  row has no cost; the result's blocker `cost_material` counts them): the row needs its own
+  state, not the generic "no cost row" one, because the fix is the unit price with the cost
+  book's line for the material, or the material. The cost row's `source_row` names the material
+  and the materials the table does price ("... in aluminum: the cost table prices it in vinyl,
+  plastic, wood"); print it. On live run 8 that is 4 rows.
+* **The result's blocker `cost_material`** needs its line in the blockers list (message and fix
+  come with it, like the others).
+* **Review & send** for a `component` correction's `material` could say when the new material
+  has a cost row and when it has none; the API does not offer that lookup (the table's
+  materials per label are not on any route). Recorded as not built.
+* **The catalogue** (`web/live/error-catalogue.js`, regenerated with this change: 394 codes)
+  carries BASIS-COST-007 to 009 and BASIS-CORRECT-049, so a flagged row's "what and fix" text
+  already reads from it.
+* **The Correct dialog's Material field is free text, and the API now refuses free text.** A
+  `component` correction's `material` must be one of the material vocabulary's values (or null);
+  anything else is a 422 at the correction's `after`, whose message lists the values
+  (docs/api/COST_MATERIALS.md section 2). The Add a component dialog already offers the list
+  (`M.MATERIALS`); the Correct dialog should offer the same list instead of a text box. Until
+  it does, an engineer who types "Asphalt shingle" gets the API's refusal when sending. The
+  sample API (mock mode) still accepts free text. Not changed here: the dialog is the app's.
+* **Done here (a plain bug in a live helper, with node tests):** the Assets page's "rows have
+  no price" panel (`web/live/row-removal.js`) counts `cost_material` among the blockers that
+  withhold the report and words these rows' need as "the cost table has no row for this
+  material: correct the material, set a price, or remove it"; a queued price answers such a
+  row. The wording and the panel's design are open to change.
+
+## 28. Rows that are the same row in every revision (EVAL_REPORT 118, November 2026)
+
+Backend only; nothing in the app was changed. What the API now gives that the app does not use:
+
+* **`takeoff.inputs.lineage`** on every asset of a revision built with `ROW_ORDER=stable` (the
+  default): the id of the first row of the row's `carried_from` chain, the same in every
+  revision. Two revisions' assets with the same `lineage` are the same row, so the Assets
+  table can keep a row's place, its selection and its open panel across a rejection or a
+  reopen without asking for the diff (docs/api/REVISIONS.md section 8). Absent on a revision
+  built before.
+* **The order of `GET .../result` `allocation.assets`** is no longer asset-id order for such a
+  revision: by room, label and category, the same in every revision. The app looks rows up by
+  `asset_id`, so nothing breaks; a table that showed them in the order given now shows a
+  meaningful one.
+* **`GET .../assets` is still paged by asset id** (`OutputRepository`: the cursor is the id),
+  so the Assets table's own order changes with every revision unless the app sorts it. Not
+  changed here: it needs a keyset on the stable order, which is its own piece of API work.
+* **A quantity measured once for several rows** keeps its carrying row from one revision to
+  the next, so "measured with <row>" on the other rows points at the same row each time, and
+  after a reopen at the assets review it points at a row of the open revision (it pointed at
+  the revision before). The carrying row follows the engineer: a class, a unit price, an age,
+  a removal or a material set on one of the rows moves the quantity and its dollars to that
+  row in the next revision. The item is priced and printed as the carrying row's material; the
+  other rows' readings are shown on their own rows only, and nothing says when they differ.
+  The Correct dialog on a row at 0 that is "measured with" another does not say so yet.
+* **`cost:ENGINEER_MATERIAL_NOT_PRICED`** (BASIS-COST-010, in the regenerated
+  `web/live/error-catalogue.js`: 395 codes) on two rows of one item: the engineer set a
+  material on a row that does not carry the item's quantity, and the carrying row's material
+  is another, so the engineer's material is not the one priced or printed. Each row's
+  `takeoff.inputs.material_not_priced` is a sentence naming the other row's photo group and
+  the two materials, ready to show under the flag; the app shows the catalogue's "what and
+  fix" for the reason today and not that sentence. The fix is a `component` correction of
+  `material` on either row (docs/api/COST_MATERIALS.md section 4).
+* **`takeoff.inputs.ordered_as`** on the rows of a revision that is a copy (a reopen at the
+  assets review) of one built before the lineage was recorded: the id of the asset each row
+  copies. Not for display.
+
+## 29. One item seen in several photo groups: what the API offers and the app does not use (EVAL_REPORT 119, November 2026)
 
 Backend only; nothing in `web/` was designed or looked at in a browser (the generated error
-catalogue `live/error-catalogue.js` was regenerated: 394 codes). The rules are
+catalogue `live/error-catalogue.js` was regenerated: 399 codes). The rules are
 docs/api/REVIEW_RULES.md 7.6, the fields docs/api/OVERRIDES.md 9.
 
 **A decision for the maintainer: the default.** `SITE_ITEMS` ships as `suggest`: Basis flags
@@ -771,6 +852,12 @@ What the app does not show or offer yet:
   `cost.total` is null (`live/row-removal.js`), so it would list the one driveway row where it
   listed four; Measure is offered only on a row not measured with another
   (`live/property-model.js`), so only on the carrying row.
+* **The row that carries is the same row in every revision** (section 28's order: a row the
+  engineer decided something about, then the row that carried before), so a grouping under
+  the carrying row does not move between revisions. A row the engineer linked whose material
+  they also set, when it is not the carrying row's, is flagged with the carrying row
+  `cost:ENGINEER_MATERIAL_NOT_PRICED` and both carry `takeoff.inputs.material_not_priced`
+  (section 28): the same words as for a shared roof, nothing new to draw.
 
 ## 17. The traced measurement: what the API offers and the app does not use (EVAL_REPORT 97)
 

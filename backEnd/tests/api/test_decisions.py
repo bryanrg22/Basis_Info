@@ -779,6 +779,10 @@ async def test_a_refused_correction_does_not_consume_the_idempotency_key(
         ("component", {"count": 0}, "whole number from 1"),
         ("component", {"count": True}, "whole number from 1"),
         ("component", {"count": 2.5}, "whole number from 1"),
+        # EVAL_REPORT 117: a component's material is one of the vocabulary's; the 422 lists them.
+        ("component", {"material": "asphalt paving"}, "unknown material 'asphalt paving': one of"),
+        ("component", {"material": "Asphalt shingle"}, "aluminum, asphalt, brick"),
+        ("component", {"count": 2, "material": 7}, "unknown material 7"),
         ("room_component", {"label": "skylight", "count": 1}, "unknown component label"),
         ("room_component", {"label": "window"}, "needs count"),
         ("room_component", {"label": "window", "count": 1, "material": "oak"}, "material"),

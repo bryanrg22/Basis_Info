@@ -523,6 +523,18 @@ class Settings(BaseSettings):
     # without that column by RSMeans' conversion (material +10 %, labor +72 %, equipment
     # +10 %); bare: material + labor + equipment (the behaviour before 2026-10-31).
     cost_basis: Literal["installed", "bare"] = "installed"
+    # COST_MATERIALS (EVAL_REPORT 117): what pricing does with a component's material where
+    # the cost table lists the materials its rows are for (basis.domain.cost_table).
+    # strict: the row that lists the material prices it; a material that was not identified
+    # takes the label's row, flagged cost:MATERIAL_ASSUMED; an identified material the table
+    # has no row for is left unpriced (cost:MATERIAL_ROW_MISSING, a blocker), because another
+    # material's price is a substitute value. flag: as strict, but that last case is priced on
+    # the label's row and flagged cost:MATERIAL_MISMATCH. label: the label's row prices every
+    # material (the behaviour before section 117). Section 117 measured the three on seven
+    # recorded exports: strict withholds 1 to 4 rows a study (0.3 to 0.7 % of the itemized
+    # dollars) that flag would price on another material's line, and both bring the class
+    # shares closer to the engineer's report than label on six of the seven.
+    cost_materials: Literal["strict", "flag", "label"] = "strict"
 
     # Object localization (basis.vision.localize): SAM 3 on Replicate, for trials only
     # (production self-hosts it; VISION_DETECTION_RESEARCH.md section 4). The community
@@ -709,20 +721,35 @@ class Settings(BaseSettings):
     # engineer changes or resets it. Off: it applies to the one revision its rejection builds,
     # as before the setting (a second rejection then forgets the first's corrections).
     corrections_stand: bool = True
+    # ROW_ORDER (stable; EVAL_REPORT 118): the order a revision's rows are built and listed in.
+    # Every revision copies its rooms and components under new ids, and a tie in a sort was
+    # broken by the id: two signed revisions of live run 8 with the same content differed in
+    # 19 rows (which row carried a quantity measured once, which of two equal rows got the
+    # allocation's last cent, the order of equal lines). stable: a tie is broken by the
+    # photographs the row was seen in, what it says and the root of its carried_from chain,
+    # the id last; each row process_assets builds records that root (takeoffs.inputs.lineage)
+    # and every reader orders by it. The carry of a shared quantity goes first to a row the
+    # engineer decided something about (a quantity, a class, a unit price, an age, a removal),
+    # then to the row that carried in the revision before, then by that order. A revision
+    # built before the setting has no such record and is read in its old order (a copy of it
+    # made by a reopen at the assets review in the order of the assets it copies), so nothing
+    # exported or signed moves. id: the order before the setting, and nothing recorded.
+    row_order: Literal["stable", "id"] = "stable"
     # SITE_ITEMS (EVAL_REPORT 119, basis.domain.site_items): what Basis does with a site label
     # that several photo groups show. ``suggest`` (the default): nothing is folded; a second
     # driveway, parking lot, sidewalk, fence, patio, pad, deck, porch or retaining wall row is
     # flagged as probably the same item as the first, and the engineer merges (same_item_as) or
     # declines (own_item). A study's rows and dollars are what they were before the setting.
-    # ``once``: a driveway, parking lot, sidewalk or fence is one item per property (its first
-    # row carries the measurement, the others are written at quantity 0, each fold flagged on
-    # both rows); the other five labels are suggested. ``per_group``: every row alone, no flag.
+    # ``once``: a driveway, parking lot, sidewalk or fence is one item per property (one row
+    # carries the measurement, picked as ROW_ORDER picks the row of a shared quantity; the
+    # others are written at quantity 0, each fold flagged on both rows); the other five labels
+    # are suggested. ``per_group``: every row alone, no flag.
     # On seven runs of the client property ``once`` leaves 21 driveway, fence and sidewalk
     # rows where the others leave 69, with no row folded onto another line of the engineer's
     # schedule, and 14 of its 48 folds merge two different things by a physical reading of the
     # photographs (119.3). ``once`` writes those at $0.00 with nothing waiting, and the app
     # has no screen yet that shows a folded row or splits one, so the default is ``suggest``
-    # until it has (119.8; web/FRONTEND_BACKLOG.md 27). A row holding anything an engineer set
+    # until it has (119.8; web/FRONTEND_BACKLOG.md 29). A row holding anything an engineer set
     # is never folded or suggested; the engineer's own same_item_as and own_item are applied
     # whatever the setting.
     site_items: Literal["per_group", "suggest", "once"] = "suggest"

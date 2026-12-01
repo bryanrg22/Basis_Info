@@ -38,7 +38,12 @@ an engineer added to a room at the rooms review always), with the quantity of ea
    engineer set (a quantity, a unit price, a class, an age) or marked ``own_item`` is never
    folded or suggested by Basis;
 3. price it (:func:`basis.domain.costs.estimate_cost`: the six legacy rows, else the
-   ``COST_TABLE_PATH`` table's row for the component's label). The cost year and the
+   ``COST_TABLE_PATH`` table's row for the component's label and, where the table prices
+   the label by material, its material: ``COST_MATERIALS``, EVAL_REPORT 117. A material that
+   was not identified is priced on the label's row and flagged ``cost:MATERIAL_ASSUMED``; an
+   identified material the table has no row for leaves the row unpriced,
+   ``cost:MATERIAL_ROW_MISSING``, which holds the report until the engineer prices it or
+   corrects the material). The cost year and the
    location factor come from the study (``COST_INDEX=study``: the year of the intake's
    ``placed_in_service_date`` and the factor of the intake's ``state``, else the
    appraisal's effective-date year and the appraisal's state, else the setting, with the
@@ -132,9 +137,11 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import itertools
 import logging
 import uuid
-from collections import Counter
+from collections import Counter, defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -198,6 +205,8 @@ from basis.db.models import (
 from basis.db.repositories.activity_result import COMPLETED, ActivityResultRepository
 from basis.db.repositories.asset import AssetRepository
 from basis.db.repositories.extraction import ExtractionRepository
+from basis.db.repositories.lineage import MEASURED_WITH, component_roots, previous_carriers
+from basis.db.repositories.provenance import ProvenanceResolver
 from basis.db.repositories.room import RoomRepository
 from basis.db.repositories.study import StudyRepository
 from basis.db.repositories.study_event import StudyEventRepository
@@ -207,6 +216,7 @@ from basis.domain import (
     price_overrides,
     removals,
     renovations,
+    row_order,
     site_items,
     traced,
 )
@@ -223,10 +233,17 @@ from basis.domain.cost_trail import (
 )
 from basis.domain.costs import (
     DEFAULT_COST_BASIS,
+    DEFAULT_MATERIAL_PRICING,
+    ENGINEER_MATERIAL_NOT_PRICED_REASON,
+    MATERIAL_ASSUMED_REASON,
+    MATERIAL_MISMATCH_REASON,
+    MATERIAL_ROW_MISSING_REASON,
     CostBasis,
     CostError,
     CostEstimate,
     Markup,
+    MaterialNotPriced,
+    MaterialPricing,
     MissingCostRow,
     NeedsQuantity,
     estimate_cost,
@@ -301,6 +318,15 @@ CONVERTED_REASON: Final = "cost:YEAR_INDEX_CONVERTED"
 # The study's ZIP was skipped for a location factor because its row is in another state
 # (the catalogue's COST_LOCATION_STATE_MISMATCH, EVAL_REPORT 89).
 LOCATION_MISMATCH_REASON: Final = "cost:LOCATION_STATE_MISMATCH"
+# Material pricing (EVAL_REPORT 117; basis.domain.costs names the reasons): the review reason
+# of a row the table priced on a material it assumed, by how the row was chosen.
+MATERIAL_MATCH_REASONS: Final = {
+    "assumed": MATERIAL_ASSUMED_REASON,
+    "other": MATERIAL_MISMATCH_REASON,
+}
+# Written on the takeoff inputs of the two rows flagged ``cost:ENGINEER_MATERIAL_NOT_PRICED``
+# (EVAL_REPORT 118.10): the other row's photo group and the two materials, in words.
+MATERIAL_NOT_PRICED: Final = "material_not_priced"
 # Review reasons the pricing, the structure model and a traced measurement write:
 # recomputed by every pricing, so a carried classification (a reprice) drops them and keeps
 # the classification's own.
@@ -467,6 +493,17 @@ class _Prepared:
     # EVAL_REPORT 119 (basis.activities.item_links): the engineer's links between rows (the
     # same item as another row, or its own item), carried and corrected.
     links: item_links.Links = field(default_factory=item_links.Links)
+    # EVAL_REPORT 118: the first row of each component's ``carried_from`` chain, by component
+    # id (``basis.db.repositories.lineage``); empty with ROW_ORDER=id.
+    roots: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
+    # The components whose row carried a shared quantity in the revision these rows descend
+    # from (``lineage.previous_carriers``): they keep the carry. Empty with ROW_ORDER=id.
+    carriers: frozenset[uuid.UUID] = frozenset()
+    # The components whose material is an engineer's word (a ``component`` correction on the
+    # row or a row it was copied from, or a row an engineer added with one): the cost table
+    # prices a row by its material (EVAL_REPORT 117), so it is a decision about the dollars
+    # and brings the carry (EVAL_REPORT 118.9). Empty with ROW_ORDER=id.
+    engineer_materials: frozenset[uuid.UUID] = frozenset()
 
 
 async def _ensure_cost_year(deps: Deps, prepared: _Prepared) -> None:
@@ -659,6 +696,24 @@ async def _prepare(
         drafted_rooms = await draft_inputs.room_drafts(
             session, study_id, input.revision, rooms, input.room_drafts
         )
+    roots: dict[uuid.UUID, uuid.UUID] = {}
+    carriers: frozenset[uuid.UUID] = frozenset()
+    engineer_materials: frozenset[uuid.UUID] = frozenset()
+    if settings.row_order == "stable":
+        roots = await component_roots(session, study_id, components)
+        # The revision these rows descend from, not the latest one with assets: after a
+        # restore they differ (EVAL_REPORT 120, 118.11).
+        source = await line_annotations.source_revision(
+            session, study_id, input.revision, components
+        )
+        carriers = await previous_carriers(session, study_id, source, components)
+        # The same reading the export reports as ``components[].material_by``.
+        by_engineer = await ProvenanceResolver(session, study_id).material_set_by_engineer(
+            components
+        )
+        engineer_materials = frozenset(
+            c.id for c in components if c.id in by_engineer and c.material is not None
+        )
     return _Prepared(
         components,
         rooms,
@@ -685,6 +740,9 @@ async def _prepare(
         exterior_reason=exterior_reason,
         room_drafts=drafted_rooms,
         links=links,
+        roots=roots,
+        carriers=carriers,
+        engineer_materials=engineer_materials,
     )
 
 
@@ -762,6 +820,12 @@ async def _write(
     plan = await asyncio.to_thread(build) if prepared.exterior is not None else build()
     context = TrailContext(prepared.intake_version, property_class, pricing_method(settings))
     measured: dict[tuple[str, str], uuid.UUID] = {}
+    # Each row as built, by asset id, and the rows whose engineer's material is not the
+    # material their item is priced on, by the asset that carries it (EVAL_REPORT 118.10).
+    # A row's takeoff and cost rows are written after the loop: the carrying row of such an
+    # item names rows built after it, and a cost row is never updated once written.
+    written: dict[uuid.UUID, _Written] = {}
+    unpriced_materials: dict[uuid.UUID, list[tuple[Component, Room | None]]] = defaultdict(list)
     cache_hits: Counter[str] = Counter()
     needs_review = 0
     itemized: list[ItemizedRow] = []
@@ -775,19 +839,45 @@ async def _write(
         building = _building(structure)
         if building is not None and settings.structure_overhead_allocation == "pro_rata":
             markup = overhead_markup(building.model)
-    # A quantity measured once per property or room is carried by the first row of its kind;
-    # the components are ordered by (document, label, id) with ids new on every revision, so the
-    # row the engineer verified, measured or typed could come second and the other row price
-    # today's formula (or a draft) beside the engineer's quantity: the roof counted twice
-    # (EVAL_REPORT 110.6.1). The rows carrying an engineer's quantity go first, always (stable:
-    # every other row keeps its order, so a study with no quantity correction is unchanged).
+    # A quantity measured once per property or room is carried by the first row of its kind.
+    # The components come ordered by (document, label, id) and ids are new on every revision,
+    # so between two revisions of the same content another row carried it (EVAL_REPORT 116.4).
+    # Rows of one document and label now keep one order in every revision
+    # (:func:`carry_order`, EVAL_REPORT 118; ROW_ORDER=id is the order before it).
+    stable = settings.row_order == "stable"
+    if stable:
+        components = carry_order(components, rooms, prepared.roots)
+        # The carry is not only an order. The row that carries is the row whose class, price,
+        # material, age and removal the dollars take, so: a row the engineer decided something
+        # about (a standing or new asset correction, a unit price, an age or a removal, or its
+        # material, which picks the cost table's row: EVAL_REPORT 117) comes before one they
+        # did not, and the row that carried in the revision before keeps the carry.
+        # Without this an engineer's class on the carrying row lost its dollars to another
+        # row the first time the order was applied, or when a row was added (EVAL_REPORT
+        # 118.8). Stable sorts: rows equal on these keep the order above.
+        components = sorted(
+            components,
+            key=lambda c: (
+                not _engineers(c, overrides, prepared.annotations, prepared.engineer_materials),
+                c.id not in prepared.carriers,
+            ),
+        )
+    # And the row the engineer verified, measured or typed could come second, the other row
+    # pricing today's formula (or a draft) beside the engineer's quantity: the roof counted
+    # twice (EVAL_REPORT 110.6.1). The rows carrying an engineer's quantity go first, always
+    # (a stable sort: every other row keeps its place).
     components = sorted(components, key=lambda c: not _quantity_override(overrides.get(c.id)))
-    # EVAL_REPORT 119: which rows are one item (a driveway four photo groups show). A row that
-    # is another row's item is written after the row that carries it (stable: with no shared
-    # item, every row keeps its place).
+    # EVAL_REPORT 119: which rows are one item (a driveway four photo groups show). The plan
+    # reads the rows in the order just built, so one order picks the row that carries, for a
+    # quantity several rows share and for an item several rows show: a row the engineer
+    # decided something about, then the row that carried before, then the stable order. A row
+    # that is another row's item is built after the row that carries it (a stable sort: with
+    # no shared item, every row keeps its place), so an engineer's link outranks that order.
     items = _item_plan(prepared, plan, settings.site_items, components)
     components = sorted(components, key=lambda c: c.id in items.followers)
-    written: dict[uuid.UUID, _Written] = {}
+    # ``written`` by component id, and the rows folded into each carrying row, by its asset.
+    by_component: dict[uuid.UUID, _Written] = {}
+    folded_into: dict[uuid.UUID, list[tuple[Component, site_items.Membership]]] = defaultdict(list)
     groups = {c.id: _group(c, rooms) for c in components}
     for component in components:
         heartbeat(str(component.id))
@@ -815,15 +905,21 @@ async def _write(
             rule_key, extra_inputs = result.rule_key, {}
             citations = result.citations
         member = items.followers.get(component.id)
-        host = written.get(member.host) if member is not None else None
+        host = by_component.get(member.host) if member is not None else None
+        if host is not None and (through := _carried_by(host.takeoff)) in written:
+            # The row named shares another row's quantity (a second roof row): the item is on
+            # the row that carries it, and that is the row this one names. A row naming a
+            # row at quantity 0 would print as a line of its own at $0.00.
+            assert through is not None
+            host = written[through]
         with_item: dict[str, Any] | None = None
         if member is not None and host is not None:
             # Another row's item, seen in another photograph: no quantity of its own.
             takeoff, draft = _item_takeoff(component, rule_key, member, host), None
             with_item = {
                 "role": "with",
-                "asset": str(host.asset_id),
-                "component": str(member.host),
+                "asset": str(host.asset.id),
+                "component": str(host.component.id),
                 "by": member.by,
                 "rule": member.rule,
             }
@@ -897,6 +993,12 @@ async def _write(
                 component.label,
                 settings.cost_basis,
                 markup if inside_model(component.label) else None,
+                material=component.material,
+                # A row whose quantity another row carries has no dollars of its own: the
+                # item is priced once, on the carrying row's material. Its own material is
+                # not looked at, so a material the table has no row for does not leave a
+                # $0.00 row unpriced and the report withheld for it (EVAL_REPORT 118.9).
+                materials="label" if MEASURED_WITH in takeoff.inputs else settings.cost_materials,
             )
         # The engineer's unit price (module doc): the table's pricing is kept as ``replaced``.
         price = None if with_item is not None else price_overrides.active(component.raw)
@@ -936,6 +1038,10 @@ async def _write(
             extra_reasons.append(CONVERTED_REASON)
         if indexed and plan.index.location_mismatch is not None:
             extra_reasons.append(LOCATION_MISMATCH_REASON)
+        if indexed and (material_reason := _material_reason(cost)) is not None:
+            # The table priced the row on a material it had to assume (EVAL_REPORT 117); an
+            # engineer's price stands on no row, so it carries no such flag.
+            extra_reasons.append(material_reason)
         project = prepared.membership.projects.get(component.id)
         if component.document_id is None and component.room_id in prepared.membership.mixed_rooms:
             # A room mixing the acquisition's photographs and a project's (EVAL_REPORT 102).
@@ -947,38 +1053,22 @@ async def _write(
         # The traced measurement's flags (basis.domain.traced.review_flags): for the reviewer,
         # never a change of the quantity.
         extra_reasons += measure_reasons
-        if with_item is not None:
+        if with_item is not None and member is not None and host is not None:
             extra_inputs = {**extra_inputs, site_items.ITEM_INPUT: with_item}
-            if member is not None and member.by == "basis":
+            # The row that carries is marked once every row is built, as below.
+            folded_into[host.asset.id].append((component, member))
+            if member.by == "basis":
                 # No fold of Basis's is silent: the folded row names the row that carries it.
-                extra_reasons.append(f"{site_items.FOLDED_REASON}:{groups[member.host]}")
+                extra_reasons.append(f"{site_items.FOLDED_REASON}:{groups[host.component.id]}")
         else:
-            carried_rows = items.carried.get(component.id)
-            folded_here = [
-                groups[c] for c in carried_rows or () if items.followers[c].by == "basis"
-            ]
-            if folded_here:
-                # ...and the carrying row names the photo groups folded into it.
-                extra_reasons.append(
-                    f"{site_items.CARRIER_REASON}:{', '.join(dict.fromkeys(folded_here))}"
-                )
-            if carried_rows:
-                extra_inputs = {
-                    **extra_inputs,
-                    site_items.ITEM_INPUT: {
-                        "role": "carrier",
-                        "components": [str(c) for c in carried_rows],
-                        "by": sorted({items.followers[c].by for c in carried_rows}),
-                    },
-                }
             named = items.suggested.get(component.id)
-            first = written.get(named) if named is not None else None
+            first = by_component.get(named) if named is not None else None
             if named is not None and first is not None:
                 # Probably the same item as an earlier row of the label: said, not applied.
                 extra_inputs = {
                     **extra_inputs,
                     site_items.SUGGESTED_INPUT: {
-                        "asset": str(first.asset_id),
+                        "asset": str(first.asset.id),
                         "component": str(named),
                     },
                 }
@@ -986,6 +1076,28 @@ async def _write(
         link = prepared.links.records.get(component.id)
         if link is not None:
             extra_inputs = {**extra_inputs, site_items.LINK_INPUT: link}
+        shared_with = _carried_by(takeoff)
+        carrying = None if shared_with is None else written.get(shared_with)
+        if (
+            carrying is not None
+            and component.id in prepared.engineer_materials
+            and component.material != carrying.component.material
+        ):
+            # An engineer said what this row is, another row carries the item's quantity, and
+            # that row's material is a different one: the item is priced and printed as the
+            # carrying row's. Who carries does not change for it; both rows are flagged and
+            # each names the other, the carrying row once the loop has written every row.
+            extra_reasons.append(ENGINEER_MATERIAL_NOT_PRICED_REASON)
+            extra_inputs = {
+                **extra_inputs,
+                MATERIAL_NOT_PRICED: (
+                    f"An engineer set this row's material to {_material_words(component)}. "
+                    f"The item's quantity is carried by the row in {_where(carrying.room)}, "
+                    f"so the item is priced and printed as "
+                    f"{_material_words(carrying.component)}, that row's material."
+                ),
+            }
+            unpriced_materials[carrying.asset.id].append((component, room))
         if draft_record is not None:
             # Pricing rule (a): a pending draft's exposure, and whether it holds the report.
             if md.pending(draft_record):
@@ -1009,13 +1121,9 @@ async def _write(
             **prepared.annotations.for_component(component.id),
             **_renovation_inputs(prepared, project),
         }
-        await assets.add_takeoff(
-            asset=asset,
-            quantity=takeoff.quantity,
-            unit=takeoff.unit,
-            formula=takeoff.formula,
-            inputs=takeoff_inputs,
-        )
+        if stable:
+            # What the row is across revisions: every reader orders by it (EVAL_REPORT 118).
+            takeoff_inputs[row_order.LINEAGE] = str(prepared.roots.get(component.id, component.id))
         source_row = _source_row(takeoff, cost, not_priced)
         quantity = quantity_block(takeoff, takeoff_inputs)
         table_cost, table_per, table_not = table_priced
@@ -1028,9 +1136,8 @@ async def _write(
             missing=None if table_cost is not None else table_source,
             priced_per=table_per,
         )
-        written[component.id] = _Written(asset.id, takeoff.unit, takeoff.method)
         if with_item is not None and host is not None:
-            source_row = f"same item as asset {host.asset_id}: its dollars are on that row"
+            source_row = f"same item as asset {host.asset.id}: its dollars are on that row"
             trail = same_item_trail(
                 quantity,
                 plan.index,
@@ -1045,15 +1152,17 @@ async def _write(
         elif price is not None:
             # Waiting for its quantity: unpriced, with the engineer's price on record.
             trail = {**trail, "override": price}
-        zero = Decimal("0.00") if with_item is not None else None
-        await assets.add_cost_estimate(
-            asset=asset,
-            unit_cost=None if cost is None else cost.unit_cost,
-            total=zero if cost is None else cost.total,
-            source_row=source_row,
-            location_factor=plan.index.location_factor,
-            cost_year=plan.index.cost_year,
-            trail=trail,
+        written[asset.id] = by_component[component.id] = _Written(
+            asset,
+            component,
+            room,
+            takeoff,
+            takeoff_inputs,
+            None if cost is None else cost.unit_cost,
+            # A row that is another row's item is $0.00, not unpriced (EVAL_REPORT 119).
+            (Decimal("0.00") if with_item is not None else None) if cost is None else cost.total,
+            source_row,
+            trail,
         )
         for citation in citations:
             row = await assets.add_citation(
@@ -1075,6 +1184,29 @@ async def _write(
             ItemizedRow(
                 component.label, None if cost is None else cost.total, _count(component) or 0
             )
+        )
+    for carrying_id, others in unpriced_materials.items():
+        needs_review += _flag_carrying_row(written[carrying_id], others)
+    for carrying_id, members in folded_into.items():
+        needs_review += _mark_item_carrier(written[carrying_id], members, groups)
+    for built in written.values():
+        # As the loop does for each row it builds: the writes are two flushes a row.
+        heartbeat(str(built.component.id), "written")
+        await assets.add_takeoff(
+            asset=built.asset,
+            quantity=built.takeoff.quantity,
+            unit=built.takeoff.unit,
+            formula=built.takeoff.formula,
+            inputs=built.inputs,
+        )
+        await assets.add_cost_estimate(
+            asset=built.asset,
+            unit_cost=built.unit_cost,
+            total=built.total,
+            source_row=built.source_row,
+            location_factor=plan.index.location_factor,
+            cost_year=plan.index.cost_year,
+            trail=built.trail,
         )
     concealed = 0
     if structure is not None:
@@ -1140,6 +1272,8 @@ async def _write_structure(
             label,
             settings.cost_basis,
             markup if inside_model(label) else None,
+            # A concealed row is no photographed component: it has no material.
+            materials=settings.cost_materials,
         )
 
     small = small_system_inputs(inputs.measurements, inputs.cost_approach, itemized)
@@ -1213,6 +1347,8 @@ async def _write_structure(
                 reasons.append(CONVERTED_REASON)
             if cost is not None and plan.index.location_mismatch is not None:
                 reasons.append(LOCATION_MISMATCH_REASON)
+            if (material_reason := _material_reason(cost)) is not None:
+                reasons.append(material_reason)
         extra_inputs: dict[str, Any] = {}
         if override is not None:
             # The engineer's correction of the rejected revision's row: their classification,
@@ -1293,6 +1429,9 @@ async def _write_structure(
         }
         if prepared.model_override is not None:
             takeoff_inputs[STRUCTURE_MODEL_INPUT] = override_record(prepared.model_override)
+        if settings.row_order == "stable":
+            # A concealed row is one per label in every revision (EVAL_REPORT 118).
+            takeoff_inputs[row_order.LINEAGE] = str(structure_id(row.label))
         await assets.add_takeoff(
             asset=asset,
             quantity=row.quantity,
@@ -1374,6 +1513,30 @@ def asset_components(components: list[Component]) -> list[Component]:
             else c.room_id is None or c.room_id not in reconciled
         )
     ]
+
+
+def carry_order(
+    components: list[Component],
+    rooms: dict[uuid.UUID, Room],
+    roots: dict[uuid.UUID, uuid.UUID],
+) -> list[Component]:
+    """``components`` (ordered by document and label, as the repository returns them) with
+    the rows of one document and label in the order that is the same in every revision
+    (:func:`basis.domain.row_order.component_key`: the photographs a row was seen in, what
+    it says, the root of its lineage, and its id only last) instead of by id. The order of
+    the documents and labels themselves is the repository's, untouched, so a revision in
+    which no two rows share a document and label is processed exactly as before."""
+    out: list[Component] = []
+    for _, group in itertools.groupby(components, key=lambda c: (c.document_id, c.label)):
+        out.extend(
+            sorted(
+                group,
+                key=lambda c: row_order.component_key(
+                    c, rooms.get(c.room_id) if c.room_id else None, roots.get(c.id)
+                ),
+            )
+        )
+    return out
 
 
 def component_view(component: Component, room: Room | None, property_class: str) -> ComponentView:
@@ -1752,33 +1915,12 @@ def _draft_takeoff(
     return zero, None
 
 
-@dataclass(frozen=True, slots=True)
-class _Written:
-    """A row already written in this revision: what a row that is its item needs of it."""
-
-    asset_id: uuid.UUID
-    unit: str
-    method: Method
-
-
 def _group(component: Component, rooms: dict[uuid.UUID, Room]) -> str:
     """The photo group a row is of, for a review reason's text (no ``;``: reasons are joined
     by it)."""
     room = rooms.get(component.room_id) if component.room_id else None
     name = (room.name if room is not None else None) or "no room"
     return name.replace(";", ",").strip() or "no room"
-
-
-def _engineer_set(component: Component, prepared: _Prepared) -> bool:
-    """Whether anything an engineer set stands on the row: an asset correction (a class, a
-    quantity, a traced shape: this rejection's or a standing one), a unit price (kept on the
-    component), an age or a removal by a renovation. Such a row is never folded or suggested
-    by Basis (EVAL_REPORT 119.8: a folded row's unit price was dropped, with its dollars)."""
-    return (
-        component.id in prepared.overrides
-        or price_overrides.active(component.raw) is not None
-        or bool(prepared.annotations.for_component(component.id))
-    )
 
 
 def _item_plan(
@@ -1788,8 +1930,11 @@ def _item_plan(
     components: list[Component],
 ) -> site_items.Plan:
     """Which rows of the revision are one item (:func:`basis.domain.site_items.plan`): the
-    engineer's links, then ``SITE_ITEMS``, by each row's own label. Basis's own rule leaves
-    alone a row holding an engineer's value, a label the plan already sizes once per property
+    engineer's links, then ``SITE_ITEMS``, by each row's own label. ``components`` in the
+    order the rows are built in: the first row of an item in it carries the item. Basis's own
+    rule leaves alone a row an engineer decided something about (:func:`_engineers`, the one
+    reading the carry order uses: a fold would set aside the row's class, quantity, price,
+    age, removal or material all the same), a label the plan already sizes once per property
     (a patio on the sketch) and a renovation project's rows (a project's new driveway is not
     the acquisition's); a link between two schedules' rows is no link."""
     rows = []
@@ -1800,7 +1945,12 @@ def _item_plan(
             site_items.Row(
                 id=component.id,
                 key=key,
-                engineer=_engineer_set(component, prepared),
+                engineer=_engineers(
+                    component,
+                    prepared.overrides,
+                    prepared.annotations,
+                    prepared.engineer_materials,
+                ),
                 own=component.id in prepared.links.own,
                 same_as=prepared.links.same.get(component.id),
                 eligible=key not in plan.property and key not in plan.drafts and project is None,
@@ -1824,16 +1974,16 @@ def _item_takeoff(
     return Takeoff(
         component=takeoff_key(rule_key or component.label),
         quantity=Decimal("0.00"),
-        unit=host.unit,
-        formula=f"{said}: see asset {host.asset_id}",
+        unit=host.takeoff.unit,
+        formula=f"{said}: see asset {host.asset.id}",
         inputs={
             "component": takeoff_key(rule_key or component.label),
             "count": _count(component) or 1,
             "room_area_sf": None,
             "quantity_source": site_items.QUANTITY_SOURCE,
-            "measured_with_asset": str(host.asset_id),
+            MEASURED_WITH: str(host.asset.id),
         },
-        method=host.method,
+        method=host.takeoff.method,
     )
 
 
@@ -2039,6 +2189,123 @@ def traced_by_engineer(takeoff: Takeoff, shape: traced.Traced) -> Takeoff:
     )
 
 
+def _engineers(
+    component: Component,
+    overrides: dict[uuid.UUID, Override],
+    annotations: line_annotations.Annotations,
+    engineer_materials: frozenset[uuid.UUID] = frozenset(),
+) -> bool:
+    """Whether an engineer decided something about the row's asset: a correction that stands
+    or is new (a class, a quantity, a measurement), a unit price on the row, an age or a
+    removal recorded on it, or the row's material (``engineer_materials``: the cost table
+    prices the row by it)."""
+    return (
+        component.id in overrides
+        or price_overrides.active(component.raw) is not None
+        or bool(annotations.by_component.get(component.id))
+        or component.id in engineer_materials
+    )
+
+
+@dataclass(slots=True)
+class _Written:
+    """A component's row as the loop built it, written once every row is known: what a later
+    row of the same item needs of the row that carries its quantity, and the takeoff inputs
+    and cost trail that row is given when a later row is flagged against it."""
+
+    asset: Asset
+    component: Component
+    room: Room | None
+    takeoff: Takeoff
+    inputs: dict[str, Any]
+    unit_cost: Decimal | None
+    total: Decimal | None
+    source_row: str | None
+    trail: dict[str, Any]
+
+
+def _carried_by(takeoff: Takeoff) -> uuid.UUID | None:
+    """The asset that carries the quantity this takeoff shares, or None when it carries its
+    own (or an engineer's quantity replaced the shared one)."""
+    named = takeoff.inputs.get(MEASURED_WITH)
+    return uuid.UUID(named) if isinstance(named, str) else None
+
+
+def _material_words(component: Component) -> str:
+    return (component.material or "").replace("_", " ") or "no identified material"
+
+
+def _where(room: Room | None) -> str:
+    """A row's photo group in words: its room's name, with the floor when it has one."""
+    if room is None:
+        return "no room"
+    return f'"{room.name}"' + (f" (floor {room.floor})" if room.floor else "")
+
+
+def _flag_carrying_row(carrying: _Written, others: list[tuple[Component, Room | None]]) -> int:
+    """Flag the row that carries an item for the engineer's materials on its other rows that
+    are not the one priced (``cost:ENGINEER_MATERIAL_NOT_PRICED``), naming each in words on
+    its takeoff inputs and in the copy of them its cost trail keeps. Returns 1 when the row
+    did not need review before."""
+    said = "; ".join(
+        f"{_material_words(component)} on the row in {_where(room)}" for component, room in others
+    )
+    words = (
+        f"An engineer set this item's material to {said}. The quantity is carried by this "
+        f"row, so the item is priced and printed as {_material_words(carrying.component)}, "
+        f"this row's material."
+    )
+    asset = carrying.asset
+    newly = 0 if asset.needs_review else 1
+    reasons = [r for r in (asset.review_reason or "").split("; ") if r]
+    asset.needs_review = True
+    asset.review_reason = "; ".join(dict.fromkeys([*reasons, ENGINEER_MATERIAL_NOT_PRICED_REASON]))
+    carrying.inputs = {**carrying.inputs, MATERIAL_NOT_PRICED: words}
+    carrying.trail = _with_quantity_input(carrying.trail, MATERIAL_NOT_PRICED, words)
+    return newly
+
+
+def _mark_item_carrier(
+    carrying: _Written,
+    members: list[tuple[Component, site_items.Membership]],
+    groups: Mapping[uuid.UUID, str],
+) -> int:
+    """Say on the row that carries an item which rows are folded into it (EVAL_REPORT 119):
+    ``same_item`` ``{role: "carrier", components, by}`` on its takeoff inputs and in the copy
+    of them its cost trail keeps, and, for the rows Basis folded itself, the flag
+    ``site:SAME_ITEM_CARRIER:<their photo groups>`` (no fold of Basis's is silent). Returns 1
+    when the row did not need review before and does now."""
+    record = {
+        "role": "carrier",
+        "components": [str(component.id) for component, _ in members],
+        "by": sorted({member.by for _, member in members}),
+    }
+    carrying.inputs = {**carrying.inputs, site_items.ITEM_INPUT: record}
+    carrying.trail = _with_quantity_input(carrying.trail, site_items.ITEM_INPUT, record)
+    folded = [groups[component.id] for component, member in members if member.by == "basis"]
+    if not folded:
+        return 0
+    asset = carrying.asset
+    newly = 0 if asset.needs_review else 1
+    reasons = [r for r in (asset.review_reason or "").split("; ") if r]
+    reasons.append(f"{site_items.CARRIER_REASON}:{', '.join(dict.fromkeys(folded))}")
+    asset.needs_review = True
+    asset.review_reason = "; ".join(dict.fromkeys(reasons))
+    return newly
+
+
+def _with_quantity_input(trail: Mapping[str, Any], key: str, value: Any) -> dict[str, Any]:
+    """``trail`` with one more of the takeoff's inputs in its quantity block, and in the
+    quantity block of the pricing an engineer's price replaced."""
+    out = dict(trail)
+    quantity = out.get("quantity")
+    if isinstance(quantity, Mapping) and isinstance(quantity.get("inputs"), Mapping):
+        out["quantity"] = {**quantity, "inputs": {**quantity["inputs"], key: value}}
+    if isinstance(out.get("replaced"), Mapping):
+        out["replaced"] = _with_quantity_input(out["replaced"], key, value)
+    return out
+
+
 def _quantity_override(override: Override | None) -> bool:
     """Whether an asset correction states a quantity, typed or traced."""
     return override is not None and (
@@ -2117,13 +2384,19 @@ def _cost(
     label: str,
     basis: CostBasis = DEFAULT_COST_BASIS,
     markup: Markup | None = None,
+    *,
+    material: str | None = None,
+    materials: MaterialPricing = DEFAULT_MATERIAL_PRICING,
 ) -> tuple[CostEstimate | None, str | None, NotPriced | None]:
     """``(estimate, priced_per, not_priced)``: the estimate; or None with the unit a table
     row prices the label in when the takeoff is in another unit (``NeedsQuantity``); or None
     with why it is not priced. A takeoff missing an input (``inputs[MISSING_INPUT]``) is
     never priced, and an error other than a missing row (a cost year before the index, a
     table on another base year, a bad location factor) is named, not reported as a missing
-    row (it was until EVAL_REPORT 78). ``basis`` and ``markup`` as
+    row (it was until EVAL_REPORT 78). A component whose identified ``material`` no row of
+    its label lists is not priced either (``materials`` ``strict``, EVAL_REPORT 117): the
+    reason and the source name the material and what the table prices instead. ``basis``,
+    ``markup``, ``material`` and ``materials`` as
     :func:`basis.domain.costs.estimate_cost` takes them."""
     code = takeoff.inputs.get(MISSING_INPUT)
     if isinstance(code, str):
@@ -2140,14 +2413,35 @@ def _cost(
             year=index.year,
             basis=basis,
             markup=markup,
+            material=material,
+            materials=materials,
         )
     except NeedsQuantity as exc:
         return None, exc.unit, None
+    except MaterialNotPriced as exc:
+        assumes = f", assuming {exc.assumption}" if exc.assumption else ""
+        return (
+            None,
+            None,
+            NotPriced(
+                MATERIAL_ROW_MISSING_REASON,
+                f"missing: {exc} ({exc.row}{assumes}); not priced as another material",
+            ),
+        )
     except MissingCostRow:
         return None, None, None
     except CostError as exc:
         return None, None, NotPriced("cost:not_priced", f"not priced: {exc}")
     return estimate, None, None
+
+
+def _material_reason(cost: CostEstimate | None) -> str | None:
+    """The review reason of a row the table priced on a material it assumed (EVAL_REPORT 117):
+    the material was not identified (``cost:MATERIAL_ASSUMED``), or, under
+    ``COST_MATERIALS=flag``, no row lists it (``cost:MATERIAL_MISMATCH``); None otherwise."""
+    if cost is None or cost.row is None or cost.row.material_match is None:
+        return None
+    return MATERIAL_MATCH_REASONS.get(cost.row.material_match)
 
 
 def _source_row(takeoff: Takeoff, cost: CostEstimate | None, why: NotPriced | None = None) -> str:
@@ -2428,6 +2722,7 @@ __all__ = [
     "ProcessAssets",
     "TakeoffPlan",
     "asset_components",
+    "carry_order",
     "component_view",
     "corpus_versions",
     "study_measurements",

@@ -609,6 +609,27 @@ and `summary` recomputed, so `structure_replay` then rebuilds them on the same f
 `e2e_report` scores the result. The stored dollars are checked against the row (`base_mismatch`
 counts an asset whose old unit cost over the old factors is not the row's base). Deterministic,
 no model call.
+`--materials label|flag|strict` (default `label`: no material is looked at, as the exports were
+priced) prices each row by the table's row for its label and the export's material (EVAL_REPORT
+117): under `strict` a row whose material has no row loses its price, as the pipeline leaves
+it. A row the engineer priced (`cost_trail.kind` `engineer_price`) is never repriced.
+
+### `cost_materials` (pricing by material, on stored exports; EVAL_REPORT 117)
+
+`python -m evals.cost_materials <rev-n.json>... --cost-table <table> [--supplement <hci>]
+[--labels-dir <labels>] --out <run>` answers three questions without a paid call: what the
+table prices by material (per label, the materials its own row is for, its rows in other
+materials and each one's price as a ratio of the label's own; ratios only, the prices are
+licensed); how many of an export's rows stand on a material their label's row is not for, and
+the share of the itemized dollars on them; and what pricing by material changes: each export
+is repriced as `label`, `flag` and `strict` (`reprice_export`) and the structure model rebuilt
+on each (`structure_sweep.run_cell`), with the final class shares, their error against the
+engineer's report and the reconciliation side by side. Two regression checks ride along: the
+exports' recorded base prices against today's table (`stored_base_differs`), and the rows
+material pricing must not touch (`unchanged_rows_changed`, expected 0, the case's pass
+criterion). An export with engineer-priced rows is replayed a second time with the table
+pricing them. `--dry-run` runs a synthetic table and export (what CI runs); `--no-structure`
+skips the structure model and needs no labels. Output: the run record and `cost_materials.json`.
 
 ### `photo_counts` (derived from `detection_boxes`, no file)
 
@@ -938,6 +959,25 @@ prompts, model, effort, labels, `passed / failed / test_error`, the headline met
 dataset (`registry.HEADLINE_METRICS`; every metric is in the JSON), cost, calls and where the
 record came from (`manifest`, `backfilled`, or `run.json` alone) with the EVAL_REPORT
 sections that cite it.
+
+## Two exports of one study, row by row (EVAL_REPORT 118)
+
+`evals/row_order.py` answers "are these two revisions the same apart from their ids": it pairs
+each asset of export B with the asset of export A it is the same row as (by the lineage
+`process_assets` records on each takeoff, `takeoff_inputs.lineage`; for exports written before
+it, by a `--pairs` file read from the study's `carried_from` chain), reads every id as the row
+it names, and counts the rows that differ, the quantities and prices, the rows that carry a
+shared quantity, the allocation rows, the positions of the export's lists and the lines of the
+report built from each. Nothing is paid.
+
+```bash
+uv run python -m evals.row_order rev-11.json rev-12.json --out runs/rev11_rev12
+uv run python -m evals.row_order rev-8.json rev-9.json --pairs pairs.json --out runs/rev8_rev9
+uv run python -m evals.row_order --dry-run --out /tmp/row_order_dry    # two synthetic pairs
+```
+
+The run is filed under `verification/row_order/v1/`; its one case passes when every row is
+paired and nothing differs.
 
 ## Metrics
 

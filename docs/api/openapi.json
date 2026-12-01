@@ -14265,7 +14265,7 @@
             },
             "type": "array",
             "title": "Assets",
-            "description": "Every row, in asset id order."
+            "description": "Every row, in the revision's row order: by room, label and category, and rows equal on those in an order that is the same in every revision of the study (EVAL_REPORT 118). A revision built before that order was recorded lists them in asset id order."
           },
           "checks": {
             "items": {
@@ -15027,7 +15027,7 @@
           "code": {
             "type": "string",
             "title": "Code",
-            "description": "Stable: `input:<input>` (a missing input; `docs/api/STUDY_RESULT.md` lists them), `unpriced`, `unclassified`, `appraisal_fields`, `building_rcn`, `depreciation`, `cost_index`, `measure:draft_unverified` (a measurement Basis drafted, not verified, could move more dollars than `MEASURE_DRAFT_VERIFY_USD`; EVAL_REPORT 110)."
+            "description": "Stable: `input:<input>` (a missing input; `docs/api/STUDY_RESULT.md` lists them), `unpriced`, `unclassified`, `appraisal_fields`, `building_rcn`, `depreciation`, `cost_index`, `measure:draft_unverified` (a measurement Basis drafted, not verified, could move more dollars than `MEASURE_DRAFT_VERIFY_USD`; EVAL_REPORT 110), `cost_material` (the cost table has no row for an asset's label in its material; EVAL_REPORT 117)."
           },
           "message": {
             "type": "string",
@@ -19209,7 +19209,7 @@
           "row": {
             "type": "string",
             "title": "Row",
-            "description": "The table row's label."
+            "description": "The table row's name: the label, or `<label>@<material>` for the label's row in another material (`driveway@asphalt`)."
           },
           "tier": {
             "anyOf": [
@@ -19297,6 +19297,44 @@
               }
             ],
             "description": "The square-foot model's general contractor's overhead and profit spread on the row: `unit_cost x (1 + rate)` is what the year and location factors multiply. Null when none."
+          },
+          "materials": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Materials",
+            "description": "The materials the row's cost line is for (`concrete`; `metal`, `steel`); empty when the line prices the label whatever it is made of. With `assumption`, what the price assumes (docs/api/COST_MATERIALS.md)."
+          },
+          "material": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material",
+            "description": "The component's material as it was compared with `materials`; null when it was not identified (none, `unknown`, `other`) or the pricing looked at no material."
+          },
+          "material_match": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "label",
+                  "material",
+                  "assumed",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material Match",
+            "description": "How the row was chosen: `material` (the row lists the component's material), `label` (the row is for any material), `assumed` (the material was not identified, so the row's is assumed; the asset is flagged `cost:MATERIAL_ASSUMED`), `other` (`COST_MATERIALS=flag` only: no row lists the material and the label's row priced it; flagged `cost:MATERIAL_MISMATCH`). Null for a row priced before material pricing or with `COST_MATERIALS=label`."
           }
         },
         "type": "object",

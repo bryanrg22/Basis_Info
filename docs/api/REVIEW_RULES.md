@@ -280,6 +280,10 @@ inventories with the corrections applied. A correction of a row that is rebuilt 
 so it is refused up front (422 `correction_rebuilt`). (`activities/apply_corrections.py`
 table; `activities/reconcile_rooms.py`; `api/routes/decisions.py`.)
 
+A `component` correction's `material` is a value of the material vocabulary or null (422
+`correction_value` listing the values otherwise; EVAL_REPORT 117): the cost table prices the
+row by it (docs/api/COST_MATERIALS.md), so free text would name no cost row.
+
 ## 7. Assets gate
 
 ### 7.1 What is flagged
@@ -322,6 +326,14 @@ inconsistent class or an unverified citation (`_from_cache`, `errors_only=True`)
 | `cost:YEAR_INDEX_MISSING` | No cost index is loaded for the study's cost year; the latest one is applied | none | BASIS-COST-001 |
 | `cost:YEAR_INDEX_CONVERTED` | The year's index is converted from a public price series, not published by RSMeans | none | BASIS-COST-002 |
 | `cost:LOCATION_STATE_MISMATCH` | The study's ZIP is listed under another state; the state's average factor is used | none | BASIS-COST-006 |
+| `cost:MATERIAL_ASSUMED` | The cost table prices the label by material and the row's material was not identified (none, `unknown`, `other`, or free text outside the material vocabulary): priced on the label's row and the material that row assumes (docs/api/COST_MATERIALS.md) | `COST_MATERIALS` | BASIS-COST-007 |
+| `cost:MATERIAL_ROW_MISSING` | The row's material is identified and the cost table has no row for its label in that material: the row is written **unpriced** (another material's price is not used) | `COST_MATERIALS` (`strict`, the default) | BASIS-COST-008; also a blocker (`cost_material`) |
+| `cost:MATERIAL_MISMATCH` | The same case under `COST_MATERIALS=flag`: priced on the label's row | `COST_MATERIALS=flag` | BASIS-COST-009 |
+| `cost:ENGINEER_MATERIAL_NOT_PRICED` | One item seen in several rows that share one quantity: an engineer set the material on a row that does not carry the quantity, and the carrying row's material is a different one, so the engineer's material changes neither the price nor the printed line. On both rows; each row's `takeoff.inputs.material_not_priced` names the other row's photo group and the two materials in words. Not written when the two agree, when the other row's material is the photo analysis's reading, or once the engineer clears or matches it (docs/api/REVISIONS.md section 8) | `ROW_ORDER=stable` (the default) | BASIS-COST-010 |
+
+The three `cost:MATERIAL_*` reasons above are written only on a row with a quantity of its own:
+a row whose quantity another row carries has no dollars, so the cost table is not asked about
+its material and it is never unpriced or a `cost_material` blocker for it (EVAL_REPORT 118.9).
 | `takeoff:upper_bound` | The quantity is an upper bound (landscaping: the whole unbuilt lot) | none | BASIS-ASSETS-010 |
 | `measure:IMAGE_UNDATED` | The engineer's traced measurement names no capture date for its image | none | BASIS-ASSETS-021 |
 | `measure:IMAGE_AFTER_SERVICE` | The traced image was captured more than **365 days** after the intake's placed-in-service date (it may show work done after the purchase; no intake, no check) | `MEASURE_IMAGE_AFTER_SERVICE_DAYS` | BASIS-ASSETS-022 |
@@ -435,7 +447,10 @@ again for the whole revision:
   quantity replaces the standing one, and a traced shape and a typed quantity replace each
   other. The row is followed by its component's `carried_from` chain, so a rejection at any
   gate, a reopen and a restore keep it; a concealed row of the building model is followed by
-  its label. A removed row has no component in the new revision, so nothing stands for it.
+  its label. The corrections that stand are those of the revision the rows descend from: after
+  a restore of revision *n* they are revision *n*'s (or, when *n* built no assets, the nearest
+  revision before it that did), and a correction made in a later revision does not come back
+  (EVAL_REPORT 120). A row's age and its removal by a renovation follow the same rule. A removed row has no component in the new revision, so nothing stands for it.
   The row's takeoff says so: `inputs.asset_correction` (`from_asset_id`, `after`). Before
   this, a second round of corrections rebuilt every row and silently undid the first (on live
   run 8, eleven drafts verified in revision 2 were unverified again in revision 3). A unit
@@ -457,7 +472,9 @@ are one item is decided in this order (`domain/site_items.py`; EVAL_REPORT 119):
 
 1. **The engineer's link**, on an `asset` correction, kept on the row and carried to every
    later revision as the row's age is (`activities/item_links.py`). It is read from the
-   nearest revision of the row's own history that has assets, so a rejection at any gate, a
+   revision these rows descend from, the nearest one of their own history that has assets
+   (the same reading a row's age, its standing corrections and the row that carried use:
+   `line_annotations.source_revision`, EVAL_REPORT 120), so a rejection at any gate, a
    reopen and a restore of an older revision keep it (a restore keeps the restored
    revision's links, not a later one's):
 
@@ -467,7 +484,7 @@ are one item is decided in this order (`domain/site_items.py`; EVAL_REPORT 119):
    | `own_item: true` | The row is its own item (the back fence, the second patio): Basis never folds it and never suggests it again |
    | `same_item_as: null`, `own_item: false` or `null` | Clears the link: the row is Basis's again. `{"reset": true}` clears it too |
 
-   Refused with a 422 before anything is recorded (`BASIS-CORRECT-049` if it reaches the
+   Refused with a 422 before anything is recorded (`BASIS-CORRECT-050` if it reaches the
    activity): a `same_item_as` that is not an asset id, that names the row itself, an asset
    that is not in the decided revision, a row of the building model, a row the same decision
    removes (`component_remove`), a row of another schedule (a renovation project's row and
@@ -479,7 +496,10 @@ are one item is decided in this order (`domain/site_items.py`; EVAL_REPORT 119):
    in a later decision goes with it: the linked row is its own again.
 2. **The engineer's values.** A row holding anything an engineer set (a typed or traced
    quantity, a unit price, a class or any other standing correction of the asset, an age, a
-   removal by a renovation) is never folded and never suggested by Basis. An unmeasured
+   removal by a renovation, or the row's material, which picks the cost table's row:
+   EVAL_REPORT 117) is never folded and never suggested by Basis. It is the test the carry
+   of a shared quantity uses (`process_assets._engineers`, EVAL_REPORT 118), so an engineer's
+   material counts under `ROW_ORDER=stable` only (`id` reads none). An unmeasured
    driveway row is a count of 1 and an engineer's unit price multiplies it, so folding such a
    row would take its dollars off the schedule. When one row of an item holds an engineer's
    value, that row carries the item, whichever row it was; when two do, both stand as they
@@ -489,7 +509,7 @@ are one item is decided in this order (`domain/site_items.py`; EVAL_REPORT 119):
    | Value | Driveway, parking lot, sidewalk, fence | Patio, concrete pad, deck, porch, retaining wall |
    |---|---|---|
    | `suggest` (default) | Suggested only: flagged, nothing folded | Suggested only |
-   | `once` | One item per property: the first row carries it, the others are folded, and every fold is flagged on both rows | Suggested only |
+   | `once` | One item per property: one row carries it (below: which), the others are folded, and every fold is flagged on both rows | Suggested only |
    | `per_group` | Every row alone, no flag, as before the setting | Every row alone |
 
    **Why the default is `suggest`.** A folded row is written at $0.00 and nothing waits for
@@ -501,7 +521,7 @@ are one item is decided in this order (`domain/site_items.py`; EVAL_REPORT 119):
    two different things, about two a study. So Basis says what it thinks and the engineer
    decides, and under `suggest` a study's rows and dollars are exactly what they were before
    the setting. The default is the maintainer's to change to `once` once the app shows folded
-   rows and has merge and split controls (`web/FRONTEND_BACKLOG.md` 27).
+   rows and has merge and split controls (`web/FRONTEND_BACKLOG.md` 29).
 
    The first list is the paving, the walks and the fencing: they run across the property and
    the engineer's schedule carries each as one line. The second is the labels where a row is,
@@ -538,8 +558,37 @@ rows (`activities/carry_revision.py`).
 **Not changed:** removing a row still works and still takes its photograph's link. Removing
 the row that holds the engineer's measurement takes the measurement with it (7.2: nothing
 stands for a removed row), and the item waits again on its next row; it is never priced on a
-number whose row is gone. Which of several rows that hold nothing of the engineer's carries
-the item follows the rows' order, which is not fixed between revisions (EVAL_REPORT 116.4).
+number whose row is gone.
+
+**Which row carries, and how this meets a quantity several rows share.** A roof, siding,
+gutter or landscaping quantity is one number for the property and one row carries it (section
+7.1's `cost:ENGINEER_MATERIAL_NOT_PRICED` row; EVAL_REPORT 118). An item several rows show is
+the other case of the same thing, and one order picks the carrying row for both
+(`process_assets._write`; EVAL_REPORT 119.9):
+
+1. A row the engineer linked to another row (`same_item_as`) never carries: it is built after
+   every other row and folded into the row that carries. This outranks the order below, so
+   linking the row that carries the roof to the other roof row moves the roof to that row.
+2. Among the rest, the first row in the carry order: a row the engineer decided something
+   about, then the row that carried in the revision these rows descend from, then the order
+   that is the same in every revision (`ROW_ORDER=stable`). So the row that carries a
+   driveway under `once`, and the row a suggestion names under `suggest`, is the same row in
+   every revision, and an engineer's class, price, age or material on a folded row brings
+   the carry to it. With `ROW_ORDER=id` the row follows the ids, as before that setting.
+3. Where the two differ: of several rows that share one quantity, only one can hold it, so a
+   second row the engineer decided something about is still written at 0 (and flagged
+   `cost:ENGINEER_MATERIAL_NOT_PRICED` when its engineer's material is not the one priced).
+   Two rows of a site label may be two items, so Basis's rule leaves such a row standing;
+   only the engineer's link writes it at 0, and then the same flag applies: the item is
+   priced and printed as the carrying row's material, and both rows say so
+   (`takeoff.inputs.material_not_priced`).
+4. A row linked to a row that carries nothing (the second roof row, at 0) is folded into the
+   row that carries that quantity: its `measured_with_asset` and `same_item.asset` name that
+   row, and that row's `same_item` lists it. A row naming a row at 0 would print as a line of
+   its own at $0.00.
+
+A folded row is never asked for a price, so neither its material nor a missing cost row
+leaves it unpriced; the row that carries is priced as any row, by its own material.
 
 ## 8. Going back
 

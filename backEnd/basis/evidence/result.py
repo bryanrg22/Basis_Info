@@ -35,10 +35,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from basis.config import Settings
 from basis.costs.indices.select import IndexValues, book_values, load_index_values
 from basis.db.enums import Bucket
+from basis.db.models import Asset, Component, Room
 from basis.db.repositories.asset import AssetRepository
 from basis.db.repositories.extraction import ExtractionRepository
 from basis.db.repositories.room import RoomRepository
-from basis.domain import component_age, measure_drafts, renovations
+from basis.domain import component_age, measure_drafts, renovations, row_order
 from basis.domain.basis import (
     BUCKET_ORDER,
     CAPITALIZED,
@@ -52,7 +53,7 @@ from basis.domain.basis import (
     allocate,
     worksheet,
 )
-from basis.domain.costs import year_factor_index
+from basis.domain.costs import MATERIAL_ROW_MISSING_REASON, year_factor_index
 from basis.domain.intake import StudyIntake
 from basis.domain.measurements import (
     BuildingMeasurements,
@@ -106,6 +107,17 @@ from basis.evidence.renovations import (
 )
 from basis.evidence.renovations import compute as compute_renovations
 
+# The blocker of a row left unpriced because the cost table has no row for its label in its
+# material, and the review reason that marks such a row (basis.activities.process_assets
+# ``MATERIAL_ROW_MISSING_REASON``; EVAL_REPORT 117).
+MATERIAL_BLOCKER: Final = "cost_material"
+
+
+def material_row_missing(review_reason: str | None) -> bool:
+    """Whether an asset's review reasons say the cost table has no row for its material."""
+    return MATERIAL_ROW_MISSING_REASON in (review_reason or "").split("; ")
+
+
 NOT_PRODUCED_REASON: Final = (
     "no concealed row of the structure model priced this system (STRUCTURE_MODEL.md 3.5-3.6)"
 )
@@ -140,6 +152,9 @@ class ScheduleRow:
     # above MEASURE_DRAFT_VERIFY_USD when it was priced (``takeoffs.inputs.draft.blocks``):
     # that threshold in dollars; None when no draft holds the row.
     draft_blocks: Decimal | None = None
+    # EVAL_REPORT 118: the row's place in the revision's order (:func:`stable_order`); empty
+    # for a row built before it was recorded, which is taken in asset id order as always.
+    order: tuple[str, ...] = ()
 
 
 def annotations_of(inputs: Any) -> dict[str, Any]:
@@ -283,7 +298,12 @@ class AllocationOut(BaseModel):
         "with no label is Miscellaneous Building Components)."
     )
     by_system_reason: str | None
-    assets: list[AllocatedAssetOut] = Field(description="Every row, in asset id order.")
+    assets: list[AllocatedAssetOut] = Field(
+        description="Every row, in the revision's row order: by room, label and category, "
+        "and rows equal on those in an order that is the same in every revision of the study "
+        "(EVAL_REPORT 118). A revision built before that order was recorded lists them in "
+        "asset id order."
+    )
     checks: list[CheckOut]
 
 
@@ -436,7 +456,8 @@ class BlockerOut(BaseModel):
         "them), `unpriced`, `unclassified`, `appraisal_fields`, `building_rcn`, "
         "`depreciation`, `cost_index`, `measure:draft_unverified` (a measurement Basis drafted, "
         "not verified, could move more dollars than `MEASURE_DRAFT_VERIFY_USD`; EVAL_REPORT "
-        "110)."
+        "110), `cost_material` (the cost table has no row for an asset's label in its "
+        "material; EVAL_REPORT 117)."
     )
     message: str = Field(description="What is missing, in the reviewer's words.")
     assets: int = Field(
@@ -763,6 +784,21 @@ def report_blockers(
     input_codes = [code for r in rows for code in codes_in(r.review_reason)]
     out += row_blockers(input_codes)
     unpriced = [r for r in rows if r.rcn is None and not codes_in(r.review_reason)]
+    # EVAL_REPORT 117: a row the table prices in other materials only has its own blocker,
+    # because its fix is not the missing row's (the label has a row; the material has none).
+    no_material_row = [r for r in unpriced if material_row_missing(r.review_reason)]
+    if no_material_row:
+        unpriced = [r for r in unpriced if not material_row_missing(r.review_reason)]
+        out.append(
+            Blocker(
+                MATERIAL_BLOCKER,
+                "the cost table prices these assets' labels in other materials than theirs; "
+                "another material's price is not used",
+                len(no_material_row),
+                "set the unit price at the assets review (the cost book's line for the "
+                "material), or correct the material at the components review",
+            )
+        )
     if unpriced:
         out.append(
             Blocker(
@@ -861,12 +897,16 @@ def compute_result(
     renovations: StudyRenovations | None = None,
     renovations_version: int = 0,
 ) -> StudyResultOut:
-    """The result of one revision (pure). Rows are taken in asset id order. ``structure``
+    """The result of one revision (pure). Rows are taken in their ``order`` (the revision's
+    stable row order, :func:`stable_order`), the asset id last; rows that carry none (a
+    revision built before EVAL_REPORT 118, a caller that gives none) in asset id order. The
+    order decides which of two rows with equal remainders takes the allocation's last cent,
+    and the order every list of the result is in. ``structure``
     is the revision's structure inputs as priced (:func:`load_result_inputs`); a stale
     ``pricing`` withholds the allocation. ``renovations`` (with its version) is the study's
     renovations document (EVAL_REPORT 102): the rows a project holds leave the acquisition
     and make its schedule (:mod:`basis.evidence.renovations`)."""
-    every = sorted(rows, key=lambda r: r.asset_id)
+    every = sorted(rows, key=lambda r: (r.order, r.asset_id))
     project_rows = [r for r in every if r.project is not None]
     ordered = [r for r in every if r.project is None]
     by_id = {r.asset_id: r for r in ordered}
@@ -1214,21 +1254,52 @@ def concealed_label(inputs: Any) -> tuple[str | None, bool]:
     return (label if isinstance(label, str) else None), concealed
 
 
+def stable_order(
+    asset: Asset, component: Component | None, room: Room | None, inputs: Any
+) -> tuple[str, ...]:
+    """The asset's place in its revision's order (:func:`basis.domain.row_order.asset_key`:
+    room, label, category, then what the row is and where it came from, its id last), from
+    the lineage ``process_assets`` recorded on its takeoff (``inputs``). Empty for a row with
+    no lineage recorded (a revision built before EVAL_REPORT 118): that row keeps the order
+    it always had, by id. The export (:func:`basis.evidence.pack.assemble_pack`) and the
+    result (:func:`load_schedule`) both order by this, so they agree to the cent. For a copy
+    of such an older row (``inputs.ordered_as``, a reopen at the assets review): the id of the
+    asset it copies alone, so the copy is allocated in the order the copied revision was."""
+    lineage = row_order.lineage_of(inputs)
+    if lineage is None:
+        # A copy of a row built before the lineage was recorded is ordered as that row was.
+        copied = row_order.ordered_as(inputs, "")
+        return (copied,) if copied else ()
+    return row_order.asset_key(
+        room_name=None if room is None else room.name,
+        label=component.label if component is not None else concealed_label(inputs)[0],
+        category=asset.category,
+        component=row_order.component_key(component, room, lineage),
+        asset_id=asset.id,
+    )
+
+
 async def load_schedule(
     session: AsyncSession, study_id: uuid.UUID, revision: int
 ) -> list[ScheduleRow]:
-    """The revision's assets with their cost estimates' totals, labels and concealed flags."""
+    """The revision's assets with their cost estimates' totals, labels and concealed flags,
+    each with its place in the revision's order (:func:`stable_order`)."""
     repo = AssetRepository(session)
     assets = await repo.list_for_revision(study_id, revision)
     ids = [a.id for a in assets]
     costs = await repo.cost_estimates(ids)
     takeoffs = await repo.takeoffs(ids)
-    components = {c.id: c for c in await RoomRepository(session).components(study_id, revision)}
+    rooms_repo = RoomRepository(session)
+    components = {c.id: c for c in await rooms_repo.components(study_id, revision)}
+    rooms: dict[uuid.UUID, Room] = {}
+    if any(row_order.lineage_of(t.inputs) for t in takeoffs.values()):
+        rooms = {r.id: r for r in await rooms_repo.list_for_revision(study_id, revision)}
     rows: list[ScheduleRow] = []
     for asset in assets:
         cost = costs.get(asset.id)
         takeoff = takeoffs.get(asset.id)
         component = components.get(asset.component_id) if asset.component_id else None
+        room = rooms.get(component.room_id) if component and component.room_id else None
         label, concealed = concealed_label(takeoff.inputs if takeoff else None)
         rows.append(
             ScheduleRow(
@@ -1239,6 +1310,7 @@ async def load_schedule(
                 label=component.label if component is not None else label,
                 concealed=concealed,
                 review_reason=asset.review_reason,
+                order=stable_order(asset, component, room, takeoff.inputs if takeoff else None),
                 **annotations_of(takeoff.inputs if takeoff else None),
             )
         )

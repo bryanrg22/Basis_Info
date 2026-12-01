@@ -161,6 +161,7 @@ def test_a_patio_the_sketch_dimensions_is_left_to_that_and_never_suggested() -> 
     prepared: Any = SimpleNamespace(
         overrides={},
         annotations=Annotations(),
+        engineer_materials=frozenset(),
         links=Links(),
         membership=Membership({}, frozenset()),
     )

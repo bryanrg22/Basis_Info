@@ -147,7 +147,9 @@ component carries it: later rejections at any gate, a reprice, a reopen and a re
 components review or after. A clearing correction removes it.
 
 **What prices.** `process_assets` prices a component's asset at the asset's own price if one
-is set, else the component's (the asset's wins), else the cost table:
+is set, else the component's (the asset's wins), else the cost table, by the row for the
+component's label and material (docs/api/COST_MATERIALS.md: the trail's `base.row`,
+`base.materials` and `base.assumption` say which row and what it assumes):
 
 * `cost.unit_cost` is the engineer's price and `cost.total` it times the quantity, rounded
   half up to the cent; no year, location or overhead factor is applied (the price is taken
@@ -161,16 +163,27 @@ is set, else the component's (the asset's wins), else the cost table:
   <date>; reason: <reason>); replaces: <the table's own source_row>";
 * the review reasons that describe the table's price (`cost:YEAR_INDEX_MISSING`,
   `cost:YEAR_INDEX_CONVERTED`, `cost:LOCATION_STATE_MISMATCH`, `cross:COST_ROW_MISSING`,
-  `cross:COST_NEEDS_QUANTITY`) are not written for that row; the classification's and the
+  `cross:COST_NEEDS_QUANTITY`, `cost:MATERIAL_ASSUMED`, `cost:MATERIAL_ROW_MISSING`,
+  `cost:MATERIAL_MISMATCH`) are not written for that row; the classification's and the
   quantity's are, and so is the range check on the price itself (`cross:COST_ABOVE_RANGE` or
   `BELOW`, a guard against a typo).
 
 **Fail-safe money (EVAL_REPORT 78).** A price is not a quantity: a row whose quantity is a
 missing input (`input:<code>`) stays unpriced with its blocker until the quantity is measured,
 and its trail carries the waiting `override`. A row the cost table could not price (no row,
-or a row in another unit than the takeoff) is priced by the engineer's price and its
-`unpriced` blocker goes: an engineer's price with its source is the engineer's evidence, not
-a substitute value.
+a row in another unit than the takeoff, or no row for the component's material:
+`cost:MATERIAL_ROW_MISSING`, EVAL_REPORT 117) is priced by the engineer's price and its
+`unpriced` or `cost_material` blocker goes: an engineer's price with its source is the
+engineer's evidence, not a substitute value.
+
+**The table's price is by material (EVAL_REPORT 117, docs/api/COST_MATERIALS.md).** Before
+section 117 the unit price was the only way to price an asphalt driveway as asphalt, and
+nothing said the table's row was 4-inch concrete. The table now prices the row by its
+material where it has a row for it (on live run 8 the asphalt row gives the dollars the
+engineer had entered from the book), says what the row assumes on the trail
+(`base.materials`, `base.assumption`), flags a row whose material was not identified
+(`cost:MATERIAL_ASSUMED`) and leaves unpriced a row whose material it has no row for, which
+the unit price is then the way to price.
 
 **Everything downstream** reads the cost rows: the structure model's carve-out (an itemized
 row inside the model takes its engineer's total), the reconciliation, the allocation, the
