@@ -53,7 +53,7 @@ from basis.domain.basis import (
     allocate,
     worksheet,
 )
-from basis.domain.costs import year_factor_index
+from basis.domain.costs import MATERIAL_ROW_MISSING_REASON, year_factor_index
 from basis.domain.intake import StudyIntake
 from basis.domain.measurements import (
     BuildingMeasurements,
@@ -106,6 +106,17 @@ from basis.evidence.renovations import (
     improvements_before_service,
 )
 from basis.evidence.renovations import compute as compute_renovations
+
+# The blocker of a row left unpriced because the cost table has no row for its label in its
+# material, and the review reason that marks such a row (basis.activities.process_assets
+# ``MATERIAL_ROW_MISSING_REASON``; EVAL_REPORT 117).
+MATERIAL_BLOCKER: Final = "cost_material"
+
+
+def material_row_missing(review_reason: str | None) -> bool:
+    """Whether an asset's review reasons say the cost table has no row for its material."""
+    return MATERIAL_ROW_MISSING_REASON in (review_reason or "").split("; ")
+
 
 NOT_PRODUCED_REASON: Final = (
     "no concealed row of the structure model priced this system (STRUCTURE_MODEL.md 3.5-3.6)"
@@ -445,7 +456,8 @@ class BlockerOut(BaseModel):
         "them), `unpriced`, `unclassified`, `appraisal_fields`, `building_rcn`, "
         "`depreciation`, `cost_index`, `measure:draft_unverified` (a measurement Basis drafted, "
         "not verified, could move more dollars than `MEASURE_DRAFT_VERIFY_USD`; EVAL_REPORT "
-        "110)."
+        "110), `cost_material` (the cost table has no row for an asset's label in its "
+        "material; EVAL_REPORT 117)."
     )
     message: str = Field(description="What is missing, in the reviewer's words.")
     assets: int = Field(
@@ -772,6 +784,21 @@ def report_blockers(
     input_codes = [code for r in rows for code in codes_in(r.review_reason)]
     out += row_blockers(input_codes)
     unpriced = [r for r in rows if r.rcn is None and not codes_in(r.review_reason)]
+    # EVAL_REPORT 117: a row the table prices in other materials only has its own blocker,
+    # because its fix is not the missing row's (the label has a row; the material has none).
+    no_material_row = [r for r in unpriced if material_row_missing(r.review_reason)]
+    if no_material_row:
+        unpriced = [r for r in unpriced if not material_row_missing(r.review_reason)]
+        out.append(
+            Blocker(
+                MATERIAL_BLOCKER,
+                "the cost table prices these assets' labels in other materials than theirs; "
+                "another material's price is not used",
+                len(no_material_row),
+                "set the unit price at the assets review (the cost book's line for the "
+                "material), or correct the material at the components review",
+            )
+        )
     if unpriced:
         out.append(
             Blocker(

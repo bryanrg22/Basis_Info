@@ -19359,6 +19359,362 @@ a typed quantity on either of two rows that share one measurement is never count
 The whole study through revision 9: 398 paid calls, $4.14. Revisions 5 to 9 added 23 calls and
 $0.18, all of it the re-draw at revision 6 that 116.3 removes.
 
+## 117. The cost table prices a component by its material (2026-11-30)
+
+**Question.** Section 116.4 found that the cost table prices a label, not a material: on live
+run 8 an asphalt driveway took the driveway row, whose line is 4-inch concrete, and the
+engineer's unit price was the only control, with nothing telling the engineer the table had
+ignored the material. How large is that across the labels, and what should pricing do with a
+material: use a row for it, assume one, or refuse?
+
+**Setup.** Nothing paid, nothing deployed. The private cost table
+(`$BASIS_EVAL_DATA_DIR/costs/unit_costs_rsmeans_2020.json`, 72 labels) and the cost book it is
+read from (RSMeans Residential 2020, page images); seven recorded exports of the client study
+that carry cost trails (live runs 4, 5, 6 plain, 6 corrected and 7, and live run 8 at revisions
+4 and 9); the engineer's report as the reference for class shares (`engineer_report_v1.json`:
+5-year 14.35 %, 7-year 0.37 %, 15-year 5.05 %, building 80.23 %). One property: every export is
+the same house, so the counts repeat and the result is one property's. Run:
+`python -m evals.cost_materials` (new), record `verification/cost_materials/v1/cost_materials_2026-11-30`
+on code `8c4ff2b`; the dollars and the transcribed lines are in the private report
+`reports/cost_materials_2026-11-30.md`.
+
+### 117.1 The standard
+
+* **The IRS guide.** A detailed engineering estimate takes its unit costs "from contractors or
+  from reliable published sources (e.g., R. S. Means or Marshall Valuation Service)", and "the
+  sources of estimating data are clearly referenced, including identification of the specific
+  volume, page, and item number" (Cost Segregation Audit Techniques Guide, ch. 4, detailed
+  engineering cost estimate approach). The field inspection it recommends "should document the
+  physical details of the building, type of construction, materials used for construction"
+  (same chapter), and ch. 4 C.8(3) warns that "cost estimates can vary widely depending on which
+  estimating guide is used and whether costs are for 'high' or 'low' quality construction". So
+  the standard is one cited line per item, chosen for what the item is, material included.
+* **RSMeans' unit prices.** The book is organised by MasterFormat section, and within a section
+  the same item is printed once per material, each with its own line number. The same page
+  prices sidewalks, driveways and patios in asphaltic concrete (lines 0021, 0101), in concrete
+  (0310 to 0400), in crushed stone, redwood and stone dust (32 06 10.10, p. 644); siding is four
+  sections (aluminum and steel 07 42 13, wood 07 46 23, vinyl 07 46 33, fibre cement 07 46 46);
+  roofing is asphalt shingles, slate, wood shingles and shakes, aluminum panels; fences are chain
+  link, vinyl, wood. An estimator picks the line whose description matches the specification.
+* **RSMeans' assemblies and square-foot models do the same.** The Residential assemblies price
+  a "Driveway System" three times, as asphalt, concrete and brick pavers (Sitework 1-20, p. 110),
+  with the asphalt system at 61 % of the concrete one and the pavers at 183 %; the square-foot
+  models print "alternatives" to add per square foot of living area for a cedar shake, clay tile
+  or slate roof in place of the asphalt shingles the model includes.
+* **Practice.** A cost segregation engineer's takeoff names the material because the class
+  often follows it too (asphalt paving and concrete paving are both 15-year land improvements,
+  but a wall covering is personal property and paint is the building's). The client engineer's
+  report is by system, not by material, so it does not show their line choice; its driveway
+  figure is several times the asphalt surface line's (117.8).
+
+What the standard does not say is what to do when the material is not known, or when the cost
+source in hand has no line for it. Those are this system's to decide (117.4).
+
+### 117.2 The size of the problem, measured before designing
+
+Every itemized row of each export was matched to the table by its label and the material the
+export records. "Off the row's material" is a row whose material is identified and is not the
+one its label's row is for, so it was priced on another material's line.
+
+| Export | Itemized rows | Priced | Off the row's material | Their share of the itemized dollars |
+|---|---|---|---|---|
+| Live run 4 | 370 | 281 | 38 | 14.2 % |
+| Live run 5 | 370 | 282 | 41 | 12.3 % |
+| Live run 6 plain | 352 | 268 | 40 | 11.1 % |
+| Live run 6 corrected | 326 | 252 | 34 | 13.3 % |
+| Live run 7 plain | 375 | 284 | 44 | 13.4 % |
+| Live run 8, revision 4 | 288 | 288 | 37 | 15.5 % |
+| Live run 8, revision 9 | 286 | 286 | 38 | 17.8 % |
+
+Which pairs, with the rows in each of the seven exports (in the order above) and the largest
+share of an export's itemized dollars:
+
+| Label | The row's line is | The component is | Rows | Largest share |
+|---|---|---|---|---|
+| window | vinyl | wood | 19, 19, 19, 17, 19, 19, 19 | 6.3 % |
+| siding | vinyl | wood | 2, 2, 2, 1, 2, 1, 1 | 4.5 % |
+| sink | stainless steel (kitchen) | porcelain | 6, 6, 6, 6, 7, 6, 6 | 3.5 % |
+| driveway | 4-inch concrete | asphalt | 3, 3, 2, 1, 3, 0, 1 | 1.5 % (unpriced before run 8: no quantity) |
+| garage door | fibreglass | metal | 1 in each | 1.2 % |
+| garage door | fibreglass | wood | 0, 0, 0, 1, 0, 0, 0 | 1.0 % |
+| countertop | plastic laminate | stone | 1, 2, 1, 2, 2, 2, 2 | 0.9 % |
+| gutter | aluminum | vinyl | 0, 2, 1, 1, 1, 0, 0 | 0.5 % |
+| exterior door | metal-faced | wood | 1 in each | 0.4 % |
+| wall finish | paint | wood panelling | 1 in each | 0.4 % |
+| wall finish | paint | fibreglass | 1, 1, 1, 0, 2, 2, 2 | 0.4 % |
+| wall finish | paint | vinyl | 0, 1, 0, 1, 0, 0, 0 | 0.4 % |
+| window | vinyl | glass | 2, 1, 1, 0, 2, 2, 2 | 0.4 % |
+| wall finish | paint | wallpaper | 1, 1, 2, 1, 1, 1, 1 | 0.2 % |
+| wall finish | paint | ceramic tile | 0, 0, 1, 0, 1, 0, 0 | 0.2 % |
+| wall finish | paint | composite | 0, 0, 1, 0, 0, 0, 0 | 0.2 % |
+| roof | asphalt shingles | metal | 0, 0, 0, 0, 1, 1, 1 | 0 (quantity carried by another row) |
+
+So the defect is not the driveway's alone: 11 to 18 % of the itemized dollars of every export
+stood on another material's line, most of them on windows, siding and sinks. The same driveway
+was read as asphalt in most runs and as concrete in revision 4 of run 8 (the material comes
+from the photo analysis, which is not stable for it across runs); the engineer corrected it to
+asphalt at revision 5.
+
+A further 14 to 22 rows per export (7 to 11 % of the itemized dollars) have no identified
+material on a label the table prices by material (windows, exterior doors, bathtubs, sinks, a
+garage door, a countertop): they were priced on the row's material by assumption, unsaid.
+
+### 117.3 Built: rows by material
+
+`basis/domain/cost_table.py`: a row lists the `materials` its cost line is for (values of the
+component vocabulary) and a label may carry `variants`, each a row with its own line, source,
+assumption and materials, in the label's takeoff unit. A row that lists none prices the label
+whatever it is made of, which is every row of a table written before this section.
+`CostTable.choose(label, material)` returns the row and how it matched: `material` (a row
+lists it), `label` (the row is for any), `assumed` (not identified) or `other` (identified,
+no row). A table that lists a material twice under a label, a variant in another unit, a
+variant with no materials, a row with variants and no materials of its own, or `unknown` or
+`other` as a material is refused at load.
+
+The private table: 15 of the 72 labels are priced by material, with 25 rows in other
+materials, each read from the cost book's page image with its line and printed page as the
+existing rows are, and each confirmed a second time: a second read from a zoomed crop for 18
+of the 23 book lines the rows use, and agreement of all four figures with the PDF's text layer
+for the other 5 (the text layer alone is not trusted for numbers). The numbers are in the
+private file; the last column is each row's price as a multiple of the label's own row:
+
+| Label | Unit | Its own row is for | Rows added (x the label's own row) |
+|---|---|---|---|
+| `driveway`, `sidewalk`, `patio` | SF | concrete | asphalt (0.27) |
+| `parking_lot` | SF | asphalt | none |
+| `roof` | SF | asphalt | metal, aluminum, steel (1.23); wood (2.55) |
+| `siding` | SF | vinyl, plastic | wood (2.08); aluminum, metal (1.68); steel (1.23); composite, as fibre cement (1.23) |
+| `gutter` | LF | aluminum, metal | vinyl, plastic (0.79); steel (0.93) |
+| `fence` | LF | wood | metal, steel, aluminum, as chain link (0.90); vinyl, plastic (1.59) |
+| `window` | EA | vinyl, plastic | wood (1.18) |
+| `exterior_door` | EA | metal, steel | wood (1.32) |
+| `garage_door` | EA | fiberglass | metal, steel, aluminum (0.64); wood (0.90) |
+| `countertop` | SF | laminate, plastic | stone, granite (6.31); composite, as solid surface (3.38); ceramic, porcelain (1.80) |
+| `sink` | EA | metal, steel | porcelain, ceramic, as a vitreous china lavatory (0.44) |
+| `bathtub` | EA | steel, metal, porcelain, ceramic | fiberglass (1.51) |
+| `wall_finish` | SF | drywall, painted_masonry | wallpaper (1.47); ceramic, porcelain (5.21); wood (2.48) |
+
+Choices a reviewer would ask about: the asphalt row is line 0021, 2-inch asphaltic concrete
+with no base, the same subsection and the same "no base" footing as the concrete row beside
+it (0310); the book's Total Incl O&P column is cropped in the scan, so that figure is derived
+from the crew table (B-37) as the concrete row's was (the same derivation reproduces the
+neighbouring line's visible figure; the figure is in the private table). The vocabulary's generic `metal` goes to the common
+residential metal product of the item and the row's assumption says which (aluminum gutters
+and siding, chain link, aluminum roof panels: the Residential book prints no standing-seam
+steel roof). `plastic` goes with vinyl, as the book files vinyl under "Plastic Siding" and
+"Plastic Fences". The other 57 labels list no materials and were not examined against the book
+for material (117.8).
+
+### 117.4 What pricing does with a material: three setups
+
+`COST_MATERIALS` (`basis/domain/costs.py` `estimate_cost`, `activities/process_assets.py`):
+
+| Setup | A material with a row | A material not identified | An identified material with no row |
+|---|---|---|---|
+| `label` (before this section) | the label's row | the label's row, nothing said | the label's row, nothing said |
+| `flag` | its row | the label's row, flagged `cost:MATERIAL_ASSUMED` | the label's row, flagged `cost:MATERIAL_MISMATCH` |
+| `strict` | its row | the label's row, flagged `cost:MATERIAL_ASSUMED` | **not priced**: `cost:MATERIAL_ROW_MISSING`, blocker `cost_material` |
+
+### 117.5 Before and after, on the seven exports
+
+Each export was repriced the three ways with the same year and location factors, and the
+structure model rebuilt on each (a dollar taken off an itemized row inside the square-foot
+model goes to that component's concealed residual, as in the pipeline). Final class shares in
+percent of the allocation's base; "error" is the mean absolute difference from the engineer's
+four shares, in points. Every cell reconciled.
+
+| Export | Setup | 5-year | 7-year | 15-year | Building | Error | Rows not priced | Rows newly flagged |
+|---|---|---|---|---|---|---|---|---|
+| Live run 4 | label | 6.22 | 0.94 | 4.46 | 88.38 | 4.36 | 0 | 0 |
+| | flag | 8.07 | 0.94 | 4.46 | 86.53 | 3.43 | 0 | 17 |
+| | strict | 8.07 | 0.94 | 4.46 | 86.53 | 3.43 | 3 | 17 |
+| Live run 5 | label | 10.15 | 0.94 | 4.23 | 84.67 | 2.51 | 0 | 0 |
+| | flag | 12.25 | 0.94 | 4.23 | 82.57 | 1.46 | 0 | 19 |
+| | strict | 12.25 | 0.94 | 4.23 | 82.57 | 1.46 | 3 | 19 |
+| Live run 6 plain | label | 11.64 | 0.94 | 4.23 | 83.19 | 1.77 | 0 | 0 |
+| | flag | 11.90 | 0.94 | 4.23 | 82.93 | 1.64 | 0 | 20 |
+| | strict | 11.90 | 0.94 | 4.23 | 82.93 | 1.64 | 3 | 20 |
+| Live run 6 corrected | label | 13.07 | 0.94 | 4.20 | 81.79 | 1.06 | 0 | 0 |
+| | flag | 15.48 | 0.94 | 4.20 | 79.38 | 0.85 | 0 | 12 |
+| | strict | 15.33 | 0.94 | 4.20 | 79.53 | 0.78 | 1 | 12 |
+| Live run 7 plain | label | 5.56 | 0.95 | 4.51 | 88.98 | 4.67 | 0 | 0 |
+| | flag | 5.56 | 0.95 | 4.51 | 88.98 | 4.67 | 0 | 18 |
+| | strict | 5.56 | 0.95 | 4.51 | 88.98 | 4.67 | 4 | 18 |
+| Live run 8, revision 4 | label | 10.66 | 0.93 | 6.82 | 81.59 | 1.85 | 0 | 0 |
+| | flag | 11.55 | 0.93 | 6.82 | 80.70 | 1.40 | 0 | 18 |
+| | strict | 11.55 | 0.93 | 6.82 | 80.70 | 1.40 | 4 | 18 |
+| Live run 8, revision 9 (the engineer's driveway price kept) | label | 10.83 | 0.94 | 5.35 | 82.88 | 1.76 | 0 | 0 |
+| | flag | 11.74 | 0.94 | 5.35 | 81.97 | 1.31 | 0 | 19 |
+| | strict | 11.74 | 0.94 | 5.35 | 81.97 | 1.31 | 4 | 19 |
+| Live run 8, revision 9, the table pricing the driveway | label | 10.66 | 0.93 | 6.82 | 81.59 | 1.85 | 0 | 0 |
+| | flag | 11.74 | 0.94 | 5.35 | 81.97 | 1.31 | 0 | 19 |
+| | strict | 11.74 | 0.94 | 5.35 | 81.97 | 1.31 | 4 | 19 |
+
+Reading it:
+
+* **The driveway, by the table alone.** The last block replays revision 9 with the engineer's
+  unit price set aside. The label's row gives the 15-year share section 116.4 reported before
+  the override (6.82 %, 1.77 points above the engineer's report); the asphalt row gives 5.35 %
+  (0.30 points above), and the driveway's dollars are the engineer's signed figure to the cent:
+  the table now arrives at what the engineer entered by hand from the same book line.
+* **The class shares move toward the engineer's report on six of the seven exports and are
+  unchanged on the seventh.** The mean error falls by 0.13 to 1.05 points. The 5-year share
+  rises (stone countertops were priced as laminate, at a sixth) and the building share falls.
+  Run 7 does not move: its countertops and driveway had no quantity, and its other repriced rows
+  are inside the square-foot model, where the carve-out absorbs the change into the same class.
+* **Under `flag` the itemized dollars rise 0.3 to 9.6 %** (wood siding and windows above
+  vinyl, stone above laminate, less the asphalt driveway and the lavatories below a kitchen
+  sink); under `strict` 0.5 % less to 9.1 % more, the rows left unpriced taken out. The
+  building's total does not move: the rows inside the model are carved from it.
+* **Regression, measured on every cell:** 0 rows whose label is priced whatever the material,
+  or whose material is the one their label's row is for, changed under `flag` or `strict`
+  against `label`. Against the stored exports, `label` finds 0 rows of runs 7 and 8 whose
+  recorded base price differs from the table's (41 to 50 on runs 4 to 6: the six placeholder
+  rows section 78 removed).
+
+### 117.6 Verdict: `strict`, and why not the other two
+
+* **`label` is the defect.**
+* **`strict` over `flag` for an identified material with no row.** The rule of section 78 is that
+  a substitute value never reaches dollars, and another material's cost line is one: the study
+  knows the window is not vinyl and the table has no price for what it is. A label with no row
+  at all is already unpriced and blocks the report; a material with no row is the same case one
+  level down. The measurement says what the rule costs: 1 to 4 rows per study, 0.3 to 0.7 % of
+  the itemized dollars (on run 8: two "glass" windows and two fibreglass wall finishes), each
+  cleared by a unit price at the assets review or the material at the components review. `flag`
+  would sign those dollars on a line the system knows is for something else, for the saving of
+  four actions; and the two setups give the same class shares on six of seven exports, so
+  nothing is bought by pricing them.
+* **Flag, not block, a material that was not identified.** Here nothing contradicts the row:
+  its stated material is an assumption of the same kind as its stated size or grade, which every
+  row carries. Blocking would withhold every report on the photo analysis leaving a field empty
+  (14 to 22 rows a study, 7 to 11 % of the itemized dollars). It is flagged so the assumption is
+  no longer silent: `cost:MATERIAL_ASSUMED`, with the trail naming what was assumed. The cost is
+  12 to 20 more rows in the assets review per study (run 8 had 51 rows to review; it would have
+  70). Whether those belong in the review queue or only beside the price is Bryan's call (117.8).
+
+### 117.7 What the engineer sees, tests, cost
+
+The cost trail's `base` says which row priced the asset (`row`: `driveway@asphalt`), what its
+line is for (`materials`), the component's material as compared (`material`), how the row was
+chosen (`material_match`) and, as before, the row's `assumption` and book `source`
+(docs/api/COST_MATERIALS.md); on an engineer-priced row the same is under `replaced.base`. The
+app does not print it yet: `web/FRONTEND_BACKLOG.md` section 27. A revision already priced
+keeps its dollars and its trail; the rows apply at the next pricing (a new revision or a
+reprice), and the setting is not part of the recorded pricing method, so no revision goes stale.
+
+Tests (counts as first written; 117.9 adds to them): `tests/unit/domain/test_cost_table_materials.py` (74: the table, the row chosen for each
+kind of material, every schema break, the estimate under each setup, the trail, and the
+regression checks that a table without the new members and a caller passing no material price
+as before); `tests/unit/activities/test_cost_materials.py` (6, on Postgres: each material
+through `process_assets` under each setup, the engineer's price over a row with a material row,
+an assumed row and an unpriced one, the material corrected at the components review, a firm
+convention's row priced by its material, and `label` pricing every row of the study as the
+table did before); `tests/unit/evidence/test_result.py` (the `cost_material` blocker);
+`tests/unit/evals/test_cost_materials.py` (13: the runner on its synthetic export);
+`tests/unit/config/test_cost_materials_settings.py` (8); `tests/evals/test_cost_table_private.py`
+(3, private data: the table loads, its materials are the vocabulary's, the added rows order as
+the book prints them). Mutation-checked: pricing a material with no row under `strict`,
+ignoring the variants, not passing the material, dropping the blocker, not flagging an assumed
+material and repricing an engineer's row each fail 1 to 18 tests.
+
+Cost: $0. No model call, no cloud change.
+
+### 117.8 Open
+
+* **Not run live.** The change is verified by replay and by the activity tests on Postgres,
+  not by a study through the stack. A replay prices the export's rows; it does not re-run the
+  takeoff or the classifier.
+* **One property.** All seven exports are the same house; another property will have other
+  materials and will show which rows are still missing.
+* **57 labels were not examined for material.** Their rows list none, so they are priced as
+  before whatever the component is made of. For many the book has one kind of line (an outlet, a
+  refrigerator); some of their lines do name a material (oak
+  prefabricated stairs, a wood railing, a segmental concrete retaining wall, a pine bookcase, a
+  one-piece fibreglass shower, glazed floor tile, a wood shed); on the exports their rows with
+  another material are few (a metal stair, a stone retaining wall, glass shelving), and some
+  recorded materials describe a covering or a part, not the item ("fabric" stairs, a "wood"
+  fireplace). Declaring them needs the book read label by label, as 117.3 did for 15.
+* **Materials with no row on a declared label**: brick or stone paving, a slate or tile roof,
+  brick or stone on siding, an aluminum window, a fibreglass door, quartz, a wall finish in
+  fibreglass or vinyl. Under `strict` each is unpriced until an engineer prices it or a row is
+  added.
+* **The driveway line itself.** Line 0021 is a 2-inch asphalt surface with no base; RSMeans'
+  own Driveway System assembly adds excavation, a 6-inch stone base and edging and is 3.7 times
+  the surface line (the concrete row has the same gap: surface only). The engineer's report puts
+  far more on the driveway than either surface line. Whether the paving rows should be the
+  assemblies is a pricing decision for Bryan with the engineer's method in hand.
+* **The material itself is not stable.** The photo analysis read the same driveway as asphalt,
+  concrete or "other" across runs and gutters as metal, aluminum or vinyl. Pricing by material
+  makes that read matter more; it is the vision step's to measure.
+* **Whether `cost:MATERIAL_ASSUMED` should send a row to review** or only be shown beside the
+  price (117.6).
+* **The firm's table is one file for every firm.** A firm that prices a driveway by the
+  assembly, or wood windows from another line, changes the shared file today.
+
+### 117.9 After review: what "identified" means, and four smaller corrections (2026-11-30)
+
+A review of the change before merge found one defect and four smaller ones. All are fixed in
+the same pull request.
+
+* **Defect: a material outside the vocabulary withheld the report.** The comparison only
+  lower-cased the stored material, and a `component` correction's `material` was never checked
+  against the vocabulary (the app's Correct dialog takes free text). So an engineer following
+  the documented fix for `cost:MATERIAL_ASSUMED` and typing "Asphalt shingle" turned a priced
+  row into an unpriced one with the blocker, where the same correction changed no dollars
+  before; and any component already holding free text would have gone unpriced at its next
+  pricing. Fixed on both sides. A `component` correction's `material` is a vocabulary value
+  or null, refused otherwise with a 422 whose message lists the values (the workflow's check:
+  `BASIS-CORRECT-049`), as a `room_component`'s already was. And a stored material outside
+  the vocabulary is a material that was **not identified**: the label's row and the flag, with
+  the cost source naming the word, never "identified, no row". The latter is kept for a
+  material the vocabulary names and the table does not price. The numbers of 117.2 and 117.5
+  do not change: every material on the seven exports is the vocabulary's (the photo analysis
+  can answer nothing else).
+* **The table's own materials are checked at load.** A row listing a word outside the
+  vocabulary (a misspelling) parsed, matched nothing, and would have left every component of
+  the material it meant unpriced. It is now refused when the worker starts, like every other
+  break of the table's schema. The private table passes.
+* **The Assets page's "rows have no price" panel** (`web/live/row-removal.js`) knew two
+  blockers; with `cost_material` alone it left out the sentence that the report is withheld and
+  told the engineer "no row in the cost table: set a price, or remove it". It now counts the
+  blocker and gives these rows their own need: "the cost table has no row for this material:
+  correct the material, set a price, or remove it"; a queued price answers such a row.
+* **The reprice preview prices in the API.** `GET .../assets/reprice` runs the rebuild's code
+  in the API process with the API's settings and table, so the API and the worker must run the
+  same `COST_MATERIALS` and table or a preview and its rebuild differ. Tested with both
+  `strict`: the preview shows the row losing its price and the rebuild writes exactly the
+  previewed amounts; a preview under `label` shows no change. `COST_MATERIALS` is now in the
+  reprice fingerprint (a preview from before the API's setting changed is refused at the POST);
+  it stays out of the recorded pricing method. docs/api/COST_MATERIALS.md section 7.
+* **Licensed figures.** A partial figure of the cost book's cropped column was quoted in 117.3,
+  and three numbers and one wording in the synthetic test fixtures coincided with the private
+  rows'. Removed; the fixtures' numbers and wording are plainly invented.
+
+Tests after the review: `tests/unit/domain/test_cost_table_materials.py` 87 (free text chosen as
+not identified, priced so with the source saying why, three vocabulary breaks of the table
+refused); `tests/unit/domain/test_counts.py` 55 (33 added: every vocabulary value and null is a
+material; free text, another case, a number are refused with the values listed);
+`tests/unit/activities/test_cost_materials.py` 8 (a row already holding free text is priced and
+flagged, and corrected to a vocabulary value is priced by its row; a free-text correction is
+refused before anything is written; the strict preview against its rebuild);
+`tests/unit/activities/test_apply_corrections.py` and `tests/api/test_decisions.py` (the
+refusal at the activity and the 422 at the route; one existing test sent the free-text
+material "oak" on a `component` correction and now sends "wood");
+`web/tests/row-removal.test.cjs` (2 added).
+
+Also seen during the review: the private cost table was extended by the follow-up work while
+this branch was open (26 labels by material when last read). The numbers of this section are
+those of the run record (code `8c4ff2b`, 15 labels); the private-data test now holds for the
+15 labels of this section and any declared since.
+
+Two questions put to Bryan, not changed here. The default is `strict`, so a property whose
+photo analysis answers a material the table has no row for opens with `cost_material`
+blockers until the engineer prices those rows. And a material that was not identified is still
+priced on the label's row with a flag, which the sentence this change adds to `AGENTS.md` can
+be read as contradicting; 117.6 gives the reasoning (nothing contradicts the row's stated
+material, and blocking would withhold every report on a field the photo analysis left empty).
+
 ## 118. The same content gives the same rows in the same order (2026-11-30)
 
 **Question.** Section 116.4 left this open: live run 8 was signed at revision 8, reopened with

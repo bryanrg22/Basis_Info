@@ -8,6 +8,9 @@ and ``apply_corrections`` checks them again as a ``ValidationError``.
 
 * ``count`` (a ``component`` or ``room_component`` correction): a whole JSON number from 1
   to :data:`MAX_COUNT`; ``true`` is not 1.
+* ``material`` on a ``component`` correction (EVAL_REPORT 117): a value of the material
+  vocabulary, or null. The cost table prices by it, so free text ("asphalt paving") would
+  name no row; it is refused with the allowed values listed, as a ``room_component``'s is.
 * A ``room_component`` correction's ``after``: ``label`` from the component taxonomy
   (:class:`~basis.vision.schemas.ComponentLabel`) and ``count`` are required; ``material``
   and ``attachment`` are optional values of their vocabularies (the rules table is looked
@@ -39,6 +42,15 @@ def count_problem(value: Any) -> str | None:
     return None
 
 
+def material_problem(value: Any) -> str | None:
+    """Why ``value`` is not a component's material, or None when it is one (a value of the
+    vocabulary, exactly as listed) or null."""
+    if value is None or (isinstance(value, str) and value in _VOCABULARIES["material"]):
+        return None
+    allowed = ", ".join(sorted(_VOCABULARIES["material"]))
+    return f"unknown material {value!r}: one of {allowed}"
+
+
 def room_component_problems(after: Mapping[str, Any]) -> list[str]:
     """Why ``after`` is not a component to add to a room (empty when it is one)."""
     problems: list[str] = []
@@ -52,10 +64,11 @@ def room_component_problems(after: Mapping[str, Any]) -> list[str]:
         problems.append(f"unknown component label {after['label']!r}")
     if "count" in after and (problem := count_problem(after["count"])) is not None:
         problems.append(problem)
-    for name, vocabulary in _VOCABULARIES.items():
-        value = after.get(name)
-        if value is not None and value not in vocabulary:
-            problems.append(f"unknown {name} {value!r}")
+    if (problem := material_problem(after.get("material"))) is not None:
+        problems.append(problem)
+    attachment = after.get("attachment")
+    if attachment is not None and attachment not in _VOCABULARIES["attachment"]:
+        problems.append(f"unknown attachment {attachment!r}")
     return problems
 
 
@@ -64,5 +77,6 @@ __all__ = [
     "ROOM_COMPONENT_FIELDS",
     "ROOM_COMPONENT_REQUIRED",
     "count_problem",
+    "material_problem",
     "room_component_problems",
 ]

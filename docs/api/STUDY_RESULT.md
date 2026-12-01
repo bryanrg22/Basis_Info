@@ -326,6 +326,7 @@ route follows a later intake change.
   | `input:cost_year` | no placed-in-service date or effective date within the index | appraisal review: the effective date |
   | `input:takeoff_areas_typical` | `TAKEOFF_AREAS=typical` | the setting |
   | `unpriced` | the cost table has no row, or prices per a unit the takeoff does not measure | the cost table, or the measured quantity at the assets review |
+  | `cost_material` | the cost table prices these assets' labels in other materials than theirs (`cost:MATERIAL_ROW_MISSING`; another material's price is not used: docs/api/COST_MATERIALS.md, EVAL_REPORT 117); `assets` counts them | assets review: the unit price (the cost book's line for the material); or components review: the material |
   | `unclassified` | the classifier was unavailable or gave no usable answer | assets review: the asset's class |
   | `appraisal_fields` | no extracted appraisal fields | the appraisal review |
   | `building_rcn`, `depreciation`, `cost_index` | as in `missing` | as in `missing` |
