@@ -19893,10 +19893,10 @@ every tie falls the other way, every time.
 | `tests/unit/report/test_row_order.py` | 7 | tied lines keep the export's order; a shared line's rows; a shared line prints the carrying row's material, whatever the other rows or the export's `material_by` say, and is the carrying row's throughout when its rows are different rules; a copy of an older row ordered as the row it copies; two exports of one content under other ids print the same lines; without lineage, exactly the old rules |
 | `tests/unit/config/test_row_order_setting.py` | 5 | the setting: `stable` unless set, `id`, anything else refused at startup |
 | `tests/unit/evals/test_row_order.py` | 7 | the harness: rows pair by lineage, by the asset each copies or by a pairs file, a concealed row by its label; the same content under other ids is the same content; another carrying row, a moved cent, a reordered list and a missing row are each counted where they belong; the dry run and its record |
-| `tests/unit/activities/test_row_order.py` | 39 | on Postgres with the real activities. Carried forward with no change: an assets rejection, a components rejection, a reopen at the components review and at the assets review each change no row, no order and no cent, and `build_report` on the two exports gives equal lines. Who carries (118.8): a first revision gives the carry to the first row by what it is; the row that carried keeps it when the order is first applied; an engineer's class on the carrying row keeps its dollars; a row added later does not take the carry; a class, a unit price, an age and a removal each bring the carry to the engineer's row; an engineer's typed quantity still comes first. A reopen at the assets review of a revision built before is that revision, to the cent, twice over. The material priced is the material printed in each case of 118.9 (ten tests on a cost table with a roof row per material). The flag of 118.10 in its five cases (eight tests). A revision restored from an older one keeps the row that carried in it. A failed write leaves nothing and a retry writes every row; the heartbeats while building and while writing. A first revision; `ROW_ORDER=id`; the roots |
+| `tests/unit/activities/test_row_order.py` | 39 | on Postgres with the real activities. Carried forward with no change: an assets rejection, a components rejection, a reopen at the components review and at the assets review each change no row, no order and no cent, and `build_report` on the two exports gives equal lines. Who carries (118.8): a first revision gives the carry to the first row by what it is; the row that carried keeps it when the order is first applied; an engineer's class on the carrying row keeps its dollars; a row added later does not take the carry; a class, a unit price, an age and a removal each bring the carry to the engineer's row; an engineer's typed quantity still comes first. A reopen at the assets review of a revision built before is that revision, to the cent, twice over. The material priced is the material printed in each case of 118.9 (ten tests on a cost table with a roof row per material). The flag of 118.10 in its five cases (eight tests). A revision restored from an older one keeps the row that carried in it (118.11). A failed write leaves nothing and a retry writes every row; the heartbeats while building and while writing. A first revision; `ROW_ORDER=id`; the roots |
 
-Mutation check (`work/row_order/mutate.py`): nineteen changes undone one at a time (the build
-order; the previous carrying row; the engineer's rows first; the result's order, the export's,
+Mutation check (`work/row_order/mutate.py`): twenty changes undone one at a time (the build
+order; the previous carrying row; the revision before read as the one the rows descend from; the engineer's rows first; the result's order, the export's,
 the report's tie; an engineer's material bringing the carry; an added row with no material
 not bringing it; a row that carries nothing not priced by its own material; the flag of
 118.10 whatever the two materials, for a material no engineer set, and left off the carrying
@@ -20087,6 +20087,22 @@ case is now flagged.
 Not done: the app shows the catalogue's text for the reason and not the sentence
 (`web/FRONTEND_BACKLOG.md` section 28); rows of one item that read different materials with no
 engineer's word on any are still not flagged (118.7).
+
+### 118.11 A restore keeps the row that carried in the revision restored
+
+Found in review, with section 120's fix of the same reading. "The revision before" was the
+latest earlier revision with assets. After a restore that is a cousin: revision 4 restored
+from 2 holds copies of revision 2's rows, none of revision 3's rows is their ancestor, so no
+row was found to have carried, and the carry fell to the first row by the key without a word.
+`previous_carriers` now takes the revision the rows descend from, which `process_assets` gets
+from section 120's `line_annotations.source_revision` (the database layer imports nothing of
+the activities').
+
+`test_a_restored_revision_keeps_the_row_that_carried_in_it`: revision 1 built by id (the last
+roof row by the key carries), revision 2 the first in the stable order (it keeps the roof),
+revision 3 an engineer's quantity on another row (which takes it), revision 4 restored from 2
+through the components gate. Before: the first row by the key carried in 4. Now: the row that
+carried in 2, every row of 4 equal to its row of 2, and revision 5 reads 4 as any other.
 
 ## 120. A restore reads the corrections of the revision restored (2026-11-30)
 

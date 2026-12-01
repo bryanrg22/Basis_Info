@@ -10,8 +10,9 @@ earlier rows are gone ends at the last row found.
 One query per revision between the row and its root, reading two columns
 (:func:`basis.activities.line_annotations.lineage` walks the same chain to a given revision).
 
-:func:`previous_carriers` reads the other fact a new revision needs of the one before: which
-of its rows carried a quantity that several rows share. That row keeps the carry.
+:func:`previous_carriers` reads the other fact a new revision needs of the one its rows
+descend from: which of its rows carried a quantity that several rows share. That row keeps
+the carry.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ import uuid
 from collections.abc import Mapping, Sequence
 from typing import Any, Final
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from basis.db.models import Asset, Component, Room, Takeoff
@@ -131,16 +132,21 @@ async def component_ancestors(
 
 
 async def previous_carriers(
-    session: AsyncSession, study_id: uuid.UUID, revision: int, components: Sequence[Component]
+    session: AsyncSession,
+    study_id: uuid.UUID,
+    source: int | None,
+    components: Sequence[Component],
 ) -> frozenset[uuid.UUID]:
-    """The components of ``revision`` whose row carried a quantity other rows shared in the
-    latest earlier revision that has assets (another row's ``measured_with_asset`` named its
-    asset there). Empty for a first revision and when no quantity was shared."""
-    source = await session.scalar(
-        select(func.max(Asset.revision)).where(
-            Asset.study_id == study_id, Asset.revision < revision
-        )
-    )
+    """The given components whose row carried a quantity other rows shared in revision
+    ``source`` (another row's ``measured_with_asset`` named its asset there).
+
+    ``source`` is the earlier revision these rows descend from that has assets, which the
+    caller finds (:func:`basis.activities.line_annotations.source_revision`; this layer does
+    not import that one). It is usually the revision before. After a restore it is not:
+    revision 4 restored from 2 holds copies of revision 2's rows, and revision 3's are their
+    cousins. Reading the latest earlier revision with assets found no ancestor there and
+    forgot the row that carried without a word (EVAL_REPORT 118.11). Empty when ``source`` is
+    None (a first revision) and when no quantity was shared."""
     if source is None:
         return frozenset()
     rows = (

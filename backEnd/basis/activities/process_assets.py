@@ -472,8 +472,8 @@ class _Prepared:
     # EVAL_REPORT 118: the first row of each component's ``carried_from`` chain, by component
     # id (``basis.db.repositories.lineage``); empty with ROW_ORDER=id.
     roots: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
-    # The components whose row carried a shared quantity in the latest earlier revision with
-    # assets (``lineage.previous_carriers``): they keep the carry. Empty with ROW_ORDER=id.
+    # The components whose row carried a shared quantity in the revision these rows descend
+    # from (``lineage.previous_carriers``): they keep the carry. Empty with ROW_ORDER=id.
     carriers: frozenset[uuid.UUID] = frozenset()
     # The components whose material is an engineer's word (a ``component`` correction on the
     # row or a row it was copied from, or a row an engineer added with one): the cost table
@@ -676,7 +676,12 @@ async def _prepare(
     engineer_materials: frozenset[uuid.UUID] = frozenset()
     if settings.row_order == "stable":
         roots = await component_roots(session, study_id, components)
-        carriers = await previous_carriers(session, study_id, input.revision, components)
+        # The revision these rows descend from, not the latest one with assets: after a
+        # restore they differ (EVAL_REPORT 120, 118.11).
+        source = await line_annotations.source_revision(
+            session, study_id, input.revision, components
+        )
+        carriers = await previous_carriers(session, study_id, source, components)
         # The same reading the export reports as ``components[].material_by``.
         by_engineer = await ProvenanceResolver(session, study_id).material_set_by_engineer(
             components

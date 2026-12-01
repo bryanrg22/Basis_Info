@@ -344,8 +344,10 @@ left to the order alone. In this order:
    engineer added with a material: the export's `components[].material_by` is `"engineer"`).
    The cost table prices a row by its material (COST_MATERIALS.md), so the material is a
    decision about the dollars like the others;
-3. the row that carried in the revision before (the latest earlier revision with assets, found
-   through the lineage);
+3. the row that carried in the revision these rows descend from: the nearest earlier revision
+   on their own `carried_from` chain that has assets. Usually the revision before; after a
+   restore, the revision restored (revision 4 restored from 2 keeps the row that carried in
+   2, whatever revision 3 did);
 4. the key above.
 
 So an engineer's class on one of three roof rows has the roof's dollars, in the revision it is
