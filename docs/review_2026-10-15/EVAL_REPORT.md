@@ -20561,6 +20561,10 @@ scripted models. The private tables are `$BASIS_EVAL_DATA_DIR/reports/OUTSIDE_VI
   is unchanged for every room the setting does not act on.
 * **Found, not fixed:** `.env.example` says `ROOM_MODEL` defaults to `claude-sonnet-5-5`;
   the default has been `gpt-6-luna` since section 31.
+* **Found, not fixed:** the OpenAPI document allows a whitespace-only `reason` on
+  `POST /v1/studies/{study_id}/assets/reprice` that the API refuses with 422. The
+  property-based contract test generated one (a single vertical tab) in one run of the
+  integration suite here and not in three others; the route is not touched by this work.
 
 ### 121.11 What was paid, run by run
 
