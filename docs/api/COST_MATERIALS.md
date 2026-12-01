@@ -41,8 +41,33 @@ takeoff unit.
   label's takeoff unit. A table that breaks any of these is refused when the worker starts.
 * A variant's name is `<label>@<its first material>`: `driveway@asphalt`.
 
-The prices are licensed and stay in the private file. In the firm's table today 15 of the 72
-labels are priced by material, with 25 rows in other materials (section 117.3 lists them).
+The prices are licensed and stay in the private file. In the firm's table today 26 of the 72
+labels are priced by material, with 35 rows in other materials: the 15 labels and 25 rows of
+section 117.3, and the 11 labels and 10 rows section 120.3 added when it read the other 57
+labels against the cost book (stairs, railings, baseboards, wainscoting, built-in and closet
+shelving, floor tile, ceiling finishes, blinds, bathroom accessories and retaining walls).
+
+The other 46 labels list no materials, each for a reason section 120.3 records:
+
+* **The line names no material** (26): equipment and devices, priced by size, capacity or
+  grade. A refrigerator recorded as `metal` or an outlet recorded as `plastic` is priced the
+  same.
+* **The label is the material** (7): `carpet`, `hardwood_floor`, `laminate_flooring`,
+  `vinyl_flooring`, `concrete_floor`, `concrete_pad`, `mirror`.
+* **The book prints the item in one material, or its line in another material is another
+  item** (11): vanities (wood casework), toilets (vitreous china), crown moldings (wood), a
+  shed; and kitchen cabinets, interior doors, vents and signs, whose other-material lines are
+  outdoor casework, closet bi-folds, ceiling diffusers and other kinds of sign. Declaring them
+  would leave another material unpriced with no line of the book for the item to price it
+  from.
+* **Open** (2): `fireplace` and `shower`. The book does print them in other materials, but the
+  material the photo analysis records for them describes a part (a wood mantel, a glass
+  door), so declaring them would leave rows unpriced for the wrong reason (section 120.5).
+
+A row may be the same book line under two labels: a tile wainscot (`wainscoting@ceramic`) is
+the wall tile's line (`wall_finish@ceramic`). A line the book prices per riser or per linear
+foot is converted to the label's unit by the row's stated assumption (`stairs@metal`: a
+steel pan stair at 14 risers per flight), as the label's own row is.
 
 ## 2. Which row prices a component
 

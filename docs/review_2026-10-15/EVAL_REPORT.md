@@ -19635,6 +19635,7 @@ Cost: $0. No model call, no cloud change.
   another material are few (a metal stair, a stone retaining wall, glass shelving), and some
   recorded materials describe a covering or a part, not the item ("fabric" stairs, a "wood"
   fireplace). Declaring them needs the book read label by label, as 117.3 did for 15.
+  (Done in section 120: 11 of the 57 declared, 46 left with the reason for each.)
 * **Materials with no row on a declared label**: brick or stone paving, a slate or tile roof,
   brick or stone on siding, an aluminum window, a fibreglass door, quartz, a wall finish in
   fibreglass or vinyl. Under `strict` each is unpriced until an engineer prices it or a row is
@@ -19651,3 +19652,284 @@ Cost: $0. No model call, no cloud change.
   price (117.6).
 * **The firm's table is one file for every firm.** A firm that prices a driveway by the
   assembly, or wood windows from another line, changes the shared file today.
+
+## 120. The other 57 cost labels read against the cost book for material (2026-11-30)
+
+**Question.** Section 117 made the cost table price a component by its material and examined
+15 of the 72 labels against the cost book. The other 57 rows listed no materials, so those
+labels were still priced whatever the component is made of (117.8). For each of the 57: does
+its price depend on a material of the component vocabulary, and if so what should the table
+declare, and which rows in other materials are worth adding?
+
+**Setup.** Nothing paid, nothing deployed, no code change beyond the private-data test. The
+private cost table and its builder (`$BASIS_EVAL_DATA_DIR/costs/unit_costs_rsmeans_2020.json`,
+`work/build_cost_table.py`), the cost book's page images (RSMeans Residential 2020; four rows
+cite the Building Construction Costs 2020 book), and the seven recorded exports of section 117
+(live runs 4, 5, 6 plain, 6 corrected and 7, and live run 8 at revisions 4 and 9: one property,
+so the counts repeat). Runs: `python -m evals.cost_materials` on the same seven exports before
+and after the table changed, records
+`verification/cost_materials/v1/cost_material_labels_2026-11-30_before` and `..._after` on code
+`fe38090`; the transcribed lines and the dollars are in the private report
+`reports/cost_material_labels_2026-11-30.md`. The "before" run reproduces every number of
+117.2 and 117.5.
+
+### 120.1 The standard
+
+Section 117.1 stands: one cited line per item, chosen for what the item is, material included
+(the IRS guide's detailed engineering estimate; RSMeans' unit prices, which print the same item
+once per material). Two things this section had to learn from the book itself:
+
+* **The book files an item's materials in different divisions, not on one page.** A wood stair
+  is in 06 43 13 and a steel pan stair in 05 51 13; a wood base moulding is in 06 22 13, a
+  vinyl or rubber base in 09 65 13 and a ceramic cove base in 09 31 13; closet shelving in wood
+  is 10 57 23 and in vinyl-covered wire 10 56 13; a painted ceiling is 09 91 23, a wood board
+  ceiling 06 26 13 and an acoustical one 09 51. So "does the book print this item in another
+  material" is answered by reading the other divisions, which is what was done label by label.
+* **Some items are printed in one material only, and for some the book's other-material line
+  is another item.** Vanities are "Manufactured Wood Casework" and nothing else; water closets
+  are vitreous china; crown mouldings are wood in several species. Kitchen cabinets are wood
+  casework, and the book's only other casework is solid-plastic outdoor casework; interior
+  passage doors are wood, and its steel and mirrored interior doors are closet bi-folds. For
+  these the book gives no second price for the item, so there is nothing a material could
+  select.
+
+What the standard does not say is what to do with a material the photo analysis recorded that
+describes a part of the item or its covering and not the item (120.5).
+
+### 120.2 Measured first: which label and material pairs the exports carry
+
+Before any row was added, every itemized row of the seven exports on one of the 57 labels was
+counted by label and recorded material. 14 of the 57 labels have no row on any export
+(`access_control`, `crown_molding`, `data_cabling`, `doorbell`, `fire_alarm_system`,
+`garbage_disposal`, `range_hood`, `security_system`, `site_utilities`, `sprinkler_system`,
+`thermostat`, `vinyl_flooring`, `water_heater`, `window_guard`), and two more appear only
+without a quantity (`concrete_pad`, `retaining_wall`). The pairs that matter for a declaration, with the rows in each export (in
+the order above) and the largest share of an export's itemized dollars:
+
+| Label | Its line is | Recorded as | Rows | Largest share |
+|---|---|---|---|---|
+| stairs | a prefabricated wood flight | wood | 2, 3, 3, 2, 3, 3, 3 | 3.3 % |
+| | | metal or steel | 1, 1, 0, 1, 1, 1, 1 | 1.1 % |
+| | | fabric (a carpeted stair) | 0, 0, 0, 1, 1, 1, 1 | 1.1 % |
+| wainscoting | wood wainscot mouldings | wood | 3, 3, 4, 3, 2, 2, 2 | 4.1 % |
+| | | wallpaper | 1, 1, 0, 1, 1, 1, 1 | 0.8 % |
+| | | painted masonry | 0, 0, 0, 0, 0, 1, 1 | 1.1 % |
+| tile | glazed floor tile | ceramic | 6, 6, 6, 5, 5, 5, 5 | 8.4 % |
+| | | fiberglass | 1, 1, 0, 1, 0, 0, 0 | 1.1 % |
+| | | drywall | 0, 0, 0, 0, 0, 1, 1 | 0.2 % |
+| built-in shelving | a pine bookcase | wood | 2, 2, 1, 2, 4, 2, 2 | 1.1 % |
+| | | glass | 2 in each | 0.4 % |
+| ceiling finish | paint | wood | 1 in each | 0.1 % |
+| closet shelving | a wood rod and shelf | metal | 1 in each | 0.02 % |
+| retaining wall | segmental concrete units | stone | 1, 1, 1, 1, 1, 0, 0 | 0 (no quantity) |
+| blinds | aluminum slats | not identified | 2 in each | 0.15 % |
+| | | fabric | 0, 0, 0, 1, 0, 0, 0 | 0.03 % |
+| baseboard, railing, bathroom accessory | wood; wood; stainless steel | the line's own material, or not identified | 26 to 33 a study | 1.4 %; 2.3 %; 0.4 % |
+| fireplace | a prefabricated painted fireplace | not identified | 2, 3, 2, 1, 3, 2, 2 | 2.9 % |
+| | | wood | 2, 1, 2, 2, 1, 1, 1 | 1.7 % |
+| shower | a one-piece fiberglass shower | not identified | 1, 2, 1, 1, 1, 1, 1 | 0.6 % |
+| | | glass; metal | 1 row in three of the seven | 0.4 % |
+
+On the equipment labels the recorded material is the housing or a part and never varies the
+item: `metal` on appliances, panels and condensers, `plastic` on outlets and smoke detectors,
+`glass` on light fixtures, mirrors and a stove, `fabric` on carpet and window treatments.
+
+### 120.3 The decision for each of the 57 labels
+
+**The rule.** A label is declared when both hold: its own line names a material of the
+vocabulary, and the book prints the same item in another material of the vocabulary as its
+own line, so the book itself shows the price depends on it. A label whose line names a
+material the book offers no alternative to is left alone: declaring it would leave another
+material unpriced with no line of the book to price it from. A row in another material is
+added where the pair occurs on the exports; three more (marked) were added because the line is
+on a page already read, in the label's unit, and common in houses.
+
+**Declared: 11 labels, 10 rows added.** Pages are the book's printed pages; the last column is
+each added row's price as a multiple of the label's own row.
+
+| Label | Its own line | The book also prints | Declared for | Rows added (x the label's own row) |
+|---|---|---|---|---|
+| `stairs` | 06 43 13.20 4000, p. 406: prefabricated wood stair, oak treads, per flight | steel pan stairs (05 51 13.50, p. 353); box stairs with pine treads for carpet (same subsection, line 0600) | wood | metal, steel: steel pan stair with a pipe rail, 14 risers per flight (4.87); fabric: box stairs with pine treads for carpet, 14 risers (0.65) |
+| `railing` | 06 43 16.10 0300, p. 408: stock interior wood railing | aluminum pipe railings (05 52 13.50, p. 353) | wood | none: no other material on the exports, and `metal` would need a choice among pipe rails |
+| `baseboard` | 06 22 13.15 5150, p. 393: finger-jointed primed wood base | vinyl and rubber base (09 65 13.13, p. 507); ceramic cove base (09 31 13.10, p. 500; 09 32 13.10, p. 501) | wood | vinyl, plastic: 4-inch vinyl base (0.93); ceramic, porcelain: thin-set sanitary cove base (3.97). Neither is on the exports |
+| `wainscoting` | 06 22 13.45 5600, p. 404: wood wainscot mouldings, per SF | tile wainscot (09 31 13.10 wall tile, p. 500; quarry tile wainscot 09 32 16.10, p. 501) | wood | ceramic, porcelain: the wall tile line section 117 transcribed (0.38). Not on the exports; no new line |
+| `built_in_shelving` | 10 57 23.19 0900, p. 530: pine bookcase, per SF of shelf | metal shelving per SF of shelf (10 56 13.10, p. 529) | wood | none: the exports' other material is glass, which the book does not print |
+| `closet_shelving` | 10 57 23.19 1200, p. 530: wood closet rod and shelf, 3 feet | vinyl-covered wire wardrobe shelving (10 56 13.10 3000, p. 529) | wood | metal, steel: wire shelving, 3 LF per closet shelving (1.51) |
+| `tile` | 09 31 33.10 3270, p. 500: glazed 12-inch floor tile, thin-set | porcelain-type ceramic tile (same page), quarry tile (09 32 16.10, p. 501), marble and slate floor tile (09 63 40, p. 506; 2.7 and 1.3 times), brick flooring (09 63 13.10), vinyl tile (09 65 19) | ceramic, porcelain | none: no other identified floor-tile material is on the exports, and `stone` would need a choice between marble and slate |
+| `ceiling_finish` | 09 91 23.72 1670 + 1800, p. 522: painting, with the ceiling addition | wood boards on a ceiling (06 26 13.10 8950, p. 406); acoustical panels and tiles (09 51, p. 503) | drywall, painted_masonry (as `wall_finish` in 117) | wood: wood board paneling on a ceiling (3.36) |
+| `blinds` | 12 21 13.13 0020, p. 540: 1-inch aluminum slats, per SF | vinyl horizontal blinds, each by size (12 21 13.33, p. 540; the heading says vinyl, its lines "1-inch composite") | aluminum, metal | vinyl, plastic, composite: one stock 48 x 48 inch blind (0.60). Not on the exports |
+| `bathroom_accessory` | 10 28 13.13 6400, p. 526: stainless steel towel bar | ceramic accessories set in tile (09 31 13.10 1800, p. 500) | metal, steel | ceramic, porcelain: a soap dish or toothbrush holder (0.33). Not on the exports |
+| `retaining_wall` | 32 32 23.13 7140, p. 652: segmental concrete units, per SF | stone retaining walls per SF of exposed face (32 32 53.10, p. 653); cast concrete and timber per LF, metal bins | concrete | stone: dry-set decorative random stone to 6 feet (5.24); its line includes excavation and a concrete footing, the segmental one does not, and the row's assumption says so |
+
+Choices a reviewer would ask about. A per-riser line is taken as a flight at 14 risers: the
+book's own box stairs are priced "up to 14 risers", and 14 risers of its oak box stair come to
+0.92 of its per-flight oak line, so the two units agree. `fabric` on a stair is a carpeted
+stair, and the book prints that stair (pine treads for carpet), so it is a row and not a
+refusal; the carpet itself is the carpet row's. The steel pan stair is the only steel stair in
+the Residential unit prices apart from spiral stairs; whether a house's metal stair is that
+stair is the row's assumption, stated on the trail, as the wood row's "one flight per stairs"
+is. A tile wainscot is wall tile to wainscot height (the book's own words on the bathtub
+lines), so it reuses the wall tile line.
+
+**Left alone: 46 labels.** Each is priced as before whatever the recorded material.
+
+| Why | Labels | What the book shows |
+|---|---|---|
+| The line names no material of the vocabulary: equipment and devices priced by size, capacity or grade (26) | `ac_condenser`, `access_control`, `ceiling_fan`, `data_cabling`, `dishwasher`, `doorbell`, `dryer`, `electrical_outlet`, `electrical_panel`, `fire_alarm_system`, `garbage_disposal`, `hvac_unit`, `light_fixture`, `microwave`, `outdoor_lighting`, `oven`, `range_hood`, `refrigerator`, `security_system`, `site_utilities`, `smoke_detector`, `sprinkler_system`, `stove`, `thermostat`, `washer`, `water_heater` | A 3-ton condensing unit, a 75 MBH furnace, an economy canopy fixture, a 14 to 16 cubic foot refrigerator. The recorded material is the housing or a part |
+| The label is the material (7) | `carpet`, `hardwood_floor`, `laminate_flooring`, `vinyl_flooring`, `concrete_floor`, `concrete_pad`, `mirror` | Every line of the label's subsection is that material; the component's material adds nothing the label has not said |
+| The book prints the item in one material, or in none of the vocabulary (7) | `bathroom_vanity` (wood casework only); `toilet` (vitreous china only); `crown_molding` (wood, in several species); `shed` (one prefabricated wood garden house, Building book); `window_guard` (steel, in three constructions); `landscaping` (sod); `window_treatment` (a curtain rod: the fabric is not in the line) | No second line to price another material from |
+| The book's line in another material is another item (4) | `kitchen_cabinet` (hardwood; the only other casework is solid-plastic outdoor casework, 12 34 16.10); `interior_door` (a wood passage door; the steel and mirrored interior doors are closet bi-folds, 08 13 13.20); `hvac_vent` (an enameled steel register; the aluminum lines are ceiling diffusers, priced by type); `signage` (an aluminum exit sign, Building book; the plastic signs are photoluminescent exit signs and the rest are letters and plaques) | A material would select a different thing, not the same thing in another material. The exports record these as wood, as metal or not at all |
+| Open: the book prints other materials, but the recorded material describes a part (2) | `fireplace`, `shower` | 120.5 |
+
+### 120.4 Transcribing and confirming the nine new lines
+
+Each new line was read from the page image (the text layer is OCR and was used only to find
+pages) into `rsmeans_rows.json` with its line number and printed page, and its bare material,
+labor and equipment were checked to sum to the printed bare total. Each was then read a second
+time by a reader given only a crop of the page at 3.2 times and the line number, not the first
+read: all five figures of all nine lines agree, as do the nine neighbouring lines recorded in
+the rows' notes. The existing `retaining_wall` row was re-read against its page while its
+stone neighbour was added and is right. For 42 of the 46 labels left alone, a second reader
+was given the label, the page and the line number and asked, from the page image, what the
+line says, which vocabulary material it names, and whether the book prints the same item in
+another one; every line is on its cited page, and the reader's findings are the "what the
+book shows" column above (they corrected three of the first read's reasons: the book does
+print marble and slate floor tile, plastic outdoor casework and steel closet bi-folds). The
+other 4 (`access_control`, `data_cabling`, `fire_alarm_system`, `site_utilities`) are sums
+of device and pipe lines built in section 49 and were decided from their recorded sources.
+The rebuild changed no number of any existing row or
+of any row section 117 added (compared member by member against the backup); the table is
+72 labels, 26 priced by material, 35 rows in other materials.
+
+### 120.5 What each declaration withholds, and the two left open
+
+A declared label leaves unpriced, under `strict`, a row whose identified material no row
+lists. On the exports that is where the recorded material is not the item's:
+
+| Declaration | Rows `strict` leaves unpriced, per export | Their share of the itemized dollars | What they are |
+|---|---|---|---|
+| `built_in_shelving` | 2 in each | 0.34 to 0.42 % | "glass" built-ins, priced until now as a 21 SF pine bookcase each |
+| `wainscoting` | 1, 1, 0, 1, 1, 2, 2 | 0.59 to 1.66 % | a "wallpaper" and a "painted masonry" wainscot, priced until now on the wood wainscot line, which is 9 times the book's wallpaper line and 14 times its paint line; classified 5-year on four of the seven |
+| `tile` | 1, 1, 0, 1, 0, 1, 1 | 0.24 to 1.05 % | a "fiberglass" tile (a surround) and a "drywall" tile, priced until now as glazed floor tile |
+| `blinds` | 0, 0, 0, 1, 0, 0, 0 | 0.03 % | fabric blinds (a shade; the Residential book prints none) |
+| the other seven | 0 | 0 | their other materials have a row, or do not occur |
+| **All** | **4, 4, 2, 5, 3, 5, 5** | **0.37 to 2.31 %** | |
+
+These were chosen with the number in hand: each is a row whose dollars stood on a line for
+something the study says it is not, which is section 117.6's case for `strict` (its own run-8
+rows were two "glass" windows and two fibreglass wall finishes). They are cleared the same two
+ways: the engineer's unit price, or the material corrected at the components review.
+
+`fireplace` and `shower` were weighed the same way and left undeclared:
+
+* **`fireplace`.** The line is a prefabricated, painted, free-standing fireplace, and the book
+  does print a brick one (04 57 10.10, p. 335, about 1.3 times; read once, not transcribed).
+  But no export records a fireplace
+  as brick, metal or stone: 1 to 3 a study have no material and 1 to 2 are "wood", which is the
+  mantel. Declaring it would leave those 1 to 2 rows (up to 1.7 % of the itemized dollars)
+  unpriced for a material that is not the fireplace's, and price nothing differently.
+* **`shower`.** The line is a one-piece fiberglass shower; the book prints glass stalls with
+  doors and no receptor (10 28 19.10, p. 526) and has no line for a tiled shower. The exports
+  record a shower's material once as fiberglass, once as glass and twice as metal (a door, a
+  frame) and otherwise not at all. Declaring it would leave 1 row unpriced on three of the
+  seven exports and flag 1 to 2 more, again for a part.
+
+Both stay open (120.8): a brick fireplace or a tiled shower on another property is still
+priced on the label's row, unsaid.
+
+### 120.6 Before and after, on the seven exports
+
+The same replay as 117.5, on the table before and after. `label` (the pricing before section
+117) is identical in every cell, as it must be: no existing row changed.
+
+Under `flag` the final class shares are the same before and after on all seven exports: the
+rows now priced by material (a wood ceiling, a wire shelf, the stairs) are inside the
+square-foot model or in the building's class, where the carve-out absorbs the change. The
+itemized dollars rise from 0.3 to 9.6 % above `label` to 1.1 to 13.9 % above; most of the rise
+is the one metal stair a study, at 4.87 times the wood flight.
+
+Under `strict` (the production setting), final class shares in percent, 5-year / 7-year /
+15-year / building, with the mean error against the engineer's four shares in points:
+
+| Export | Before | Error | After | Error | Rows not priced | Their share of itemized dollars | Rows newly flagged |
+|---|---|---|---|---|---|---|---|
+| Live run 4 | 8.07 / 0.94 / 4.46 / 86.53 | 3.43 | 8.07 / 0.94 / 4.46 / 86.53 | 3.43 | 3 to 7 | 0.47 to 2.51 % | 17 to 22 |
+| Live run 5 | 12.25 / 0.94 / 4.23 / 82.57 | 1.45 | 11.92 / 0.94 / 4.23 / 82.90 | 1.62 | 3 to 7 | 0.68 to 2.72 % | 19 to 27 |
+| Live run 6 plain | 11.90 / 0.94 / 4.23 / 82.93 | 1.64 | 11.90 / 0.94 / 4.23 / 82.93 | 1.64 | 3 to 5 | 0.51 to 0.88 % | 20 to 24 |
+| Live run 6 corrected | 15.33 / 0.94 / 4.20 / 79.53 | 0.77 | 14.95 / 0.94 / 4.20 / 79.91 | 0.58 | 1 to 6 | 0.33 to 2.54 % | 12 to 29 |
+| Live run 7 plain | 5.56 / 0.95 / 4.51 / 88.98 | 4.67 | 5.56 / 0.95 / 4.51 / 88.98 | 4.67 | 4 to 7 | 0.74 to 1.76 % | 18 to 22 |
+| Live run 8, revision 4 | 11.55 / 0.93 / 6.82 / 80.70 | 1.40 | 10.92 / 0.93 / 6.82 / 81.33 | 1.71 | 4 to 9 | 0.59 to 2.83 % | 18 to 24 |
+| Live run 8, revision 9 | 11.74 / 0.94 / 5.35 / 81.97 | 1.30 | 11.10 / 0.94 / 5.35 / 82.61 | 1.62 | 4 to 9 | 0.66 to 2.98 % | 19 to 25 |
+
+("3 to 7" is before to after.) Every cell reconciled. Reading it:
+
+* **The 15-year and 7-year shares do not move.** No declared label is a land improvement with
+  dollars on these exports (the stone retaining wall has no quantity).
+* **The 5-year share falls by 0.33 to 0.64 points on four exports, and that is the wainscoting
+  rows** (with one fabric blind in run 6 corrected). On those four the "wallpaper" and
+  "painted masonry" wainscots are 5-year rows; left unpriced they carry nothing until the
+  engineer prices them. The mean error against the engineer's report rises on three of the four
+  (by 0.17 to 0.32 points) and falls on run 6 corrected. That is not evidence the wood line was
+  right for them: the system's 5-year share is below the engineer's 14.35 % on the three where
+  the error rises and above it on run 6 corrected, so removing 5-year dollars moves it away on
+  the first and toward on the second, whether or not those dollars were sound. Run as a what-if only (not built): with those rows priced on
+  the book lines for their recorded material (wallpaper, paint), the 5-year share of run 8
+  revision 9 is 11.15 %, against 11.74 % on the wood wainscot line and 11.10 % unpriced. So
+  0.59 points of a 5-year share stood on a wood wainscot line for rows recorded as wallpaper
+  and painted masonry.
+* **More rows are matched by what they are.** The itemized dollars on a row that lists the
+  component's material go from 19 to 29 % of each export to 36 to 41 %; the dollars priced
+  whatever the material fall from 62 to 73 % to 47 to 51 %.
+* **What it costs.** 2 to 5 more unpriced rows a study (5 to 9 in all, 0.9 to 3.0 % of the
+  itemized dollars) and 4 to 17 more rows flagged, most of them rows with no identified
+  material on a label that now has one (`cost:MATERIAL_ASSUMED`: two blinds in every study,
+  four ceiling finishes in run 6 corrected).
+* **Regression, measured on every cell of both runs:** 0 rows whose label is priced whatever
+  the material, or whose material is the one their label's row is for, changed under `flag` or
+  `strict` against `label` (`unchanged_rows_changed` 0 in all 24 cells); `stored_base_differs`
+  is unchanged (0 on runs 7 and 8; 41 to 50 on runs 4 to 6, the six placeholder rows section 78
+  removed).
+
+### 120.7 Tests, cost
+
+`tests/evals/test_cost_table_private.py` (5, private data; 3 before): exactly the 26 declared
+labels list materials and exactly those with a row in another material carry variants; each
+row section 120 added stands to its label's own row within a band the book prints (no price
+quoted); a tile wainscot is the wall tile's book line; the pairs of 120.5 are `other`; the
+labels of 120.3 left alone are still priced on their label's row; 72 labels, 35 rows in other
+materials, 46 labels priced whatever the material. Mutation check: against the table of before
+this section, 4 of the 5 fail. No product code changed, so the 74 table tests and the activity
+tests of 117.7 cover the behaviour as they did.
+
+Cost: $0. No model call, no cloud change.
+
+### 120.8 Open
+
+* **Not run live, and one property.** As 117.8: a replay prices the export's rows; every
+  export is the same house. The three rows added that no export carries (a vinyl and a ceramic
+  base, vinyl blinds, a ceramic accessory, a tile wainscot) are confirmed against the book and
+  not exercised by any recorded row.
+* **`fireplace` and `shower`** (120.5). Declaring them needs either the photo analysis to say
+  what the firebox or the enclosure is made of, or a way for a label to name the materials
+  that describe a part of it (a "wood" fireplace, a "glass" shower, and already a "glass"
+  window) so that they are treated as not identified instead of refused. That would be a code
+  change to `basis/domain/cost_table.py`; it was not made here.
+* **A wainscot recorded as wallpaper or painted masonry** is now unpriced (1 to 2 rows a
+  study). The what-if of 120.6 prices it on the line for its recorded material. Whether that is
+  right depends on whether the material is the wainscot's or the wall's above it, which the
+  export does not say; it was not built.
+* **Materials with no row on the labels declared here:** a metal, composite or plastic railing;
+  a concrete or aluminum stair; a stone (marble or slate, both printed), brick or vinyl floor
+  tile; an acoustical ceiling; a
+  metal or glass built-in; a timber or brick retaining wall; wood or fabric blinds. Each is
+  unpriced under `strict` until an engineer prices it or a row is added.
+* **The three items of 117.8 that are Bryan's stay undecided:** the paving rows as assemblies,
+  whether `cost:MATERIAL_ASSUMED` sends a row to review (this section adds 2 to 12 such rows a
+  study), and the table being one file for every firm.
+* **Items the book prints in one material** (a wood shed, wood cabinets, a china toilet) are
+  priced on that line whatever the component is. A metal shed or a laminate-faced cabinet has
+  no line in these two books; a firm that prices them differently needs a row from another
+  source.
+* **Rows that stand in for a broader label**, seen while reading and not changed: `signage` is
+  an exit sign, `sprinkler_system` one sprinkler head, `security_system` one alarm unit,
+  `landscaping` sod. Their assumptions say so; a material does not make them better or worse.
