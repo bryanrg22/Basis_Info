@@ -20,41 +20,58 @@ Three things decide which rows are one item, in this order:
 
    * ``same_item_as``: the asset id of another row of the decided revision. The row is that
      row's item, seen in another photograph: it holds no quantity and no dollars of its own.
-     Any two component rows may be linked (two rows of one air conditioner, a parking area
-     and the driveway it is part of). A quantity standing on the linked row is set aside
-     while the link stands (the other row's is the item's) and comes back when it is cleared.
+     Any two component rows of the acquisition (or of one renovation project) may be linked:
+     two rows of one air conditioner, a parking area and the driveway it is part of. A
+     quantity or a unit price standing on the linked row is set aside while the link stands
+     (the other row's is the item's; the row's record says so) and comes back when it is
+     cleared. This is the only way a row holding an engineer's value is ever written at 0.
    * ``own_item: true``: the row is its own item (the back fence, the second patio). Basis's
      rule never folds it and never suggests it again.
    * ``same_item_as: null`` or ``own_item: false`` clears the link, and so does the row's
      ``{"reset": true}``: the row is Basis's again.
 
-2. **The engineer's quantity.** A row carrying a typed or traced quantity is never folded by
-   Basis: the quantity an engineer stated is the one that counts. When one row of an item has
-   it, that row carries the item; when two have, both count (two measured items).
+2. **The engineer's values.** A row that holds anything an engineer set (a typed or traced
+   quantity, a unit price, a class or any other standing asset correction, an age or a
+   removal by a renovation) is never folded away by Basis and never suggested. An unmeasured
+   driveway row is a count of 1, and an engineer's unit price multiplies it: folding that row
+   would take its dollars off the schedule (found in review before merge, EVAL_REPORT 119.8).
+   When one row of an item holds an engineer's value, that row carries the item; when two do,
+   both stand as they are, and neither is written at 0 until the engineer links them.
 
-3. **Basis's rule** (``SITE_ITEMS``), for the rows left:
+3. **Basis's rule** (``SITE_ITEMS``), for the rows left, by the row's own label (a rules-table
+   alias such as ``gate`` for a fence or ``walkway`` for a sidewalk is not in the rule: no
+   row of the measurement had one, and a gate is not a run of fence):
 
-   * ``once`` (the default): a label in :data:`ONCE` is one item per property. Its first row
-     carries the measurement; every other row is written at quantity 0 as "the same item,
-     seen in another photograph", exactly as a second roof row is. A label in
-     :data:`SUGGESTED` is only suggested (below).
-   * ``suggest``: nothing is folded. Every other row of a label in :data:`ONCE` or
-     :data:`SUGGESTED` names the row it is probably the same item as
+   * ``suggest`` (the default): nothing is folded. Every other row of a label in
+     :data:`ONCE` or :data:`SUGGESTED` names the row it is probably the same item as
      (``takeoffs.inputs["same_item_suggested"]``, review reason ``site:SAME_ITEM_SUGGESTED``)
-     and the engineer confirms with ``same_item_as`` or declines with ``own_item``.
-   * ``per_group``: nothing. Every row stands alone, as before this section.
+     and the engineer confirms with ``same_item_as`` or declines with ``own_item``. A study's
+     rows and dollars are what they were before the setting.
+   * ``once``: a label in :data:`ONCE` is one item per property. Its first row carries the
+     measurement; every other row is written at quantity 0 as "the same item, seen in
+     another photograph", as a second roof row is, and **flagged**: the folded row with
+     ``site:SAME_ITEM_FOLDED:<the carrying row's photo group>`` and the carrying row with
+     ``site:SAME_ITEM_CARRIER:<the photo groups folded into it>``, so no fold is silent. A
+     label in :data:`SUGGESTED` is only suggested.
+   * ``per_group``: nothing. Every row stands alone, with no flag, as before this section.
 
-Why the two lists (EVAL_REPORT 119.3 has the counts). :data:`ONCE` holds the paving, the
-walks and the fencing: systems that run across the property and are seen from several sides,
-that the engineer's schedule carries as one line each, and that have no dollar before the
-engineer measures them (they are priced per square or linear foot of a measurement only an
-engineer supplies). Folding them can therefore never put a wrong dollar on the schedule: it
-changes how many rows wait for the one measurement. On seven runs of the client property 69
-such rows were 21 schedule lines, and the rule leaves 21. :data:`SUGGESTED` holds the labels
-where the rows are, or may be, the quantity: a porch or a deck is counted, so two rows folded
-into one would halve a count an engineer's price multiplies, and a property often has two (a
-front porch and a back deck); a patio, a pad and a retaining wall showed no duplicate to
-measure. There Basis says what it thinks and leaves the row alone.
+Why ``suggest`` is the default and not ``once`` (EVAL_REPORT 119.3 and 119.8). A folded row
+is written at 0 and nothing waits for it. Where the fold is right (one driveway in four photo
+groups) that is the point; where it is wrong (a second fence nobody measured) a missing
+measurement has become a priced $0.00, which the project's money rule forbids, and the app
+has no screen yet that shows a folded row or splits one. On seven runs of the client property
+``once`` folds 48 rows; by the engineer's schedule all 48 are right, by a physical reading of
+the photographs 14 are two different things. Until the app shows folded rows and offers merge
+and split, Basis says what it thinks and the engineer decides.
+
+Why the two lists. :data:`ONCE` holds the paving, the walks and the fencing: systems that run
+across the property and are seen from several sides, that the engineer's schedule carries as
+one line each, and that Basis itself never prices before the engineer acts (the cost table
+prices them per square or linear foot and Basis has only a count). :data:`SUGGESTED` holds the
+labels where the rows are, or may be, the quantity: a porch or a deck is counted, so two rows
+folded into one would halve a count an engineer's price multiplies, and a property often has
+two (a front porch and a back deck); a patio, a pad and a retaining wall showed no duplicate
+to measure.
 
 Pure: no I/O. :func:`plan` is used by ``process_assets`` and by ``evals.site_items``.
 """
@@ -86,8 +103,13 @@ FIELDS: Final = frozenset({SAME_ITEM_AS, OWN_ITEM})
 LINK_INPUT: Final = "item_link"
 ITEM_INPUT: Final = "same_item"
 SUGGESTED_INPUT: Final = "same_item_suggested"
-# The review reason of a suggested row (the catalogue's CHECK_SAME_ITEM_SUGGESTED).
+# The review reason of a suggested row (the catalogue's CHECK_SAME_ITEM_SUGGESTED), and of a
+# fold Basis made: the folded row names the carrying row's photo group, the carrying row the
+# groups folded into it (CHECK_SAME_ITEM_FOLDED, CHECK_SAME_ITEM_CARRIER). Each is followed by
+# ``:<photo groups>``.
 SUGGESTED_REASON: Final = "site:SAME_ITEM_SUGGESTED"
+FOLDED_REASON: Final = "site:SAME_ITEM_FOLDED"
+CARRIER_REASON: Final = "site:SAME_ITEM_CARRIER"
 # ``takeoffs.inputs["quantity_source"]`` of a row that is another row's item.
 QUANTITY_SOURCE: Final = "same_item"
 RULE_ONCE: Final = "once_per_property"
@@ -165,13 +187,19 @@ class Row:
     """What the rule needs of a component row, in the order the rows would be processed."""
 
     id: uuid.UUID
-    key: str  # the takeoff key of its label
-    quantity: bool = False  # an engineer's quantity (typed or traced) stands on it
+    key: str  # the takeoff key of its own label (never a rules-table alias)
+    # Anything an engineer set stands on it: a quantity, a unit price, a class or another
+    # standing asset correction, an age, a removal. Basis never folds or suggests such a row.
+    engineer: bool = False
     own: bool = False  # the engineer's ``own_item``
     same_as: uuid.UUID | None = None  # the engineer's ``same_item_as``: a row of this list
     # False for a row the plan already sizes once per property (a patio on the sketch): the
     # rule leaves it to that.
     eligible: bool = True
+    # The renovation project the row belongs to ("" for the acquisition): a link between a
+    # project's row and the acquisition's, or between two projects', is no link (the report
+    # folds a row only into a line of its own schedule).
+    scope: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -198,47 +226,49 @@ class Plan:
 
 def _roots(rows: Sequence[Row]) -> dict[uuid.UUID, uuid.UUID]:
     """``{linked row: the row its chain of links ends at}``. A link to a row that is not in
-    the revision, to itself, or round a cycle is no link."""
+    the revision, to itself, or to a row of another schedule (the acquisition and each
+    renovation project have their own) is no link, and a chain ends at the first row that has
+    none; the rows of a cycle are not linked at all."""
     by_id = {r.id: r for r in rows}
-    out: dict[uuid.UUID, uuid.UUID] = {}
+    links: dict[uuid.UUID, uuid.UUID] = {}
     for row in rows:
-        if row.same_as is None or row.own:
-            continue
-        seen = {row.id}
-        at = row.same_as
-        while True:
-            target = by_id.get(at)
-            if target is None or at in seen:
-                break  # dangling, or a cycle: not a link
-            nxt = target.same_as
-            if nxt is None or target.own:
-                out[row.id] = at
-                break
+        target = by_id.get(row.same_as) if row.same_as is not None and not row.own else None
+        if target is not None and target.id != row.id and target.scope == row.scope:
+            links[row.id] = target.id
+    out: dict[uuid.UUID, uuid.UUID] = {}
+    for start in links:
+        seen = {start}
+        at = links[start]
+        while at in links and at not in seen:
             seen.add(at)
-            at = nxt
+            at = links[at]
+        if at not in seen:  # the chain ended at a row with no link; else it is a cycle
+            out[start] = at
     return out
 
 
 def plan(rows: Iterable[Row], mode: Mode) -> Plan:
     """The items of a revision's rows (module doc). ``rows`` in processing order; the rows
-    carrying an engineer's quantity are taken first within each label, in their order, so a
-    study with no quantity keeps the order it was given."""
+    holding an engineer's value are taken first within each label, in their order, so a study
+    with none keeps the order it was given."""
     ordered = list(rows)
     roots = _roots(ordered)
     followers: dict[uuid.UUID, Membership] = {}
     suggested: dict[uuid.UUID, uuid.UUID] = {}
     if mode != "per_group":
-        groups: dict[str, list[Row]] = {}
+        # One item per label within a schedule: the acquisition's rows never fold onto a
+        # renovation project's, nor one project's onto another's.
+        groups: dict[tuple[str, str], list[Row]] = {}
         for row in ordered:
             if row.id in roots or row.own or not row.eligible or row.key not in SITE_LABELS:
                 continue
-            groups.setdefault(row.key, []).append(row)
-        for key, group in groups.items():
-            group.sort(key=lambda r: not r.quantity)  # stable
+            groups.setdefault((row.scope, row.key), []).append(row)
+        for (_, key), group in groups.items():
+            group.sort(key=lambda r: not r.engineer)  # stable
             carrier = group[0]
             for row in group[1:]:
-                if row.quantity:
-                    continue  # the engineer's quantity counts: its own line
+                if row.engineer:
+                    continue  # what the engineer set stands: its own line
                 if mode == "once" and key in ONCE:
                     followers[row.id] = Membership(carrier.id, "basis", RULE_ONCE)
                 else:
@@ -265,7 +295,9 @@ def applied_from_inputs(inputs: Any) -> Mapping[str, Any] | None:
 
 
 __all__ = [
+    "CARRIER_REASON",
     "FIELDS",
+    "FOLDED_REASON",
     "ITEM_INPUT",
     "LINK_INPUT",
     "MODES",

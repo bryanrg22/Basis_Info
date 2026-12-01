@@ -19442,9 +19442,9 @@ Scored against the engineer's schedule (the six labels it carries, 122 rows, 41 
 
 | Alternative | Waiting | Actions | Wrong merges | Links lost |
 |---|---|---|---|---|
-| Removal (today, `SITE_ITEMS=per_group`) | 122 | 81 | 0 | 81 |
-| Suggest, the engineer confirms (`suggest`) | 122 | 81 | 0 | 0 |
-| Once for paving, walks and fencing, suggest the rest (`once`, shipped default) | 74 | 33 | 0 | 0 |
+| Removal (before, `SITE_ITEMS=per_group`) | 122 | 81 | 0 | 81 |
+| Suggest, the engineer confirms (`suggest`, the shipped default: 119.8) | 122 | 81 | 0 | 0 |
+| Once for paving, walks and fencing, suggest the rest (`once`) | 74 | 33 | 0 | 0 |
 | Once, keyed by label and material (not shipped) | 87 | 46 | 0 | 0 |
 
 Scored against the physical reading (all seven labels, 128 rows, 61 items):
@@ -19452,11 +19452,11 @@ Scored against the physical reading (all seven labels, 128 rows, 61 items):
 | Alternative | Waiting | Actions | Wrong merges | Links lost |
 |---|---|---|---|---|
 | Removal | 128 | 67 | 0 | 67 |
-| Suggest | 128 | 67 | 0 | 0 |
-| Once (shipped default) | 80 | 47 | 14 | 0 |
+| Suggest (the shipped default) | 128 | 67 | 0 | 0 |
+| Once | 80 | 47 | 14 | 0 |
 | Once, by label and material | 93 | 60 | 14 | 0 |
 
-By label, shipped default against removal, actions over seven runs (schedule reading, then
+By label, `once` against removal, actions over seven runs (schedule reading, then
 physical reading): driveway 0 against 28, and 0 against 28; fence 0 against 11, and 9 against
 4; sidewalk 0 against 9, and 6 against 3; porch 32 against 32 in both (suggested, not folded).
 
@@ -19473,22 +19473,29 @@ What the numbers say:
   things 14 times in seven runs, two per study, each one split away if the engineer wants it
   on its own line. The standard and the engineer's own schedule say one line per system; the
   engineer of live run 8 also took the three fence rows as one fence.
-* **A wrong merge costs a click, not a dollar.** These labels have no dollar until the
-  engineer measures them (section 78: priced per area or length of a measurement only an
-  engineer supplies). A fold changes how many rows wait for the one measurement, which the
-  tool takes as up to 50 shapes (both runs of a fence in one). A missed merge, by contrast,
-  withholds the report until each row is dealt with.
+* **What a wrong merge costs.** As first written, this section said a wrong merge "costs a
+  click, not a dollar", because "these labels have no dollar until the engineer measures
+  them". **That was wrong on both counts** (119.8). An unmeasured row is a count of 1, and an
+  engineer's unit price multiplies it, so such a row can hold dollars; and a row folded onto
+  another is written at $0.00 with nothing waiting, so a second fence nobody measured is not
+  a click away: it is off the schedule until someone notices. What is true: Basis itself
+  never prices these labels before the engineer acts (the cost table prices them per area or
+  length and Basis has a count), a fold changes how many rows wait for a measurement the tool
+  takes as up to 50 shapes (both runs of a fence in one), and a missed merge withholds the
+  report until each row is dealt with, where a wrong one withholds nothing.
 * **A porch is not folded, though it would have been right here** (39 rows, 7 porches). It is
   counted, not measured, and has no cost row: two rows folded into one halve a count that an
   engineer's price multiplies, and a front porch and a back deck are common. With one
   property measured, that is a judgement, not a result; `suggest` costs the engineer four to
   five confirmations per study on this property until the app offers "yes to all".
 
-The default follows the method's rule (the cheapest candidate within the noise of the best):
-`once` for the labels where every reading or the standard's reading has no wrong merge,
-suggestion for the rest.
+**The default.** As first written this section chose `once`, as the cheapest candidate with
+no wrong merge by the standard's reading. The review before merge reversed that (119.8): the
+14 wrong merges of the physical reading are each a missing measurement written at $0.00 with
+no flag and no screen to see it on, which the project's rule about money does not allow a
+default to do. The shipped default is `suggest`; `once` is a setting, with every fold flagged.
 
-Per run, before and after under the shipped default:
+Per run, before and after under `once`:
 
 | Run | Rows in the study | Site rows | Driveway, fence, sidewalk rows | The same, after | Site rows waiting, after | Rows only suggested |
 |---|---|---|---|---|---|---|
@@ -19515,13 +19522,17 @@ In this order (`basis/domain/site_items.py`; docs/api/REVIEW_RULES.md 7.6):
    another row: this row is that row's item; any two rows of the photographs, any labels,
    whatever the setting) and `own_item: true` (this row is its own item). `same_item_as: null`,
    `own_item: false` and `{"reset": true}` clear it.
-2. **The engineer's quantity.** A row with a typed or traced quantity is never folded by
-   Basis. One such row carries its item, whichever row it was typed on; two both count.
-3. **`SITE_ITEMS`** for the rows left: `once` (default) folds a driveway, parking lot, sidewalk
-   or fence on its first row and suggests a second patio, pad, deck, porch or retaining wall
-   row; `suggest` folds nothing and suggests all nine; `per_group` is the path before.
+2. **The engineer's values.** A row holding anything an engineer set (a quantity, a unit
+   price, a class or another standing correction, an age, a removal) is never folded or
+   suggested by Basis. One such row carries its item, whichever row it is; two both stand,
+   and only the engineer's own link writes either at 0 (119.8).
+3. **`SITE_ITEMS`** for the rows left, by the row's own label: `suggest` (default) folds
+   nothing and flags a second row of any of the nine labels as probably the same item; `once`
+   folds a driveway, parking lot, sidewalk or fence on its first row, flags the fold on both
+   rows, and suggests a second patio, pad, deck, porch or retaining wall row; `per_group` is
+   the path before.
 
-| Label | Rule | Why |
+| Label | Under `once` | Why |
 |---|---|---|
 | driveway, parking lot | once | Paving; 35 rows were 7 items and 7 lines. The parking lot had no row to measure and follows the driveway by the guide's class |
 | sidewalk | once | One line in the engineer's schedule; 16 rows, 7 lines; 6 wrong merges in 7 runs by the physical reading, each a split |
@@ -19535,11 +19546,12 @@ acquisition's) and a patio the appraisal's sketch dimensions (already once per p
 
 A folded row is written, not dropped: quantity 0 in the carrying row's unit, `measured_with_asset`
 naming that row as a second roof row does, `same_item` saying who folded it and by which rule,
-cost total 0.00 on a new cost trail kind `same_item`. The cost table is not asked, so a folded
+cost total 0.00 on a new cost trail kind `same_item`, and (when Basis folded it) a review flag
+on it and on the row that carries it. The cost table is not asked, so a folded
 porch (no cost row) is not a blocker. The report already folds a row measured with another into
 one "Whole property" line with the groups it was seen in, and the exhibit caption names that
-line under every photograph of every folded row; nothing in the report changed but the words
-for such a row's quantity source.
+line under every photograph of every folded row; nothing in the report changed but that the
+methodology table's count of quantities leaves folded rows out.
 
 ### 119.5 Defect found and fixed: a reopen at the assets gate copied the pointer as written
 
@@ -19557,38 +19569,49 @@ The test reopens twice and fails on the old copy.
 
 ### 119.6 Tests
 
+Counts as of 119.8 (the review's fixes are in them).
+
 | File | Tests | What |
 |---|---|---|
-| `tests/unit/domain/test_site_items.py` | 38 | The rule: each label's list, the three settings, the engineer's quantity, `own_item`, links (any label, chains, cycles, a missing target), the fields accepted and refused |
-| `tests/unit/activities/test_site_items_pipeline.py` | 26 | `process_assets` on Postgres: one driveway in three groups; the engineer's quantity on either row counted once through four revisions; split, both measured, cleared, reset; suggested and confirmed or declined; a link over a standing quantity; a removal of a folded row, of the carrier and of the measured row; a link to a removed row; a rejection at each of the three earlier gates twice in a row; a reopen at the components and the assets gates; a renovation project's driveway left out of the acquisition's item; `per_group` and `suggest`; the regression below |
-| `tests/api/test_decisions.py` | 14 added | The link is accepted and recorded as sent; eight ways it is refused with a 422 and nothing written; a row of the building model takes none |
-| `tests/unit/report/test_same_item.py` | 4 | One line seen in three groups, every photograph naming it; the removed duplicate's photograph naming none (the path replaced); the quantity source in words |
+| `tests/unit/domain/test_site_items.py` | 40 | The rule: each label's list, the three settings, the engineer's values, `own_item`, links (any label, chains, cycles, a missing target, another schedule), the row's own label and not its rules alias, the fields accepted and refused |
+| `tests/unit/activities/test_site_items_pipeline.py` | 39 | `process_assets` on Postgres: the default changes no row or dollar; one driveway in three groups under `once`, every fold flagged on both rows; a second fence nobody measured under `once` and under the default; a gate and a walkway left alone; two rows the engineer priced keep their dollars when the rule comes on; a unit price on a folded row kept and multiplied by its later measurement; a price on one row and a measurement on another both standing; a class or an age on a folded row; the engineer's quantity on either row counted once through four revisions; split, both measured, cleared, reset; suggested and confirmed or declined; a link over a standing quantity; a removal of a folded row, of the carrier and of the measured row; a link to a removed row; a rejection at each of the three earlier gates twice in a row; a reopen at the components and the assets gates; a restore of an older revision at both; a renovation project's driveway, and a link to it; a reprice; `per_group`; the regression below |
+| `tests/api/test_decisions.py` | 20 added | The link is accepted and recorded as sent; eight ways it is refused with a 422 and nothing written; a row of the building model takes none; a link to a row the same decision removes; two rows linked to each other; a circle closed with a standing link (and not when that link is cleared or reset in the same decision); a link across two schedules |
+| `tests/unit/report/test_same_item.py` | 4 | One line seen in three groups, every photograph naming it; the removed duplicate's photograph naming none (the path replaced); the methodology table counting quantities, not folded rows |
 | `tests/unit/evals/test_site_items_eval.py` | 9 | The harness on rows whose answers can be worked out by hand |
-| `tests/unit/config/test_site_items_settings.py` | 10 | The default and the three values |
+| `tests/unit/config/test_site_items_settings.py` | 10 | The default (`suggest`) and the three values |
 | `tests/unit/domain/test_cost_trail.py` | 1 added | The `same_item` trail: total 0.00, no base, nothing to recompute, served unchanged |
 | `tests/unit/activities/test_sketch_takeoff.py` | 1 added | A patio the sketch dimensions is left to its own once-per-property path and never suggested |
 
 **Regression.** The same components built under `per_group` (revision 1) and under `once` and
 `suggest` (revisions 2 and 3): the eight roof, siding, gutter and landscaping rows and every
-other row that is not a site label are the same to the formula, the inputs and the cent. The
-85 existing tests of the assets step pass unchanged with the default on.
+other row that is not a site label are the same to the formula, the inputs and the cent. Under
+the default, every row of the study, site rows included, has the quantity, unit, unit cost,
+total and trail kind it has under `per_group`.
 
-**Mutation.** 15 deliberate breaks, one at a time: the reopen copying inputs or the trail as
-written; a link's target not followed to the new revision; reset not clearing a link; a row
-with the engineer's quantity folded; `own_item` ignored; a suggested label folded; a folded
-row applying its own typed quantity, asking the cost table, or left with no total; rows not
-ordered carriers first; a project's rows folded with the acquisition's; the default set to
-`per_group`; the route not checking the target; the report's words dropped. 14 failed a test at
-once; one (a folded row asking the cost table once its carrier is measured) survived, a test
-was tightened, and it fails now.
+**Mutation.** Two rounds of deliberate breaks, one at a time. Before the review, 15: the
+reopen copying inputs or the trail as written; a link's target not followed to the new
+revision; reset not clearing a link; a row with the engineer's quantity folded; `own_item`
+ignored; a suggested label folded; a folded row applying its own typed quantity, asking the
+cost table, or left with no total; rows not ordered carriers first; a project's rows folded
+with the acquisition's; the default changed; the route not checking the target; the report's
+words dropped. 14 failed a test at once; one (a folded row asking the cost table once its
+carrier is measured) survived, a test was tightened, and it fails now. After the review, 16
+more, on its fixes: a unit price, an age, or anything but a quantity not protecting a row; a
+fold not flagged on the folded row or on the carrier; the default set to `once`; a fold's flag
+carried by a reprice; the rule folding, or a link holding, across schedules; the rule reading
+the rules alias; a linked row's price applied; a link to a removed row, a circle or a link
+across schedules accepted; the report counting folded rows; and the link loader as it was
+(reading the latest revision with assets). 15 failed a test at once; one (a linked row's
+price applied as $8,500 x 0) survived, a test was tightened, and it fails now.
 
 ### 119.7 Verified, and not
 
 **Verified:** the counts and the four alternatives on seven recorded runs (the run record is
 `verification/site_items/v1/`, the per-group detail in
 `$BASIS_EVAL_DATA_DIR/reports/SITE_ITEMS_2026-11-30.md`); the rule in `process_assets` on a
-seeded study in Postgres through rejections at every gate, reopens and removals; the route's
-refusals; the report's line and captions on a synthetic export.
+seeded study in Postgres through rejections at every gate, reopens, a restore of an older
+revision and removals; the route's refusals; the report's line and captions on a synthetic
+export.
 
 **Not verified:**
 
@@ -19612,9 +19635,10 @@ refusals; the report's line and captions on a synthetic export.
   engineer can now link two such rows (`same_item_as`), which is a control, not a fix; the
   fix is to reconcile counts across the groups that show one elevation, a piece of measured
   work of its own.
-* **Which unmeasured row carries the item follows the rows' order**, which is not fixed
-  between revisions (116.4, in hand as section 118): cosmetic until measured, and the
-  measured row carries it from then on. The line's material is the carrying row's.
+* **Which row carries the item, among rows holding nothing of the engineer's, follows the
+  rows' order**, which is not fixed between revisions (116.4, in hand as section 118): only
+  under `once`, and a row holding an engineer's value carries it from then on. The line's
+  material is the carrying row's.
 * **A cross-label link folds into the carrier's line**, and the caption of the linked row's
   photograph looks for a line of its own label: a parking lot row linked to the driveway is
   seen in the line's "seen in" and not named in its own photograph's caption.
@@ -19623,3 +19647,75 @@ refusals; the report's line and captions on a synthetic export.
   rejection's corrections for an unknown field, which was not run). It predates this section.
 * `SITE_ITEMS=` empty in `.env` fails to load like the other 94 empty values of
   `.env.example` (114.5).
+
+### 119.8 Review before merge: what was wrong, and what changed (2026-12-01)
+
+The session that asked for this work reviewed the pull request before merge and reproduced
+five things. Each is recorded here as it was, with what was done. None reached `main`.
+
+1. **An engineer's unit price was dropped when Basis folded the row, with its dollars.** The
+   rule protected only a typed or traced quantity. Reproduced two ways by the reviewer: a
+   study built under `per_group` whose engineer priced two of three driveway rows as lump
+   sums (a unit price on the count of 1) had both written at $0.00 by its next revision under
+   `once`, the driveway's dollars going from the sum of the two to nothing; and under `once` a
+   unit price put on a folded row was ignored on the next revision with no review reason, the
+   carrier later priced at the cost table's rate. This also made a sentence of this section,
+   of the rule's module and of the review rules false ("these labels have no dollar before the
+   engineer measures them"): corrected in 119.3 and everywhere it stood. **Changed:** a row
+   holding anything an engineer set (a quantity, a unit price, a class or any other standing
+   correction, an age, a removal) is never folded or suggested by Basis; it carries its item,
+   and where two rows of an item hold such values both stand. Only the engineer's own
+   `same_item_as` writes such a row at 0, and its record then says what was set aside. Both
+   reproductions are tests, with a class and an age on a folded row.
+2. **A fold was silent.** Reproduced: the front fence measured, the rear fence a different
+   fence nobody measured; under `once` the rear row was written at 0, $0.00, with no review
+   reason on it or on the carrier, and nothing waited. Before this work that row was unpriced
+   and held the report. 119.3 had counted 14 such folds in seven runs, about two a study, and
+   called them a click. They are a missing measurement at a priced zero, which the project's
+   rule about money forbids, in an app with no screen that shows a folded row and no control
+   that splits one. **Changed:** (a) every fold Basis makes is flagged on both rows, the
+   folded row naming the carrying row's photo group (`site:SAME_ITEM_FOLDED`, BASIS-CHECK-069)
+   and the carrying row the groups folded into it (`site:SAME_ITEM_CARRIER`, BASIS-CHECK-070),
+   so both are in the needs-review list; a reprice decides the flags again. (b) **The default
+   is `suggest`, not `once`**: Basis flags the second row as probably the same item and folds
+   nothing, and an existing study's rows and dollars do not change on its next revision
+   (tested: every row's quantity, unit, unit cost, total and trail kind equal `per_group`'s).
+   `once` stays a setting; the default is the maintainer's to change once the app shows
+   folded rows and has merge and split controls (`web/FRONTEND_BACKLOG.md` 27). Under the
+   default the numbers of 119.3 are the second row of each table: every row still waits, the
+   engineer's actions are as many as removals were (81 by the schedule, 67 by the physical
+   reading), and no photograph loses its line. (c) **A rules-table alias is not in the rule.**
+   Reproduced: a `gate` row folded onto the fence and a `walkway` onto the sidewalk, because
+   the rule read the classification's rule key. Measured on the seven runs: 0 of the 128 site
+   rows, and 0 rows of any label, reach a site label only through an alias (the photographs'
+   vocabulary has no such label; one can only come from an engineer's added row or a label
+   correction). The rule now reads the row's own label: a gate is counted and is not a run of
+   fence, an alias such as `asphalt` for a parking lot is not evidence of one, and with no row
+   to measure there is nothing to justify folding or suggesting them. An engineer who means
+   the walkway to be the sidewalk links the two.
+3. **"Kept through a restore" was not true of every restore.** Reproduced at activity level:
+   restoring revision 2 after revision 3 exists, through the components gate, lost every link
+   and the split-off back fence was folded at $0. The links were read from the latest earlier
+   revision with assets (3), and the restored rows descend from an older one (2), so their
+   lineage found nothing. **Changed:** `item_links` reads each row's record from the nearest
+   revision of its own `carried_from` chain that has assets. The test restores revision 2
+   after revision 3 undid its links, through the components and the assets gates, and fails
+   on the earlier loader. `standing_corrections` has the same rule for the engineer's
+   quantities and classes and is being fixed in its own change; until it lands, a restore of
+   an older revision keeps the links and not the typed quantities.
+4. **Two links were accepted with a 202 and did nothing:** a `same_item_as` naming a row the
+   same decision removes, and A linked to B with B linked to A. **Changed:** both are a 422
+   with nothing written, a circle also when it closes with a link already standing (unless
+   the same decision clears or resets that one).
+5. **Smaller.** The browser's error catalogue had 390 codes against the backend's 392, so
+   the suggestion's flag read as an unknown code: regenerated, now 394 with the two new
+   flags, and its pinned count. The decision route's description did not name the two fields:
+   it does. A link between an acquisition row and a renovation project's row was accepted,
+   though the report folds a row only into a line of its own schedule: refused with a 422,
+   and no link if it reaches the assets step (a photograph tagged after the link was set).
+   The report's methodology table counted folded rows ("N the same item as another line"): a
+   count of bookkeeping rows does not belong in a client's report, and they are left out.
+
+**Not rerun for this subsection:** the measurement of 119.2 and 119.3 (the rows and the
+truth are unchanged, and the harness scores the rule on rows holding no engineer's value,
+which is what a first revision is). **Still not verified:** everything listed in 119.7.

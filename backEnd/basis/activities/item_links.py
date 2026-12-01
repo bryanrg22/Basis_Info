@@ -6,9 +6,12 @@ its own item (``own_item``): :mod:`basis.domain.site_items`. Like a row's age
 it is kept on the row's takeoff (``takeoffs.inputs["item_link"]``) and every later revision's
 row of the same line gets it again here.
 
-* The row is found by its lineage (the ``carried_from`` chain of its component), from the
-  latest earlier revision that has assets, so a rejection at any gate, a reopen and a restore
-  keep it.
+* The row is found by its lineage (the ``carried_from`` chain of its component), in **the
+  nearest revision of that chain that has assets**: an assets rejection's is the one before, a
+  rejection at an earlier gate's is further back, and a restore of an older revision's is the
+  restored revision, not the latest one (EVAL_REPORT 119.8: read from the latest earlier
+  revision with assets, a restore of revision 2 after revision 3 found no row and lost every
+  link). So a rejection at any gate, a reopen and a restore keep it.
 * The row a link names is found the same way: the record holds the component the target was in
   the revision that wrote it, and ``process_assets`` writes it again with this revision's.
 * This rejection's corrections are applied on top: a link replaces the row's earlier one,
@@ -26,16 +29,18 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from basis.activities.line_annotations import lineage
 from basis.db.models import Asset, Component, Takeoff
 from basis.domain import site_items
 from basis.workflow.contracts import CorrectionInput
 
 OWN = "own"
 SAME_AS_COMPONENT = "same_as_component"
+CARRIED_FROM = "carried_from"
+# How many revisions back a lineage is followed (a study has far fewer).
+MAX_HOPS = 100
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,6 +79,60 @@ def _kept(inputs: Any) -> dict[str, Any] | None:
     return dict(record) if isinstance(record, Mapping) else None
 
 
+async def ancestors(
+    session: AsyncSession, study_id: uuid.UUID, components: Sequence[Component]
+) -> dict[uuid.UUID, Component]:
+    """``{current component id: its nearest ancestor in a revision that has assets}`` along
+    ``carried_from`` (two queries per revision walked). A component with no such ancestor
+    (new in this revision, or the first revision's) is absent."""
+    out: dict[uuid.UUID, Component] = {}
+    has_assets: dict[int, bool] = {}
+    frontier = {c.id: p for c in components if (p := _parent(c.raw)) is not None}
+    for _ in range(MAX_HOPS):
+        if not frontier:
+            break
+        rows = (
+            await session.scalars(
+                select(Component).where(
+                    Component.study_id == study_id, Component.id.in_(set(frontier.values()))
+                )
+            )
+        ).all()
+        found = {r.id: r for r in rows}
+        unknown = {r.revision for r in rows} - set(has_assets)
+        if unknown:
+            with_assets = set(
+                (
+                    await session.scalars(
+                        select(Asset.revision)
+                        .where(Asset.study_id == study_id, Asset.revision.in_(unknown))
+                        .distinct()
+                    )
+                ).all()
+            )
+            has_assets.update({revision: revision in with_assets for revision in unknown})
+        nxt: dict[uuid.UUID, uuid.UUID] = {}
+        for current, parent in frontier.items():
+            row = found.get(parent)
+            if row is None:
+                continue
+            if has_assets[row.revision]:
+                out[current] = row
+            elif (grand := _parent(row.raw)) is not None:
+                nxt[current] = grand
+        frontier = nxt
+    return out
+
+
+def _parent(raw: Any) -> uuid.UUID | None:
+    if not isinstance(raw, Mapping):
+        return None
+    try:
+        return uuid.UUID(str(raw[CARRIED_FROM])) if raw.get(CARRIED_FROM) is not None else None
+    except ValueError:
+        return None
+
+
 async def load(
     session: AsyncSession,
     study_id: uuid.UUID,
@@ -82,18 +141,18 @@ async def load(
     corrections: Sequence[CorrectionInput],
 ) -> Links:
     """The links of this revision's rows (module doc); empty for the first revision with
-    assets and when nothing earlier or now carries one."""
+    assets and when nothing earlier or now carries one. ``revision`` is the one being built
+    (written on a new record)."""
     edits = _edits(corrections)
-    source = await session.scalar(
-        select(func.max(Asset.revision)).where(
-            Asset.study_id == study_id, Asset.revision < revision
-        )
-    )
-    if source is None:
+    lineage_of = await ancestors(session, study_id, components)
+    if not lineage_of:
         return Links()
+    current_of = {old.id: current for current, old in lineage_of.items()}
     old_assets = (
         await session.scalars(
-            select(Asset).where(Asset.study_id == study_id, Asset.revision == source)
+            select(Asset).where(
+                Asset.study_id == study_id, Asset.component_id.in_(list(current_of))
+            )
         )
     ).all()
     by_asset = {str(a.id): a for a in old_assets}
@@ -105,7 +164,7 @@ async def load(
             )
         ).all()
     }
-    # Each old component's record, then this rejection's edits (by the old revision's ids).
+    # Each ancestor component's record, then this rejection's edits (by the old asset ids).
     state: dict[uuid.UUID, dict[str, Any]] = {}
     for asset in old_assets:
         if asset.component_id is None:
@@ -132,12 +191,6 @@ async def load(
                 continue  # refused by the decision route; nothing to link to
             record[SAME_AS_COMPONENT] = str(named.component_id)
         state[corrected.component_id] = record
-    if not state:
-        return Links()
-    current_of = {
-        old: current
-        for current, old in (await lineage(session, study_id, source, components)).items()
-    }
     own: set[uuid.UUID] = set()
     same: dict[uuid.UUID, uuid.UUID] = {}
     records: dict[uuid.UUID, dict[str, Any]] = {}
@@ -161,4 +214,4 @@ async def load(
     return Links(frozenset(own), same, records)
 
 
-__all__ = ["OWN", "SAME_AS_COMPONENT", "Links", "load"]
+__all__ = ["OWN", "SAME_AS_COMPONENT", "Links", "ancestors", "load"]

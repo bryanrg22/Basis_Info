@@ -327,7 +327,9 @@ inconsistent class or an unverified citation (`_from_cache`, `errors_only=True`)
 | `measure:IMAGE_AFTER_SERVICE` | The traced image was captured more than **365 days** after the intake's placed-in-service date (it may show work done after the purchase; no intake, no check) | `MEASURE_IMAGE_AFTER_SERVICE_DAYS` | BASIS-ASSETS-022 |
 | `measure:ERROR_UNKNOWN` | A shape traced in lon/lat with no pixel size: its expected error is unknown | none | BASIS-ASSETS-023 |
 | `measure:COARSE` | The traced measurement's expected error (one pixel on every edge, plus the scale's) is above **10 %** | `MEASURE_ERROR_FLAG_PCT` | BASIS-ASSETS-024 |
-| `site:SAME_ITEM_SUGGESTED` | Another row of the study has the same site label and may be the same item seen in another photo group (7.6): a second patio, pad, deck, porch or retaining wall row, and with `SITE_ITEMS=suggest` a second driveway, parking lot, sidewalk or fence row. Nothing is folded; `takeoff.inputs.same_item_suggested` names the row | `SITE_ITEMS` | BASIS-CHECK-068 |
+| `site:SAME_ITEM_SUGGESTED` | Another row of the study has the same site label and may be the same item seen in another photo group (7.6): a second driveway, parking lot, sidewalk, fence, patio, pad, deck, porch or retaining wall row. Nothing is folded; `takeoff.inputs.same_item_suggested` names the row. Never on a row holding anything an engineer set | `SITE_ITEMS` (`suggest`, the default) | BASIS-CHECK-068 |
+| `site:SAME_ITEM_FOLDED:<photo group>` | Under `SITE_ITEMS=once` only: Basis folded this row onto the row of the photo group named; it is written at quantity 0 and $0.00 and nothing waits for it. If it is a second item, its measurement is missing until the engineer splits it (`own_item`) | `SITE_ITEMS` (`once`) | BASIS-CHECK-069 |
+| `site:SAME_ITEM_CARRIER:<photo groups>` | Under `SITE_ITEMS=once` only: Basis folded the rows of the photo groups named onto this row; its quantity is the whole item's | `SITE_ITEMS` (`once`) | BASIS-CHECK-070 |
 | `measure:DRAFT_UNVERIFIED` | The row is priced on a measurement Basis drafted (the lidar shell, or the room's photos: docs/api/MEASURE_DRAFTS.md) that the engineer has not verified; above an exposure (expected error x price) of **$250** it also holds the report (`blockers` `measure:draft_unverified`) | `MEASURE_DRAFTS_EXTERIOR`, `MEASURE_DRAFTS_INTERIOR`, `MEASURE_DRAFT_VERIFY_USD` | BASIS-MEASURE-001 |
 
 **Concealed building rows** (the structure model, setting `structure_step`, on by default;
@@ -453,67 +455,90 @@ four to seven over seven runs of the same property), each unpriced until measure
 are one item is decided in this order (`domain/site_items.py`; EVAL_REPORT 119):
 
 1. **The engineer's link**, on an `asset` correction, kept on the row and carried to every
-   later revision as the row's age is (through a rejection at any gate, a reopen and a
-   restore; `activities/item_links.py`):
+   later revision as the row's age is (`activities/item_links.py`). It is read from the
+   nearest revision of the row's own history that has assets, so a rejection at any gate, a
+   reopen and a restore of an older revision keep it (a restore keeps the restored
+   revision's links, not a later one's):
 
    | Field | Meaning |
    |---|---|
-   | `same_item_as: "<asset id>"` | The row is that row's item, seen in another photograph. Any two rows of the photographs may be linked, whatever their labels and whatever `SITE_ITEMS` is (the same air conditioner in two groups, a parking area that is the end of the driveway). The linked row holds no quantity and no dollars. A quantity standing on it is set aside while the link stands (`same_item.quantity_set_aside`) and comes back when the link is cleared |
+   | `same_item_as: "<asset id>"` | The row is that row's item, seen in another photograph. Any two rows of the photographs on the same schedule may be linked, whatever their labels and whatever `SITE_ITEMS` is (the same air conditioner in two groups, a parking area that is the end of the driveway). The linked row holds no quantity and no dollars. A quantity or a unit price standing on it is set aside while the link stands (`same_item.quantity_set_aside`, `same_item.unit_price_set_aside`) and comes back when the link is cleared. This is the only way a row holding an engineer's value is written at 0 |
    | `own_item: true` | The row is its own item (the back fence, the second patio): Basis never folds it and never suggests it again |
    | `same_item_as: null`, `own_item: false` or `null` | Clears the link: the row is Basis's again. `{"reset": true}` clears it too |
 
    Refused with a 422 before anything is recorded (`BASIS-CORRECT-049` if it reaches the
    activity): a `same_item_as` that is not an asset id, that names the row itself, an asset
-   that is not in the decided revision or a row of the building model; `own_item` that is not
-   a JSON boolean or null; the two together as a link and a split; a link sent with a
-   quantity or a measurement (state the quantity on the row that carries the item); and
-   either field on a row of the building model. A reason is optional and kept. A link to a
-   row that is later removed goes with it: the linked row is its own again.
-2. **The engineer's quantity.** A row with a typed or traced quantity is never folded by
-   Basis: when one row of an item has it, that row carries the item, whichever row it was;
-   when two have, both count (two measured items, with no split needed).
-3. **Basis's rule** for the rows left, `SITE_ITEMS`:
+   that is not in the decided revision, a row of the building model, a row the same decision
+   removes (`component_remove`), a row of another schedule (a renovation project's row and
+   the acquisition's) or a row whose own links lead back to this one (A is B's item and B is
+   A's, in one decision or with a link already standing); `own_item` that is not a JSON
+   boolean or null; the two together as a link and a split; a link sent with a quantity or a
+   measurement (state the quantity on the row that carries the item); and either field on a
+   row of the building model. A reason is optional and kept. A link to a row that is removed
+   in a later decision goes with it: the linked row is its own again.
+2. **The engineer's values.** A row holding anything an engineer set (a typed or traced
+   quantity, a unit price, a class or any other standing correction of the asset, an age, a
+   removal by a renovation) is never folded and never suggested by Basis. An unmeasured
+   driveway row is a count of 1 and an engineer's unit price multiplies it, so folding such a
+   row would take its dollars off the schedule. When one row of an item holds an engineer's
+   value, that row carries the item, whichever row it was; when two do, both stand as they
+   are, and neither is written at 0 until the engineer links them.
+3. **Basis's rule** for the rows left, `SITE_ITEMS`, by the row's own label:
 
    | Value | Driveway, parking lot, sidewalk, fence | Patio, concrete pad, deck, porch, retaining wall |
    |---|---|---|
-   | `once` (default) | One item per property: the first row carries it, the others are folded | Suggested only |
-   | `suggest` | Suggested only | Suggested only |
-   | `per_group` | Every row alone, as before the setting | Every row alone |
+   | `suggest` (default) | Suggested only: flagged, nothing folded | Suggested only |
+   | `once` | One item per property: the first row carries it, the others are folded, and every fold is flagged on both rows | Suggested only |
+   | `per_group` | Every row alone, no flag, as before the setting | Every row alone |
 
-   The first list is the paving, the walks and the fencing: they run across the property,
-   the engineer's schedule carries each as one line, and none has a dollar before the
-   engineer measures it, so folding them cannot put a wrong dollar on the schedule. On seven
-   runs of the client property 69 such rows were 21 lines of the engineer's schedule, and
-   the rule leaves 21 with no row folded onto another line. The second list is the labels
-   where a row is, or may be, the quantity: a porch and a deck are counted, a property often
-   has two, and the measurement showed no duplicate of a patio, a pad or a retaining wall.
-   Not touched by the rule: a renovation project's rows, a patio the appraisal's sketch
-   already dimensions, and the roof, siding, gutter and landscaping (once per property since
-   before the setting, unchanged).
+   **Why the default is `suggest`.** A folded row is written at $0.00 and nothing waits for
+   it. Where the fold is right that is the point; where it is wrong (a second fence nobody
+   measured) a missing measurement has become a priced zero, which the project's rule about
+   money forbids, and the app has no screen yet that shows a folded row or splits one. On
+   seven runs of the client property `once` folds 48 rows: by the engineer's schedule (one
+   line per site system) all 48 are right; by a physical reading of the photographs 14 are
+   two different things, about two a study. So Basis says what it thinks and the engineer
+   decides, and under `suggest` a study's rows and dollars are exactly what they were before
+   the setting. The default is the maintainer's to change to `once` once the app shows folded
+   rows and has merge and split controls (`web/FRONTEND_BACKLOG.md` 27).
 
-**What a folded row looks like.** Quantity 0 in the carrying row's unit; formula `counted once
-per property: see asset <id>` or `the same item, set by the engineer: see asset <id>`;
-`takeoff.inputs.measured_with_asset` (the same member a second roof row has),
-`quantity_source` `same_item` and `same_item` `{role: "with", asset, component, by: "basis" |
-"engineer", rule: "once_per_property" | "same_item_as"}`; cost total 0.00 with no unit cost,
-`source_row` `same item as asset <id>: its dollars are on that row`, trail kind `same_item`
-with `item`. It is never a blocker and never asks for a price. The row that carries the item
-has `same_item` `{role: "carrier", components: [...], by: [...]}` and is otherwise what the
-row always was: for a driveway, a count that waits for the engineer's measurement
-(`cross:COST_NEEDS_QUANTITY`), so one row waits where four did. A suggested row is unchanged
-but for the flag and `same_item_suggested` `{asset, component}`.
+   The first list is the paving, the walks and the fencing: they run across the property and
+   the engineer's schedule carries each as one line. The second is the labels where a row is,
+   or may be, the quantity: a porch and a deck are counted, a property often has two, and the
+   measurement showed no duplicate of a patio, a pad or a retaining wall. A rules-table alias
+   is not in the rule: a row labelled `gate` is classed as a fence and a `walkway` as a
+   sidewalk, but neither is folded or suggested with them (a gate is counted, not a run of
+   fence; the photographs' vocabulary has neither label, and none of the 128 site rows of
+   the seven runs had one). Not touched by the rule: a renovation project's rows, a patio the
+   appraisal's sketch already dimensions, and the roof, siding, gutter and landscaping (once
+   per property since before the setting, unchanged).
+
+**What a folded row looks like** (under `once`, or linked by the engineer). Quantity 0 in the
+carrying row's unit; formula `counted once per property: see asset <id>` or `the same item,
+set by the engineer: see asset <id>`; `takeoff.inputs.measured_with_asset` (the same member a
+second roof row has), `quantity_source` `same_item` and `same_item` `{role: "with", asset,
+component, by: "basis" | "engineer", rule: "once_per_property" | "same_item_as"}`; cost total
+0.00 with no unit cost, `source_row` `same item as asset <id>: its dollars are on that row`,
+trail kind `same_item` with `item`. A row Basis folded is flagged
+`site:SAME_ITEM_FOLDED:<the carrying row's photo group>` and the carrying row
+`site:SAME_ITEM_CARRIER:<the photo groups folded into it>`, so both are in the needs-review
+list; a row the engineer linked is not flagged (the link is the engineer's). The row that
+carries the item has `same_item` `{role: "carrier", components: [...], by: [...]}` and is
+otherwise what the row always was: for a driveway, a count that waits for the engineer's
+measurement (`cross:COST_NEEDS_QUANTITY`). A suggested row is unchanged but for the flag and
+`same_item_suggested` `{asset, component}`. A reprice decides the folds and their flags again.
 
 **In the report** the item is one line at "Whole property" with the photo groups it was seen
 in, and the caption of every photograph that shows it names that line (a removed duplicate's
-photograph named none). A reopen at the assets gate copies the rows with these pointers
-naming the copied rows (`activities/carry_revision.py`).
+photograph named none). The methodology table's count of quantities leaves folded rows out. A
+reopen or a restore at the assets gate copies the rows with these pointers naming the copied
+rows (`activities/carry_revision.py`).
 
 **Not changed:** removing a row still works and still takes its photograph's link. Removing
 the row that holds the engineer's measurement takes the measurement with it (7.2: nothing
 stands for a removed row), and the item waits again on its next row; it is never priced on a
-number whose row is gone and never left out silently. Which of several unmeasured rows carries
-the item follows the rows' order, which is not fixed between revisions (EVAL_REPORT 116.4);
-once one is measured, that row carries it.
+number whose row is gone. Which of several rows that hold nothing of the engineer's carries
+the item follows the rows' order, which is not fixed between revisions (EVAL_REPORT 116.4).
 
 ## 8. Going back
 

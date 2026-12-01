@@ -1,5 +1,6 @@
-"""``SITE_ITEMS`` (EVAL_REPORT 119): ``once`` by default, the two other paths reachable by the
-environment, anything else refused; and the example file names it."""
+"""``SITE_ITEMS`` (EVAL_REPORT 119): ``suggest`` by default (nothing is folded until the
+engineer says so, 119.8), the two other paths reachable by the environment, anything else
+refused; and the example file names it."""
 
 from __future__ import annotations
 
@@ -23,8 +24,8 @@ def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[pytest.Monk
     reset_settings()
 
 
-def test_once_is_the_default(env: pytest.MonkeyPatch) -> None:
-    assert load_settings().site_items == "once"
+def test_suggest_is_the_default(env: pytest.MonkeyPatch) -> None:
+    assert load_settings().site_items == "suggest"
 
 
 @pytest.mark.parametrize("value", site_items.MODES)

@@ -3470,16 +3470,47 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         "flag",
         "process_assets",
         "basis.domain.site_items",
-        "Another row of the study has the same site label (a patio, a pad, a deck, a porch, a "
-        "retaining wall; with `SITE_ITEMS=suggest` also a driveway, a parking lot, a sidewalk "
-        "or a fence): the two may be one item seen in two photograph groups. Basis does not "
-        "fold them; `takeoff.inputs.same_item_suggested` names the row it would fold this one "
-        "onto (EVAL_REPORT 119).",
+        "Another row of the study has the same site label (a driveway, a parking lot, a "
+        "sidewalk, a fence, a patio, a pad, a deck, a porch, a retaining wall): the two may be "
+        "one item seen in two photograph groups. Basis does not fold them (`SITE_ITEMS=suggest`, "
+        "the default; under `once` the first four are folded and flagged instead); "
+        "`takeoff.inputs.same_item_suggested` names the row it would fold this one onto "
+        "(EVAL_REPORT 119). A row holding anything an engineer set is never suggested.",
         "`site:SAME_ITEM_SUGGESTED` on the second and later rows of the label.",
         "At the assets review, send `same_item_as` (the two are one item) or `own_item: true` "
-        "(they are two) on the row; a quantity stated on the row also settles it.",
+        "(they are two) on the row; a quantity or a price stated on the row also settles it.",
         "after fix",
         signal="site:SAME_ITEM_SUGGESTED",
+    ),
+    _e(
+        E.CHECK_SAME_ITEM_FOLDED,
+        "flag",
+        "process_assets",
+        "basis.domain.site_items",
+        "Basis folded this row onto another row of the same label (`SITE_ITEMS=once`: a "
+        "driveway, parking lot, sidewalk or fence is one item per property): it is written at "
+        "quantity 0 and $0.00, and nothing waits for it. If it is a second item (a back fence "
+        "nobody measured), its measurement is missing from the schedule until the engineer "
+        "splits it (EVAL_REPORT 119.8).",
+        "`site:SAME_ITEM_FOLDED:<the carrying row's photo group>` on the folded row; "
+        '`takeoff.inputs.same_item` `{role: "with", by: "basis"}`.',
+        "Look at the photograph: leave it (the same item), or send `own_item: true` on the row "
+        "(its own item, to be measured).",
+        "after fix",
+        signal="site:SAME_ITEM_FOLDED",
+    ),
+    _e(
+        E.CHECK_SAME_ITEM_CARRIER,
+        "flag",
+        "process_assets",
+        "basis.domain.site_items",
+        "Basis folded other rows of the same label onto this row (`SITE_ITEMS=once`): its "
+        "quantity is the whole item's, for every photo group named (EVAL_REPORT 119.8).",
+        "`site:SAME_ITEM_CARRIER:<the photo groups folded into it>` on the carrying row; "
+        '`takeoff.inputs.same_item` `{role: "carrier"}`.',
+        "Measure the whole item on this row, or split a folded row off with `own_item: true`.",
+        "after fix",
+        signal="site:SAME_ITEM_CARRIER",
     ),
     # ------------------------------------------------------------------ COST
     _e(

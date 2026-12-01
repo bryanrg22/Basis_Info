@@ -710,16 +710,22 @@ class Settings(BaseSettings):
     # as before the setting (a second rejection then forgets the first's corrections).
     corrections_stand: bool = True
     # SITE_ITEMS (EVAL_REPORT 119, basis.domain.site_items): what Basis does with a site label
-    # that several photo groups show. ``once`` (the default): a driveway, parking lot,
-    # sidewalk or fence is one item per property (its first row carries the measurement, the
-    # others are written at quantity 0 and the report names where it was seen), and a second
-    # patio, pad, deck, porch or retaining wall row is only suggested as the same item.
-    # ``suggest``: nothing is folded, every such row is suggested. ``per_group``: every row
-    # stands alone, as before the setting. On seven runs of the client property ``once`` left
-    # 21 rows waiting for a measurement where ``per_group`` and ``suggest`` left 69, with no
-    # row folded onto another line of the engineer's schedule (119.3). The engineer's own
-    # ``same_item_as`` and ``own_item`` are applied whatever the setting.
-    site_items: Literal["per_group", "suggest", "once"] = "once"
+    # that several photo groups show. ``suggest`` (the default): nothing is folded; a second
+    # driveway, parking lot, sidewalk, fence, patio, pad, deck, porch or retaining wall row is
+    # flagged as probably the same item as the first, and the engineer merges (same_item_as) or
+    # declines (own_item). A study's rows and dollars are what they were before the setting.
+    # ``once``: a driveway, parking lot, sidewalk or fence is one item per property (its first
+    # row carries the measurement, the others are written at quantity 0, each fold flagged on
+    # both rows); the other five labels are suggested. ``per_group``: every row alone, no flag.
+    # On seven runs of the client property ``once`` leaves 21 driveway, fence and sidewalk
+    # rows where the others leave 69, with no row folded onto another line of the engineer's
+    # schedule, and 14 of its 48 folds merge two different things by a physical reading of the
+    # photographs (119.3). ``once`` writes those at $0.00 with nothing waiting, and the app
+    # has no screen yet that shows a folded row or splits one, so the default is ``suggest``
+    # until it has (119.8; web/FRONTEND_BACKLOG.md 27). A row holding anything an engineer set
+    # is never folded or suggested; the engineer's own same_item_as and own_item are applied
+    # whatever the setting.
+    site_items: Literal["per_group", "suggest", "once"] = "suggest"
 
     # Property pictures (docs/review_2026-10-15/PROPERTY_CAPTURE.md, docs/api/PROPERTY_CAPTURE.md,
     # EVAL_REPORT section 98): a separate worker (`python -m basis.capture`) opens the property in

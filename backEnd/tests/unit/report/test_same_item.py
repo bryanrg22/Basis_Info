@@ -116,10 +116,15 @@ def test_a_removed_duplicate_left_its_photograph_with_no_line() -> None:
     assert caption("D", "room-side", [], lines, ["driveway"]) == "D"
 
 
-def test_the_methodology_table_says_where_a_folded_rows_quantity_is() -> None:
+def test_the_methodology_table_counts_quantities_not_folded_rows() -> None:
+    """A folded row has no quantity of its own: the client's table of where the quantities
+    came from does not count it (asked in review before merge), and never prints the code."""
     document = driveway()
     inputs = next(a for a in document["assets"] if a["id"] == "a4")["takeoff_inputs"]
-    words = "the same item as another line, seen in another photograph"
-    assert quantity_basis(inputs) == words
+    # Said of the one row, in words, where a row's own source is shown.
+    assert quantity_basis(inputs) == "the same item as another line, seen in another photograph"
     text = quantity_sources(document["assets"], document["summary"])
-    assert f"2 {words}" in text and "not recorded" not in text and "same_item" not in text
+    assert "same item" not in text and "same_item" not in text and "not recorded" not in text
+    counted = sum(int(part.split(" ", 1)[0]) for part in text.split("; "))
+    with_inputs = [a for a in document["assets"] if a["takeoff_inputs"]]
+    assert counted == len(with_inputs) - 2  # the two folded rows are left out

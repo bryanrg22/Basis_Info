@@ -23,15 +23,15 @@ scored.
 The alternatives, on the same rows:
 
 ``removal``
-    Today (``SITE_ITEMS=per_group``): every row stands; the engineer measures one row of an
-    item and removes the others, each with a reason. A removed row's photograph loses its
-    link to the line.
+    Before the setting (``SITE_ITEMS=per_group``): every row stands; the engineer measures
+    one row of an item and removes the others, each with a reason. A removed row's
+    photograph loses its link to the line.
 ``suggest``
-    ``SITE_ITEMS=suggest``: Basis names the row each other row is probably the same item as;
-    the engineer confirms each (``same_item_as``) or declines (``own_item``).
+    ``SITE_ITEMS=suggest`` (the default): Basis names the row each other row is probably the
+    same item as; the engineer confirms each (``same_item_as``) or declines (``own_item``).
 ``once``
-    ``SITE_ITEMS=once`` (the default): the labels in ``ONCE`` fold on their first row; the
-    labels in ``SUGGESTED`` are suggested.
+    ``SITE_ITEMS=once``: the labels in ``ONCE`` fold on their first row, each fold flagged;
+    the labels in ``SUGGESTED`` are suggested.
 ``once by material``
     The same, keyed by label and material: an asphalt and a concrete driveway stay apart.
     Not shipped; measured because material is what the cost of a site row depends on.

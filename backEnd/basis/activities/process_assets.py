@@ -26,13 +26,17 @@ an engineer added to a room at the rooms review always), with the quantity of ea
    Area and perimeter takeoffs are measured once per room (or property) and takeoff row:
    a second photo of the same kitchen floor gets quantity 0 with a formula naming the
    component that carries the area;
-   A site item several photo groups show is one item (EVAL_REPORT 119,
-   :mod:`basis.domain.site_items`, ``SITE_ITEMS``): the first driveway, parking lot, sidewalk
-   or fence row carries it and the others are written at quantity 0 and $0.00 naming that
-   row (``measured_with_asset``, ``same_item``; cost trail ``same_item``), as are the rows
-   an engineer linked with ``same_item_as``; a row the engineer measured or marked
-   ``own_item`` is never folded, and a second patio, pad, deck, porch or retaining wall row
-   is only suggested (``site:SAME_ITEM_SUGGESTED``);
+   A site item several photo groups show may be one item (EVAL_REPORT 119,
+   :mod:`basis.domain.site_items`, ``SITE_ITEMS``). ``suggest`` (the default): a second
+   driveway, parking lot, sidewalk, fence, patio, pad, deck, porch or retaining wall row is
+   flagged ``site:SAME_ITEM_SUGGESTED`` naming the first, and nothing else about it changes.
+   ``once``: the first driveway, parking lot, sidewalk or fence row carries the item and the
+   others are written at quantity 0 and $0.00 naming that row (``measured_with_asset``,
+   ``same_item``; cost trail ``same_item``), each fold flagged on both rows
+   (``site:SAME_ITEM_FOLDED``, ``site:SAME_ITEM_CARRIER``). Under every setting the rows an
+   engineer linked with ``same_item_as`` are written that way, and a row holding anything an
+   engineer set (a quantity, a unit price, a class, an age) or marked ``own_item`` is never
+   folded or suggested by Basis;
 3. price it (:func:`basis.domain.costs.estimate_cost`: the six legacy rows, else the
    ``COST_TABLE_PATH`` table's row for the component's label). The cost year and the
    location factor come from the study (``COST_INDEX=study``: the year of the intake's
@@ -300,7 +304,15 @@ LOCATION_MISMATCH_REASON: Final = "cost:LOCATION_STATE_MISMATCH"
 # Review reasons the pricing, the structure model and a traced measurement write:
 # recomputed by every pricing, so a carried classification (a reprice) drops them and keeps
 # the classification's own.
-PRICING_REASON_PREFIXES: Final = ("cross:", "cost:", "takeoff:", "structure:", "measure:")
+PRICING_REASON_PREFIXES: Final = (
+    "cross:",
+    "cost:",
+    "takeoff:",
+    "structure:",
+    "measure:",
+    # EVAL_REPORT 119: a fold and a suggestion are decided again at every build.
+    "site:",
+)
 # Written on a carried asset's takeoff inputs: the asset its classification came from.
 CARRIED_CLASSIFICATION: Final = "carried_classification"
 # Written on the concealed rows' takeoff inputs when the engineer set the square-foot model.
@@ -773,9 +785,10 @@ async def _write(
     # EVAL_REPORT 119: which rows are one item (a driveway four photo groups show). A row that
     # is another row's item is written after the row that carries it (stable: with no shared
     # item, every row keeps its place).
-    items = _item_plan(prepared, plan, results, settings.site_items, components)
+    items = _item_plan(prepared, plan, settings.site_items, components)
     components = sorted(components, key=lambda c: c.id in items.followers)
     written: dict[uuid.UUID, _Written] = {}
+    groups = {c.id: _group(c, rooms) for c in components}
     for component in components:
         heartbeat(str(component.id))
         room = rooms.get(component.room_id) if component.room_id else None
@@ -814,10 +827,12 @@ async def _write(
                 "by": member.by,
                 "rule": member.rule,
             }
+            # The engineer's link says the other row's quantity and price are this item's:
+            # what stands on this row is set aside while the link stands, and said.
             if _quantity_override(override):
-                # The engineer's link says the other row's quantity is this item's: the
-                # quantity standing on this row is set aside while the link stands.
                 with_item["quantity_set_aside"] = True
+            if price_overrides.active(component.raw) is not None:
+                with_item["unit_price_set_aside"] = True
         else:
             takeoff, draft = _draft_takeoff(component, room, rule_key, plan, measured, asset.id)
         measure_reasons: list[str] = []
@@ -934,8 +949,19 @@ async def _write(
         extra_reasons += measure_reasons
         if with_item is not None:
             extra_inputs = {**extra_inputs, site_items.ITEM_INPUT: with_item}
+            if member is not None and member.by == "basis":
+                # No fold of Basis's is silent: the folded row names the row that carries it.
+                extra_reasons.append(f"{site_items.FOLDED_REASON}:{groups[member.host]}")
         else:
             carried_rows = items.carried.get(component.id)
+            folded_here = [
+                groups[c] for c in carried_rows or () if items.followers[c].by == "basis"
+            ]
+            if folded_here:
+                # ...and the carrying row names the photo groups folded into it.
+                extra_reasons.append(
+                    f"{site_items.CARRIER_REASON}:{', '.join(dict.fromkeys(folded_here))}"
+                )
             if carried_rows:
                 extra_inputs = {
                     **extra_inputs,
@@ -1735,54 +1761,50 @@ class _Written:
     method: Method
 
 
-def _rule_key(
-    component: Component,
-    prepared: _Prepared,
-    results: dict[uuid.UUID, ClassificationResult],
-) -> str | None:
-    """The rule key the row's takeoff will be keyed by, before the row is written: the
-    classification's, a carried classification's, or the rules table's for a row the
-    engineer classified (as :func:`_write_manual` looks it up)."""
-    if component.id in prepared.overrides:
-        room = prepared.rooms.get(component.room_id) if component.room_id else None
-        hit = lookup(
-            component.label,
-            component.material,
-            component.attachment,
-            prepared.property_class,
-            room_type=room.room_type if room else None,
-        )
-        return None if hit is None else hit.key
-    if component.id in prepared.carried:
-        return prepared.carried_keys.get(component.id)
-    result = results.get(component.id)
-    return None if result is None else result.rule_key
+def _group(component: Component, rooms: dict[uuid.UUID, Room]) -> str:
+    """The photo group a row is of, for a review reason's text (no ``;``: reasons are joined
+    by it)."""
+    room = rooms.get(component.room_id) if component.room_id else None
+    name = (room.name if room is not None else None) or "no room"
+    return name.replace(";", ",").strip() or "no room"
+
+
+def _engineer_set(component: Component, prepared: _Prepared) -> bool:
+    """Whether anything an engineer set stands on the row: an asset correction (a class, a
+    quantity, a traced shape: this rejection's or a standing one), a unit price (kept on the
+    component), an age or a removal by a renovation. Such a row is never folded or suggested
+    by Basis (EVAL_REPORT 119.8: a folded row's unit price was dropped, with its dollars)."""
+    return (
+        component.id in prepared.overrides
+        or price_overrides.active(component.raw) is not None
+        or bool(prepared.annotations.for_component(component.id))
+    )
 
 
 def _item_plan(
     prepared: _Prepared,
     plan: TakeoffPlan,
-    results: dict[uuid.UUID, ClassificationResult],
     mode: site_items.Mode,
     components: list[Component],
 ) -> site_items.Plan:
     """Which rows of the revision are one item (:func:`basis.domain.site_items.plan`): the
-    engineer's links, then ``SITE_ITEMS``. Basis's own rule leaves alone a label the plan
-    already sizes once per property (a patio on the sketch) and a renovation project's rows
-    (a project's new driveway is not the acquisition's)."""
+    engineer's links, then ``SITE_ITEMS``, by each row's own label. Basis's own rule leaves
+    alone a row holding an engineer's value, a label the plan already sizes once per property
+    (a patio on the sketch) and a renovation project's rows (a project's new driveway is not
+    the acquisition's); a link between two schedules' rows is no link."""
     rows = []
     for component in components:
-        key = takeoff_key(_rule_key(component, prepared, results) or component.label)
+        key = takeoff_key(component.label)
+        project = prepared.membership.projects.get(component.id)
         rows.append(
             site_items.Row(
                 id=component.id,
                 key=key,
-                quantity=_quantity_override(prepared.overrides.get(component.id)),
+                engineer=_engineer_set(component, prepared),
                 own=component.id in prepared.links.own,
                 same_as=prepared.links.same.get(component.id),
-                eligible=key not in plan.property
-                and key not in plan.drafts
-                and component.id not in prepared.membership.projects,
+                eligible=key not in plan.property and key not in plan.drafts and project is None,
+                scope=project or "",
             )
         )
     return site_items.plan(rows, mode)
