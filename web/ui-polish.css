@@ -504,3 +504,6 @@ body:has(.workspace:not([data-screen="viewer"]) .review-decision) #toast{bottom:
 :is(details.mt-edges,details.live-corrections,details.nd-passed,details.pa-more)>summary::-webkit-details-marker{display:none}
 :is(details.mt-edges,details.live-corrections,details.nd-passed,details.pa-more)>summary::before{content:"";width:14px;height:14px;flex:none;background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.57' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 5l7 7-7 7'/%3E%3C/svg%3E") center/14px 14px no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.57' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 5l7 7-7 7'/%3E%3C/svg%3E") center/14px 14px no-repeat}
 :is(details.mt-edges,details.live-corrections,details.nd-passed,details.pa-more)[open]>summary::before{transform:rotate(90deg)}
+/* Beside the content (1001 px and wider) each step is as wide as its words need and the rest is
+   shared, so "Needs signature" stays on one line and every step keeps the same two lines. */
+@media (min-width:1001px){#app .workspace:not([data-screen="viewer"]) .study-navigation .step{flex:1 1 auto}}

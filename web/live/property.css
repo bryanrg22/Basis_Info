@@ -187,7 +187,7 @@
 @media (max-width:1100px){.pa-layout{grid-template-columns:minmax(0,1fr)}.pa-side{position:static;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}}
 /* Two columns of cards under the picture: each card keeps its own height, and the tall lot facts span
    two rows, so the card after the short house card sits under it instead of below a blank. */
-@media (max-width:1100px) and (min-width:701px){.pa-side{align-items:start;grid-template-rows:min-content}.pa-side>.pa-facts{grid-row:span 2}}
+@media (max-width:1100px) and (min-width:701px){.pa-side{align-items:start;grid-template-rows:auto 1fr}.pa-side>.pa-facts{grid-row:span 2}}
 /* Phone: one column of what reads on a phone (web/DESIGN_NOTES.md "Property"): the status, the
  * house question, one picture at a time, the dates as a swipeable strip, the compare as a slider.
  * No zoom buttons, no tracing (a message says why), the four sides as a swipeable row. */
@@ -472,3 +472,5 @@
  .mt-dialog-side .mt-side-result>.pa-readout{order:1;margin-top:0}
  .mt-dialog-side .mt-side-result>*:not(.pa-readout){order:2}
 }
+/* The tool's instructions under the picture's toolbar, by what they describe. */
+.pa-stage-tools>.mt-stage-hint{flex:1 0 100%;margin:0;padding:0 2px;font-size:12.5px;line-height:1.4;color:#c9dad0}
