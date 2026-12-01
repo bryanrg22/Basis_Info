@@ -62,3 +62,16 @@ test('the Correct dialog offers the reset for a row whose correction stands, and
  assert.match(src,/pending\('assets_review'\)\.get\(id\)\?'<button class="button quiet" id="live-reset-ai">Reset to Basis AI<\/button>':Live\.standingCorrection\(a\)\?'<button class="button quiet" id="live-reset-standing">Reset to Basis AI<\/button>':''/);
  assert.match(src,/#live-reset-standing'\)\?\.addEventListener\('click'[^\n]*\n[^\n]*entity_type:'asset',entity_id:id,before:was,after:\{reset:true\}/);
 });
+
+test('the dialog says whose value stands under each field: Basis AI’s, or the engineer’s own',()=>{
+ const src=read('live/live-review.js');
+ const hint=src.match(/mine=Live\.standingCorrection\(a\)\|\|\{\},ai=(\(v,\.\.\.fields\)=>`[^`]*`);/)[1];
+ const make=mine=>new Function('mine','esc','return '+hint)(mine,v=>String(v));
+ const none=make({}),set=make({bucket:'y15',recovery_period:'15',measurement:{}});
+ assert.match(none('39-year','bucket'),/Basis AI: 39-year/);
+ assert.match(set('15-year','bucket'),/Set by you: 15-year/);assert.match(set(15,'recovery_period','bucket'),/Set by you: 15/);
+ assert.match(set('Sink','category'),/Basis AI: Sink/,'a field the engineer did not set is still Basis AI’s');
+ assert.match(set(120,'quantity','measurement'),/Set by you: 120/,'a traced shape sets the quantity and its unit');
+ assert.match(none(null,'quantity'),/Basis AI: —/);
+ for(const call of ["ai(a.category,'category')","ai(BUCKETS[a.bucket]||a.bucket,'bucket')","ai(a.recovery_period,'recovery_period','bucket')","ai(a.irs_section,'irs_section')","'quantity','measurement')","ai(a.takeoff?.unit,'quantity_unit','measurement')"])assert.ok(src.includes(call),call);
+});

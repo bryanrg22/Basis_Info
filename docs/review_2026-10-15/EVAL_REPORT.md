@@ -19121,14 +19121,16 @@ that built no assets so the row is two copies back, a reset of a row nobody corr
 of one label, a building-model row followed by its label; following one copy back only, or
 dropping the label match, fails its test), `tests/api/test_decisions.py` (5 added), `tests/lifecycle/test_reject_paths.py` (1 added:
 the workflow does not build a removed row again), `web/tests/row-removal.test.cjs` (6),
-`web/tests/standing-corrections.test.cjs` (4). An activity test gives each `ApplyCorrections`
+`web/tests/standing-corrections.test.cjs` (5). An activity test gives each `ApplyCorrections`
 call its own activity id: results are stored by workflow, run and activity id, so a constant id
 returned the first call's result and made a later revision's check pass without running.
 
 ### 114.5 Not verified, and open
 
-* Reset was exercised by the unit tests on Postgres and by the sample API through the real
-  client, not on the live study (it is signed; a reset would open revision 5).
+* Reset was exercised by the unit tests on Postgres, by the sample API through the real client
+  and in the browser on the sample data (the dialog offers it on a row whose correction stands,
+  says "Set by you" under the fields the engineer set, and queues `{reset: true}`), not on the
+  live study (it is signed; a reset would open revision 5).
 * A standing correction is found through one earlier revision's rows (the latest with
   assets). A row removed and added back by hand has a new component with no lineage, so
   nothing stands for it: by design, and stated in docs/api/REVIEW_RULES.md 7.5.

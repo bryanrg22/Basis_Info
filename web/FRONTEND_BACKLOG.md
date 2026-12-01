@@ -684,13 +684,16 @@ Built, in the existing Assets page and Correct dialog (no new page; `live/row-re
   is struck in the table with its reason and Undo, and drops that row's pending edit (the API
   refuses the pair).
 * **Reset to Basis AI** in the Correct dialog on a row whose earlier correction stands
-  (`takeoff.inputs.asset_correction`): queues `{reset: true}`.
+  (`takeoff.inputs.asset_correction`): queues `{reset: true}`. Under each field the dialog says
+  whose value the row has now: "Basis AI" or, for a field the engineer set earlier, "Set by you".
 
 Open, each the maintainer's to design:
 
 * **A standing correction is not marked in the table.** The row shows the engineer's values and
   its provenance chip, but nothing says "set by you in revision 2, still applied"; the dialog is
-  the only place the reset is offered.
+  the only place the reset is offered, and a queued reset reads "Edited by you" like any edit.
+  The dialog cannot show what Basis AI's value was (the API serves the row as built, not the
+  model's original beside it: docs/api/OVERRIDES.md section 6).
 * **Review & send lists every correction flat** (90 lines for the 87 removals of live run 8);
   group removals by kind with the shared reason.
 * **Reset asks for no confirmation and takes the dialog's optional reason**; a reason may deserve
