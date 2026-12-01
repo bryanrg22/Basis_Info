@@ -43,8 +43,45 @@ takeoff unit.
   these is refused when the worker starts.
 * A variant's name is `<label>@<its first material>`: `driveway@asphalt`.
 
-The prices are licensed and stay in the private file. In the firm's table today 15 of the 72
-labels are priced by material, with 25 rows in other materials (section 117.3 lists them).
+The prices are licensed and stay in the private file. In the firm's table today 26 of the 72
+labels are priced by material, with 33 rows in other materials: the 15 labels and 25 rows of
+section 117.3, and the 11 labels and 8 rows of section 122.3, which read the other 57 labels
+against the cost book (stairs, railings, baseboards, wainscoting, built-in and closet
+shelving, floor tile, ceiling finishes, blinds, bathroom accessories and retaining walls).
+
+The other 46 labels list no materials, each for a reason section 122.3 records:
+
+* **The line names no material** (26): equipment and devices, priced by size, capacity or
+  grade. A refrigerator recorded as `metal` or an outlet recorded as `plastic` is priced the
+  same.
+* **The label is the material** (7): `carpet`, `hardwood_floor`, `laminate_flooring`,
+  `vinyl_flooring`, `concrete_floor`, `concrete_pad`, `mirror`.
+* **The book prints the item in one material, or its line in another material is another
+  item** (11): vanities (wood casework), toilets (vitreous china), crown moldings (wood), a
+  shed; and kitchen cabinets, interior doors, vents and signs, whose other-material lines are
+  outdoor casework, closet bi-folds, ceiling diffusers and other kinds of sign. Declaring them
+  would leave another material unpriced with no line of the book for the item to price it
+  from.
+* **Open** (2): `fireplace` and `shower`. The book does print them in other materials, but the
+  material the photo analysis records for them describes a part (a wood mantel, a glass
+  door), so declaring them would leave rows unpriced for the wrong reason (section 122.5).
+
+A row may be the same book line under two labels: a tile wainscot (`wainscoting@ceramic`) is
+the wall tile's line (`wall_finish@ceramic`). A line the book prices per riser or per linear
+foot is converted to the label's unit by the row's stated assumption (`stairs@fabric`: box
+stairs with pine treads for carpet at 14 risers per flight), as the label's own row is.
+
+A row in another material is only as good as the material recorded. Section 122.7 opened the
+photographs behind the rows its new lines priced on the recorded exports: a stair recorded as
+metal was a painted wood stair, priced by a steel stair row at 4.87 times the wood flight with
+nothing on the row to say so, and a ceiling recorded as wood was open joists. A material match
+is never flagged. Those two rows (`stairs@metal`, `ceiling_finish@wood`) were removed on
+2026-12-01: a stair recorded metal or steel and a ceiling recorded wood are left unpriced
+(section 2, last row) until the engineer corrects the material or sets a price. Of the 33
+rows that remain, 14 are more than twice their label's own row or under half of it, so one
+misread material can still be a large change in dollars; what to do about that in general is
+open (section 122.9). Before adding a row for a material, open the photographs of the rows it
+would price.
 
 ## 2. Which row prices a component
 
