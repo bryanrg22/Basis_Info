@@ -62,7 +62,7 @@ test('a traced line shows a length on every edge that sums to the total the serv
  assert.equal(x.t.shapes.length,1);
  const html=x.Live.screens.property(),labels=labelsOf(html);
  assert.deepEqual(labels,[`52'-6"`,`105'-0"`,`52'-6"`]);
- assert.match(text(html),/209\.97 LF/);assert.match(html,/class="mt-total is-line"[^>]*><text[^>]*>210 LF/);
+ assert.match(text(html),/209\.97 LF/);assert.match(html,/class="mt-total is-line is-tag"[^>]*><rect class="mt-total-bg"[^>]*\/><text[^>]*>210 LF/);
  assert.match(html,/data-mt-edge="0:o:0" tabindex="0" role="button"><title>52&#39;-6&quot;, edge 1: 52 feet 6 inches\. Press Enter to type its length\.<\/title>/);
  assert.match(html,/data-mt-vertex="0:o:2"/);assert.match(html,/data-mt-mid="0:o:1"/);
  assert.match(text(html),/Edges 3/);
@@ -183,4 +183,22 @@ test('the Measure button: offered for any area or length the gate can still chan
  assert.equal(x.Live.measureButton(x.study,x.asset('sink')),'');
  const done=await boot({screen:'assets'});done.study.status='completed';done.study.current_stage='completed';
  assert.equal(done.Live.measureButton(done.study,done.asset('countertop')),'','a closed review');
+});
+
+// A cut-out's lengths go inside the hole when they fit there, outside when they do not; no two lengths
+// are ever drawn on each other (the round-six screen check found a narrow strip's cut-out labels on
+// the strip's own lengths).
+test('a cut-out in a narrow strip: no two edge lengths are drawn on each other, at any size of hole',async()=>{
+ const x=await boot(),a=x.asset('landscaping');x.Live.state.docId=a.id;await x.page();
+ const u=x.Live.state.property[x.study.id],t=u.trace;
+ const boxes=html=>[...html.matchAll(/<g class="mt-label[^"]*" transform="translate\(([-\d.]+) ([-\d.]+)\) rotate\(([-\d.]+)\)"[^>]*>(?:<title>[^<]*<\/title>)?<rect x="[-\d.]+" y="[-\d.]+" width="([\d.]+)" height="([\d.]+)"/g)]
+  .map(m=>{const [cx,cy,ang,w,h]=m.slice(1).map(Number),r=ang*Math.PI/180,W=Math.abs(w*Math.cos(r))+Math.abs(h*Math.sin(r)),H=Math.abs(w*Math.sin(r))+Math.abs(h*Math.cos(r));return {cx,cy,W,H}});
+ const overlaps=b=>b.flatMap((p,i)=>b.slice(i+1).filter(q=>Math.abs(p.cx-q.cx)<(p.W+q.W)/2-0.5&&Math.abs(p.cy-q.cy)<(p.H+q.H)/2-0.5).map(q=>[p,q]));
+ const ring=[[700,300],[760,300],[760,620],[700,620]];
+ for(const hole of [[[712,420],[748,420],[748,452],[712,452]],[[704,380],[756,380],[756,520],[704,520]]]){// small, then roomy
+  t.shapes=[{kind:'area',ring:ring.map(p=>[...p]),cutouts:[hole.map(p=>[...p])]}];t.unit='SF';t.tool='area';
+  const html=x.Live.screens.property(),b=boxes(html);
+  assert.ok(b.length>=4,'the strip has its lengths');
+  assert.deepEqual(overlaps(b),[],`no two lengths meet (hole ${hole[0]})`);
+ }
 });

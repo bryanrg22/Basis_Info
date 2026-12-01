@@ -328,6 +328,10 @@
 .modal .live-field-pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
 .modal .live-field-help{display:block;margin-top:4px;font-size:12.5px;color:#475a50}
 .modal .actions .live-modal-left{display:flex;gap:8px;margin-right:auto}
+/* Close stays with the main action: when the footer wraps, the pair moves together to the right of
+   the second row, never Add correction alone. */
+.modal .actions .live-modal-right{display:flex;gap:8px;margin-left:auto;flex:none}
+.modal .actions .live-modal-left{flex-wrap:wrap}
 #app .cost-override{display:grid;gap:2px;margin:10px 0;padding:10px 12px;border-radius:8px;background:#eef4fb;border:1px solid #c9dbee}
 #app .cost-override strong{font-size:13.5px;color:#1f4f7a}#app .cost-override span{font-size:13.5px;color:#213b30}#app .cost-override q{font-size:13px;color:#34473d}
 /* The viewer's header: the title and count on one line, Draw missing object below them. */
@@ -361,7 +365,9 @@
 /* With the sticky decision bar at the foot of a review, a message sits on the bar (its own chrome),
    centred in the space between its title and its buttons, never over the table's last rows. */
 body:has(.workspace:not([data-screen="viewer"]) .review-decision) #toast{bottom:28px;max-width:min(90vw,420px);text-align:center}
-@media(max-width:999px){body:has(.workspace[data-screen="appraisal"] .review-decision) #toast{bottom:22px}}
+/* At tablet width the bar has no free middle (its title and buttons fill it): the message shows at
+   the top, under the app bar, where it covers neither the bar nor the rows. */
+@media(max-width:1000px){body:has(.workspace:not([data-screen="viewer"]) .review-decision) #toast{top:58px;bottom:auto}}
 .vision-room-count.is-live>.vision-room-suggest{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0;padding:6px 8px;border-radius:6px;background:#fff6e6;font-size:13px;color:#5b4a2f}
 .vision-room-count.is-live>.vision-room-suggest .vision-use{min-height:30px;padding:2px 10px;font-weight:600}
 /* r20: the viewer panel fits a selected object without scrolling its top away */
@@ -441,7 +447,7 @@ body:has(.workspace:not([data-screen="viewer"]) .review-decision) #toast{bottom:
    step's check says Completed, so its status line gives way. */
 @media (max-width:1000px){
  #app .workspace:not([data-screen="viewer"]) .study-navigation{gap:4px;overflow-x:visible}
- #app .workspace:not([data-screen="viewer"]) .study-navigation .step{flex:1 1 0;min-width:0;flex-direction:column;align-items:center;justify-content:flex-start;text-align:center;gap:6px;padding:8px 4px;min-height:0}
+ #app .workspace:not([data-screen="viewer"]) .study-navigation .step{flex:1 1 auto;min-width:0;flex-direction:column;align-items:center;justify-content:flex-start;text-align:center;gap:6px;padding:8px 4px;min-height:0}
  #app .workspace:not([data-screen="viewer"]) .study-navigation .step-copy{justify-items:center;gap:3px}
  #app .workspace:not([data-screen="viewer"]) .study-navigation .step strong{font-size:12.5px;line-height:1.25;overflow-wrap:anywhere}
  #app .workspace:not([data-screen="viewer"]) .study-navigation .step small{display:block;font-size:11.5px;width:auto;white-space:normal;line-height:1.25}
@@ -469,7 +475,7 @@ body:has(.workspace:not([data-screen="viewer"]) .review-decision) #toast{bottom:
 /* ...and at tablet width it is the same compact stepper as the review pages' bar (one row, the
    number above its label, a done step's status left to its check). */
 @media (max-width:1000px) and (min-width:541px){
- #app .hub-progress ol{grid-template-columns:repeat(var(--hub-step-count),minmax(0,1fr));gap:4px}
+ #app .hub-progress ol{grid-template-columns:repeat(var(--hub-step-count),auto);gap:4px}
  #app .hub-progress-step{grid-template-columns:minmax(0,1fr);justify-items:center;text-align:center;gap:6px;padding:8px 4px;min-height:0}
  #app .hub-progress-step strong{font-size:12.5px;line-height:1.25}
  #app .hub-progress-step small{display:block;font-size:11.5px;line-height:1.25}
@@ -507,3 +513,7 @@ body:has(.workspace:not([data-screen="viewer"]) .review-decision) #toast{bottom:
 /* Beside the content (1001 px and wider) each step is as wide as its words need and the rest is
    shared, so "Needs signature" stays on one line and every step keeps the same two lines. */
 @media (min-width:1001px){#app .workspace:not([data-screen="viewer"]) .study-navigation .step{flex:1 1 auto}}
+/* The same on Study progress's stage list: a column per step, as wide as its words need. */
+@media (min-width:851px){#app .hub-progress ol{grid-template-columns:repeat(var(--hub-step-count),auto)}}
+/* The breadcrumb's last item is the page itself. */
+#app .breadcrumbs .crumb-page{margin-left:7px;color:var(--ui-ink,#1d3328);font-weight:600}

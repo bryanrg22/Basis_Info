@@ -252,6 +252,26 @@
   * it, whether it was verified, the picture, and the stored measurement it replaced. */
  const MT_FONT=12,SNAP_PX=8,HANDLE_PX=6,KEY_STEP_PX=1;
  const r3=n=>Math.round(n*1000)/1000,rp=p=>[r3(p[0]),r3(p[1])],f1=n=>(Math.round(n*10)/10).toString();
+ // Each ring's edge labels, by ring key. A cut-out's lengths go inside the hole when they fit there
+ // without meeting each other (as a drawing dimensions a hole); otherwise outside, and one that
+ // would land on the outer shape's lengths is left out of the picture (the panel and the corner
+ // handles still reach it), so no two lengths are ever drawn on each other.
+ function ringLabels(sh,frame,k){
+  const out={},taken=[],box=l=>{const tb=PM.turnedBox(labelBox(l.text,k),l.angle);return {at:[l.x,l.y],w:tb.w,h:tb.h}};
+  const meets=(a,list)=>list.some(b=>PM.boxesMeet(a,b,1*k));
+  for(const {r,pts:p,closed} of ringsOf(sh)){
+   const lengths=PM.edgeLengths(p,closed,frame);
+   if(r==='o'){out[r]=PM.edgeLabels(p,closed,lengths,{k,font:MT_FONT});for(const l of out[r])if(l.mode!=='hidden')taken.push(box(l));continue}
+   const ins=PM.edgeLabels(p,closed,lengths,{k,font:MT_FONT,inside:true}),ib=ins.filter(l=>l.mode!=='hidden').map(box);
+   let use=ins;
+   if(ib.some((b,i)=>meets(b,ib.slice(i+1)))){
+    use=PM.edgeLabels(p,closed,lengths,{k,font:MT_FONT}).map(l=>l.mode!=='hidden'&&meets(box(l),taken)?{...l,mode:'hidden',text:''}:l);
+   }
+   for(const l of use)if(l.mode!=='hidden')taken.push(box(l));
+   out[r]=use;
+  }
+  return out;
+ }
  const ringsOf=sh=>sh.kind==='line'?[{r:'o',pts:sh.path,closed:false}]:[{r:'o',pts:sh.ring,closed:true},...(sh.cutouts||[]).map((c,k)=>({r:k,pts:c,closed:true}))];
  const ptsAt=(t,s,r)=>{const sh=t.shapes[s];if(!sh)return null;return sh.kind==='line'?sh.path:r==='o'?sh.ring:sh.cutouts?.[r]||null};
  const setPts=(t,s,r,pts)=>{const sh=t.shapes[s];if(sh.kind==='line')sh.path=pts;else if(r==='o')sh.ring=pts;else sh.cutouts[r]=pts};
@@ -306,12 +326,13 @@
   const dashed=[];if(origPx)for(const sh of origPx.shapes){if(sh.kind==='line')dashed.push(`<polyline class="mt-original is-line" points="${pts(sh.path)}"/>`);else{dashed.push(`<polygon class="mt-original" points="${pts(sh.ring)}"/>`);for(const c of sh.cutouts||[])dashed.push(`<polygon class="mt-original is-cut" points="${pts(c)}"/>`)}}
   const many=t.shapes.length>1;
   t.shapes.forEach((sh,s)=>{
+   const byRing=frame?ringLabels(sh,frame,k):null;
    for(const {r,pts:p,closed} of ringsOf(sh)){
     out.push(closed?`<polygon class="pa-trace mt-shape${r!=='o'?' is-cut':''}" points="${pts(p)}"/>`:`<polyline class="pa-trace mt-shape is-line" points="${pts(p)}"/>`);
     const what=`${r==='o'?'':' of the cut-out'}${many?` of shape ${s+1}`:''}`;
     if(frame){
      const lengths=PM.edgeLengths(p,closed,frame),cmp=r==='o'&&orig?PM.edgeComparison(lengths,origEdges[s]||null):null;
-     for(const l of PM.edgeLabels(p,closed,lengths,{k,font:MT_FONT}))labels.push(labelSvg(l,{k,ref:refKey(s,r,l.i),editing:t.edit&&t.edit.s===s&&t.edit.r===r&&t.edit.i===l.i,was:cmp?cmp[l.i].was:null,readOnly,what}));
+     for(const l of byRing[r])labels.push(labelSvg(l,{k,ref:refKey(s,r,l.i),editing:t.edit&&t.edit.s===s&&t.edit.r===r&&t.edit.i===l.i,was:cmp?cmp[l.i].was:null,readOnly,what}));
     }
     if(readOnly)continue;
     const n=p.length;
@@ -324,7 +345,9 @@
      // The total at its point unless it would sit on an edge's length (a narrow strip): then where the
      // diagram's name placer finds room, inside or beside the shape with a short leader.
      const box={w:Math.max(sum.area.length*1.2,sum.perimeter.length*0.95)*0.62*font+8*k,h:font*2.7},taken=[];
-     for(const {pts:rp,closed} of ringsOf(sh))for(const l of PM.edgeLabels(rp,closed,PM.edgeLengths(rp,closed,frame),{k,font:MT_FONT}))if(l.mode!=='hidden'){const tb=PM.turnedBox(labelBox(l.text,k),l.angle);taken.push({at:[l.x,l.y],w:tb.w,h:tb.h})}
+     for(const ring of Object.values(byRing))for(const l of ring)if(l.mode!=='hidden'){const tb=PM.turnedBox(labelBox(l.text,k),l.angle);taken.push({at:[l.x,l.y],w:tb.w,h:tb.h})}
+     // the photo's scale label too (a known length drawn on the photo)
+     const sp=t.scale?.points;if(sp?.length===2&&Number(t.scale.length)>0){const sl=PM.edgeLabels(sp,false,[Number(t.scale.length)],{k,font:MT_FONT})[0];if(sl.mode!=='hidden'){const tb=PM.turnedBox(labelBox('Scale '+sl.text,k),sl.angle);taken.push({at:[sl.x,sl.y],w:tb.w,h:tb.h})}}
      // ...and the tag never straddles the shape's own edges: on a strip narrower than the tag it
      // goes beside the shape with a leader.
      const edges=[sh.ring,...(sh.cutouts||[])].flatMap(r=>r.map((p,i)=>[p,r[(i+1)%r.length]]));
@@ -334,7 +357,11 @@
       if(spot){x=spot.at[0];y=spot.at[1]-font*0.4;lead=spot.leader}}
      if(lead)labels.push(`<line class="mt-total-leader" x1="${f1(lead.from[0])}" y1="${f1(lead.from[1])}" x2="${f1(lead.to[0])}" y2="${f1(lead.to[1])}"/>`);
      labels.push(`<g class="mt-total is-tag" transform="translate(${f1(x)} ${f1(y)})"><rect class="mt-total-bg" x="${f1(-box.w/2)}" y="${f1(-font*1.2)}" width="${f1(box.w)}" height="${f1(font*2.9)}" rx="${f1(4*k)}"/><text font-size="${f1(font*1.2)}">${esc(sum.area)}</text><text y="${f1(font*1.35)}" font-size="${f1(font*0.95)}">${esc(sum.perimeter)}</text></g>`)}
-    else if(sh.path.length>2||Number(heightOf(t))>0){const q=sh.path[sh.path.length-1];labels.push(`<g class="mt-total is-line" transform="translate(${f1(q[0]+10*k)} ${f1(q[1]-10*k)})"><text font-size="${f1(font*1.05)}">${esc(sum.text)}</text></g>`)}
+    else if(sh.path.length>2||Number(heightOf(t))>0){
+     // A line's total is a tag like the others, beside the line's last point and kept on the picture.
+     const q=sh.path[sh.path.length-1],fs=font*1.05,w=sum.text.length*0.6*fs+12*k,h=fs*1.7,pad=4*k;
+     let x=q[0]+10*k,y=q[1]-10*k-h;if(x+w>v.width-pad)x=Math.max(pad,q[0]-10*k-w);if(y<pad)y=q[1]+10*k;if(y+h>v.height-pad)y=v.height-pad-h;
+     labels.push(`<g class="mt-total is-line is-tag" transform="translate(${f1(x)} ${f1(y)})"><rect class="mt-total-bg" width="${f1(w)}" height="${f1(h)}" rx="${f1(4*k)}"/><text x="${f1(w/2)}" y="${f1(h*0.68)}" font-size="${f1(fs)}">${esc(sum.text)}</text></g>`)}
    }
   });
   if(t.draft?.length){
@@ -361,7 +388,7 @@
  // The typed-length box, over the edge's label.
  function editBox(t,v,w,h,scope){
   if(!t.edit)return '';const frame=frameFor(t,v),p=ptsAt(t,t.edit.s,t.edit.r);if(!p||!frame)return '';
-  const closed=t.shapes[t.edit.s].kind!=='line'||t.edit.r!=='o',lengths=PM.edgeLengths(p,closed,frame),l=PM.edgeLabels(p,closed,lengths,{k:t.k||1,font:MT_FONT})[t.edit.i];if(!l)return '';
+  const closed=t.shapes[t.edit.s].kind!=='line'||t.edit.r!=='o',lengths=PM.edgeLengths(p,closed,frame),l=(ringLabels(t.shapes[t.edit.s],frame,t.k||1)[t.edit.r]||PM.edgeLabels(p,closed,lengths,{k:t.k||1,font:MT_FONT}))[t.edit.i];if(!l)return '';
   return `<form class="mt-edit" data-mt-form="edge" data-mt-scope="${scope}" style="left:${(l.x/w*100).toFixed(3)}%;top:${(l.y/h*100).toFixed(3)}%"><label class="sr-only" for="mt-edit-input">Length of edge ${l.i+1}</label><input id="mt-edit-input" name="edge_length" autocomplete="off" spellcheck="false" value="${esc(t.edit.value??l.full)}" aria-describedby="mt-edit-help"><button class="button small primary" type="submit">Set</button><small id="mt-edit-help">${t.edit.error?`<span class="pa-problem">${esc(t.edit.error)}</span>`:`54'-3", 54.25 or 16.5 m · Enter sets it, Esc cancels`}</small></form>`;
  }
  // The picture with the tool over it (the Property page's stage builds its own frame around it).
@@ -720,7 +747,8 @@ ${toolPanel('property',s,a,t,v,{})}
  }
  function facadeLayer(F,res,k){
   const hr=HANDLE_PX*k,pts=q=>q.map(p=>p.map(n=>n.toFixed(1)).join(',')).join(' '),out=[],labels=[],handles=[],font=MT_FONT*k;
-  const tag=(x,y,text,cls='',tip='')=>{const b=labelBox(text,k);return `<g class="mt-label fc-label ${cls}" transform="translate(${f1(x)} ${f1(y)})">${tip?`<title>${esc(tip)}</title>`:''}<rect x="${f1(-b.w/2)}" y="${f1(-b.h/2)}" width="${f1(b.w)}" height="${f1(b.h)}" rx="${f1(4*k)}"/><text y="${f1(0.36*font)}" font-size="${f1(font)}">${esc(text)}</text></g>`};
+  // a tag stays whole on the photo (the wall's height label sits left of a wall at the photo's edge)
+  const tag=(x,y,text,cls='',tip='')=>{const b=labelBox(text,k),pad=3*k;if(F.w)x=Math.min(Math.max(x,b.w/2+pad),F.w-b.w/2-pad);if(F.h)y=Math.min(Math.max(y,b.h/2+pad),F.h-b.h/2-pad);return `<g class="mt-label fc-label ${cls}" transform="translate(${f1(x)} ${f1(y)})">${tip?`<title>${esc(tip)}</title>`:''}<rect x="${f1(-b.w/2)}" y="${f1(-b.h/2)}" width="${f1(b.w)}" height="${f1(b.h)}" rx="${f1(4*k)}"/><text y="${f1(0.36*font)}" font-size="${f1(font)}">${esc(text)}</text></g>`};
   const m=res?.r?.facade_measured;
   if(F.wall.length===4){const q=PM.orderQuad(F.wall);out.push(`<polygon class="fc-wall" points="${pts(q)}"/>`);
    if(m){const [bl,br,,tl]=q;labels.push(tag((bl[0]+br[0])/2,(bl[1]+br[1])/2+14*k,PM.ftIn(F.length.ft)));labels.push(tag((bl[0]+tl[0])/2-8*k,(bl[1]+tl[1])/2,`${PM.ftIn(Number(m.height_ft))} high`))}}
@@ -947,14 +975,12 @@ ${table}</div></div>
   return `<div class="mt-furniture" data-mt-furniture="${scope}"><div class="mt-f-north" aria-label="North is up" role="img"><svg viewBox="-12 -24 24 36" width="22" height="33" aria-hidden="true"><g transform="rotate(${m.north.angle})"><path d="M0 -18 L8 10 L0 4 L-8 10 Z"/></g><text y="-19" font-size="9">N</text></svg></div>${bar?`<div class="mt-f-scale" data-scale-px="${bar.px}" data-scale-ft="${bar.ft}" data-k="${k}"><span>${esc(bar.label)}</span><i style="width:${bar.px.toFixed(2)}px"></i></div>`:''}</div>`;
  }
  // The key is not over the picture (it would cover the drawing): a strip at the top of the bar under
- // it, one line per item, wrapping. Every name drawn and every name left out is in it, and the
- // diagram's source closes it.
+ // it, one line per item, wrapping. Every name drawn and every name left out is in it. The
+ // diagram's source is the picture's caption under the toolbar (not a box on the drawing's corner).
  function keyHtml(scope){
   const d=diagrams[scope];if(!d)return '';const m=d.model;
   const rows=[...(m.building?[`<li><span class="mt-f-swatch is-building"></span>${esc(m.building.label)}${m.building.footprintSqft?` · ${fmt(m.building.footprintSqft)} SF`:''}</li>`]:[]),...m.legend.map(x=>`<li><span class="mt-f-swatch" style="--c:${x.colour}"></span>${esc(x.name)}${x.count>1?` (${x.count})`:''} · ${esc(x.quantity)}</li>`)];
-  // The diagram's source sits in the key strip with it, not in a box over the drawing's corner.
-  const source=m.credit?`<p class="mt-f-source">Diagram · ${esc(m.credit)}</p>`:'';
-  return rows.length||m.note||source?`<div class="mt-f-key" data-mt-key="${scope}">${rows.length||m.note?'<strong>Key</strong>':''}${rows.length?`<ul>${rows.join('')}</ul>`:''}${m.note?`<p>${esc(m.note)}</p>`:''}${source}</div>`:'';
+  return rows.length||m.note?`<div class="mt-f-key" data-mt-key="${scope}"><strong>Key</strong>${rows.length?`<ul>${rows.join('')}</ul>`:''}${m.note?`<p>${esc(m.note)}</p>`:''}</div>`:'';
  }
  Live.diagramFurniture=furnitureHtml;Live.diagramKey=keyHtml;
  // The north arrow, scale bar and source note stay over the picture: their rectangles on screen, in

@@ -5,7 +5,7 @@
 The app's smallest supported screen is a tablet (834 px); phones get the sign-in notice (PR #186).
 Every screen was captured at 1440 x 900, 1280 x 800 and 834 x 1112 on the sample, with automated
 checks for clipped text, sideways page scroll, console errors and serious axe issues, and scored by
-a council over three rounds. What changed, each the maintainer's to redirect:
+a council over six rounds (two models from different providers from round four). What changed, each the maintainer's to redirect:
 
 * **Home's study rows share one set of columns** (CSS subgrid), each as wide as its widest entry:
   a status is never cut ("Failed at Appraisal · retry") and the columns line up from row to row.
@@ -25,8 +25,10 @@ a council over three rounds. What changed, each the maintainer's to redirect:
   shadow only when there is more) above a short foot: the Verified mark, Clear and Save, so the
   whole statement is on screen when saving and the foot never covers a row. Undo, Redo and Delete
   corner sit in the picture's toolbar beside the zoom, as a drawing canvas keeps them by the
-  drawing (Excalidraw, tldraw); Ctrl or Cmd+Z and the Delete key still do the same. At 1280 x 800
-  a drafted patio's four edge rows show whole. Below 1000 px the dialog stacks: the picture takes
+  drawing (Excalidraw, tldraw); Ctrl or Cmd+Z and the Delete key still do the same; the tool's
+  instructions sit on a line under that toolbar, by what they describe. Beside the picture the
+  panel leads with the answer: who drew the outline, the result and its edges (or openings), then
+  the controls, so at 1280 x 800 a drafted patio's four edge rows show whole. Below 1000 px the dialog stacks: the picture takes
   the height left, and under it the controls sit on the left with the result and its edges on the
   right, the foot under both. The picture chips wrap. An area's total is a tag like the edge
   lengths (two lines on one plate), not a halo. An area with cut-outs puts its total at the interior point farthest from every edge
@@ -47,7 +49,19 @@ a council over three rounds. What changed, each the maintainer's to redirect:
 * **Lot facts and captions:** a figure and its unit never break apart (5,210 SF); the four sides'
   captions all have the same lines (the face and where it looks, then the date, then the source);
   the diagram's source sits in the key strip under the drawing, not in a box on its corner.
-* **Messages** sit on the review's decision bar (its own chrome), not over the table's last rows.
+* **The step bar** gives each step the width its words need (the rest shared), so "Needs
+  signature" stays on one line; the sticky schedule header keeps its rule and a soft shadow as a
+  layer over the rows passing under it; at tablet width the status column fits "Needs review".
+* **Messages** sit on the review's decision bar (its own chrome), not over the table's last rows;
+  at tablet width, where the bar has no free middle, they show at the top under the app bar.
+* **Lengths on the picture never meet.** A cut-out's lengths go inside the hole when they fit there
+  (as a drawing dimensions a hole), outside when not, and one that would land on the outer
+  shape's lengths is left to the panel; a line's total is a tag like every other length and
+  stays on the picture; the area's total also clears a photo's scale label.
+* **Breadcrumb and words:** the breadcrumb ends on the page ("Studies › Harbor House › Property");
+  an asset's classification method reads in words ("Classification rule", not "rules"). On the
+  Library at tablet width an engineer's name wraps at its space; on Team an email breaks only
+  after its @ and a licence number never inside itself.
 * **Accessibility:** the account menu, the edge labels and the Edges table's lengths are named so
   their visible text is in their names (WCAG 2.5.3); the measuring overlays are labelled groups,
   since they hold focusable corners.

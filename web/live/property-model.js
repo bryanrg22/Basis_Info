@@ -481,9 +481,11 @@
  // screen pixels.
  const CHAR_EM=0.62,LABEL_PAD=10,LABEL_GAP=6;
  const labelWidth=(text,font)=>text.length*CHAR_EM*font+LABEL_PAD;
- function edgeLabels(points,closed,lengthsFt,{k=1,font=12}={}){
+ // `inside`: a cut-out's lengths go inside the hole, as a drawing dimensions a hole, so they never
+ // land on the lengths of the shape around it.
+ function edgeLabels(points,closed,lengthsFt,{k=1,font=12,inside=false}={}){
   // A line's labels go on the side away from the bulk of its bends (its points read as a ring).
-  const n=points.length,edges=closed?n:n-1,sign=shoelace(points)<0?-1:1,out=[];
+  const n=points.length,edges=closed?n:n-1,sign=(shoelace(points)<0?-1:1)*(inside?-1:1),out=[];
   for(let i=0;i<edges;i++){
    const a=points[i],b=points[(i+1)%n],dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy)||1e-12;
    const full=ftIn(lengthsFt[i]),shortText=ftIn(lengthsFt[i],{short:true}),onScreen=len/k;

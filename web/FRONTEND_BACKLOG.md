@@ -807,6 +807,27 @@ Backend only; nothing in the app was changed. What the API now gives that the ap
   scroll above it); a lot's area keeps its figure whole; the four sides' captions have the same
   lines; the diagram's source moved off the drawing's corner; a message sits on the decision bar,
   not on the last table row.
+* **Open from the review (rounds four to six), not changed:** where the two reviewers disagreed,
+  nothing was changed: the measure tool's dated-picture chips (one reviewer wants them to wrap, as
+  they do, the other a single scrolling row with a "More dates" menu), the Results "2 checks to
+  review" chip (one keeps it, the other wants a text link and a wider gauge), Home's columns at
+  834 px, and the order of the measure panel (the reviewer who asked for the result first in
+  round four asked for it last in round six). Named by one reviewer only: the sticky decision bar
+  overlays schedule rows while scrolling (a spacer under the last row is there; a reserved
+  footer area would be a layout change); the Correct dialog's footer on one row with Remove from
+  the study apart from Reset; "Details" as a bordered button like Edit; a small cut-out's edge
+  lengths close to the outer edge's. The two error figures on Draft it stay as section 25 leaves
+  them.
+* **Found by the final screen check (three passes, one per window size), not changed:** the "rows
+  have no price" panel's heading still counts a row set to be removed ("3 rows have no price yet",
+  then "1 row is set to be removed; 2 rows are left"); the checkboxes (Pin, Parcel, Snap,
+  Verified) are the browser's blue, not the green; a few inputs (the Property address, Known
+  length) have squarer corners than the dialogs' inputs; the "Needs signature" header pill has no
+  dot where "Needs review" has one; the Remove dialog's "Remove the row" is an outline button like
+  Cancel; on the asset page "Edit measurement" is a smaller button than "Correct
+  classification"; a diagram's scale box can sit over a dimension at some pans; a public image's
+  "For seeing, not measuring" mark wraps in its card; edge tags round to whole feet where the
+  Edges table shows inches (36' and 35'-10"). Each is small; they are listed for the maintainer.
 * **The sample's &costrow=material** gives the primary bedroom's windows a material the cost table
   has no row for (`cost:MATERIAL_ROW_MISSING`, blocker `cost_material`), to see section 27's
   sentence in the "rows have no price" panel. It fits at 834 px.

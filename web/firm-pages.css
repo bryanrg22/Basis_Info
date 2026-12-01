@@ -320,6 +320,9 @@
  #app .fp-lib-table td:first-child{min-width:190px}
  #app .fp-lib-table td,#app .fp-lib-table th{padding-left:12px;padding-right:12px}
  #app .fp-lib-table td.fp-num{white-space:nowrap}
+ /* the engineer's name wraps at its space, so the table stays inside its card at 834 px */
+ #app .fp-lib-table td:nth-child(3){white-space:normal}
+ #app .fp-lib-table td:nth-child(3) .fp-person{white-space:normal;line-height:1.3}
 }
 @media(max-width:1100px){#app .fp-library .fp-lib-bar{flex-wrap:wrap}#app .fp-library .fp-lib-bar>.fp-chips{flex:1 1 100%}}
 /* Team at tablet and narrow-window widths: tighter cells, and the open-studies count (also on each
@@ -329,7 +332,9 @@
  #app .fp-table{white-space:normal}
  #app .fp-table th,#app .fp-table td{padding-left:10px;padding-right:10px}
  #app .fp-table .fp-col-open,#app .fp-table .fp-col-invited{display:none}
- #app .fp-table td small{overflow-wrap:anywhere}
+ /* an email breaks only after its @, a licence only at its spaces, a time not at all */
+ #app .fp-table td small{overflow-wrap:normal;word-break:normal;font-size:12px}
+ #app .fp-table td:nth-child(3),#app .fp-table td:nth-child(5){white-space:nowrap}
  #app .fp-table td.fp-actions{white-space:normal}
  #app .fp-table td.fp-actions .button{margin:2px 0 2px 4px}
 }
