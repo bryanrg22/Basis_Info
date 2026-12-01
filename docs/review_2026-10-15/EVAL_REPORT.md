@@ -19358,3 +19358,41 @@ a typed quantity on either of two rows that share one measurement is never count
 
 The whole study through revision 9: 398 paid calls, $4.14. Revisions 5 to 9 added 23 calls and
 $0.18, all of it the re-draw at revision 6 that 116.3 removes.
+
+## 120. A restore reads the corrections of the revision restored (2026-11-30)
+
+Found by the review of the site-items change (section 119), whose links share the mechanism
+of section 114's standing corrections: it reproduced a restore of an older revision losing
+every link and every typed quantity.
+
+**What was wrong.** `standing_corrections.load` and `line_annotations.load` read the latest
+earlier revision that has assets and followed each row's `carried_from` chain to it. After a
+restore that revision is not on the chain: revision 4 restored from revision 2 holds copies of
+revision 2's components, and revision 3's rows are their cousins. Nothing was found, so every
+standing correction of the restored revision, and every row's age and removal by a
+renovation, was dropped without a word. The claim in docs/api/REVIEW_RULES.md 7.5 and in
+section 114 that "a restore keeps it" was untested; the tests reopened and rejected only.
+
+| | Before | After |
+|---|---|---|
+| Revision 2 has a typed gutter length; revision 3 adds a typed siding area; revision 2 is restored through the components gate as revision 4 | the gutter is Basis's draft again, the correction gone | the gutter keeps revision 2's length; the siding is Basis's draft (revision 3's correction was made after the revision restored) |
+| Revision 2 has the typed length, revisions 3 and 4 are components rejections, revision 5 changes the length, revision 3 (which built no assets) is restored as revision 6 | the draft | revision 2's length, not revision 5's |
+
+**Built.** `line_annotations.source_revision`: the nearest revision on the rows' own
+`carried_from` chain that has assets (a revision that built none is passed over); when nothing
+was carried, the latest earlier revision with assets, for the rows followed by label. One query
+per revision walked, as `lineage` already costs. Both loaders use it. For a rejection and a
+reopen the answer is the revision it always was, so nothing else changes: the 18 earlier tests
+of section 114 and the renovation and removal tests pass unchanged.
+
+**Reach.** The API restores a revision at the last gate it reached; a revision that reached
+the assets gate is restored as a copy of its assets and was never affected. The losing path was
+a restore of a revision that stopped at an earlier gate, or one restored through an earlier
+gate.
+
+**Tests.** `tests/unit/activities/test_standing_corrections.py`, two added (20), through the
+real `CarryRevision` step with `reason="restore"`; both fail on the code before.
+
+**Not verified.** A restore through the API and the workflow on a running stack (the activity
+is exercised directly); a restore through the rooms or appraisal gate, where the room step
+rebuilds the inventories (whether the rebuilt rows keep a lineage was not checked).
