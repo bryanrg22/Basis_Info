@@ -45,6 +45,9 @@
         "rate": "0.169835",
         "source": "general contractor's overhead and profit pro rata (Average 2 Story item 10 17.24 / components 1-9 101.51 per SF, RSMeans Residential Costs 2020, Average 2 Story model, printed p.43 (PDF p.57); ATG ch. 4 C.11(2))"
        },
+       "material": null,
+       "material_match": "label",
+       "materials": [],
        "row": "countertop",
        "row_unit": "L.F.",
        "source": "synthetic 12-0002, p. 2",
@@ -958,6 +961,9 @@
         "rate": "0.169835",
         "source": "general contractor's overhead and profit pro rata (Average 2 Story item 10 17.24 / components 1-9 101.51 per SF, RSMeans Residential Costs 2020, Average 2 Story model, printed p.43 (PDF p.57); ATG ch. 4 C.11(2))"
        },
+       "material": null,
+       "material_match": "label",
+       "materials": [],
        "row": "roof",
        "row_unit": "Sq.",
        "source": "synthetic 07-0001, p. 4",
@@ -1603,6 +1609,9 @@
         "rate": "0.169835",
         "source": "general contractor's overhead and profit pro rata (Average 2 Story item 10 17.24 / components 1-9 101.51 per SF, RSMeans Residential Costs 2020, Average 2 Story model, printed p.43 (PDF p.57); ATG ch. 4 C.11(2))"
        },
+       "material": null,
+       "material_match": "label",
+       "materials": [],
        "row": "wall_finish",
        "row_unit": "S.F.",
        "source": "synthetic 09-0001, p. 3",
@@ -2124,6 +2133,9 @@
         "rate": "0.169835",
         "source": "general contractor's overhead and profit pro rata (Average 2 Story item 10 17.24 / components 1-9 101.51 per SF, RSMeans Residential Costs 2020, Average 2 Story model, printed p.43 (PDF p.57); ATG ch. 4 C.11(2))"
        },
+       "material": null,
+       "material_match": "label",
+       "materials": [],
        "row": "roof",
        "row_unit": "Sq.",
        "source": "synthetic 07-0001, p. 4",
@@ -2349,6 +2361,9 @@
         "rate": "0.169835",
         "source": "general contractor's overhead and profit pro rata (Average 2 Story item 10 17.24 / components 1-9 101.51 per SF, RSMeans Residential Costs 2020, Average 2 Story model, printed p.43 (PDF p.57); ATG ch. 4 C.11(2))"
        },
+       "material": null,
+       "material_match": "label",
+       "materials": [],
        "row": "roof",
        "row_unit": "Sq.",
        "source": "synthetic 07-0001, p. 4",
