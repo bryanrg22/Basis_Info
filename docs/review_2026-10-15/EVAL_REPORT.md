@@ -19116,7 +19116,10 @@ and $0.001 (conventions and the standing corrections answer the rest).
 ### 114.4 Tests
 
 `tests/unit/activities/test_remove_row_at_assets_review.py` (5), `test_standing_corrections.py`
-(11), `tests/api/test_decisions.py` (5 added), `tests/lifecycle/test_reject_paths.py` (1 added:
+(16: the sequence of live run 8, and the edges: a rejection at the components gate, revisions
+that built no assets so the row is two copies back, a reset of a row nobody corrected, two rows
+of one label, a building-model row followed by its label; following one copy back only, or
+dropping the label match, fails its test), `tests/api/test_decisions.py` (5 added), `tests/lifecycle/test_reject_paths.py` (1 added:
 the workflow does not build a removed row again), `web/tests/row-removal.test.cjs` (6),
 `web/tests/standing-corrections.test.cjs` (4). An activity test gives each `ApplyCorrections`
 call its own activity id: results are stored by workflow, run and activity id, so a constant id

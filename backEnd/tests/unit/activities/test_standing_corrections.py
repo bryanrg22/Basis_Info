@@ -22,6 +22,7 @@ from typing import Any
 
 import pytest
 from lifecycletest_support import SeededStudy
+from sqlalchemy import select
 
 from basis.activities import Deps
 from basis.activities.apply_corrections import ApplyCorrections
@@ -101,6 +102,11 @@ class Study:
 
 def correct(asset: Asset, after: dict[str, Any], reason: str | None = None) -> CorrectionInput:
     return CorrectionInput(entity_type="asset", entity_id=str(asset.id), after=after, reason=reason)
+
+
+def verified_shape(takeoff: Takeoff) -> dict[str, Any]:
+    """The correction that verifies the row's draft as drawn (the tool's Verified)."""
+    return verified(takeoff.inputs[traced.MEASUREMENT])
 
 
 def typed(quantity: float, unit: str = "SF") -> dict[str, Any]:
@@ -260,3 +266,145 @@ async def test_with_the_setting_off_a_correction_applies_to_one_revision(
     assert rows["roof"][0][1].quantity == D("2500.00")
     rows = await study.reject()
     assert rows["roof"][0][1].quantity == drafted  # forgotten, as before the setting
+
+
+# ------------------------------------------------- edges: other gates, hops, concealed rows
+
+
+async def components_rejection(study: Study) -> None:
+    """A rejection at the components gate: the next revision's components are copies (each
+    with ``carried_from``) and no assets are built until the gate is approved."""
+    study.env.with_info(activity_id=f"apply_corrections:components_review:r{study.revision}")
+    await study.env.run(
+        ApplyCorrections(study.deps).run,
+        ApplyCorrectionsInput(
+            study_id=str(study.seeded.study_id),
+            stage="components_review",
+            from_revision=study.revision,
+            to_revision=study.revision + 1,
+            corrections=(),
+        ),
+    )
+    study.revision += 1
+
+
+async def build(study: Study) -> Rows:
+    await study.env.run(
+        ProcessAssets(study.deps).run, process(study.seeded, revision=study.revision)
+    )
+    return await study.rows()
+
+
+async def test_a_rejection_at_the_components_gate_keeps_the_correction(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,  # noqa: F811
+) -> None:
+    study = Study(deps, analyzed, activity_env)
+    rows = await study.first()
+    ((gutter, _),) = rows["gutter"]
+    roof, roof_t = rows["roof"][0]
+    await study.reject(correct(gutter, typed(120, "LF")), correct(roof, verified_shape(roof_t)))
+    assert md.BLOCKER not in await study.blockers()
+    # Back to the components gate, approved there with no change: the rows are new copies.
+    await components_rejection(study)
+    rows = await build(study)
+    ((gutter, gutter_t),) = rows["gutter"]
+    assert (gutter_t.quantity, gutter.method) == (D("120.00"), ClassificationMethod.MANUAL)
+    assert rows["roof"][0][1].inputs[md.DRAFT]["verified"] is True
+    assert md.BLOCKER not in await study.blockers()
+
+
+async def test_a_correction_is_found_across_revisions_that_built_no_assets(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,  # noqa: F811
+) -> None:
+    study = Study(deps, analyzed, activity_env)
+    rows = await study.first()
+    ((gutter, _),) = rows["gutter"]
+    await study.reject(correct(gutter, typed(120, "LF")))  # revision 2 has the correction
+    # Two rejections at the components gate in a row: revision 3 never builds assets, so
+    # revision 4 reads revision 2's rows and follows the component two copies back.
+    await components_rejection(study)
+    await components_rejection(study)
+    assert study.revision == 4
+    rows = await build(study)
+    ((gutter, gutter_t),) = rows["gutter"]
+    assert (gutter_t.quantity, gutter.method) == (D("120.00"), ClassificationMethod.MANUAL)
+    rows = await study.reject()  # and it is carried on from there
+    assert rows["gutter"][0][1].quantity == D("120.00")
+
+
+async def test_a_reset_of_a_row_nobody_corrected_changes_nothing(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,  # noqa: F811
+) -> None:
+    study = Study(deps, analyzed, activity_env)
+    rows = await study.first()
+    before = {label: [t.quantity for _, t in found] for label, found in rows.items()}
+    ((gutter, _),) = rows["gutter"]
+    rows = await study.reject(correct(gutter, {"reset": True}))
+    assert {label: [t.quantity for _, t in found] for label, found in rows.items()} == before
+    assert rows["gutter"][0][0].method is not ClassificationMethod.MANUAL
+    assert "asset_correction" not in rows["gutter"][0][1].inputs
+
+
+async def test_a_correction_of_one_row_never_moves_to_another_row_of_the_label(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,  # noqa: F811
+) -> None:
+    study = Study(deps, analyzed, activity_env)
+    rows = await study.first()
+    assert len(rows["roof"]) >= 2  # the roof is seen in two rooms, measured once
+    carrier, other = rows["roof"][0][0], rows["roof"][1][0]
+    await study.reject(correct(carrier, {"category": "Roof, the engineer's name"}))
+    rows = await study.reject()
+    by_component = {a.component_id: a for a, _ in rows["roof"]}
+    names = {a.category for a in by_component.values()}
+    assert "Roof, the engineer's name" in names and len(names) == 2
+    corrected = [t for _, t in rows["roof"] if "asset_correction" in t.inputs]
+    assert len(corrected) == 1 and other.category in names
+
+
+async def test_a_concealed_rows_correction_stands_by_its_label_and_resets(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,  # noqa: F811
+) -> None:
+    study = Study(deps, analyzed, activity_env)
+    await study.first()
+
+    async def concealed() -> dict[str, Asset]:
+        async with session_scope(deps.sessionmaker) as session:
+            found = (
+                await session.execute(
+                    select(Asset, Takeoff)
+                    .join(Takeoff, Takeoff.asset_id == Asset.id)
+                    .where(
+                        Asset.study_id == analyzed.study_id,
+                        Asset.revision == study.revision,
+                        Asset.component_id.is_(None),
+                    )
+                )
+            ).all()
+        return {takeoff.inputs["label"]: asset for asset, takeoff in found}
+
+    rows = await concealed()
+    assert rows, "the measured house has rows of the building model"
+    label = "access_control" if "access_control" in rows else sorted(rows)[0]
+    was = rows[label].bucket
+    after = {"bucket": "y5", "recovery_period": "5", "irs_section": "1245"}
+    await study.reject(correct(rows[label], after))
+    assert (await concealed())[label].bucket is Bucket.Y5
+    await study.reject()  # a later rejection says nothing about it
+    row = (await concealed())[label]
+    assert (row.bucket, row.method) == (Bucket.Y5, ClassificationMethod.MANUAL)
+    await components_rejection(study)  # a concealed row has no component to follow: its label
+    await build(study)
+    assert (await concealed())[label].bucket is Bucket.Y5
+    await study.reject(correct((await concealed())[label], {"reset": True}))
+    row = (await concealed())[label]
+    assert row.bucket is was and row.method is not ClassificationMethod.MANUAL
