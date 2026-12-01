@@ -19363,7 +19363,7 @@ $0.18, all of it the re-draw at revision 6 that 116.3 removes.
 
 **Question.** Sections 112.3 and 116.4 left it open: on live run 8 the property's one driveway
 was four asset rows and its one fence three, one per photo group that shows it, each unpriced
-until measured. The engineer measured one row of each and removed the other five as
+until the engineer measures or prices it. The engineer measured one row of each and removed the other five as
 duplicates, and a removed row's photograph loses its link to the schedule line. The roof, the
 siding, the gutter and the landscaping are measured once per property (section 110.6.1). Can a
 site item be one row too, without hiding a property that really has two?

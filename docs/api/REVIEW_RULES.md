@@ -451,7 +451,8 @@ again for the whole revision:
 
 A photo group that shows the driveway gets a driveway row. A driveway is seen from the
 street, the front, the side and the parking area, so one driveway was four rows (live run 8;
-four to seven over seven runs of the same property), each unpriced until measured. Which rows
+four to seven over seven runs of the same property), each unpriced until the engineer
+measures or prices it. Which rows
 are one item is decided in this order (`domain/site_items.py`; EVAL_REPORT 119):
 
 1. **The engineer's link**, on an `asset` correction, kept on the row and carried to every
