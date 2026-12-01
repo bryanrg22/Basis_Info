@@ -19813,8 +19813,8 @@ assets, 267 report lines, the same basis, 62 rows needing review and 325 citatio
 9 has. The counts are `evals/row_order.py`'s (new: two exports compared row by row, every id
 read as the row it names; runs filed under `verification/row_order/v1/`, one per pair of
 revisions), with the positions of the components and rooms and the PDF text from the private
-comparison script. The table is the run after section 117 was merged in (118.9); the run
-after the review of 118.8 gave the same counts.
+comparison script. The table is the run on the final code (after 118.9 to 118.11); the runs
+after 118.8 and after 118.9 gave the same counts.
 
 | Differences, row by row | 8 → 9 (before: a reopen at the components review) | 9 → 10 (a reopen at the assets review of the revision built before) | 11 → 12 (a reopen at the components review) | 12 → 13 (a reopen at the assets review) |
 |---|---|---|---|---|
@@ -19824,7 +19824,7 @@ after the review of 118.8 gave the same counts.
 | Rows whose allocation differs | 12 | 0 | 0 | 0 |
 | Positions differing: export assets (of 299) | 10 | 0 | 0 | 0 |
 | ... allocation rows (of 299) | 299 | 0 | 0 | 0 |
-| ... export components (of 667); rooms (of 49) | 230; 6 | 238; 2 (231; 0 in the run before: a copy's are listed by its new ids) | 0; 0 | 0; 0 |
+| ... export components (of 667); rooms (of 49) | 230; 6 | 225; 4 (231; 0 and 238; 2 in the two runs before: a copy's are listed by its new, random ids) | 0; 0 | 0; 0 |
 | Lines of the report model that differ (as printed, or in the rows a line stands for) | 14 | 0 | 0 | 0 |
 | Report text lines, apart from the footer's revision number (43 pages) | 18 | 4 (the study date, twice: revision 9 is signed, the replay's 10 is a draft) | 0 | 0 |
 | `schedule.csv` lines; `schedule.xlsx` | 18; differs | 0; identical bytes | 0; identical bytes | 0; identical bytes |
