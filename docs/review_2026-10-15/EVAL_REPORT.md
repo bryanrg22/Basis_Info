@@ -19952,10 +19952,15 @@ them.
 **State of this section.** 121.1 to 121.5 were written before any paid call: the research,
 the measurements that need no model, the candidates and the plan. The maintainer approved
 the plan in the session on 2026-12-01 and it was run the same day for $2.62 (121.6). One
-configuration is inside the truth's range on every label in every repeat at $0.04 a study:
-the room step's own prompt, unchanged, with every outside photograph in one call on
-`gpt-6.1-sol`. It is built behind a setting that is off by default, `ROOM_OUTSIDE_MODEL`
-(121.7). `COUNTED_ITEMS` is as section 120 left it.
+configuration was inside the truth's range on every label in each of its three repeats at
+$0.04 a study: the room step's own prompt, unchanged, with every outside photograph in one
+call on `gpt-6.1-sol`. It was built behind a setting that is off by default,
+`ROOM_OUTSIDE_MODEL` (121.8). The maintainer then approved a replication ($0.62, 121.7): on
+two other per-photo inputs and through the room step itself the same configuration is
+inside on windows in 8 readings of 11 (three are 4 to 12 % under) and on lights in 11 of 11.
+**So it is not inside the range in every repeat**, the bar this work set for building;
+whether the setting stays in the change, off, is put to the maintainer. `COUNTED_ITEMS` is
+as section 120 left it. Paid in all: $3.24.
 
 ### 121.1 The standard
 
@@ -20318,9 +20323,67 @@ What the numbers say:
   whose every count is near the middle of its range, at 78 calls a study.
 * **It changed with its input.** The stored pairwise run of 121.2, same model and prompt on
   another per-photo input, was not inside (windows 24 to 32, lights 16 to 17, doors 6 to 8).
-  The winner has been run on one per-photo input only.
+  These three repeats are on one per-photo input; 121.7 runs the winner on two more.
 
-### 121.7 The winner, behind a setting
+### 121.7 Replication: two other per-photo inputs, and the room step itself
+
+Approved by the maintainer in the session ("Approve $0.86") and run on 2026-12-01 for
+**$0.62**, because three repeats on one input are not enough to call a count stable (121.6,
+last point). Two things: (a) the winning configuration through the same runner on the two
+other stored per-photo inputs, three repeats each; (b) the built path, `evals.replay_rooms`
+with `ROOM_OUTSIDE_MODEL=gpt-6.1-sol` (the worker's room step, 121.8), on 121.6's input,
+two repeats. Two repeats and not three so that the approved amount would hold with the
+budget's reserve: on the second input the third repeat was refused by its $0.15 cap before
+the call was made, and was run on its own afterwards (the first two repeats are read from
+that run's raw record). Every outside call was answered by `gpt-6.1-sol`; nothing was
+dropped or flagged. Run record: `verification/outside_views/v1/run_710700b0_20261201T084227_replication`.
+
+**How to read this table.** One row per input and path. **Per-photo input**: which model
+read each photograph alone, and what its thirteen outside photographs sum to (windows /
+lights / exterior doors), the figures the call reconciles. Counts are per repeat; the last
+column of each label is how many are inside what the property has. Cost, tokens and
+seconds are the outside call's, the mean over the row's repeats.
+
+| Per-photo input (sum outside) | Path | Window (26 to 36) | Outside light (8 to 16) | Exterior door (3 to 5) | Sign (1 to 3) | Panel (1 to 2) | Cost per study | Tokens per call | Seconds per call |
+|---|---|---|---|---|---|---|---|---|---|
+| `gpt-6.1-sol` with `claude-opus-5-5` fusion, a live study's (43 / 17 / 6): 121.6's | `evals.predict_rooms` (121.6) | 28, 27, 29; 3 of 3 | 9, 10, 13; 3 of 3 | 5, 5, 5; 3 of 3 | 2, 2, 2 | 1, 2, 1 | $0.044 | 10,719 / 2,213 | 38 |
+| The same | The room step with `ROOM_OUTSIDE_MODEL` (`evals.replay_rooms`) | 30, 23; 1 of 2 | 15, 13; 2 of 2 | 5, 5; 2 of 2 | 2, 2 | 2, 1 | $0.045 | 10,719 / 2,376 | 48 |
+| `claude-opus-5-5` alone, `vision_decomposed_v2_opus55` (45 / 14 / 6) | `evals.predict_rooms` | 27, 24, 26; 2 of 3 | 9, 13, 10; 3 of 3 | 4, 5, 4; 3 of 3 | 1, 1, 1 | 1, 2, 2 | $0.042 | 10,651 / 2,043 | 40 |
+| `gpt-6.1-sol` alone, `vision_decomposed_v2b_gpt61sol` (45 / 23 / 12) | `evals.predict_rooms` | 27, 25, 27; 2 of 3 | 15, 15, 14; 3 of 3 | 6, 7, 6; 0 of 3 | 2, 2, 2 | 1, 1, 1 | $0.044 | 10,764 / 2,230 | 43 |
+| **All eleven readings** | | **23 to 30; 8 of 11** | **9 to 15; 11 of 11** | **4 to 7; 8 of 11** | 1 to 2; 11 of 11 | 1 to 2; 11 of 11 | | | |
+
+The air conditioner and the garage door are 1 in all eleven. The room step's replay cost
+$0.181 a repeat for the whole room step (67 calls in two repeats: the outside call on
+`gpt-6.1-sol`, seven other multi-photo rooms on `gpt-6-luna`, the material second look on
+`claude-sonnet-5-5`), of which the outside call is $0.045.
+
+* **The winner is not inside the range in every repeat.** Three readings of eleven are
+  under on windows: 23, 24 and 25 against a bottom of 26, one on each input once 121.6's
+  input had been read five times. The three repeats of 121.6 were three of its better ones.
+  By the bar set for this work (inside on windows and lights in every repeat) it does not
+  qualify.
+* **Its error is one-sided and small.** It is never over on windows; the three misses are 4
+  to 12 % under. Under `COUNTED_ITEMS=once` an opening is priced on its larger side, so a
+  low outside reading falls back to the rooms' own count (23 to 26 in the seven runs): the
+  priced windows are 23 to 30.
+* **The lights hold**: 9 to 15, inside in eleven readings of eleven, on three inputs whose
+  per-photo sums run from 14 to 23. Lights have no inside count to fall back on, and they
+  are where the sum of the groups (18 to 21, never inside) and the merged slices (4 to 12,
+  inside in 5 stored readings of 15, 121.2) both failed.
+* **The doors follow the input.** Where the per-photo step listed twelve door sightings
+  (the `gpt-6.1-sol` input) the call keeps six or seven; on the two inputs with six it
+  keeps four or five.
+* **The built path is the measured path.** Through the room step the outside call has the
+  same thirteen images and the same 10,719 input tokens as the runner's, on the same model;
+  its two counts (30 and 23) are the widest pair of the eleven, on a request that does not
+  differ. The spread is the model's own from one answer to the next at temperature 0.0 in
+  the request, not the input's.
+* **Against what joining the outside groups gives today** (121.2, as merged, fifteen stored
+  readings: 17 to 26 windows, 4 to 12 lights, 1 to 6 doors) it is inside on windows in 8 of
+  11 against 4 of 15 and on lights in 11 of 11 against 5 of 15; on doors there is nothing
+  between them (8 of 11 against 11 of 15). Against the bar it falls short on windows.
+
+### 121.8 The winner, behind a setting
 
 `ROOM_OUTSIDE_MODEL` (unset by default; `ROOM_OUTSIDE_REASONING_EFFORT`, default low). When
 it names a model, the room step reconciles every multi-photo room photographed from outside
@@ -20333,21 +20396,24 @@ fallback to the largest per-photo count when an answer is unusable, the stored r
 record (no new field: the model that read a room is where it always was). With the setting
 unset no request changes.
 
-`ROOM_OUTSIDE_MODEL=gpt-6.1-sol` is the measured configuration. It is **not the default**,
-for four reasons that are all "not measured yet": three repeats on one property and one
-per-photo input; a method whose near twin changed with its input (121.6, last point); it
-also moves a two-photo outside room (the client property's "Property Front" in the live
-grouping) from `gpt-6-luna` to `gpt-6.1-sol`, which no run here measured; and it was run
-through `evals.predict_rooms`, not through the worker's room step with a real model.
+`ROOM_OUTSIDE_MODEL=gpt-6.1-sol` is the measured configuration. It was built after the
+three repeats of 121.6, which met the bar set for building. **On the eleven readings of
+121.7 it does not**: windows inside in 8 of 11 (the misses 4 to 12 % under), lights in 11
+of 11, doors in 8 of 11. It is therefore not the default and is not proposed as one, and
+whether an off-by-default setting that improves a joined outside group without meeting the
+bar belongs in this change is the maintainer's decision; taking it out is the reverse of
+one commit's code, and the measurement stands either way. Two more things about it are not
+measured: it also moves a two-photo outside room (the client property's "Property Front"
+in the live grouping) from `gpt-6-luna` to `gpt-6.1-sol`, and no live study has run with
+it.
 
 **What it acts on.** The outside photographs as **one room**. The file-name grouping makes
 one room per outside view (twelve here), and those stay twelve rooms with the setting on.
 The measured result is reached in a study when the outside groups are joined: by the
 study's `room_aliases` at creation, or by merging them at the rooms review (27.1), which
 rebuilds the merged room's inventory. Before this setting that merge gave the undercount
-(two slices, the larger kept, on `gpt-6-luna`); with it, the merge gives the count
-measured here, and `COUNTED_ITEMS=once` then prices an opening on the larger side as it
-does today.
+(two slices, the larger kept, on `gpt-6-luna`); with it, the merge gives the reading of
+121.7, and `COUNTED_ITEMS=once` then prices an opening on the larger side as it does today.
 
 **Not built: joining the outside groups without the engineer.** It would make the result
 the default path, and it changes what a photo group is for every later step: section 119's
@@ -20355,13 +20421,14 @@ site rows and the report's captions are per outside group, and one group of thir
 photographs is one row per label where the engineer now sees which view showed what. That
 is a decision about the product, not a measurement, and it is left to the maintainer.
 
-Cost when it acts: one call of about 10,700 input and 2,200 output tokens, $0.044 on
-`gpt-6.1-sol` at low effort, 38 seconds, in place of two calls on `gpt-6-luna` ($0.003).
+Cost when it acts: one call of about 10,700 input and 2,200 output tokens, $0.042 to
+$0.045 on `gpt-6.1-sol` at low effort, 38 to 48 seconds, in place of two calls on
+`gpt-6-luna` ($0.003).
 The worker refuses to start when the model named has no configured provider
 (`basis.worker.main.pipeline_models`), and `GET /v1/ops/health` lists the setting among the
 room step's models when a worker reports it.
 
-### 121.8 What was built, and tests
+### 121.9 What was built, and tests
 
 * `ROOM_OUTSIDE_MODEL` and `ROOM_OUTSIDE_REASONING_EFFORT` (`basis/config.py`,
   `.env.example`), read by `basis.vision.room_step` (`RoomStepConfig.outside_model`,
@@ -20419,33 +20486,32 @@ test was added and fail now: the outside scope sending the room call's request (
 test now asserts the request's answer shape), and the worker's configuration dropping the
 outside model (the worker test now builds that configuration).
 
-### 121.9 Verified, and not
+### 121.10 Verified, and not
 
 **Verified:** the three no-model rules on seven recorded runs and on the verified boxes;
 eleven stored runs read as merged and, where a run kept each call's answer, with the slices
 added; the slice rule read in the code and seen in every stored one-group reading; the
-twelve paid runs of 121.6, three repeats each, each with the model asked for; the setting
-in the room step, the activity on Postgres, the worker and the replay with scripted models.
-The private tables are `$BASIS_EVAL_DATA_DIR/reports/OUTSIDE_VIEWS_2026-11-30.md` and
-`OUTSIDE_VIEWS_PAID_2026-11-30.md`.
+twelve paid runs of 121.6, three repeats each, each with the model asked for; the winner on
+three per-photo inputs and through the room step with a real model, eleven readings (121.7);
+the setting in the room step, the activity on Postgres, the worker and the replay with
+scripted models. The private tables are `$BASIS_EVAL_DATA_DIR/reports/OUTSIDE_VIEWS_2026-11-30.md`,
+`OUTSIDE_VIEWS_PAID_2026-11-30.md` and `OUTSIDE_VIEWS_REPLICATION_2026-12-01.md`.
 
 **Not verified:**
 
-* **The winner on another per-photo input.** One input, three repeats. The pairwise
-  judgement, same model and prompt, was inside on this input and not on October's (121.6),
-  so one input is not enough to call the winner stable. Replaying it on the two other
-  stored per-photo inputs would cost about $0.26; not approved, not run.
-* **The built path with a real model.** The measurement ran through `evals.predict_rooms`;
-  the worker's room step reaches the same `reconcile_room` call with the same context, and
-  that is shown by scripted tests only. `evals.replay_rooms` with
-  `ROOM_OUTSIDE_MODEL=gpt-6.1-sol` on the same input would close it for about $0.60 (three
-  repeats, every room, the second look included); not approved, not run. No live study.
+* **A method that is inside the range in every repeat.** None is: the cheapest candidate
+  that was, on three repeats, is inside on windows in 8 readings of 11. The pairwise
+  judgement on `gpt-6.1-sol` (inside on every label in its three repeats, $0.449 a study)
+  and the elevation take-off were not replicated; the pairwise run of October on another
+  input was not inside.
+* **No live study** with the setting; the room step ran with it through
+  `evals.replay_rooms`, two repeats.
 * **A two-photo outside room on the outside model**, which the setting also changes.
 * **One property, and a truth that is one reading of thirteen photographs**, a range of ten
   windows and eight lights wide, not yet checked by the maintainer. Three configurations
-  land inside it; the range cannot rank them, and 16 lights is the top only if the porch
-  skirt's five count.
-* **Joining the outside groups by default** is not built (121.7), so with the setting on
+  landed inside it on their three repeats; the range cannot rank them, and 16 lights is the
+  top only if the porch skirt's five count.
+* **Joining the outside groups by default** is not built (121.8), so with the setting on
   and nothing merged the live pipeline's outside counts are what they were, but for the
   two-photo front group's model.
 * **The stored runs of 121.2 are on stored per-photo answers of October**; tokens and

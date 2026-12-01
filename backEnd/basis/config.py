@@ -386,15 +386,17 @@ class Settings(BaseSettings):
     # whose type is exterior or parking), at ROOM_OUTSIDE_REASONING_EFFORT, with every
     # photograph in one call (up to twenty; a larger room is split into slices of twenty)
     # instead of ROOM_MODEL in slices of ten whose larger count is kept. Measured on the
-    # client property's thirteen outside photographs as one group, three repeats:
-    # room_inventory/v3 in one call on gpt-6.1-sol at low effort counted 27 to 29 windows
-    # (the property has 26 to 36), 9 to 13 outside lights (8 to 16) and 5 exterior doors (3 to
-    # 5), every label inside its range in every repeat, at $0.044 a study; the same call on
-    # gpt-6-luna counted 12 to 15 windows and on claude-sonnet-5-5 14, so the model is the
-    # setting, not only the single call. It acts on outside photographs that are ONE room:
-    # the file-name grouping makes one room per outside view unless the study's room_aliases
-    # or a merge at the rooms review joins them (121.9: joining them by default is not built).
-    # Not measured: a second property, another per-photo input, a two-photo outside room.
+    # client property's thirteen outside photographs as one group with room_inventory/v3 on
+    # gpt-6.1-sol at low effort, eleven readings on three per-photo inputs and through the
+    # room step (121.7): 23 to 30 windows (the property has 26 to 36; inside in 8 of 11, the
+    # misses 4 to 12 % under), 9 to 15 outside lights (8 to 16; 11 of 11), 4 to 7 exterior
+    # doors (3 to 5; 8 of 11), at $0.044 a study. The same call on gpt-6-luna counted 12 to 15
+    # windows and on claude-sonnet-5-5 14, so the model is the setting, not only the single
+    # call. It is not inside the range in every repeat, which is why it is off and not
+    # proposed as the default. It acts on outside photographs that are ONE room: the
+    # file-name grouping makes one room per outside view unless the study's room_aliases or a
+    # merge at the rooms review joins them (121.8: joining them by default is not built).
+    # Not measured: a second property, a two-photo outside room, a live study.
     room_outside_model: str | None = None
     room_outside_reasoning_effort: Effort = "low"
     # How analyze_photo puts a photo in a room (EVAL_REPORT 23.3 and 27): "filename" groups

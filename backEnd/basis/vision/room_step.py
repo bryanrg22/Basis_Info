@@ -37,8 +37,8 @@ from outside (exterior, parking) is reconciled by that model with every photogra
 call, up to twenty, instead of by the room model in slices of ten whose larger count is
 kept. The photographs of a building's outside show different walls, so the slices are not
 two views of one room; on the client property's thirteen outside photographs as one group
-the same prompt in one call on ``gpt-6.1-sol`` was inside the truth's range on every label
-in three repeats of three.
+the same prompt in one call on ``gpt-6.1-sol`` counted the outside lights inside the truth's
+range in eleven readings of eleven and the windows in eight (the misses 4 to 12 % under).
 
 :func:`analysis_from_rows` rebuilds a photo's analysis from its stored ``components``
 rows (corrections applied), which is what the room step reconciles in the pipeline.
