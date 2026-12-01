@@ -702,6 +702,17 @@ Open, each the maintainer's to design:
   Report & sign preview is the PDF, so nothing changes in the app.
 * **A room's last row cannot be removed** (the API's rule at both gates); the dialog shows the
   API's refusal, with no hint beforehand.
+* **Outlines the room does not list** (live run 8: nine windows on the neighbouring houses, in
+  the photo taken toward the street). The photo view says "Photos now show 9 · inventory 0" and
+  its first action is **Use 9**, which would add them; Not counted is one object at a time, each
+  with its own reason dialog. A "none of these are this property's" action for the whole group,
+  with one reason, is the missing control. The room's card on the Components page shows nothing
+  about it.
+* **A queued reset** now reads "back to Basis AI's values (your earlier correction of this row is
+  dropped)" in Review & send (it read "reset: — → true").
+* **The cost table's assumption is not shown** where the engineer sets a price: the driveway's
+  row is priced as 4-inch concrete whatever its material (EVAL_REPORT 116.4); the dialog shows
+  "Cost table: $5.81" with no word of what that row assumes.
 
 ## 17. The traced measurement: what the API offers and the app does not use (EVAL_REPORT 97)
 

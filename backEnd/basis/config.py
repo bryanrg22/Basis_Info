@@ -691,8 +691,15 @@ class Settings(BaseSettings):
     # it on the two replayed client exports: it holds 8 of 20 and 6 of 13 drafts, which carry
     # 85 and 86 % of the drafts' exposure (the smallest round threshold holding at least 80 % of
     # it with at most half the drafts; one property: the maintainer's to confirm).
+    # MEASURE_DRAFTS_CARRY (true; EVAL_REPORT 116): a room is drafted once per study. A reopen
+    # or a restart is a new execution, and measure_rooms once asked the model about every room
+    # again: the same photos came back with other numbers (live run 8: 5 of 28 unverified
+    # drafts changed after a reopen, one by 29 %). A room of the same type with the same photos,
+    # at today's MEASURE_INTERIOR_MODEL and prompt version, takes the latest earlier draft with
+    # no call. false: every execution asks again, as before.
     measure_drafts_exterior: bool = False
     measure_drafts_interior: bool = False
+    measure_drafts_carry: bool = True
     measure_interior_model: str = "claude-sonnet-5-5"
     measure_interior_reasoning_effort: Effort = "low"
     measure_interior_max_tokens: int = Field(default=1200, ge=256, le=8000)
