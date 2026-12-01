@@ -432,3 +432,44 @@ body:has(.review-decision) #toast{bottom:118px}
 
 /* Library: finished studies whose report status has not loaded yet are named, not miscounted. */
 #app .library-checking{flex-basis:100%;font-size:12.5px;color:#475a50}
+
+/* Tablet and narrow windows: the step bar is the compact stepper (the marker above its label, as
+   Material's alternative-label stepper), so all seven steps fit without a sideways scroll; a done
+   step's check says Completed, so its status line gives way. */
+@media (max-width:1000px){
+ #app .workspace:not([data-screen="viewer"]) .study-navigation{gap:4px;overflow-x:visible}
+ #app .workspace:not([data-screen="viewer"]) .study-navigation .step{flex:1 1 0;min-width:0;flex-direction:column;align-items:center;justify-content:flex-start;text-align:center;gap:6px;padding:8px 4px;min-height:0}
+ #app .workspace:not([data-screen="viewer"]) .study-navigation .step-copy{justify-items:center;gap:3px}
+ #app .workspace:not([data-screen="viewer"]) .study-navigation .step strong{font-size:12.5px;line-height:1.25;overflow-wrap:anywhere}
+ #app .workspace:not([data-screen="viewer"]) .study-navigation .step small{display:block;font-size:11.5px;width:auto;white-space:normal;line-height:1.25}
+ #app .workspace:not([data-screen="viewer"]) .study-navigation .step small::before{display:inline-block;margin-right:4px;vertical-align:1px}
+ #app .workspace:not([data-screen="viewer"]) .study-navigation .step.step-tone-done:not(.is-selected) small{display:none}
+}
+
+/* A disabled button keeps its disabled look under the pointer (a primary one took the hover's dark
+   green behind its grey disabled text: "Draft it" while Basis drafts). */
+#app .workspace:not([data-screen="viewer"]) .button:disabled:hover,#app .main .button:disabled:hover,#app .modal .button:disabled:hover{color:#65736b;background:#edf1ee;border-color:#d5dfd8;box-shadow:none;transform:none;cursor:not-allowed}
+
+/* One current-step treatment across the study: Study progress's stage list uses the review pages'
+   tile (white, green outline, green rule at its foot) instead of a filled tile under a top rule; the
+   step's number is green wherever it is current, and amber stays on the status words. */
+#app .hub-progress{padding-bottom:12px;border-bottom:1px solid var(--ui-line)}
+#app .hub-progress li{border-top:0;border-radius:0}
+#app .hub-progress-step{border:1px solid transparent;border-radius:8px;padding:10px 10px}
+#app .hub-progress a.hub-progress-step:hover{background:#edf3ef;border-color:#a9bdb0}
+#app .hub-progress .is-current .hub-progress-step{background:#fff;border-color:var(--ui-accent);box-shadow:inset 0 -2px var(--ui-accent)}
+#app .hub-progress .is-done .hub-progress-marker{background:var(--st-done-bg);border-color:#b9d9c5;color:var(--st-done)}
+#app .workspace:not([data-screen="viewer"]) .study-navigation .step-tone-review .step-marker{background:var(--ui-accent);border-color:var(--ui-accent);color:#fff}
+#app .hub-progress-step strong{font-size:14px;font-weight:600;color:var(--ui-ink);line-height:1.2}
+#app .hub-progress-step small,#app .step-tone-done .hub-progress-step small{font-size:13px;margin-top:4px;line-height:1.2}
+#app .step-tone-done .hub-progress-step small::before{display:none}
+/* ...and at tablet width it is the same compact stepper as the review pages' bar (one row, the
+   number above its label, a done step's status left to its check). */
+@media (max-width:1000px) and (min-width:541px){
+ #app .hub-progress ol{grid-template-columns:repeat(var(--hub-step-count),minmax(0,1fr));gap:4px}
+ #app .hub-progress-step{grid-template-columns:minmax(0,1fr);justify-items:center;text-align:center;gap:6px;padding:8px 4px;min-height:0}
+ #app .hub-progress-step strong{font-size:12.5px;line-height:1.25}
+ #app .hub-progress-step small{display:block;font-size:11.5px;line-height:1.25}
+ #app .hub-progress-step small::before{display:inline-block;margin-right:4px;vertical-align:1px}
+ #app .step-tone-done .hub-progress-step small{display:none}
+}

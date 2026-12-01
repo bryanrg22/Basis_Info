@@ -63,7 +63,7 @@ test('a traced line shows a length on every edge that sums to the total the serv
  const html=x.Live.screens.property(),labels=labelsOf(html);
  assert.deepEqual(labels,[`52'-6"`,`105'-0"`,`52'-6"`]);
  assert.match(text(html),/209\.97 LF/);assert.match(html,/class="mt-total is-line"[^>]*><text[^>]*>210 LF/);
- assert.match(html,/data-mt-edge="0:o:0" tabindex="0" role="button" aria-label="Edge 1: 52 feet 6 inches\. Press Enter to type its length\."/);
+ assert.match(html,/data-mt-edge="0:o:0" tabindex="0" role="button"><title>52&#39;-6&quot;, edge 1: 52 feet 6 inches\. Press Enter to type its length\.<\/title>/);
  assert.match(html,/data-mt-vertex="0:o:2"/);assert.match(html,/data-mt-mid="0:o:1"/);
  assert.match(text(html),/Edges 3/);
 });

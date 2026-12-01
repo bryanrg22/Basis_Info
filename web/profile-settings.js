@@ -8,7 +8,6 @@ function profileForUser(user){const profile=localProfiles[user.id];return profil
 function profileAvatar(user){return user.photo?`<img src="${esc(user.photo)}" alt="">`:esc(user.name.split(/\s+/).map(s=>Array.from(s)[0]).slice(0,2).join('').toUpperCase())}
 function syncProfileIdentity(){
  const user=previewUser(),trigger=document.getElementById('account-menu-trigger');if(!trigger)return;
- trigger.setAttribute('aria-label',`${user.name}, ${state.role} — account menu`);
  trigger.querySelector('.avatar').innerHTML=profileAvatar(user);trigger.querySelector('.account-details strong').textContent=user.name;
  if(!['appraisal','rooms','viewer','assets','asset-detail','verification','complete','processing'].includes(state.screen)){
   const meta=root.querySelector('.right-meta>span:last-child');if(meta)meta.textContent=user.name;

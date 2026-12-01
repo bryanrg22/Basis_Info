@@ -118,13 +118,12 @@
  },true);
  Live.afterRender.push(()=>{
   const me=Live.me(),firm=Live.firm();if(!me||!firm)return;
-  const label=F.roleLabel(firm.role),who=me.user.display_name||me.user.email||'Signed in';
+  const label=F.roleLabel(firm.role);
   for(const el of root.querySelectorAll('.sidebar-company strong'))el.textContent=firm.org_name;
   for(const el of root.querySelectorAll('.sidebar-company .company-copy span'))el.textContent=me.memberships.length>1?`${label} · ${me.memberships.length} firms`:label;
   for(const el of root.querySelectorAll('.sidebar-company .company-monogram'))el.textContent=F.initials(firm.org_name);
   for(const el of root.querySelectorAll('.sidebar-company'))el.title=`${firm.org_name} · ${label}`;
   for(const el of root.querySelectorAll('.account .account-role'))el.textContent=label;
-  root.querySelector('#account-menu-trigger')?.setAttribute('aria-label',`${who}, ${label} — account menu`);
   // The design names its sample role in the top bar outside a study.
   for(const el of root.querySelectorAll('.topbar .right-meta .badge.complete:not(.study-delivery)'))el.textContent=label;// a study's delivery badge keeps its state
   if(me.pending_invitations.length&&state.screen==='dashboard'&&!root.querySelector('.live-invite-note')){

@@ -273,9 +273,15 @@
 #app .fp-stagebox{display:inline-grid;gap:4px;justify-items:start;min-width:0}
 #app .fp-stagebox small{font-size:12px;font-weight:550;color:#4d5f56;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 #app .fp-strip i{background:#cfdcd3}
-#app .fp-row{grid-template-columns:minmax(0,1fr) 124px 190px 80px}
-#app .fp-row:has(.fp-row-owner){grid-template-columns:minmax(0,1fr) 84px 116px 190px 72px}
-@media(max-width:1380px){#app .fp-row:has(.fp-row-owner){grid-template-columns:minmax(0,1fr) 26px 124px 190px 74px}}
+/* Study rows share one set of columns (subgrid): the stage, the status and the time line up from
+   row to row, and each column is as wide as its widest entry, so no status is cut off. */
+#app .fp-rows{grid-template-columns:minmax(0,1fr) max-content max-content max-content;column-gap:14px}
+#app .fp-rows:has(.fp-row-owner){grid-template-columns:minmax(0,1fr) max-content max-content max-content max-content}
+#app .fp-rows>.fp-row{grid-column:1/-1;grid-template-columns:subgrid}
+#app .fp-row .fp-pill{max-width:none;overflow:visible}
+#app .fp-row-when{min-width:56px}
+@media(max-width:1380px){#app .fp-row-owner>span:not(.fp-avatar){display:none}}
+@media(max-width:1100px){#app .fp-rows:has(.fp-row-owner){grid-template-columns:minmax(0,1fr) max-content max-content max-content}}
 #app .fp-rows .fp-strip i{width:14px}
 #app .fp-row-main span{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 #app .fp-event.is-system .fp-event-body p{font-weight:400;color:#4d5f56}
@@ -300,3 +306,29 @@
 #app .fp-pill.is-update{box-shadow:none}
 #app .nd-signing-as a{font-size:13px;font-weight:600;color:var(--ui-accent);justify-self:start}
 #app .fp-colleagues-table small a{color:var(--ui-muted)}
+@media(max-width:700px){#app .fp-rows,#app .fp-rows:has(.fp-row-owner){grid-template-columns:minmax(0,1fr) max-content}}
+
+/* Library below 1380 px: the stage sits above its status, so the stage column is narrower and the
+   client, engineer and time are not cut. At tablet and narrow-window widths the columns also size
+   to their content (the fixed widths left the study a few letters wide) and the client gives way. */
+@media(max-width:1380px){#app .fp-lib-table col.c-stage{width:236px}#app .fp-lib-table col.c-when{width:112px}#app .fp-lib-table td:nth-child(2){white-space:normal}#app .fp-lib-table .fp-stage{flex-direction:column;align-items:flex-start;gap:6px}}
+@media(max-width:1100px){
+ #app .fp-lib-table{table-layout:auto}
+ #app .fp-lib-table col{width:auto!important}
+ #app .fp-lib-table th:nth-child(2),#app .fp-lib-table td:nth-child(2){display:none}
+ #app .fp-lib-table td:first-child{min-width:190px}
+ #app .fp-lib-table td,#app .fp-lib-table th{padding-left:12px;padding-right:12px}
+ #app .fp-lib-table td.fp-num{white-space:nowrap}
+}
+@media(max-width:1100px){#app .fp-library .fp-lib-bar{flex-wrap:wrap}#app .fp-library .fp-lib-bar>.fp-chips{flex:1 1 100%}}
+/* Team at tablet and narrow-window widths: tighter cells, and the open-studies count (also on each
+   engineer's Library filter) and an invitation's sent date give way, so the members and invitations fit without a sideways scroll. */
+@media(max-width:1100px){
+ #app .fp-team .fp-card{min-width:0}
+ #app .fp-table{white-space:normal}
+ #app .fp-table th,#app .fp-table td{padding-left:10px;padding-right:10px}
+ #app .fp-table .fp-col-open,#app .fp-table .fp-col-invited{display:none}
+ #app .fp-table td small{overflow-wrap:anywhere}
+ #app .fp-table td.fp-actions{white-space:normal}
+ #app .fp-table td.fp-actions .button{margin:2px 0 2px 4px}
+}

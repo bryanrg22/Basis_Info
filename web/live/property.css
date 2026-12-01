@@ -101,7 +101,10 @@
 .pa-empty-view p{margin:0;color:var(--pa-muted);font-size:14px}
 
 /* The dated strips */
-.pa-history{margin:20px 0 0;display:grid;gap:16px}
+.pa-history{margin:20px 0 0;display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+/* The strips scroll inside their own row (a grid item's automatic min-width had let them push the
+   page wider, where the main column clipped the later pictures out of reach). */
+.pa-strip-block{min-width:0}
 #app .workspace .content .pa-strip-block h3{margin:0 0 8px;font-size:15px;font-weight:650;color:var(--pa-ink)}
 .pa-strip-block h3 .pa-muted{font-weight:400;margin-left:6px}
 .pa-strip{list-style:none;margin:0;padding:0 0 4px;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(168px,1fr);gap:10px;overflow-x:auto;scroll-snap-type:x proximity}
@@ -284,11 +287,11 @@
 .mt-dialog-body{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;min-height:0;height:100%}
 .mt-dialog-main{display:grid;grid-template-rows:auto minmax(0,1fr);gap:8px;min-width:0;min-height:0}
 .mt-dialog-side{font-size:13.5px;min-height:0;overflow:auto;display:flex;flex-direction:column;padding-right:4px}
-.mt-dialog-side .pa-measure-actions{position:sticky;bottom:0;background:#fff;margin-top:auto;padding:8px 0 2px;border-top:1px solid var(--pa-line)}
+.mt-dialog-side .pa-measure-actions{position:sticky;bottom:0;background:#fff;margin-top:auto;padding:8px 0 2px;border-top:1px solid var(--pa-line);box-shadow:0 -10px 12px -12px rgba(16,30,23,.4)}
 .mt-dialog-side .mt-verified{margin-top:8px}
 .mt-dialog-note{margin:8px 0;font-size:14px}
 .mt-views{display:grid;gap:6px;min-width:0}
-.mt-aerials{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}
+.mt-aerials{display:flex;flex-wrap:wrap;gap:6px;padding-bottom:2px}
 .mt-photo-row{display:flex;align-items:center;gap:6px;overflow-x:auto;padding-bottom:2px}
 .mt-views-label{font-size:12px;font-weight:600;color:var(--pa-muted);margin-right:2px}
 .mt-thumb{flex:0 0 auto;display:grid;grid-template-columns:44px auto;align-items:center;gap:6px;max-width:190px;font:inherit;font-size:12px;color:var(--pa-ink);background:#fff;border:1px solid var(--pa-line);border-radius:10px;padding:3px 8px 3px 3px;cursor:pointer}
@@ -301,7 +304,10 @@
 .mt-stage .pa-zoom{max-height:none;min-height:0;height:100%;container-type:size}
 .mt-stage .pa-stage-tools{padding-top:6px}.mt-stage .pa-caption{margin:0}
 .pa-canvas.mt-canvas{min-width:0;width:min(calc(var(--mt-zoom,1)*100%),calc(var(--mt-zoom,1)*100cqh*var(--mt-ar,1.5)));margin:0 auto}
-@media (max-width:1000px){.mt-dialog{height:auto;max-height:calc(100vh - 32px);overflow:auto}.mt-dialog-body{grid-template-columns:minmax(0,1fr);height:auto}.mt-stage .pa-zoom{height:60vh}.mt-dialog-side{overflow:visible}}
+/* Below 1000 px the dialog stacks: the picture, then the controls, the dialog scrolling with Undo to
+   Save pinned at its foot. The rows size to their content (a 1fr row in an auto-height grid is 0,
+   which let the picture spill over the controls). */
+@media (max-width:1000px){.mt-dialog{height:auto;max-height:calc(100vh - 32px);overflow:auto}.mt-dialog-body{grid-template-columns:minmax(0,1fr);height:auto}.mt-dialog,.mt-dialog-body,.mt-dialog-main,.mt-stage{grid-template-rows:auto auto}.mt-dialog-body,.mt-dialog-main,.mt-stage,.mt-stage .mt-stage-view{min-height:auto}.mt-stage .pa-zoom{height:56vh}.mt-dialog-side{overflow:visible}.mt-dialog-side .pa-measure-actions{box-shadow:0 -10px 12px -12px rgba(16,30,23,.4),0 14px 0 #fff}}
 /* The stored measurement on the asset page */
 .mt-card{margin-top:18px;border:1px solid var(--pa-line);border-radius:14px;padding:14px 16px;background:#fff;color:var(--pa-ink)}
 #app .mt-card h3,.mt-card h3{margin:0 0 4px;font-size:15px}
