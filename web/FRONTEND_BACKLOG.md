@@ -670,6 +670,39 @@ georeference. Open, each the maintainer's to design:
 * **Many-cornered drafts**: 49 handles hide the outline at 100 %; show handles on hover or thin
   the outline.
 
+
+## 26. Removing a row and standing corrections at the assets review (EVAL_REPORT 114 and 115, November 2026)
+
+Built, in the existing Assets page and Correct dialog (no new page; `live/row-removal.js`,
+`live/live-review.js`, `live/new-design.js`, styles `.rr-*` in `live/property.css`):
+
+* **A panel of the rows with no price**, under the held drafts: each kind with its count and what
+  it needs (measure it, enter it, price it or remove it), Show (filters the table to the kind),
+  Remove all (one required reason for the kind) and Undo until it is sent. It says the report is
+  withheld only while the result's blockers say so.
+* **Remove from the study** in the Correct dialog, for any row with a component; a queued removal
+  is struck in the table with its reason and Undo, and drops that row's pending edit (the API
+  refuses the pair).
+* **Reset to Basis AI** in the Correct dialog on a row whose earlier correction stands
+  (`takeoff.inputs.asset_correction`): queues `{reset: true}`. Under each field the dialog says
+  whose value the row has now: "Basis AI" or, for a field the engineer set earlier, "Set by you".
+
+Open, each the maintainer's to design:
+
+* **A standing correction is not marked in the table.** The row shows the engineer's values and
+  its provenance chip, but nothing says "set by you in revision 2, still applied"; the dialog is
+  the only place the reset is offered, and a queued reset reads "Edited by you" like any edit.
+  The dialog cannot show what Basis AI's value was (the API serves the row as built, not the
+  model's original beside it: docs/api/OVERRIDES.md section 6).
+* **Review & send lists every correction flat** (90 lines for the 87 removals of live run 8);
+  group removals by kind with the shared reason.
+* **Reset asks for no confirmation and takes the dialog's optional reason**; a reason may deserve
+  to be required, as it is for a removal.
+* **The report's first exhibit photo** now carries no marks when nothing in it is counted; the
+  Report & sign preview is the PDF, so nothing changes in the app.
+* **A room's last row cannot be removed** (the API's rule at both gates); the dialog shows the
+  API's refusal, with no hint beforehand.
+
 ## 17. The traced measurement: what the API offers and the app does not use (EVAL_REPORT 97)
 
 The backend accepts a measurement the engineer **traced** instead of typed

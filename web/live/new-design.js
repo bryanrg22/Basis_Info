@@ -43,8 +43,9 @@
    const ui=uiFor(s),corrections=(L.corrections.assets_review||new Map()),open=Live.gateOpen('assets_review');
    Live.ensureAssetsDraft?.(s,e.data.items);
    const items=e.data.items,view=P.assetView(items,{query:ui.query,filter:ui.filter==='edited'?'all':ui.filter,groupBy:ui.groupBy,corrections});
-   const sum=view.summary,classes=view.classes,edited=items.filter(a=>corrections.has(a.id)).length;
-   const groups=ui.filter==='edited'?view.groups.map(g=>({...g,items:g.items.filter(a=>a.edited)})).filter(g=>g.items.length):view.groups;
+   const sum=view.summary,classes=view.classes,gone=a=>Live.rowRemoval?.(a)||null,edited=items.filter(a=>corrections.has(a.id)||gone(a)).length;
+   const kindOf=a=>a.label||a.category||'other',keep=a=>(ui.filter!=='edited'||a.edited||!!gone(a))&&(!ui.kind||kindOf(a)===ui.kind);
+   const groups=ui.filter==='edited'||ui.kind?view.groups.map(g=>({...g,items:g.items.filter(keep)})).filter(g=>g.items.length):view.groups;
    const shown=groups.reduce((n,g)=>n+g.items.length,0);
    const filters=[['all','All',sum.count],['review',open?'Needs review':'Flagged',sum.review],['unpriced','Unpriced',sum.unpriced],...(edited?[['edited','Edited',edited]]:[])];
    const row=a=>{
@@ -63,6 +64,9 @@
     const row=traced&&MD?MD.measuredRow(a,after.measurement,traced):null,sentDraft=traced&&String(after.measurement.drawn_by||'').startsWith('model:');
     const qtyCell=traced&&row&&Number(row.row)===qty?`${qtyText}<small class="nd-tag nd-tag-edited" title="${esc(row.text)}">${sentDraft&&after.measurement.verified===true?'Verified':'Traced'}</small>`:traced?`<s class="live-ai">${qtyText}</s> <span class="live-engineer"${row?` title="${esc(row.text)}"`:''}>${Number(row?row.row:traced.quantity).toLocaleString('en-US',{maximumFractionDigits:2})} ${esc(traced.unit)}</span><small class="nd-tag nd-tag-edited">${sentDraft&&after.measurement.verified===true?'Verified':'Traced'}</small>`:after.quantity!==undefined?`<s class="live-ai">${qtyText}</s> <span class="live-engineer">${Number(after.quantity).toLocaleString('en-US',{maximumFractionDigits:2})} ${esc(after.quantity_unit||unit)}</span>`:qtyText+draft;
     const costCell=after.unit_cost!==undefined?`<s class="live-ai">${usd(a.cost?.unit_cost,2)}</s> <span class="live-engineer">${usd(after.unit_cost,2)}</span>`:`${usd(a.cost?.unit_cost,2)}${a.cost?.override?'<small class="nd-tag nd-tag-edited">Set by engineer</small>':''}`;
+    // A row set to be removed from the study (live/row-removal.js): struck, with the reason and Undo.
+    const removed=gone(a);
+    if(removed)return `<tr class="live-row-removed"><td class="nd-asset">${globalThis.BasisRowRemoval.removedCell(a,removed)}</td><td>${esc(a.room?.name||'—')}</td>${ui.groupBy==='room'?'<td></td>':''}<td class="num"><s>${qtyText}</s></td><td class="num"></td><td class="num"></td><td><span class="nd-status">Not in the next revision</span></td><td class="nd-actions">${open?`<button class="button small" data-live="row-remove-undo" data-value="${esc(a.id)}">Undo</button>`:''}</td></tr>`;
     return `<tr class="${a.needs_review?'is-flagged':''}"><td class="nd-asset"><a href="${Live.route('asset-detail',s.id,a.id)}">${esc(a.label?human(a.label):a.category)}</a>${c?'<span class="nd-tag nd-tag-edited">Edited by you</span>':''}<small title="${esc(a.category)}">${esc(a.category)}</small></td><td>${esc(a.room?.name||'—')}</td>${ui.groupBy==='room'?`<td><span class="nd-class nd-${classTone(a.bucket)}">${esc(P.buckets[a.bucket]||human(a.bucket))}</span></td>`:''}<td class="num">${qtyCell}</td><td class="num">${costCell}</td><td class="num"><strong>${total===null?'<span class="nd-tag nd-tag-unpriced">Unpriced</span>':usd(total)}</strong></td><td>${a.needs_review?(open?'<span class="nd-status nd-status-review">Needs review</span>':'<span class="nd-status nd-status-flag" title="Flagged when this step was reviewed">Was flagged</span>'):'<span class="nd-status nd-status-ok">OK</span>'}</td><td class="nd-actions">${open&&measureHere(a)?Live.measureButton(s,a,{primary:measureNeeded(a),label:'Measure'}):''}${open?`<button class="button small" data-live="edit-asset" data-value="${esc(a.id)}">${icon('edit',13)}Edit</button>`:''}<a class="button small quiet" href="${Live.route('asset-detail',s.id,a.id)}" aria-label="Details for ${esc(a.label?human(a.label):a.category)}">Details</a></td></tr>`;
    };
    const head=`<tr><th scope="col" class="nd-col-asset">Asset</th><th scope="col" class="nd-col-room">Room</th>${ui.groupBy==='room'?'<th scope="col" class="nd-col-class">Class</th>':''}<th scope="col" class="num nd-col-qty">Quantity</th><th scope="col" class="num nd-col-unit">Unit cost</th><th scope="col" class="num nd-col-total">Total</th><th scope="col" class="nd-col-status">Status</th><th scope="col" class="nd-col-actions"><span class="sr-only">Actions</span></th></tr>`;
@@ -71,7 +75,7 @@
    return `${Live.steps(s)}<div class="nd nd-assets">
 <header class="nd-head"><div><h1>Assets</h1><p>${plural(sum.count,'asset')} in ${plural(classes.length,'recovery class','recovery classes')} · revision ${s.revision}</p></div></header>
 <section class="nd-asset-summary" aria-label="Asset summary"><div class="nd-total"><span>Priced cost</span><strong>${sum.priced?usd(sum.total):'—'}</strong><small>${sum.priced} of ${sum.count} assets priced</small></div><div class="nd-split">${classBar(classes,sum.total)}<ul>${classes.map(c=>`<li><span class="nd-dot nd-${classTone(c.bucket)}"></span><span>${esc(c.name)}</span><strong>${c.priced?usd(c.total):'—'}</strong><small>${plural(c.count,'asset')}</small></li>`).join('')}</ul></div><div class="nd-queue">${sum.review?`<button class="nd-queue-item ${open?'is-review':''}" data-nd="asset-filter" data-value="review"><strong>${sum.review}</strong><span>${open?'need review':'flagged at review'}</span></button>`:'<div class="nd-queue-item is-ok"><strong>0</strong><span>need review</span></div>'}${sum.unpriced?`<button class="nd-queue-item" data-nd="asset-filter" data-value="unpriced"><strong>${sum.unpriced}</strong><span>unpriced</span></button>`:''}</div></section>
-${Live.heldDrafts?Live.heldDrafts(s,items):''}
+${Live.heldDrafts?Live.heldDrafts(s,items):''}${Live.unpricedRows?Live.unpricedRows(s,items):''}
 <div class="nd-toolbar"><label class="review-search nd-search">${icon('search',16)}<input id="nd-asset-search" type="search" placeholder="Search assets, rooms, categories" aria-label="Search assets" value="${esc(ui.query)}"></label><div class="nd-segmented" role="group" aria-label="Show">${filters.map(([k,label,n])=>`<button data-nd="asset-filter" data-value="${k}" aria-pressed="${ui.filter===k}">${label} <span>${n}</span></button>`).join('')}</div><div class="nd-segmented" role="group" aria-label="Group by">${[['recovery','By class'],['room','By room']].map(([k,label])=>`<button data-nd="asset-group" data-value="${k}" aria-pressed="${ui.groupBy===k}">${label}</button>`).join('')}</div></div>
 ${shown?`<div class="nd-table-wrap"><table class="nd-schedule${open&&items.some(measureHere)?' has-measure':''}"><caption class="sr-only">Asset schedule, ${shown} assets</caption><thead>${head}</thead>${body}</table></div>`:`<div class="review-empty"><h3>No matching assets</h3><button class="button small" data-nd="asset-clear">Clear search and filters</button></div>`}
 </div>${Live.decisionBar?Live.decisionBar('assets_review','Assets'):''}${Live.measureDialog?Live.measureDialog():''}`;
@@ -223,9 +227,10 @@ ${shown?`<div class="nd-table-wrap"><table class="nd-schedule${open&&items.some(
  Live.actions['nd-pdf-page']=el=>{const n=Number(el?.dataset?.value)||1;if(pdf.viewer){pdf.viewer.goTo(n);document.querySelector('[data-nd-pdf]')?.closest('.nd-doc')?.scrollIntoView({block:'start',behavior:'smooth'})}};
  root.addEventListener('click',e=>{
   const t=e.target.closest('[data-nd]');if(!t||!L.study)return;const ui=uiFor(L.study),v=t.dataset.value;
-  if(t.dataset.nd==='asset-filter'){ui.filter=ui.filter===v&&v!=='all'?'all':v;Live.render()}
+  if(t.dataset.nd==='asset-filter'){ui.filter=ui.filter===v&&v!=='all'?'all':v;ui.kind=null;Live.render()}
+  else if(t.dataset.nd==='asset-filter-kind'){ui.kind=ui.kind===v?null:v;ui.filter='unpriced';Live.render()}
   else if(t.dataset.nd==='asset-group'){ui.groupBy=v;ui.closed.clear();Live.render()}
-  else if(t.dataset.nd==='asset-clear'){ui.query='';ui.filter='all';Live.render()}
+  else if(t.dataset.nd==='asset-clear'){ui.query='';ui.filter='all';ui.kind=null;Live.render()}
   else if(t.dataset.nd==='toggle-group'){ui.closed.has(v)?ui.closed.delete(v):ui.closed.add(v);Live.render();root.querySelector(`[data-nd="toggle-group"][data-value="${CSS.escape(v)}"]`)?.focus({preventScroll:true})}
  });
  root.addEventListener('input',e=>{

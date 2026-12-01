@@ -1573,3 +1573,134 @@ async def test_a_measured_quantity_is_accepted_with_the_rejection(api: Api, seed
         decision("assets_review", 2, "reject", corrections=[correction]),
     )
     assert response.status_code == 202, response.text
+
+
+# ------------------------------------------------------------- removal at the assets review
+# EVAL_REPORT 114: the assets review is where the engineer sees that a row is unpriced or does
+# not belong in the study, so a row is removed there too (``entity_id`` the asset's component).
+
+
+async def test_a_row_is_removed_at_the_assets_review_with_its_reason(
+    api: Api, seed: Seed, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    sid = await study_at(api, seed, Stage.ASSETS_REVIEW, components_gate=True)
+    targets = await seed.outputs(sid)
+    kept = await inventory_rows(sessionmaker, sid, targets)  # the room keeps other rows
+    response = await api.post(
+        "alice",
+        f"/v1/studies/{sid}/decisions",
+        decision("assets_review", 1, "reject", corrections=[removal(targets["component"])]),
+    )
+    assert response.status_code == 202, response.text
+    assert response.json()["corrections_recorded"] == 1
+    async with sessionmaker() as session:
+        (stored,) = (await session.scalars(select(Correction))).all()
+        (signal,) = (await session.scalars(select(OutboxMessage))).all()
+    assert (stored.entity_type, stored.after, stored.reason) == ("component_remove", {}, REASON)
+    assert signal.payload["corrections"] == [
+        {
+            "entity_type": "component_remove",
+            "entity_id": targets["component"],
+            "after": {},
+            "reason": REASON,
+        }
+    ]
+    assert len(kept) == 2
+
+
+async def test_removing_a_row_and_correcting_its_asset_in_one_decision_is_422(
+    api: Api, seed: Seed, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    sid = await study_at(api, seed, Stage.ASSETS_REVIEW, components_gate=True)
+    targets = await seed.outputs(sid)
+    await inventory_rows(sessionmaker, sid, targets)
+    correct = {
+        "entity_type": "asset",
+        "entity_id": targets["asset"],
+        "after": {"bucket": "y5", "recovery_period": "5"},
+    }
+    response = await api.post(
+        "alice",
+        f"/v1/studies/{sid}/decisions",
+        decision(
+            "assets_review", 1, "reject", corrections=[correct, removal(targets["component"])]
+        ),
+    )
+    assert response.status_code == 422, response.text
+    [error] = response.json()["errors"]
+    assert (error["loc"], error["type"]) == (
+        ["body", "corrections", 1, "entity_id"],
+        "correction_duplicate",
+    )
+    assert "send one or the other" in str(error)
+    await assert_nothing_written(sessionmaker, sid, Stage.ASSETS_REVIEW, 1)
+
+
+@pytest.mark.parametrize(
+    ("build", "where", "kind"),
+    [
+        (lambda t: removal(t["component"], reason=None), "reason", "correction_reason"),
+        (lambda t: removal(t["component"], reason="  "), "reason", "correction_reason"),
+        (lambda t: removal(t["component"], count=2), "after", "correction_value"),
+        (lambda t: removal(str(uuid.uuid4())), "entity_id", None),  # not a row of the study
+        (lambda t: removal(t["asset"]), "entity_id", None),  # the asset's id is not the row's
+    ],
+)
+async def test_a_bad_removal_at_the_assets_review_is_422_and_writes_nothing(
+    api: Api,
+    seed: Seed,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    build: Any,
+    where: str,
+    kind: str | None,
+) -> None:
+    sid = await study_at(api, seed, Stage.ASSETS_REVIEW, components_gate=True)
+    targets = await seed.outputs(sid)
+    await inventory_rows(sessionmaker, sid, targets)
+    response = await api.post(
+        "alice",
+        f"/v1/studies/{sid}/decisions",
+        decision("assets_review", 1, "reject", corrections=[build(targets)]),
+    )
+    assert response.status_code == 422, response.text
+    [error] = response.json()["errors"]
+    assert error["loc"] == ["body", "corrections", 0, where]
+    if kind is not None:
+        assert error["type"] == kind
+    await assert_nothing_written(sessionmaker, sid, Stage.ASSETS_REVIEW, 1)
+
+
+async def test_the_last_row_of_a_room_cannot_be_removed_at_the_assets_review_either(
+    api: Api, seed: Seed, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    sid = await study_at(api, seed, Stage.ASSETS_REVIEW, components_gate=True)
+    targets = await seed.outputs(sid)
+    (only,) = await inventory_rows(sessionmaker, sid, targets, count=1)
+    response = await api.post(
+        "alice",
+        f"/v1/studies/{sid}/decisions",
+        decision("assets_review", 1, "reject", corrections=[removal(only)]),
+    )
+    assert response.status_code == 422, response.text
+    [error] = response.json()["errors"]
+    assert error["type"] == "correction_last_inventory"
+    await assert_nothing_written(sessionmaker, sid, Stage.ASSETS_REVIEW, 1)
+
+
+async def test_a_viewer_cannot_remove_a_row_at_the_assets_review(
+    api: Api, seed: Seed, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    org = await seed.org()
+    await seed.member(org, "carol", OrgRole.OWNER)
+    await seed.member(org, "vera", OrgRole.VIEWER)
+    study = await api.create_study("carol", org_id=str(org))
+    await seed.stage(study["id"], Stage.ASSETS_REVIEW, 1, components_gate=True)
+    targets = await seed.outputs(study["id"])
+    await inventory_rows(sessionmaker, study["id"], targets)
+    response = await api.post(
+        "vera",
+        f"/v1/studies/{study['id']}/decisions",
+        decision("assets_review", 1, "reject", corrections=[removal(targets["component"])]),
+    )
+    assert response.status_code == 403, response.text
+    await assert_nothing_written(sessionmaker, study["id"], Stage.ASSETS_REVIEW, 1)

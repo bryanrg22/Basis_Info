@@ -150,7 +150,8 @@ def test_rejects_an_unknown_decision_kind() -> None:
         ("rooms_review", "component_remove", "extraction_field_add"),
         ("appraisal_review", "extraction_field_add", "component_remove"),
         ("assets_review", "asset", "component"),
-        ("assets_review", "asset", "component_remove"),
+        # A row is removed at the assets review too (EVAL_REPORT 114); adding one is not.
+        ("assets_review", "component_remove", "room_component"),
     ],
 )
 def test_correction_types_are_checked_per_stage(stage: str, allowed: str, refused: str) -> None:
@@ -170,7 +171,7 @@ GATED = {
     "appraisal_review": ["extraction_field", "extraction_field_add"],
     "rooms_review": ["room", "photo_room"],
     "components_review": ["component", "component_remove", "room_component", "photo"],
-    "assets_review": ["asset"],
+    "assets_review": ["asset", "component_remove"],
 }
 EVERY_TYPE = sorted({t for types in GATED.values() for t in types})
 

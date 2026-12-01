@@ -485,3 +485,19 @@ its label (an age or a removal may be set on a concealed row, unlike a unit pric
 Deployment: no migration for these fields; the worker before the API (an older worker refuses the
 fields as unknown, and the workflow then starts the revision without the rejection's
 corrections).
+
+## 8. Removing a row at the assets review, corrections that stand, and reset (EVAL_REPORT 114)
+
+The engineer's control at the assets gate, beside the price (section 3) and the measurement
+(section 4). The rules are docs/api/REVIEW_RULES.md 7.2 and 7.5; in short:
+
+| What | Correction | Notes |
+|---|---|---|
+| Leave a row out of the study | `component_remove`, `entity_id` the asset's `component_id`, `after` `{}`, `reason` required | accepted at `assets_review` as at `components_review`; never with an `asset` correction of the same row (422 `correction_duplicate`); a concealed row has no component and is not removable |
+| A correction made once | any `asset` correction | stands in every later revision (`CORRECTIONS_STAND`, default on): the row's takeoff carries `inputs.asset_correction` `{from_asset_id, after}`; a new correction of the row adds to it, a new quantity replaces the old one |
+| Back to Basis's values | `asset`, `after` exactly `{"reset": true}` | alone, and the JSON `true`; drops the standing correction; a no-op on a row that has none |
+
+The app: the Assets page's panel of unpriced rows and the Correct dialog's Remove from the study
+(`web/live/row-removal.js`); Reset to Basis AI in the Correct dialog on a row whose correction
+stands (`web/live/live-review.js` `Live.standingCorrection`). The sample API follows all three.
+

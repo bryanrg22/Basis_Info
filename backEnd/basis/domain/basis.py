@@ -127,8 +127,10 @@ CAPITALIZED: Final[dict[CostCategory, str]] = {
     CostCategory.UTILITY_CONNECTION: "Pub. 551: charges for installing utility services",
     CostCategory.SELLER_OBLIGATIONS_PAID: "Pub. 551: amounts the seller owed that the buyer pays "
     "(back taxes, interest, commissions)",
+    # The engineer's description is the line's label; the authority is printed in the report,
+    # so it carries no instruction to the reader (it once ended "(describe it)").
     CostCategory.OTHER_FACILITATIVE: "Reg. 1.263(a)-2(f)(1): an amount paid to facilitate the "
-    "acquisition (describe it)",
+    "acquisition",
     CostCategory.IMPROVEMENTS_BEFORE_SERVICE: "Reg. 1.263(a)-3: improvements made after the "
     "purchase and before the property was placed in service, capitalized (the CPA's amount); "
     "Pub. 551, Increases to Basis. The study's before-service renovation project carries the "

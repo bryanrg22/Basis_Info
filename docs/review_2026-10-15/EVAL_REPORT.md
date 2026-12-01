@@ -19071,3 +19071,191 @@ refused); the relay's loop through six failed polls with a decision waiting in t
 ERROR, one "recovered", the decision delivered); the old per-poll logging fails that test with
 six ERROR records. Not verified: a real two-day outage after the change.
 
+
+
+## 114. Live run 8 to a signed report: a row removed at the assets review, and corrections that stand (2026-11-30)
+
+Section 112 stopped at the assets review of revision 2: the report was withheld by `unpriced`
+(89 rows) and `input:cabinet_run`, with no way forward from that page. This section takes the
+same study to a signed report through the web app, and records the two defects that stood in
+the way and what was built for each. Client figures are in the private report
+(`$BASIS_EVAL_DATA_DIR/reports/E2E_LIVE_RUN8_2026-11-30.md`).
+
+**The standard.** A study covers the property the taxpayer acquired, and the engineer who
+signs it answers for every row: an item in a photograph that is not part of the study (furniture
+that was not bought with the building, an object the photos cannot name) is left out by the
+engineer. The practice in review tools with a draft and a reviewer (track changes in a
+document editor, a reviewed pull request) is that an accepted change stays accepted until the
+reviewer changes it again: a later round of review never reverts an earlier one silently.
+
+### 114.1 Defect: a row could only be removed one gate earlier
+
+The assets review is where a row is first seen with no price. `component_remove` was accepted
+only at the components review, so an engineer who saw 89 unpriced rows at the assets review had
+to go back a gate (and pay for the components step again) or price furniture to finish.
+
+**Built.** `component_remove` is accepted at `assets_review` (`workflow/contracts.py`
+`CORRECTION_TYPES`): `entity_id` the asset's `component_id`, `after` exactly `{}`, a reason
+required. The component is not copied into the next revision and no asset is built for it.
+Refused, with nothing written: a removal and an `asset` correction of the same row in one
+decision (422 `correction_duplicate` at the route, `CORRECT_REMOVE_CONFLICT` in the activity),
+an id that is not a component of the decided revision, fields in `after`, no reason, a room's
+last inventory row, a viewer. Removing the row that carried a whole-property quantity (the
+roof) passes the quantity to the item's next row. In the app: a panel on the Assets page lists
+the unpriced rows by kind with what each needs (measure it, enter it, price it or remove it),
+removes a kind with one reason, and undoes it before it is sent; the Correct dialog has Remove
+from the study for any row (`web/live/row-removal.js`).
+
+### 114.2 Defect: a second round of corrections undid the first
+
+An `asset` correction applied only to the revision its rejection built. The next rejection
+rebuilt every row from the start. On this study eleven drafts verified in revision 2 were
+unverified again in revision 3 (the blocker `measure:draft_unverified` came back), and
+verifying them again would have dropped the driveway traced in revision 3. An engineer could
+not finish in more than one send. A unit price never had the problem (it is kept on the
+component row), nor a row's age.
+
+**Built.** An asset correction stands until the engineer changes it
+(`activities/standing_corrections.py`, behind `CORRECTIONS_STAND`, default on).
+`process_assets` already writes `asset_correction` (`from_asset_id`, `after`) on a corrected
+row's takeoff; the next revision reads the latest earlier revision's corrected rows and starts
+its overrides from them, then applies the rejection's own corrections on top. A component row
+is followed by its component's `carried_from` chain (`line_annotations.lineage`), so a
+rejection at any gate, a reopen and a restore keep it; a concealed row by its label. A new
+correction adds to the standing one field by field, a new quantity replaces the standing one,
+a traced shape and a typed quantity replace each other, and `{"reset": true}` alone (the JSON
+`true`; `1` is refused) drops it so the row is built from Basis's own values again. A removed
+row has no component in the new revision, so nothing stands for it. The Correct dialog offers
+Reset to Basis AI on a row whose correction stands.
+
+| | before | after |
+|---|---|---|
+| Drafts verified in revision 2, still verified in revision 3 | 0 of 11 | 11 of 11 (unit test on the same sequence; revision 4 of the live study) |
+| Rows carrying an engineer's correction, revision 4 of the live study | 3 | 14 (11 verified drafts, the traced driveway, the typed fence and countertop) |
+| Model calls a rejection at the assets review adds for a standing row | 0 | 0 |
+
+### 114.3 The live study, revisions 3 and 4
+
+| | revision 2 | revision 3 | revision 4 |
+|---|---|---|---|
+| Rows | 388 | 301 | 301 |
+| Priced | 298 | 301 | 301 |
+| Blockers | `unpriced`, `input:cabinet_run`, then `measure:draft_unverified` cleared | `measure:draft_unverified` again (114.2) | none |
+| Result | withheld | withheld | allocation produced, reconciled at 0.3 % (tolerance 10 %) |
+
+87 rows were removed through the panel and the dialog, each with a reason (furniture 28, items
+the photos could not name 41, and 18 duplicates and non-property items), in one decision of 90
+corrections (202). The assets were approved at revision 4, the export took 1.8 s, the study
+details and the signer's details were saved in the app, signing without the attestation was
+refused, and the report was signed (43 pages; 5-year 10.7 %, 7-year 0.9 %, 15-year 6.8 %,
+39-year 81.6 %). Paid calls for the whole study: 375, $3.96; revisions 3 and 4 added 3 calls
+and $0.001 (conventions and the standing corrections answer the rest).
+
+### 114.4 Tests
+
+`tests/unit/activities/test_remove_row_at_assets_review.py` (5), `test_standing_corrections.py`
+(16: the sequence of live run 8, and the edges: a rejection at the components gate, revisions
+that built no assets so the row is two copies back, a reset of a row nobody corrected, two rows
+of one label, a building-model row followed by its label; following one copy back only, or
+dropping the label match, fails its test), `tests/api/test_decisions.py` (5 added), `tests/lifecycle/test_reject_paths.py` (1 added:
+the workflow does not build a removed row again), `web/tests/row-removal.test.cjs` (6),
+`web/tests/standing-corrections.test.cjs` (5). An activity test gives each `ApplyCorrections`
+call its own activity id: results are stored by workflow, run and activity id, so a constant id
+returned the first call's result and made a later revision's check pass without running.
+
+### 114.5 Not verified, and open
+
+* Reset was exercised by the unit tests on Postgres, by the sample API through the real client
+  and in the browser on the sample data (the dialog offers it on a row whose correction stands,
+  says "Set by you" under the fields the engineer set, and queues `{reset: true}`), not on the
+  live study (it is signed; a reset would open revision 5).
+* A standing correction is found through one earlier revision's rows (the latest with
+  assets). A row removed and added back by hand has a new component with no lineage, so
+  nothing stands for it: by design, and stated in docs/api/REVIEW_RULES.md 7.5.
+* `backEnd/.env.example` copied unchanged to `.env` does not load (94 settings fail on an empty
+  value, every boolean among them); it predates this section and is not changed here.
+* Design items for the polish pass are in `web/FRONTEND_BACKLOG.md` section 26.
+
+## 115. The signed report read page by page: Exhibit A marks only what the schedule counts, and sources in words (2026-11-30)
+
+Bryan read the signed report of section 114 and stopped at the first photograph of Exhibit A:
+the driveway seen from the property, with nine numbered "window" marks on the two houses
+across the street and the caption "1-9 window" with no line.
+
+**The standard.** The ATG's record of inspection (chapter 4 D.6, D.9) and the practice of
+published studies is a photograph with a caption naming what it documents. STUDY_REPORT_SPEC
+section 6 says the same of ours: each outlined object carries "a badge with its schedule
+number". An object with no schedule number has nothing to carry.
+
+### 115.1 What was wrong
+
+The localizer prompts the countable labels on every photograph (`vision/localize.py`
+`object_labels`: so a candidate exists for the engineer to tap) and marks an instance `counted` when its score clears the
+label's threshold. Whether the study counts it is decided elsewhere: by the room's inventory
+and the engineer. Exhibit A drew every `counted` instance. On the signed report:
+
+| | objects |
+|---|---|
+| Marked in Exhibit A | 333 |
+| With a schedule line (the room's line of that category) | 262 |
+| With no line | 71: furniture 33 and appliances 9 (rows the engineer removed), windows 11 (nine on the neighbours' houses, two on the shed), concrete pad 4, kitchen cabinet 4, fence 3, interior door 3, electrical outlet 2, outdoor lighting 2 |
+
+The study itself was right: the driveway's photo group has no window row and no dollars came
+from those marks. The exhibit was not: it reads as the study identifying property it does not
+include. The removed rows made it worse (42 of the 71), and removal at the assets review is new
+in section 114.
+
+**Built.** `report/exhibit.py` `supported`: only an object a report line counts is outlined,
+numbered and captioned (the room's line of the label's category, else a line of that category
+with no room, as the caption always looked lines up). A photograph with nothing to mark stays
+in the exhibit, as the record of what was inspected, with its file name and room alone (it
+read "no counted components", which is wrong of a photo that documents a driveway). Re-rendered
+from the same export: 262 marks, every one with a line; the driveway photograph has none. An
+engineer's Not counted (section 90) still removes a mark where the room does have a line, for
+example a neighbour's window behind the subject's own.
+
+### 115.2 Internal names in the methodology table
+
+Reading the rest of the report found the export's own codes printed as sources:
+
+| Printed | Now |
+|---|---|
+| `cost_approach.depreciation_physical (llm) / cost_approach.total_cost_new (azure)`: a field path and the reader of each field, one of them a provider's name | "the appraisal's physical depreciation / the appraisal's total cost new" (a page number is kept when the reading has one; a value the engineer entered says so) |
+| `square_foot_model` | "the cost source's square-foot model" |
+| Quantities: `11 appraisal derived, 26 basement share, 28 default 150 sf, 48 draft, 14 engineer, 6 garage area, 155 gla share, 13 structure model` | "184 counted in the photographs; 48 drafted by Basis from the photographs and public records; 27 from the room's share of the gross living area; 14 measured, entered or verified by the engineer; 13 from the cost source's building model; 11 from the appraisal's dimensions; 3 from the room's share of the basement area; 1 from the garage area" |
+| Open review items named `land_hierarchy`, `land_flat_percentage`, `depreciation_uniform`; a finding reading "appraisal_site_value is available and preferred over flat_percentage" | "Land value: source used", "Land value: flat percentage", "Physical depreciation: one rate"; "the appraisal's site value is available and preferred over a flat percentage" |
+| An acquisition cost's authority ending "(describe it)" | the authority alone (the table in `domain/basis.py`, and a stored worksheet's line in the report) |
+
+"28 default 150 sf" was the misleading one: it reads as 28 quantities standing on a 150 SF
+default. They are 28 counted items (lights, doors, windows, a shed) in exterior photo groups;
+a counted row never uses the room's area, and the summary filed it under the room's area
+source. No dollar came from a default (section 78 holds: a measured row on a typical area is
+unpriced). The report now counts each row by where its own quantity came from
+(`report/model.py` `quantity_basis`): its own source, else a count, else the room area it was
+sized on. The 301 rows sum to 301.
+
+An unknown code is printed with its underscores removed, never dropped; a test reads the check
+codes out of `domain/basis.py` and `domain/structure.py` and fails when one has no name. The
+rendered text of the live study's report has no snake_case token and no provider name.
+
+### 115.3 Tests
+
+`tests/unit/report/test_exhibit.py` (8: the neighbours' windows, a removed row's outlines, an
+unsupported object left off the picture and the numbering closing up, the no-room line);
+`tests/unit/report/test_plain_words.py` (29). The export's JSON is unchanged (the codes stay in
+the study record); only the report's words changed, so a report re-rendered for an existing
+study differs in Exhibit A and in the methodology table and nowhere else.
+
+### 115.4 Not verified, and open
+
+* The signed report of the live study keeps its bytes (a signature is never replaced); the
+  re-rendered draft is beside it in the run's files. A study signed before this section shows
+  the old exhibit until a new revision is signed.
+* Surfaces have no marks (the localizer does not outline a driveway, flooring or siding), so the
+  photograph that documents the driveway carries no line number. Naming the surfaces a
+  photograph documents from the room's inventory would close that; it asserts more than the
+  outlines do, so it is left for a decision.
+* The kept driveway row reads "Driveway (concrete)" on an asphalt driveway: the material is the
+  row the engineer kept among three duplicates, and a material is corrected at the components
+  review, not at the assets review.
+* The property description prints the redacted appraisal's placeholder address (112.3).

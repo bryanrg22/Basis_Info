@@ -270,7 +270,7 @@ Related issues (ATG chapter 4 C.13): section 263A reaches property the taxpayer 
 ]
 #if d.flags.len() > 0 [
   == Open review items at approval
-  #table(columns: (auto, 1fr), th([Check], [Finding]), ..d.flags.map(f => ([#f.code], [#f.message])).flatten())
+  #table(columns: (auto, 1fr), th([Check], [Finding]), ..d.flags.map(f => ([#f.name], [#f.message])).flatten())
 ]
 
 // ---------------------------------------------------------------- 10
@@ -298,7 +298,7 @@ I certify that, to the best of my knowledge and belief:
 #pagebreak()
 #heading(numbering: none)[Exhibit A: Photographs with identified components]
 #if d.photos.len() == 0 [
-  The #d.photograph_count photographs, with every counted component outlined and numbered, are kept in the study record.
+  The #d.photograph_count photographs, with each component the schedule counts outlined and numbered, are kept in the study record.
 ] else [
   #for p in d.photos [
     #block(breakable: false, below: 12pt)[

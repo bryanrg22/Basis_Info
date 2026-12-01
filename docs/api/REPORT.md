@@ -13,7 +13,7 @@ After the assets review is approved, the export step writes, next to `rev-<n>.js
 
 | File | What |
 |---|---|
-| `rev-<n>.report.pdf` | The report, in ATG chapter 4 D.1-D.9 order with Exhibits A (photographs with every counted object outlined and numbered, captioned with the report lines), B (cost source reconciliation by system) and C (the C.1-C.13 checklist), and Appendix 1 (every line). |
+| `rev-<n>.report.pdf` | The report, in ATG chapter 4 D.1-D.9 order with Exhibits A (photographs with each object a schedule line counts outlined and numbered, captioned with the report lines; an outlined object the study does not count, such as a window on a neighbouring house or furniture whose row was removed, is not marked, and a photograph with nothing to mark carries its file name and room alone: EVAL_REPORT 115), B (cost source reconciliation by system) and C (the C.1-C.13 checklist), and Appendix 1 (every line). |
 | `rev-<n>.schedule.csv`, `rev-<n>.schedule.xlsx` | The preparer's schedule in the generic layout, one row per report line: IRC section, asset class, life (GDS and ADS), method, convention, dates acquired and placed in service, basis, bonus eligibility, statutory bonus default and its source, authority. Rows sum to the depreciable basis to the cent. Vendor import layouts are rendered on request (below), not stored. |
 
 The `export.written` event records them under `detail.report`: `files` (uri and sha256 of
