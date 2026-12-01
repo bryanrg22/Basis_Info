@@ -28,15 +28,19 @@ from typing import Any
 
 import pytest
 from lifecycletest_support import SeededStudy, _document
+from sqlalchemy import select
 
 from basis.activities import Deps
+from basis.activities.carry_revision import CarryRevision
 from basis.activities.process_assets import ProcessAssets
 from basis.api.schemas.outputs import CostTrailOut
 from basis.db.enums import DocumentKind
+from basis.db.models import Asset, Takeoff
 from basis.db.repositories.room import RoomRepository
 from basis.db.session import session_scope
 from basis.domain import cost_trail, site_items
 from basis.domain import counted_items as ci
+from basis.workflow.contracts import CarryRevisionInput, CorrectionInput
 from tests.fixtures import fixture_path
 
 from .conftest import Env
@@ -129,6 +133,29 @@ class Counted(Site):
                     )
         await self.env.run(ProcessAssets(self.deps).run, process(self.seeded))
         return await self.rows()
+
+    async def at_components(self, *corrections: CorrectionInput) -> dict[str, Row]:
+        """A rejection at the components review with ``corrections`` (a row's count or
+        material: the assets review does not take them), then the next revision's rows."""
+        await self.reject(*corrections, stage="components_review")
+        return await self.build()
+
+    async def restore(self, revision: int, through: str = "components_review") -> None:
+        """Restore ``revision`` (an older one) as the next revision, through ``through``."""
+        latest = self.revision
+        self.env.with_info(activity_id=f"carry_revision:restore:r{revision}:{latest}")
+        await self.env.run(
+            CarryRevision(self.deps).run,
+            CarryRevisionInput(
+                study_id=str(self.seeded.study_id),
+                from_revision=revision,
+                to_revision=latest + 1,
+                through=through,  # type: ignore[arg-type]
+                reason="restore",
+                idempotency_key=f"k-restore-{revision}-{latest}",
+            ),
+        )
+        self.revision = latest + 1
 
 
 def quantities(rows: dict[str, Row], label: str) -> dict[str, Decimal]:
@@ -305,7 +332,13 @@ async def test_the_engineers_count_on_the_carrying_row_is_the_propertys_through_
         }
         front = of(rows, "window")["Front"]
         assert front[1].inputs["quantity_source"] == "engineer"
-        assert ci.COUNTED_INPUT not in front[1].inputs and reasons(front) == []
+        # The photographs' two counts stay on the row beside the engineer's number, and the
+        # formula says whose number is priced.
+        record = front[1].inputs[ci.COUNTED_INPUT]
+        assert (record["outside"], record["inside"], record["count"]) == (10, 3, 10)
+        assert record["engineer_count"] == 8
+        assert "the engineer's count" in front[1].formula
+        assert reasons(front) == []  # 8 is not below the 3 counted from inside
         assert dollars(rows, "window") == (8 * unit).quantize(D("0.01"))
         rows = await site.correct()
     # Reset: the row is Basis's again, with the sum and its flag.
@@ -314,26 +347,793 @@ async def test_the_engineers_count_on_the_carrying_row_is_the_propertys_through_
     assert reasons(of(rows, "window")["Front"]) == [ci.SUMMED_REASON]
 
 
-async def test_a_quantity_typed_on_another_row_makes_that_row_carry_the_count(
+# What the engineer sets on a row that does not carry (found in review before merge, EVAL_REPORT
+# 123.7). A typed 2 on the bedroom's row made the property's ten windows two, and a unit price
+# on it was dropped without a word. A row the engineer decided anything about now stands apart
+# with its own count, exactly as typed, and the carrying row holds the rest.
+
+
+def apart(rows: dict[str, Row], label: str, carrier: str) -> list[dict[str, Any]]:
+    """The rows the carrying row's record says stand apart from it."""
+    return list(of(rows, label)[carrier][1].inputs[ci.COUNTED_INPUT].get("apart", []))
+
+
+@pytest.mark.parametrize("count", [2, 1], ids=["2 of 2", "1 of 2"])
+async def test_a_count_typed_on_a_rooms_row_is_that_rooms_count_never_the_propertys(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    tmp_path: Path,
+    count: int,  # noqa: F811
+) -> None:
+    """The bedroom has two windows, which is what its row showed. Typed there, 2 is the
+    bedroom's: the property keeps its ten, the bedroom's row holds 2 and the carrying row the
+    other 8. Through three revisions, and a reset gives the row back to Basis."""
+    site = Counted(deps, analyzed, activity_env, tmp_path)
+    rows = await site.counted()
+    unit = await unit_price(site)
+    rows = await site.correct(asset_correction(of(rows, "window")["Bed"], typed(count, "EA")))
+    for _ in range(3):
+        assert carriers(rows, "window") == ["Bed", "Front"], f"revision {site.revision}"
+        assert quantities(rows, "window") == {
+            "Front": D(10 - count),
+            "Side": ZERO,
+            "Bed": D(count),
+            "Entry": ZERO,
+        }
+        front, bed = of(rows, "window")["Front"], of(rows, "window")["Bed"]
+        assert bed[1].inputs["quantity_source"] == "engineer"
+        assert ci.COUNTED_INPUT not in bed[1].inputs
+        record = front[1].inputs[ci.COUNTED_INPUT]
+        # The engineer's number is the bedroom's count in the inside sum; outside still counts
+        # more, so the property's count is the ten seen from outside.
+        assert (record["count"], record["outside"], record["inside"]) == (10, 10, count + 1)
+        assert record["carried"] == 10 - count
+        assert apart(rows, "window", "Front") == [
+            {
+                "component": str(bed[0].component_id),
+                "count": count,
+                "by": "engineer",
+                "why": ["quantity"],
+            }
+        ]
+        assert f"{count} on the row in" in front[1].formula and "Bed" in front[1].formula
+        assert dollars(rows, "window") == (10 * unit).quantize(D("0.01"))
+        assert folded_on(rows, "window", "Side").id == front[0].id
+        rows = await site.correct()
+    rows = await site.correct(asset_correction(of(rows, "window")["Bed"], {"reset": True}))
+    assert carriers(rows, "window") == ["Front"]
+    assert quantities(rows, "window")["Front"] == D("10.00")
+    assert "apart" not in of(rows, "window")["Front"][1].inputs[ci.COUNTED_INPUT]
+
+
+async def test_a_count_on_the_carrying_row_and_a_count_on_a_rooms_row_both_stand_as_typed(
     deps: Deps,
     analyzed: SeededStudy,
     activity_env: Env,
     tmp_path: Path,  # noqa: F811
 ) -> None:
-    """Section 119's rule for a shared item: whichever row the engineer measured carries it."""
     site = Counted(deps, analyzed, activity_env, tmp_path)
     rows = await site.counted()
-    rows = await site.correct(asset_correction(of(rows, "window")["Bed"], typed(9, "EA")))
-    for _ in range(2):
-        assert carriers(rows, "window") == ["Bed"]
+    unit = await unit_price(site)
+    rows = await site.correct(
+        asset_correction(of(rows, "window")["Front"], typed(7, "EA")),
+        asset_correction(of(rows, "window")["Bed"], typed(2, "EA")),
+    )
+    for _ in range(3):
         assert quantities(rows, "window") == {
-            "Front": ZERO,
+            "Front": D("7.00"),
             "Side": ZERO,
-            "Bed": D("9.00"),
+            "Bed": D("2.00"),
+            "Entry": ZERO,
+        }, f"revision {site.revision}"
+        record = of(rows, "window")["Front"][1].inputs[ci.COUNTED_INPUT]
+        assert (record["engineer_count"], record["count"]) == (7, 10)
+        assert [a["count"] for a in apart(rows, "window", "Front")] == [2]
+        assert dollars(rows, "window") == (9 * unit).quantize(D("0.01"))
+        rows = await site.correct()
+
+
+async def test_a_propertys_count_typed_below_what_the_other_side_shows_is_flagged(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    tmp_path: Path,  # noqa: F811
+) -> None:
+    """Two windows for the property where the rooms' photographs alone show three."""
+    site = Counted(deps, analyzed, activity_env, tmp_path)
+    rows = await site.counted()
+    rows = await site.correct(asset_correction(of(rows, "window")["Front"], typed(2, "EA")))
+    front = of(rows, "window")["Front"]
+    assert front[1].quantity == D("2.00")
+    assert reasons(front) == [ci.BELOW_REASON]
+    rows = await site.correct(asset_correction(of(rows, "window")["Front"], typed(3, "EA")))
+    assert reasons(of(rows, "window")["Front"]) == []
+
+
+AGE = {
+    "effective_age": 2,
+    "economic_life": 20,
+    "age_source": "engineer_inspection",
+    "age_source_detail": "replaced in 2023, the owner's receipt",
+}
+DECISIONS: dict[str, dict[str, Any]] = {
+    "a unit price": {"unit_cost": 900, "unit_cost_source": "Window quote 2024-31"},
+    "a class": {"category": "Windows (the engineer's)"},
+    "an age": AGE,
+    "a removal": {"removed_by_project": "windows-2025", "disposition_date": "2025-03-03"},
+}
+
+
+WHY = {"a unit price": "unit price", "a class": "class", "an age": "age", "a removal": "removal"}
+
+
+def decided(row: Row, decision: str) -> None:
+    """The engineer's decision is on the row and in its dollars."""
+    asset, takeoff, cost = row
+    if decision == "a unit price":
+        assert cost.unit_cost == D("900.00") and cost.total == 900 * takeoff.quantity
+        assert cost.trail["kind"] == "engineer_price"
+    elif decision == "a class":
+        assert asset.category == DECISIONS[decision]["category"]
+    elif decision == "an age":
+        assert takeoff.inputs["component_age"]["effective_age"] == "2"
+    elif decision == "a removal":
+        assert takeoff.inputs["removal"]["project"] == "windows-2025"
+
+
+@pytest.mark.parametrize("decision", list(DECISIONS))
+async def test_what_the_engineer_decides_on_a_rooms_row_is_kept_on_that_rooms_windows(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    tmp_path: Path,
+    decision: str,  # noqa: F811
+) -> None:
+    """Found in review before merge: a unit price on the bedroom's window row came back as
+    quantity 0, no price, $0.00 and no word. The row now stands apart with the bedroom's two
+    windows and the engineer's decision; the carrying row holds the other eight at its own."""
+    site = Counted(deps, analyzed, activity_env, tmp_path)
+    rows = await site.counted()
+    unit = await unit_price(site)
+    rows = await site.correct(
+        asset_correction(of(rows, "window")["Bed"], DECISIONS[decision], "the bedroom's")
+    )
+    for _ in range(3):
+        assert carriers(rows, "window") == ["Bed", "Front"], f"revision {site.revision}"
+        assert quantities(rows, "window") == {
+            "Front": D("8.00"),
+            "Side": ZERO,
+            "Bed": D("2.00"),
             "Entry": ZERO,
         }
-        assert folded_on(rows, "window", "Front").id == of(rows, "window")["Bed"][0].id
+        front, bed = of(rows, "window")["Front"], of(rows, "window")["Bed"]
+        decided(bed, decision)
+        assert front[2].total == (8 * unit).quantize(D("0.01"))
+        assert apart(rows, "window", "Front") == [
+            {
+                "component": str(bed[0].component_id),
+                "count": 2,
+                "by": "photographs",
+                "why": [WHY[decision]],
+            }
+        ]
+        assert front[1].inputs[ci.COUNTED_INPUT]["carried"] == 8
         rows = await site.correct()
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="needs main: an engineer's material as a decision (EVAL_REPORT 118); "
+    "the mark goes when main is merged in",
+)
+async def test_an_engineers_material_on_a_rooms_row_is_kept_on_that_rooms_windows(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    tmp_path: Path,  # noqa: F811
+) -> None:
+    """The cost table prices a row by its material (EVAL_REPORT 117), so a material the
+    engineer set is a decision about the row's dollars like a price."""
+    site = Counted(deps, analyzed, activity_env, tmp_path)
+    rows = await site.counted()
+    bed = of(rows, "window")["Bed"]
+    rows = await site.at_components(
+        CorrectionInput(
+            entity_type="component",
+            entity_id=str(bed[0].component_id),
+            after={"material": "wood"},
+            reason="wood sashes, the bedroom only",
+        )
+    )
+    for _ in range(2):
+        assert carriers(rows, "window") == ["Bed", "Front"], f"revision {site.revision}"
+        assert quantities(rows, "window")["Bed"] == D("2.00")
+        assert quantities(rows, "window")["Front"] == D("8.00")
+        rows = await site.correct()
+
+
+async def test_what_the_engineer_decides_on_the_carrying_row_is_the_lines(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    tmp_path: Path,  # noqa: F811
+) -> None:
+    """A price on the row that carries the count prices the property's count, and a price on
+    a room's row beside it prices that room's: neither takes the other's."""
+    site = Counted(deps, analyzed, activity_env, tmp_path)
+    rows = await site.counted()
+    rows = await site.correct(
+        asset_correction(of(rows, "window")["Front"], DECISIONS["a unit price"], "all of them")
+    )
+    front = of(rows, "window")["Front"]
+    assert (front[1].quantity, front[2].unit_cost, front[2].total) == (
+        D("10.00"),
+        D("900.00"),
+        D("9000.00"),
+    )
+    rows = await site.correct(
+        asset_correction(
+            of(rows, "window")["Bed"],
+            {"unit_cost": 400, "unit_cost_source": "Bedroom sashes, invoice 12"},
+            "cheaper sashes",
+        )
+    )
+    for _ in range(2):
+        front, bed = of(rows, "window")["Front"], of(rows, "window")["Bed"]
+        assert (front[1].quantity, front[2].total) == (D("8.00"), D("7200.00"))
+        assert (bed[1].quantity, bed[2].total) == (D("2.00"), D("800.00"))
+        rows = await site.correct()
+
+
+async def test_rows_the_engineer_decided_that_count_more_than_the_property_are_flagged(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    tmp_path: Path,  # noqa: F811
+) -> None:
+    """Built under ``per_group``, where every window row got an engineer's class; then the
+    rule comes on. No row carried before and none is left that nobody decided: each stands
+    with its own count, thirteen in all where the photographs' larger side counts ten.
+    Nothing the engineer set is touched, and each row says the rows may show the same
+    openings."""
+    site = Counted(deps, analyzed, activity_env, tmp_path, counted_items="per_group")
+    rows = await site.counted()
+    rows = await site.correct(
+        *(asset_correction(row, DECISIONS["a class"]) for row in of(rows, "window").values())
+    )
+    assert all(reasons(row) == [] for row in of(rows, "window").values())
+    site.deps = site.with_settings(counted_items="once")
+    for _ in range(2):
+        rows = await site.correct()
+        assert quantities(rows, "window") == {
+            "Front": D("6.00"),
+            "Side": D("4.00"),
+            "Bed": D("2.00"),
+            "Entry": D("1.00"),
+        }
+        for row in of(rows, "window").values():
+            assert reasons(row) == [ci.OVER_REASON]
+            assert ci.COUNTED_INPUT not in row[1].inputs
+
+
+async def test_when_every_row_is_decided_the_row_that_carried_holds_what_is_left(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    tmp_path: Path,  # noqa: F811
+) -> None:
+    """The same classes set with the rule on: the front's row carried, so its class is the
+    line's and it holds what the three rows apart leave of the ten: three."""
+    site = Counted(deps, analyzed, activity_env, tmp_path)
+    rows = await site.counted()
+    unit = await unit_price(site)
+    rows = await site.correct(
+        *(asset_correction(row, DECISIONS["a class"]) for row in of(rows, "window").values())
+    )
+    for _ in range(2):
+        assert quantities(rows, "window") == {
+            "Front": D("3.00"),
+            "Side": D("4.00"),
+            "Bed": D("2.00"),
+            "Entry": D("1.00"),
+        }
+        assert dollars(rows, "window") == (10 * unit).quantize(D("0.01"))
+        assert all(ci.OVER_REASON not in reasons(row) for row in of(rows, "window").values())
+        assert sorted(a["count"] for a in apart(rows, "window", "Front")) == [1, 2, 4]
+        rows = await site.correct()
+
+
+async def test_a_study_corrected_row_by_row_before_the_setting_keeps_every_typed_row(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    tmp_path: Path,  # noqa: F811
+) -> None:
+    """Built and corrected under ``per_group`` (the front's windows typed as 5, the bedroom's
+    as 2), then rebuilt under ``once``. The typed rows keep their quantities and dollars; only
+    the rows nobody touched fold, and the count is nine: 5 and 4 from outside."""
+    site = Counted(deps, analyzed, activity_env, tmp_path, counted_items="per_group")
+    rows = await site.counted()
+    unit = await unit_price(site)
+    rows = await site.correct(
+        asset_correction(of(rows, "window")["Front"], typed(5, "EA")),
+        asset_correction(of(rows, "window")["Bed"], typed(2, "EA")),
+    )
+    assert dollars(rows, "window") == (12 * unit).quantize(D("0.01"))
+    site.deps = site.with_settings(counted_items="once")
+    for _ in range(3):
+        rows = await site.correct()
+        assert quantities(rows, "window") == {
+            "Front": D("5.00"),
+            "Side": D("2.00"),
+            "Bed": D("2.00"),
+            "Entry": ZERO,
+        }, f"revision {site.revision}"
+        side = of(rows, "window")["Side"][1].inputs[ci.COUNTED_INPUT]
+        assert (side["count"], side["outside"], side["inside"], side["carried"]) == (9, 9, 3, 2)
+        assert sorted(a["count"] for a in apart(rows, "window", "Side")) == [2, 5]
+        assert dollars(rows, "window") == (9 * unit).quantize(D("0.01"))
+
+
+@pytest.mark.parametrize("decision", ["a class", "an age", "a removal"])
+async def test_a_class_an_age_or_a_removal_on_the_carrying_row_is_the_lines(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    tmp_path: Path,
+    decision: str,  # noqa: F811
+) -> None:
+    """On the row that carries, the decision is about the property's count: the row keeps
+    the ten, the carry and every folded row, through three revisions."""
+    site = Counted(deps, analyzed, activity_env, tmp_path)
+    rows = await site.counted()
+    unit = await unit_price(site)
+    rows = await site.correct(
+        asset_correction(of(rows, "window")["Front"], DECISIONS[decision], "every window")
+    )
+    for _ in range(3):
+        assert carriers(rows, "window") == ["Front"], f"revision {site.revision}"
+        front = of(rows, "window")["Front"]
+        assert front[1].quantity == D("10.00")
+        decided(front, decision)
+        assert "apart" not in front[1].inputs[ci.COUNTED_INPUT]
+        assert dollars(rows, "window") == (10 * unit).quantize(D("0.01"))
+        rows = await site.correct()
+
+
+async def test_a_unit_price_on_the_folded_garage_row_prices_the_one_door(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    tmp_path: Path,  # noqa: F811
+) -> None:
+    """The second reader's case: the invoice's price was sent on the garage's row, which was
+    folded onto the outside row, and the door stayed at the table's price. The garage's row
+    now stands with the one door at the invoice's price, and the outside row holds none."""
+    site = Counted(deps, analyzed, activity_env, tmp_path)
+    rows = await site.counted()
+    rows = await site.correct(
+        asset_correction(
+            of(rows, "garage_door")["Garage"],
+            {"unit_cost": 2400, "unit_cost_source": "Door contractor's invoice 77"},
+            "priced from the invoice",
+        )
+    )
+    for _ in range(2):
+        assert quantities(rows, "garage_door") == {"Front": ZERO, "Garage": D("1.00")}
+        assert dollars(rows, "garage_door") == D("2400.00")
+        front = of(rows, "garage_door")["Front"]
+        assert front[1].inputs[ci.COUNTED_INPUT]["carried"] == 0
+        assert front[2].total == ZERO and "less 1 on the row in" in front[1].formula
+        rows = await site.correct()
+
+
+async def test_rows_priced_and_classed_before_the_setting_keep_their_dollars_when_it_comes_on(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    tmp_path: Path,  # noqa: F811
+) -> None:
+    """The second reader's case: under ``per_group`` the bedroom's windows were priced by the
+    engineer and the entry's reclassified; under ``once`` the bedroom's dollars went to
+    $0.00. Both rows keep what the engineer set, and the row nobody touched holds the rest."""
+    site = Counted(deps, analyzed, activity_env, tmp_path, counted_items="per_group")
+    rows = await site.counted()
+    unit = await unit_price(site)
+    rows = await site.correct(
+        asset_correction(of(rows, "window")["Bed"], DECISIONS["a unit price"], "quote"),
+        asset_correction(of(rows, "window")["Entry"], DECISIONS["a class"]),
+    )
+    site.deps = site.with_settings(counted_items="once")
+    for _ in range(3):
+        rows = await site.correct()
+        windows = of(rows, "window")
+        assert quantities(rows, "window") == {
+            "Front": D("7.00"),
+            "Side": ZERO,
+            "Bed": D("2.00"),
+            "Entry": D("1.00"),
+        }, f"revision {site.revision}"
+        assert windows["Bed"][2].total == D("1800.00")
+        assert windows["Entry"][0].category == DECISIONS["a class"]["category"]
+        assert windows["Entry"][2].total == unit.quantize(D("0.01"))
+        assert windows["Front"][2].total == (7 * unit).quantize(D("0.01"))
+
+
+async def test_a_quantity_that_is_not_a_count_takes_the_row_out_of_the_rule(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    tmp_path: Path,  # noqa: F811
+) -> None:
+    """Forty square feet of glass typed on the bedroom's row: not a number of windows. The
+    row stands as the engineer measured it and is no part of the count on either side; and
+    since nothing could be taken out of the ten for it, both rows say so."""
+    site = Counted(deps, analyzed, activity_env, tmp_path)
+    rows = await site.counted()
+    rows = await site.correct(asset_correction(of(rows, "window")["Bed"], typed(40, "SF")))
+    for _ in range(2):
+        bed, front = of(rows, "window")["Bed"], of(rows, "window")["Front"]
+        assert (bed[1].quantity, bed[1].unit) == (D("40.00"), "SF")
+        record = front[1].inputs[ci.COUNTED_INPUT]
+        assert (record["count"], record["inside"], record["inside_rows"]) == (10, 1, 1)
+        assert front[1].quantity == D("10.00") and "apart" not in record
+        assert record["not_subtracted"] == [
+            {
+                "component": str(bed[0].component_id),
+                "why": "the engineer's quantity is not a count",
+            }
+        ]
+        assert 'the row in "Bed" holds an engineer\'s quantity' in front[1].formula
+        assert reasons(bed) == [ci.NOT_SUBTRACTED_REASON]
+        assert reasons(front) == [ci.SUMMED_REASON, ci.NOT_SUBTRACTED_REASON]
+        rows = await site.correct()
+    rows = await site.correct(asset_correction(of(rows, "window")["Bed"], {"reset": True}))
+    assert quantities(rows, "window")["Bed"] == ZERO
+    assert reasons(of(rows, "window")["Front"]) == [ci.SUMMED_REASON]
+
+
+async def test_the_row_apart_is_not_made_the_carrying_row_when_the_carrying_row_is_removed(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    tmp_path: Path,  # noqa: F811
+) -> None:
+    """The bedroom's row stands apart with a typed 2; then the row that carried is removed.
+    The bedroom's 2 stays the bedroom's (it is not reread as the property's count): the
+    side's row takes the carry and holds the rest of its four."""
+    site = Counted(deps, analyzed, activity_env, tmp_path)
+    rows = await site.counted()
+    rows = await site.correct(asset_correction(of(rows, "window")["Bed"], typed(2, "EA")))
+    rows = await site.correct(removal(of(rows, "window")["Front"]))
+    for _ in range(3):
+        assert quantities(rows, "window") == {
+            "Side": D("2.00"),
+            "Bed": D("2.00"),
+            "Entry": ZERO,
+        }, f"revision {site.revision}"
+        side = of(rows, "window")["Side"][1].inputs[ci.COUNTED_INPUT]
+        assert (side["count"], side["carried"], side.get("engineer_count")) == (4, 2, None)
+        rows = await site.correct()
+
+
+# ------------------------------------------------------------------ what reads the count
+
+
+async def locksets(site: Counted) -> tuple[Decimal, str]:
+    """The structure model's access-control row: one keyed lockset per exterior door found."""
+    async with session_scope(site.base.sessionmaker) as session:
+        found = (
+            await session.execute(
+                select(Takeoff)
+                .join(Asset, Takeoff.asset_id == Asset.id)
+                .where(
+                    Asset.study_id == site.seeded.study_id,
+                    Asset.revision == site.revision,
+                    Asset.component_id.is_(None),
+                )
+            )
+        ).scalars()
+        rows = {t.inputs.get("label"): (t.quantity, t.formula) for t in found}
+    return rows["access_control"]
+
+
+DOORS: dict[str, tuple[str, dict[str, int]]] = {
+    "Front": ("exterior", {"exterior_door": 1, "outdoor_lighting": 4}),
+    "Rear": ("exterior", {"exterior_door": 1}),
+    "Entry": ("hallway", {"exterior_door": 1}),
+}
+
+
+async def test_the_locksets_are_one_per_exterior_door_on_the_schedule(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    tmp_path: Path,  # noqa: F811
+) -> None:
+    """Found in review: two doors outside and one seen again from the hall. ``per_group``
+    priced three doors and three locksets; ``once`` priced two doors and one lockset, the
+    carrying row's own photograph count. The locksets follow the doors priced."""
+    site = Counted(deps, analyzed, activity_env, tmp_path, counted_items="per_group")
+    rows = await site.counted(DOORS)
+    assert sum(quantities(rows, "exterior_door").values()) == 3
+    assert (await locksets(site))[0] == 3
+    site.deps = site.with_settings(counted_items="once")
+    rows = await site.correct()
+    assert sum(quantities(rows, "exterior_door").values()) == 2
+    quantity, formula = await locksets(site)
+    assert quantity == 2 and formula.startswith("2 exterior doors")
+    # The engineer's count on the carrying row, and a row apart: still the doors priced.
+    (carrier,) = carriers(rows, "exterior_door")
+    rows = await site.correct(asset_correction(of(rows, "exterior_door")[carrier], typed(3, "EA")))
+    assert (await locksets(site))[0] == 3 == sum(quantities(rows, "exterior_door").values())
+    rows = await site.correct(
+        asset_correction(of(rows, "exterior_door")[carrier], {"reset": True}),
+        asset_correction(
+            of(rows, "exterior_door")["Entry"], DECISIONS["a unit price"], "the entry's quote"
+        ),
+    )
+    assert quantities(rows, "exterior_door")["Entry"] == D("1.00")
+    assert (await locksets(site))[0] == 2 == sum(quantities(rows, "exterior_door").values())
+
+
+# ------------------------------------------------------------------ sides and links
+
+
+async def test_a_group_whose_type_does_not_say_its_side_is_left_alone(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    tmp_path: Path,  # noqa: F811
+) -> None:
+    """Found in review: an ``other`` group (what any unknown room type becomes) that is
+    really a facade was summed with the rooms. Its windows are now counted on their own, in
+    neither sum, and suggested to be the property's (the furnace room's window is very
+    likely one of those counted outside); and a condenser in a ``mechanical`` group is one
+    an outside group may show again, while a panel there is the furnace room's."""
+    groups = {
+        "Front": ("exterior", {"window": 6, "ac_condenser": 1, "electrical_panel": 1}),
+        "Bed": ("bedroom", {"window": 2}),
+        "Unplaced": ("other", {"window": 5}),
+        "Unsure": ("ambiguous", {"window": 3}),
+        "Equipment": ("mechanical", {"ac_condenser": 1, "electrical_panel": 1, "window": 1}),
+    }
+    site = Counted(deps, analyzed, activity_env, tmp_path)
+    rows = await site.counted(groups)
+    assert quantities(rows, "window") == {
+        "Front": D("6.00"),
+        "Bed": ZERO,
+        "Unplaced": D("5.00"),
+        "Unsure": D("3.00"),
+        "Equipment": D("1.00"),
+    }
+    record = of(rows, "window")["Front"][1].inputs[ci.COUNTED_INPUT]
+    assert (record["outside"], record["inside"], record["inside_rows"]) == (6, 2, 1)
+    front = of(rows, "window")["Front"][0]
+    for group in ("Unplaced", "Unsure", "Equipment"):
+        _, takeoff, cost = of(rows, "window")[group]
+        assert reasons(of(rows, "window")[group]) == [site_items.SUGGESTED_REASON]
+        assert takeoff.inputs[site_items.SUGGESTED_INPUT]["asset"] == str(front.id)
+        assert site_items.ITEM_INPUT not in takeoff.inputs and (cost.total or ZERO) > 0
+    # The engineer answers: the furnace room's window is one of the six, the others are not.
+    rows = await site.correct(
+        asset_correction(of(rows, "window")["Equipment"], {"same_item_as": str(front.id)}),
+        asset_correction(of(rows, "window")["Unplaced"], {"own_item": True}),
+    )
+    assert quantities(rows, "window")["Equipment"] == ZERO
+    assert quantities(rows, "window")["Unplaced"] == D("5.00")
+    assert reasons(of(rows, "window")["Unplaced"]) == []
+    condensers = of(rows, "ac_condenser")
+    assert sum(reasons(r) == [site_items.SUGGESTED_REASON] for r in condensers.values()) == 1
+    assert all(reasons(r) == [] for r in of(rows, "electrical_panel").values())
+
+
+async def test_a_row_the_engineer_linked_across_the_wall_still_counts_on_its_side(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    tmp_path: Path,  # noqa: F811
+) -> None:
+    """Found in review: two windows outside, five and one inside. With the one linked to the
+    outside row by the engineer the property counted five. It counts six: the link says
+    which line the row is on, and the hall still has its window."""
+    groups = {
+        "Front": ("exterior", {"window": 2, "outdoor_lighting": 4}),
+        "Bed": ("bedroom", {"window": 5}),
+        "Entry": ("hallway", {"window": 1}),
+    }
+    site = Counted(deps, analyzed, activity_env, tmp_path)
+    rows = await site.counted(groups)
+    assert carriers(rows, "window") == ["Bed"] and quantities(rows, "window")["Bed"] == D("6.00")
+    rows = await site.correct(
+        asset_correction(
+            of(rows, "window")["Entry"], {"same_item_as": str(of(rows, "window")["Front"][0].id)}
+        )
+    )
+    for _ in range(2):
+        assert quantities(rows, "window") == {"Front": ZERO, "Bed": D("6.00"), "Entry": ZERO}
+        record = of(rows, "window")["Bed"][1].inputs[ci.COUNTED_INPUT]
+        assert (record["count"], record["inside"], record["inside_rows"]) == (6, 6, 2)
+        entry = of(rows, "window")["Entry"][1].inputs[site_items.ITEM_INPUT]
+        assert (entry["by"], entry["rule"]) == ("engineer", "same_item_as")
+        assert folded_on(rows, "window", "Entry").id == of(rows, "window")["Bed"][0].id
+        rows = await site.correct()
+
+
+# ------------------------------------------------------------------ which row carries
+
+
+def count_correction(row: Row, count: int) -> CorrectionInput:
+    return CorrectionInput(
+        entity_type="component",
+        entity_id=str(row[0].component_id),
+        after={"count": count},
+        reason="counted again on the photographs",
+    )
+
+
+async def test_the_row_that_carried_keeps_the_carry_when_another_rows_count_overtakes_it(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    tmp_path: Path,  # noqa: F811
+) -> None:
+    """The side's four windows become seven: more than the front's six. The front's row
+    carried and still does (its dollars, its flag and every folded row's pointer stay where
+    they were); the count is thirteen."""
+    site = Counted(deps, analyzed, activity_env, tmp_path)
+    rows = await site.counted()
+    assert carriers(rows, "window") == ["Front"]
+    rows = await site.at_components(count_correction(of(rows, "window")["Side"], 7))
+    for _ in range(3):
+        assert carriers(rows, "window") == ["Front"], f"revision {site.revision}"
+        assert quantities(rows, "window")["Front"] == D("13.00")
+        assert of(rows, "window")["Side"][1].inputs["count"] == 7
+        rows = await site.correct()
+
+
+async def test_two_rows_of_equal_count_keep_one_carrying_row_through_every_revision(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    tmp_path: Path,  # noqa: F811
+) -> None:
+    """Five windows on each of two outside groups: whichever row carried first carries in
+    every later revision, a rejection at each gate and a reopen included (component ids are
+    new in every revision, so the rows' order by id is not)."""
+    groups = {
+        "Front": ("exterior", {"window": 5}),
+        "Side": ("exterior", {"window": 5}),
+        "Bed": ("bedroom", {"window": 2}),
+    }
+    site = Counted(deps, analyzed, activity_env, tmp_path)
+    rows = await site.counted(groups)
+    (first,) = carriers(rows, "window")
+    for step in range(8):
+        if step % 4 == 1:
+            await site.reject(stage="components_review")
+            rows = await site.build()
+        elif step % 4 == 3:
+            await site.reopen("components_review")
+            rows = await site.build()
+        else:
+            rows = await site.correct()
+        assert carriers(rows, "window") == [first], f"revision {site.revision}"
+        assert quantities(rows, "window")[first] == D("10.00")
+
+
+async def test_a_price_and_a_class_on_the_carrying_row_of_a_tie_hold_through_ten_revisions(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    tmp_path: Path,  # noqa: F811
+) -> None:
+    """Found in review: five windows on each of two outside groups, and the engineer's price
+    and class on the row that carried. With nothing sent after, the window dollars alternated
+    between the engineer's 9,000.00 and the table's price as the other row took the carry."""
+    groups = {
+        "Front": ("exterior", {"window": 5, "outdoor_lighting": 4}),
+        "Side": ("exterior", {"window": 5}),
+        "Bed": ("bedroom", {"window": 2}),
+    }
+    site = Counted(deps, analyzed, activity_env, tmp_path)
+    rows = await site.counted(groups)
+    (first,) = carriers(rows, "window")
+    rows = await site.correct(
+        asset_correction(
+            of(rows, "window")[first],
+            {**DECISIONS["a unit price"], **DECISIONS["a class"]},
+            "quote",
+        )
+    )
+    for _ in range(10):
+        assert carriers(rows, "window") == [first], f"revision {site.revision}"
+        asset, takeoff, cost = of(rows, "window")[first]
+        assert (takeoff.quantity, cost.unit_cost) == (D("10.00"), D("900.00"))
+        assert asset.category == DECISIONS["a class"]["category"]
+        assert dollars(rows, "window") == D("9000.00"), f"revision {site.revision}"
+        rows = await site.correct()
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="needs main: the revision a restore's rows descend from (EVAL_REPORT 120); "
+    "the mark goes when main is merged in",
+)
+async def test_an_own_item_and_a_typed_count_are_what_a_restore_brings_back(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    tmp_path: Path,  # noqa: F811
+) -> None:
+    """The second reader's case: revision 2 marks the bedroom's row its own and types eight
+    on the carrying row; restored after revision 3, the rows came back as ten and none."""
+    site = Counted(deps, analyzed, activity_env, tmp_path)
+    rows = await site.counted()
+    rows = await site.correct(
+        asset_correction(of(rows, "window")["Bed"], {"own_item": True}, "the rear addition"),
+        asset_correction(of(rows, "window")["Front"], typed(8, "EA")),
+    )
+    second = quantities(rows, "window")
+    assert (second["Front"], second["Bed"]) == (D("8.00"), D("2.00"))
+    rows = await site.correct(
+        asset_correction(of(rows, "window")["Bed"], {"own_item": False}),
+        asset_correction(of(rows, "window")["Front"], {"reset": True}),
+    )
+    assert quantities(rows, "window")["Front"] == D("10.00")
+    await site.restore(2)
+    assert quantities(await site.build(), "window") == second
+    assert quantities(await site.correct(), "window") == second
+
+
+@pytest.mark.parametrize(
+    "through",
+    [
+        pytest.param(
+            "components_review",
+            marks=pytest.mark.xfail(
+                strict=True,
+                reason="needs main: the revision a restore's rows descend from (EVAL_REPORT "
+                "120); the mark goes when main is merged in",
+            ),
+        ),
+        "assets_review",
+    ],
+)
+async def test_a_restored_revision_keeps_the_row_that_carried_and_the_links_it_had(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    tmp_path: Path,
+    through: str,  # noqa: F811
+) -> None:
+    """Revision 2: the side's count becomes seven (the front still carries). Revision 3: the
+    bedroom's row is its own item. Revision 4 removes the front's row, so the side carries,
+    and clears the bedroom's link. Revision 5 restores 3: its rows are revision 3's, so the
+    front carries and the bedroom is its own, as in 3 and not as in 4 (read from revision 4,
+    the restored rows have no ancestor there: no row carried before, the larger count takes
+    the carry, and the link is gone)."""
+    site = Counted(deps, analyzed, activity_env, tmp_path)
+    rows = await site.counted()
+    rows = await site.at_components(count_correction(of(rows, "window")["Side"], 7))
+    rows = await site.correct(
+        asset_correction(of(rows, "window")["Bed"], {"own_item": True}, "the rear addition"),
+    )
+    third = {k: v for k, v in state(rows).items() if k.startswith("window@")}
+    assert carriers(rows, "window") == ["Bed", "Front"]
+    assert quantities(rows, "window")["Front"] == D("13.00")
+    rows = await site.correct(
+        removal(of(rows, "window")["Front"]),
+        asset_correction(of(rows, "window")["Bed"], {"own_item": False}),
+    )
+    assert site.revision == 4 and carriers(rows, "window") == ["Side"]
+    await site.restore(3, through)
+    assert site.revision == 5
+    rows = await site.rows() if through == "assets_review" else await site.build()
+    assert {k: v for k, v in state(rows).items() if k.startswith("window@")} == third
+    rows = await site.correct()  # and it stands from there
+    assert {k: v for k, v in state(rows).items() if k.startswith("window@")} == third
 
 
 async def test_own_item_counts_a_row_apart_and_clearing_it_folds_the_row_again(

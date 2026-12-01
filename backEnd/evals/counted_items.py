@@ -96,6 +96,7 @@ class CountedRow:
     side: ci.Side | None
     count: int
     total: Decimal
+    room_type: str | None = None
 
     @property
     def unit(self) -> Decimal:
@@ -125,6 +126,7 @@ def counted_rows(document: Mapping[str, Any], keys: frozenset[str]) -> list[Coun
                 side=ci.side_of(asset.get("room_type")),
                 count=count,
                 total=Decimal(str(asset.get("total") or 0)),
+                room_type=asset.get("room_type"),
             )
         )
     return out
@@ -150,7 +152,18 @@ class Priced:
 
 
 def _rule_rows(rows: Sequence[CountedRow]) -> list[ci.Row]:
-    return [ci.Row(id=r.id, key=r.key, side=r.side, count=r.count) for r in rows]
+    return [
+        ci.Row(
+            id=r.id,
+            key=r.key,
+            side=r.side,
+            count=r.count,
+            # A row with no room type recorded keeps what its side says.
+            outdoors=ci.equipment_place(r.room_type, r.key) if r.room_type else None,
+            no_side=r.room_type in ci.NO_SIDE_ROOMS,
+        )
+        for r in rows
+    ]
 
 
 def _inside_always(rows: Sequence[CountedRow]) -> ci.Counted:
@@ -224,7 +237,7 @@ def price(
             if r.id in confirmed:
                 continue
             total = made.totals.get(r.id)
-            n = r.count if total is None else total.count
+            n = r.count if total is None else total.carried
             units += n
             dollars += r.unit * n
             lines += 1

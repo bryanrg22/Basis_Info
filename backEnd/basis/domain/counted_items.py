@@ -47,10 +47,32 @@ the project's):
 ``per_group``
     Nothing: every row stands alone, as before this section.
 
-An engineer's quantity is treated as section 119 treats it: a row carrying one is never
-folded by Basis, the first such row of an opening carries the item (its quantity is the
-property's count), and a second also counts. ``own_item: true`` takes a row out of the rule
-altogether: it is counted on its own line, beside the property's count.
+What an engineer set (found in review before merge, 123.7). Two things were wrong in the
+first rule: a count typed on a room's row became the property's count (ten windows became the
+bedroom's two), and a unit price, a class, an age or a removal on a row that did not carry
+was written at 0 without a word. Now:
+
+* **Which row carries** does not move. It is the row that carried in the revision these rows
+  descend from (:attr:`Row.carried`); only when there is none is it the row of the counted
+  side with the largest count that no engineer decided anything about, the first of equals in
+  the rows' order (which is stable: EVAL_REPORT 118).
+* **What an engineer sets on the carrying row is about the line.** A quantity typed there is
+  what the row is priced at, in place of Basis's count; the photographs' two counts stay in
+  its record, and it is flagged when the line then counts fewer than the other side's
+  photographs alone show (:data:`BELOW_REASON`).
+* **Any other row an engineer decided anything about stands apart** (:attr:`Row.engineer`: a
+  quantity, a class, a unit price, an age, a removal, its material). It is priced on its own
+  count, the photographs' or the engineer's number exactly as typed, with its own price and
+  class, on its own schedule line. Its count still feeds its side's sum, the larger side
+  still decides the property's count, and the carrying row holds the rest: the property's
+  count less the rows apart, never below 0, each of them named in its record and formula.
+  So a number an engineer typed is always exactly what its row is priced at, and nothing an
+  engineer set is ever written at 0 or multiplied by a count they did not look at.
+* When the rows apart count more than the property's count, nothing of theirs is changed and
+  each is flagged (:data:`OVER_REASON`): they may show the same openings.
+
+``own_item: true`` takes a row out of the rule altogether: it is counted on its own line,
+beside the property's count, and is not taken out of the carrying row's.
 
 What this does not do (120.3): tell how far the outside views overlap. Thirteen windows in
 the front group and eleven in the right-side group share the corner of the house, and no rule
@@ -63,9 +85,9 @@ Pure: no I/O. :func:`extend` is used by ``process_assets`` and by ``evals.counte
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
-from typing import Final, Literal
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from typing import Any, Final, Literal
 
 from basis.domain.site_items import Membership, Plan
 
@@ -81,6 +103,18 @@ EQUIPMENT: Final = frozenset(
 )
 # Room types whose photographs are taken outside (``basis.vision.schemas.RoomType``).
 OUTSIDE_ROOMS: Final = frozenset({"exterior", "parking"})
+# Room types that say nothing of the side: ``other`` is what any unknown type becomes
+# (``normalize_room_type``) and ``ambiguous`` is a group the room step could not place, so
+# either may be a facade; ``mechanical`` is a furnace room or the equipment outside (the
+# vocabulary's own words: "including outdoor equipment such as a condenser"). A row of an
+# opening in such a group is left alone: summed into "inside" it would make the inside count
+# something other than the floor the rule says it is (found in review, EVAL_REPORT 123.7).
+NO_SIDE_ROOMS: Final = frozenset({"other", "ambiguous", "mechanical"})
+# Equipment that only ever stands outside. A ``mechanical`` group that shows one is the
+# equipment outside (a condenser photographed with the gas meter), so it is a place another
+# outside group's unit may be seen again. A panel or a heating unit in a ``mechanical`` group
+# is the furnace room's: never suggested to be the box on the outside wall.
+OUTDOOR_ONLY: Final = frozenset({"ac_condenser", "shed", "pool", "signage"})
 
 RULE_OPENING: Final = "opening_counted_once"
 # On the carrying row's ``takeoffs.inputs``: the two sides' counts and the one used.
@@ -90,14 +124,32 @@ QUANTITY_SOURCE: Final = "counted_once"
 # The review reason of a carried count that is the sum of several photograph groups of the
 # counted side, whose views may overlap (the catalogue's CHECK_COUNT_SUMMED_OVER_VIEWS).
 SUMMED_REASON: Final = "site:COUNT_SUMMED_OVER_VIEWS"
+# An engineer's count for the property below what the other side's photographs alone show
+# (the catalogue's CHECK_COUNT_BELOW_OTHER_SIDE), and rows the engineer decided that together
+# count more than the property's count (CHECK_ROWS_COUNT_OVER_PROPERTY).
+BELOW_REASON: Final = "site:COUNT_BELOW_OTHER_SIDE"
+OVER_REASON: Final = "site:ROWS_COUNT_OVER_PROPERTY"
+# A row of an opening whose engineer's quantity is not a count (square feet, a traced shape):
+# it cannot be taken out of the property's count, so the openings it measures may be counted
+# again on the carrying row. Said on both rows (CHECK_COUNT_NOT_SUBTRACTED).
+NOT_SUBTRACTED_REASON: Final = "site:COUNT_NOT_SUBTRACTED"
 
 
 def side_of(room_type: str | None) -> Side | None:
-    """The side of the wall a room's photographs are taken from; None for a row in no room
-    or a room of no type (it is left alone)."""
-    if not room_type:
+    """The side of the wall a room's photographs are taken from; None for a row in no room,
+    a room of no type or a type that does not say (:data:`NO_SIDE_ROOMS`): it is left alone."""
+    if not room_type or room_type in NO_SIDE_ROOMS:
         return None
     return "outside" if room_type in OUTSIDE_ROOMS else "inside"
+
+
+def equipment_place(room_type: str | None, key: str) -> bool:
+    """Whether a row of equipment ``key`` in a room of this type may be the unit another
+    outside group shows: an outside group, or a ``mechanical`` group for equipment that only
+    stands outside (:data:`OUTDOOR_ONLY`)."""
+    if not room_type:
+        return False
+    return room_type in OUTSIDE_ROOMS or (room_type == "mechanical" and key in OUTDOOR_ONLY)
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,11 +159,51 @@ class Row:
     id: uuid.UUID
     key: str  # the takeoff key of its label
     side: Side | None
-    count: int | None  # the photographs' count (None: the row has none and is left alone)
-    quantity: bool = False  # an engineer's quantity (typed or traced) stands on it
+    count: int | None  # the photographs' count (None: the row has none)
+    # An engineer's quantity standing on the row, as a count of the row's unit (None: none).
+    # A quantity in another unit or a traced measurement is not a count: the caller passes
+    # such a row as not ``free``.
+    quantity: int | None = None
+    # An engineer decided something about the row's asset: a quantity, a class, a unit price,
+    # an age, a removal or its material (``process_assets._engineers``).
+    engineer: bool = False
+    # What the engineer decided, in words for the record ("quantity", "unit price", "class",
+    # "age", "removal", "material"); empty when ``engineer`` is False.
+    why: tuple[str, ...] = ()
+    # The row carried this opening's count in the revision these rows descend from.
+    carried: bool = False
+    # The engineer linked the row to a row of the same opening on the other side of the wall
+    # (``same_item_as``): it holds no quantity and is no row of this rule's, but its count is
+    # what its side's photographs show, so it stays in its side's sum (:func:`extend`).
+    linked: bool = False
+    # Outside equipment only: the row's group is a place such a unit may be photographed
+    # (:func:`equipment_place`). None: its ``side`` says (outside).
+    outdoors: bool | None = None
+    # The row's group has a type that does not say its side (:data:`NO_SIDE_ROOMS`; ``side``
+    # is None). A row in no room or a room of no type is not this.
+    no_side: bool = False
+    # An engineer's quantity stands on the row that is not a count of its unit (square feet
+    # of glass, a traced shape, half a unit): the row is priced as measured and is out of
+    # both sides' sums, and that is said on it and on the carrying row.
+    measured: bool = False
     # False for a row the engineer linked or marked its own, a renovation project's row and a
     # label the plan already sizes once per property: Basis's rule leaves it alone.
     free: bool = True
+
+    @property
+    def own(self) -> int | None:
+        """What the row counts on its own: the engineer's number, else the photographs'."""
+        return self.quantity if self.quantity is not None else self.count
+
+
+@dataclass(frozen=True, slots=True)
+class Apart:
+    """A row an engineer decided, standing apart from the carrying row with its own count."""
+
+    id: uuid.UUID
+    count: int
+    by: Literal["engineer", "photographs"]  # whose number the count is
+    why: tuple[str, ...] = ()  # what the engineer decided on it
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,21 +211,62 @@ class Total:
     """An opening's count for the property, on the row that carries it."""
 
     key: str
-    count: int
+    count: int  # the property's count: the side that counts more
     counted_on: Side
     outside: int
     inside: int
     outside_rows: int
     inside_rows: int
+    # The rows standing apart, and what is left for the carrying row (``count`` less theirs,
+    # never below 0).
+    apart: tuple[Apart, ...] = ()
+    # The engineer's quantity on the carrying row: what it is priced at, in place of the rest.
+    engineer_count: int | None = None
+    # What the photographs alone count on each side (``outside`` and ``inside`` hold an
+    # engineer's number where one is typed on a row that does not carry). None: the same.
+    seen_outside: int | None = None
+    seen_inside: int | None = None
+    # Rows whose engineer's quantity is not a count: priced as measured, not taken out of
+    # this row's count (they cannot be), so their openings may be counted here again.
+    not_subtracted: tuple[uuid.UUID, ...] = ()
+
+    @property
+    def rest(self) -> int:
+        return max(self.count - sum(a.count for a in self.apart), 0)
+
+    @property
+    def carried(self) -> int:
+        """What the carrying row is priced at."""
+        return self.rest if self.engineer_count is None else self.engineer_count
+
+    @property
+    def line(self) -> int:
+        """The opening's count on the schedule: the carrying row's and the rows apart."""
+        return self.carried + sum(a.count for a in self.apart)
 
     @property
     def summed(self) -> bool:
-        """The count is a sum of several rows of the counted side (their views may overlap)."""
-        return (self.outside_rows if self.counted_on == "outside" else self.inside_rows) > 1
+        """Basis's count is a sum of several rows of the counted side (their views may
+        overlap). Not said of an engineer's count."""
+        rows = self.outside_rows if self.counted_on == "outside" else self.inside_rows
+        return self.engineer_count is None and rows > 1
 
-    def record(self) -> dict[str, str | int]:
+    @property
+    def below(self) -> bool:
+        """The engineer's count leaves the opening (this row and the rows apart) with fewer
+        than the photographs of the side that counts fewer show."""
+        outside = self.outside if self.seen_outside is None else self.seen_outside
+        inside = self.inside if self.seen_inside is None else self.seen_inside
+        return self.engineer_count is not None and self.line < min(outside, inside)
+
+    @property
+    def over(self) -> bool:
+        """The rows apart count more than the property's count."""
+        return sum(a.count for a in self.apart) > self.count
+
+    def record(self) -> dict[str, Any]:
         """``takeoffs.inputs["counted_once"]``."""
-        return {
+        out: dict[str, Any] = {
             "rule": RULE_OPENING,
             "count": self.count,
             "counted_on": self.counted_on,
@@ -142,16 +275,66 @@ class Total:
             "outside_rows": self.outside_rows,
             "inside_rows": self.inside_rows,
         }
+        if self.apart:
+            out["carried"] = self.carried
+            out["apart"] = [
+                {"component": str(a.id), "count": a.count, "by": a.by, "why": list(a.why)}
+                for a in self.apart
+            ]
+        if self.engineer_count is not None:
+            out["engineer_count"] = self.engineer_count
+        if self.not_subtracted:
+            out["not_subtracted"] = [
+                {"component": str(row), "why": "the engineer's quantity is not a count"}
+                for row in self.not_subtracted
+            ]
+        if self.seen_outside is not None or self.seen_inside is not None:
+            out["photographs"] = {
+                "outside": self.outside if self.seen_outside is None else self.seen_outside,
+                "inside": self.inside if self.seen_inside is None else self.seen_inside,
+            }
+        return out
 
-    def formula(self) -> str:
+    def formula(self, where: Mapping[uuid.UUID, str] | None = None) -> str:
+        """The carrying row's formula. ``where``: each row apart in words (its photo group)."""
         other: Side = "inside" if self.counted_on == "outside" else "outside"
         counted_rows = self.outside_rows if self.counted_on == "outside" else self.inside_rows
         other_rows = self.inside_rows if self.counted_on == "outside" else self.outside_rows
-        return (
+        said = (
             f"counted once per property: {self.count} from {self.counted_on} "
             f"({_groups(counted_rows)}); the {getattr(self, other)} counted from {other} "
             f"({_groups(other_rows)}) are the same openings seen from the other side"
         )
+        if self.apart:
+            names = where or {}
+            one = len(self.apart) == 1
+            rows = ", ".join(
+                f"{a.count} on the row in {names.get(a.id, 'another photo group')}"
+                f"{' (' + ', '.join(a.why) + ')' if a.why else ''}"
+                for a in self.apart
+            )
+            # The subtraction is the rule's premise, not a measurement: said in words.
+            said += (
+                f"; less {rows}, which the engineer set and which stand{'s' if one else ''} "
+                f"on {'its' if one else 'their'} own line{'' if one else 's'}, taken to be "
+                f"among the {self.count}"
+            )
+            if self.engineer_count is None:
+                said += f": this row holds the other {self.rest}"
+        if self.engineer_count is not None:
+            said += f"; this row is priced at the engineer's count, {self.engineer_count}"
+        if self.not_subtracted:
+            names = where or {}
+            rows = ", ".join(
+                f"the row in {names.get(row, 'another photo group')}" for row in self.not_subtracted
+            )
+            said += (
+                f"; {rows} hold{'s' if len(self.not_subtracted) == 1 else ''} an engineer's "
+                "quantity that is not a count, so nothing was taken out for "
+                f"{'it' if len(self.not_subtracted) == 1 else 'them'} and the openings "
+                "measured there may be counted here again"
+            )
+        return said
 
 
 def _groups(n: int) -> str:
@@ -161,12 +344,21 @@ def _groups(n: int) -> str:
 @dataclass(frozen=True, slots=True)
 class Counted:
     """Basis's rule on the counted rows: the rows that hold no quantity of their own
-    (``followers``), the rows suggested to be another row's item (``suggested``) and the
-    count each carrying row holds for the property (``totals``)."""
+    (``followers``), the rows suggested to be another row's item (``suggested``), the count
+    each carrying row holds for the property (``totals``) and the rows an engineer decided
+    that together count more than the property (``over``)."""
 
     followers: dict[uuid.UUID, Membership]
     suggested: dict[uuid.UUID, uuid.UUID]
     totals: dict[uuid.UUID, Total]
+    over: set[uuid.UUID] = field(default_factory=set)
+    # What each row of an opening under the rule is priced at (the carrying row, the rows
+    # apart): what anything that counts the property's openings reads (the lockset per
+    # exterior door, EVAL_REPORT 123.7), in place of the row's own photograph count.
+    counts: dict[uuid.UUID, int] = field(default_factory=dict)
+    # Rows whose engineer's quantity is not a count, by the carrying row whose count they
+    # were not taken out of (:data:`NOT_SUBTRACTED_REASON` on both).
+    not_subtracted: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
 
 
 def _largest(rows: Sequence[Row]) -> Row:
@@ -178,93 +370,181 @@ def _largest(rows: Sequence[Row]) -> Row:
     return best
 
 
-def _opening(key: str, rows: Sequence[Row], mode: Mode, out: Counted) -> None:
-    """One opening label's rows (free, on a side, with a count or an engineer's quantity)."""
-    if not {r.side for r in rows} >= {"inside", "outside"}:
+def _carrier(rows: Sequence[Row], on: Side) -> Row | None:
+    """The row that carries an opening's count, among the rule's own rows: the row that
+    carried before; else the row of the counted side no engineer decided anything about with
+    the largest count; else the first such row of the other side. A row an engineer decided
+    is never elected (its number would be reread as the line's): None when every row is."""
+    before = [r for r in rows if r.carried]
+    if before:
+        return before[0]
+    undecided = [r for r in rows if not r.engineer and r.count is not None]
+    counted = [r for r in undecided if r.side == on]
+    if counted:
+        return _largest(counted)
+    return undecided[0] if undecided else None
+
+
+def _opening(
+    key: str,
+    every: Sequence[Row],
+    mode: Mode,
+    out: Counted,
+    loose: Sequence[Row] = (),
+    measured: Sequence[Row] = (),
+) -> None:
+    """One opening label's rows (on a side, with a count or an engineer's quantity): the
+    rule's own rows and the rows the engineer linked across the wall, which only count.
+    ``loose``: the label's rows in groups whose type does not say their side, suggested to
+    be the counted opening's. ``measured``: its rows holding an engineer's quantity that is
+    not a count, named on the carrying row."""
+    if not {r.side for r in every} >= {"inside", "outside"}:
         return  # seen from one side only: nothing is counted twice
-    typed = [r for r in rows if r.quantity]
-    counted = [r for r in rows if r.count is not None]
-    outside = [r for r in counted if r.side == "outside"]
-    inside = [r for r in counted if r.side == "inside"]
-    total_out = sum(r.count or 0 for r in outside)
-    total_in = sum(r.count or 0 for r in inside)
+    rows = [r for r in every if not r.linked]
+    # The carrying row's own count is the photographs' whatever is typed on it (what is typed
+    # there is the line's); every other row counts what the engineer typed on it.
+    before = next((r for r in rows if r.carried), None)
+
+    def own(row: Row) -> int | None:
+        return row.count if before is not None and row.id == before.id else row.own
+
+    outside = [r for r in every if r.side == "outside" and own(r) is not None]
+    inside = [r for r in every if r.side == "inside" and own(r) is not None]
+    total_out = sum(own(r) or 0 for r in outside)
+    total_in = sum(own(r) or 0 for r in inside)
+    seen_out = sum(r.count or 0 for r in outside)
+    seen_in = sum(r.count or 0 for r in inside)
     on: Side = "outside" if total_out >= total_in else "inside"
     if mode == "suggest":
-        side_rows = outside if on == "outside" else inside
+        side_rows = [r for r in rows if r.side == on and r.count is not None]
         if not side_rows:
             return
-        carrier = _largest(side_rows)
-        for row in rows:
-            if row.side != on and not row.quantity:
-                out.suggested[row.id] = carrier.id
+        named = _largest(side_rows)
+        for row in [*rows, *loose]:
+            if row.side != on and not row.engineer:
+                out.suggested[row.id] = named.id
         return
-    if typed:
-        # The engineer's quantity is the item's (section 119's rule): the first row carrying
-        # one carries the property's count, a second also counts, the rest are its item.
-        carrier = typed[0]
-    else:
-        side_rows = outside if on == "outside" else inside
-        if not side_rows:
-            return
-        carrier = _largest(side_rows)
-        out.totals[carrier.id] = Total(
-            key=key,
-            count=max(total_out, total_in),
-            counted_on=on,
-            outside=total_out,
-            inside=total_in,
-            outside_rows=len(outside),
-            inside_rows=len(inside),
-        )
+    carrier = before if before is not None else _carrier(rows, on)
+    apart = tuple(
+        Apart(r.id, r.own or 0, "engineer" if r.quantity is not None else "photographs", r.why)
+        for r in rows
+        if r.engineer and (carrier is None or r.id != carrier.id) and r.own is not None
+    )
+    out.counts.update({a.id: a.count for a in apart})
+    count = max(total_out, total_in)
+    if carrier is None:
+        # An engineer decided every row: each stands as it is, and together they count the
+        # openings from both sides (never fewer than the larger side: nothing is lost).
+        out.over.update(a.id for a in apart)
+        return
+    differs = (seen_out, seen_in) != (total_out, total_in)
+    total = Total(
+        key=key,
+        count=count,
+        counted_on=on,
+        outside=total_out,
+        inside=total_in,
+        outside_rows=len(outside),
+        inside_rows=len(inside),
+        apart=apart,
+        engineer_count=carrier.quantity,
+        seen_outside=seen_out if differs else None,
+        seen_inside=seen_in if differs else None,
+        not_subtracted=tuple(r.id for r in measured),
+    )
+    out.not_subtracted.update({r.id: carrier.id for r in measured})
+    # A row in a group that does not say its side is very likely one of the openings counted
+    # here (the furnace room's window): said, never folded.
+    out.suggested.update({r.id: carrier.id for r in loose if not r.engineer})
+    out.totals[carrier.id] = total
+    out.counts[carrier.id] = total.carried
+    if total.over:
+        out.over.update(a.id for a in apart)
+        out.over.add(carrier.id)
     for row in rows:
-        if row.id != carrier.id and not row.quantity:
+        if row.id != carrier.id and not row.engineer:
             out.followers[row.id] = Membership(carrier.id, "basis", RULE_OPENING)
 
 
 def _equipment(rows: Sequence[Row], out: Counted) -> None:
-    """One equipment label's rows in outside groups: every row after the first is suggested
-    to be the first's item (the rows carrying an engineer's quantity first, then the largest
-    count; a row carrying an engineer's quantity is never suggested)."""
+    """One equipment label's rows in outside groups: every other row is suggested to be one
+    row's item. The row named is a row an engineer decided something about, else the row with
+    the largest count; a row an engineer decided is never suggested."""
     if len(rows) < 2:
         return
-    ordered = sorted(rows, key=lambda r: not r.quantity)  # stable
-    carrier = ordered[0] if ordered[0].quantity else _largest(ordered)
+    ordered = sorted(rows, key=lambda r: not r.engineer)  # stable
+    carrier = ordered[0] if ordered[0].engineer else _largest(ordered)
     for row in ordered:
-        if row.id != carrier.id and not row.quantity:
+        if row.id != carrier.id and not row.engineer:
             out.suggested[row.id] = carrier.id
 
 
 def plan(rows: Iterable[Row], mode: Mode) -> Counted:
     """Basis's rule on the rows (module doc). ``rows`` in processing order."""
-    out = Counted({}, {}, {})
+    out = Counted({}, {}, {}, set())
     if mode == "per_group":
         return out
     openings: dict[str, list[Row]] = {}
+    loose: dict[str, list[Row]] = {}
+    measured: dict[str, list[Row]] = {}
     equipment: dict[str, list[Row]] = {}
     for row in rows:
-        if not row.free or row.side is None or (row.count is None and not row.quantity):
+        if not row.free:
+            continue
+        if row.key in OPENINGS and row.measured:
+            if not row.linked and (row.side is not None or row.no_side):
+                measured.setdefault(row.key, []).append(row)
+            continue
+        if row.own is None:
             continue
         if row.key in OPENINGS:
-            openings.setdefault(row.key, []).append(row)
-        elif row.key in EQUIPMENT and row.side == "outside":
-            equipment.setdefault(row.key, []).append(row)
+            if row.side is not None:
+                openings.setdefault(row.key, []).append(row)
+            elif row.no_side and not row.linked:
+                loose.setdefault(row.key, []).append(row)
+        elif row.key in EQUIPMENT and not row.linked:
+            outdoors = row.side == "outside" if row.outdoors is None else row.outdoors
+            if outdoors:
+                equipment.setdefault(row.key, []).append(row)
     for key, group in openings.items():
-        _opening(key, group, mode, out)
+        if any(not r.linked for r in group):
+            _opening(key, group, mode, out, loose.get(key, ()), measured.get(key, ()))
     for group in equipment.values():
         _equipment(group, out)
     return out
 
 
-def extend(items: Plan, rows: Sequence[Row], mode: Mode) -> tuple[Plan, dict[uuid.UUID, Total]]:
+def extend(items: Plan, rows: Sequence[Row], mode: Mode) -> tuple[Plan, Counted]:
     """``items`` (the engineer's links and the site rule, :func:`basis.domain.site_items.plan`)
     with this module's rule on the rows it left alone: the plan ``process_assets`` applies,
-    and the count each carrying row holds. ``rows``: every row of the revision, in
-    processing order. A row the engineer linked to a row this rule folds follows that row's
-    carrier."""
+    and what the rule made (the count each carrying row holds, the rows to flag). ``rows``:
+    every row of the revision, in processing order. A row the engineer linked to a row this
+    rule folds follows that row's carrier."""
+    by_id = {r.id: r for r in rows}
     taken = set(items.followers) | set(items.suggested)
-    made = plan([r for r in rows if r.id not in taken], mode)
+    mine: list[Row] = []
+    for row in rows:
+        member = items.followers.get(row.id)
+        host = by_id.get(member.host) if member is not None else None
+        if (
+            member is not None
+            and member.by == "engineer"
+            and host is not None
+            and row.key in OPENINGS
+            and host.key == row.key
+            and None not in (row.side, host.side)
+            and host.side != row.side
+        ):
+            # The engineer linked it to a row across the wall: what the rule itself takes an
+            # inside and an outside row to be. Its count is still what its side shows. (A
+            # link between two rows of one side says their views overlap: that row's count
+            # is the other's, and it stays out.)
+            mine.append(replace(row, linked=True, free=True))
+        elif row.id not in taken:
+            mine.append(row)
+    made = plan(mine, mode)
     if not (made.followers or made.suggested):
-        return items, {}
+        return items, made
     followers = dict(made.followers)
     for row_id, member in items.followers.items():
         through = made.followers.get(member.host)
@@ -282,25 +562,32 @@ def extend(items: Plan, rows: Sequence[Row], mode: Mode) -> tuple[Plan, dict[uui
             {**items.suggested, **made.suggested},
             {k: tuple(v) for k, v in carried.items()},
         ),
-        made.totals,
+        made,
     )
 
 
 __all__ = [
+    "BELOW_REASON",
     "COUNTED_INPUT",
     "EQUIPMENT",
     "MODES",
+    "NOT_SUBTRACTED_REASON",
+    "NO_SIDE_ROOMS",
     "OPENINGS",
+    "OUTDOOR_ONLY",
     "OUTSIDE_ROOMS",
+    "OVER_REASON",
     "QUANTITY_SOURCE",
     "RULE_OPENING",
     "SUMMED_REASON",
+    "Apart",
     "Counted",
     "Membership",
     "Mode",
     "Row",
     "Side",
     "Total",
+    "equipment_place",
     "extend",
     "plan",
     "side_of",
