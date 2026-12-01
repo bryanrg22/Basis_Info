@@ -287,8 +287,10 @@
 .mt-dialog-body{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;min-height:0;height:100%}
 .mt-dialog-main{display:grid;grid-template-rows:auto minmax(0,1fr);gap:8px;min-width:0;min-height:0}
 .mt-dialog-side{font-size:13.5px;min-height:0;overflow:auto;display:flex;flex-direction:column;padding-right:4px}
-.mt-dialog-side .pa-measure-actions{position:sticky;bottom:0;background:#fff;margin-top:auto;padding:8px 0 2px;border-top:1px solid var(--pa-line);box-shadow:0 -10px 12px -12px rgba(16,30,23,.4)}
-.mt-dialog-side .mt-verified{margin-top:8px}
+/* The pinned foot of the controls: the Verified mark with Undo to Save, so the engineer sees the
+   whole statement at the moment of saving. */
+.mt-dialog-side .mt-foot{position:sticky;bottom:0;background:#fff;margin-top:auto;padding:8px 0 2px;border-top:1px solid var(--pa-line);box-shadow:0 -10px 12px -12px rgba(16,30,23,.4)}
+.mt-dialog-side .mt-foot .mt-verified{margin:0 0 8px}
 .mt-dialog-note{margin:8px 0;font-size:14px}
 .mt-views{display:grid;gap:6px;min-width:0}
 .mt-aerials{display:flex;flex-wrap:wrap;gap:6px;padding-bottom:2px}
@@ -307,7 +309,7 @@
 /* Below 1000 px the dialog stacks: the picture, then the controls, the dialog scrolling with Undo to
    Save pinned at its foot. The rows size to their content (a 1fr row in an auto-height grid is 0,
    which let the picture spill over the controls). */
-@media (max-width:1000px){.mt-dialog{height:auto;max-height:calc(100vh - 32px);overflow:auto}.mt-dialog-body{grid-template-columns:minmax(0,1fr);height:auto}.mt-dialog,.mt-dialog-body,.mt-dialog-main,.mt-stage{grid-template-rows:auto auto}.mt-dialog-body,.mt-dialog-main,.mt-stage,.mt-stage .mt-stage-view{min-height:auto}.mt-stage .pa-zoom{height:56vh}.mt-dialog-side{overflow:visible}.mt-dialog-side .pa-measure-actions{box-shadow:0 -10px 12px -12px rgba(16,30,23,.4),0 14px 0 #fff}}
+@media (max-width:1000px){.mt-dialog{height:auto;max-height:calc(100vh - 32px);overflow:auto}.mt-dialog-body{grid-template-columns:minmax(0,1fr);height:auto}.mt-dialog,.mt-dialog-body,.mt-dialog-main,.mt-stage{grid-template-rows:auto auto}.mt-dialog-body,.mt-dialog-main,.mt-stage,.mt-stage .mt-stage-view{min-height:auto}.mt-stage .pa-zoom{height:48vh}.mt-dialog-side{overflow:visible}.mt-dialog-side .mt-foot{box-shadow:0 -10px 12px -12px rgba(16,30,23,.4),0 14px 0 #fff}}
 /* The stored measurement on the asset page */
 .mt-card{margin-top:18px;border:1px solid var(--pa-line);border-radius:14px;padding:14px 16px;background:#fff;color:var(--pa-ink)}
 #app .mt-card h3,.mt-card h3{margin:0 0 4px;font-size:15px}

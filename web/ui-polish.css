@@ -451,15 +451,15 @@ body:has(.review-decision) #toast{bottom:118px}
 #app .workspace:not([data-screen="viewer"]) .button:disabled:hover,#app .main .button:disabled:hover,#app .modal .button:disabled:hover{color:#65736b;background:#edf1ee;border-color:#d5dfd8;box-shadow:none;transform:none;cursor:not-allowed}
 
 /* One current-step treatment across the study: Study progress's stage list uses the review pages'
-   tile (white, green outline, green rule at its foot) instead of a filled tile under a top rule; the
-   step's number is green wherever it is current, and amber stays on the status words. */
+   tile (white, green outline, green rule at its foot) instead of a filled tile under a top rule, and
+   its number is amber when the step waits for a review, as on the review pages' bar. */
 #app .hub-progress{padding-bottom:12px;border-bottom:1px solid var(--ui-line)}
 #app .hub-progress li{border-top:0;border-radius:0}
 #app .hub-progress-step{border:1px solid transparent;border-radius:8px;padding:10px 10px}
 #app .hub-progress a.hub-progress-step:hover{background:#edf3ef;border-color:#a9bdb0}
 #app .hub-progress .is-current .hub-progress-step{background:#fff;border-color:var(--ui-accent);box-shadow:inset 0 -2px var(--ui-accent)}
 #app .hub-progress .is-done .hub-progress-marker{background:var(--st-done-bg);border-color:#b9d9c5;color:var(--st-done)}
-#app .workspace:not([data-screen="viewer"]) .study-navigation .step-tone-review .step-marker{background:var(--ui-accent);border-color:var(--ui-accent);color:#fff}
+#app .hub-progress .is-current.step-tone-review .hub-progress-marker{background:var(--st-review);border-color:var(--st-review);color:#fff}
 #app .hub-progress-step strong{font-size:14px;font-weight:600;color:var(--ui-ink);line-height:1.2}
 #app .hub-progress-step small,#app .step-tone-done .hub-progress-step small{font-size:13px;margin-top:4px;line-height:1.2}
 #app .step-tone-done .hub-progress-step small::before{display:none}
@@ -473,3 +473,11 @@ body:has(.review-decision) #toast{bottom:118px}
  #app .hub-progress-step small::before{display:inline-block;margin-right:4px;vertical-align:1px}
  #app .step-tone-done .hub-progress-step small{display:none}
 }
+
+/* Correction dialogs: a label's "Basis AI" or "Set by you" line wraps flush left under the label,
+   and fields that share a row line up by their inputs (a wrapped hint had pushed one input down). */
+.modal label:has(>.live-ai-hint){display:flex;flex-wrap:wrap;align-items:baseline;column-gap:6px;row-gap:1px}
+.modal label>.live-ai-hint{margin-left:0}
+.modal:has(#live-asset-category) .field{vertical-align:bottom}
+/* A done step's check is the icon set's check (not a text glyph), weighted to read at marker size. */
+#app :is(.step-marker,.hub-progress-marker,.hub-step-marker,.live-report-mark) svg{stroke-width:2.4;display:block}

@@ -320,7 +320,7 @@
    }
    if(frame){
     const sum=PM.shapeSummary(sh,frame,{unit:t.unit,heightFt:Number(heightOf(t))||null}),font=MT_FONT*k;
-    if(sh.kind==='area'){const [x,y]=PM.labelPoint(sh.ring);labels.push(`<g class="mt-total" transform="translate(${f1(x)} ${f1(y)})"><text font-size="${f1(font*1.2)}">${esc(sum.area)}</text><text y="${f1(font*1.35)}" font-size="${f1(font*0.95)}">${esc(sum.perimeter)}</text></g>`)}
+    if(sh.kind==='area'){const [x,y]=PM.labelPoint(sh.ring,sh.cutouts);labels.push(`<g class="mt-total" transform="translate(${f1(x)} ${f1(y)})"><text font-size="${f1(font*1.2)}">${esc(sum.area)}</text><text y="${f1(font*1.35)}" font-size="${f1(font*0.95)}">${esc(sum.perimeter)}</text></g>`)}
     else if(sh.path.length>2||Number(heightOf(t))>0){const q=sh.path[sh.path.length-1];labels.push(`<g class="mt-total is-line" transform="translate(${f1(q[0]+10*k)} ${f1(q[1]-10*k)})"><text font-size="${f1(font*1.05)}">${esc(sum.text)}</text></g>`)}
    }
   });
@@ -410,8 +410,8 @@ ${t.tool==='line'&&unit!=='LF'?`<label class="pa-height">Wall height (ft) <input
 <p class="pa-hint">${hint} Drag a corner or an edge’s middle dot; click a length to type it; Esc cancels.</p>
 <div class="pa-readout" aria-live="polite" data-mt-readout="${scope}">${html}</div>
 ${edgeTable(t,v,scope,c)}
-<label class="mt-verified"><input type="checkbox" data-mt-input="verified" data-mt-scope="${scope}" ${t.verified?'checked':''} ${r||t.fromBase?'':'disabled'}> <span><strong>Verified</strong> I checked this measurement against the picture</span></label>
-<div class="row wrap pa-measure-actions"><button class="button" data-live="pa-trace-undo" data-mt-scope="${scope}" ${t.hist?.past.length||t.shapes.length||t.draft.length?'':'disabled'}>Undo</button><button class="button" data-live="mt-redo" data-mt-scope="${scope}" ${t.hist?.future.length?'':'disabled'}>Redo</button><button class="button" data-live="mt-delete" data-mt-scope="${scope}" ${del?'':'disabled'}>Delete corner</button><button class="button" data-live="pa-trace-clear" data-mt-scope="${scope}" ${t.shapes.length||t.draft.length?'':'disabled'}>Clear</button>${t.tool==='line'&&t.draft.length>=2?`<button class="button" data-live="pa-trace-finish" data-mt-scope="${scope}">Finish line</button>`:''}<button class="button primary" data-live="pa-trace-save" data-mt-scope="${scope}" ${r||(t.fromBase&&t.base)?'':'disabled'}>Save measurement</button></div>`;
+<div class="mt-foot"><label class="mt-verified"><input type="checkbox" data-mt-input="verified" data-mt-scope="${scope}" ${t.verified?'checked':''} ${r||t.fromBase?'':'disabled'}> <span><strong>Verified</strong> I checked this measurement against the picture</span></label>
+<div class="row wrap pa-measure-actions"><button class="button" data-live="pa-trace-undo" data-mt-scope="${scope}" ${t.hist?.past.length||t.shapes.length||t.draft.length?'':'disabled'}>Undo</button><button class="button" data-live="mt-redo" data-mt-scope="${scope}" ${t.hist?.future.length?'':'disabled'}>Redo</button><button class="button" data-live="mt-delete" data-mt-scope="${scope}" ${del?'':'disabled'}>Delete corner</button><button class="button" data-live="pa-trace-clear" data-mt-scope="${scope}" ${t.shapes.length||t.draft.length?'':'disabled'}>Clear</button>${t.tool==='line'&&t.draft.length>=2?`<button class="button" data-live="pa-trace-finish" data-mt-scope="${scope}">Finish line</button>`:''}<button class="button primary" data-live="pa-trace-save" data-mt-scope="${scope}" ${r||(t.fromBase&&t.base)?'':'disabled'}>Save measurement</button></div></div>`;
  }
  /* ----- Draft it (EVAL_REPORT 106 and 111): Basis outlines a site item from the engineer's box -----
   * On a top-down view, for an area (SF or SY): drag a box around a driveway, patio, deck, pool,
@@ -764,8 +764,8 @@ ${toolPanel('property',s,a,t,v,{})}
 ${lengthBlock}${lensBlock}
 <div class="pa-readout" aria-live="polite" data-fc-readout>${read}${F.msg?`<span class="pa-problem" role="alert">${esc(F.msg)}</span>`:''}</div>
 ${table}
-<label class="mt-verified"><input type="checkbox" data-fc-input="verified" ${F.verified?'checked':''} ${res.r?'':'disabled'}> <span><strong>Verified</strong> I checked the corners against the photo</span></label>
-<div class="row wrap pa-measure-actions"><button class="button" data-live="fc-undo" ${F.hist.length?'':'disabled'}>Undo</button><button class="button" data-live="fc-redo" ${F.future?.length?'':'disabled'}>Redo</button><button class="button" data-live="fc-delete" ${F.sel?'':'disabled'}>Delete corner</button><button class="button" data-live="fc-clear" ${F.wall.length||F.openings.length||F.current.length?'':'disabled'}>Clear</button><button class="button primary" data-live="fc-save" ${res.r?'':'disabled'}>Save measurement</button></div>`;
+<div class="mt-foot"><label class="mt-verified"><input type="checkbox" data-fc-input="verified" ${F.verified?'checked':''} ${res.r?'':'disabled'}> <span><strong>Verified</strong> I checked the corners against the photo</span></label>
+<div class="row wrap pa-measure-actions"><button class="button" data-live="fc-undo" ${F.hist.length?'':'disabled'}>Undo</button><button class="button" data-live="fc-redo" ${F.future?.length?'':'disabled'}>Redo</button><button class="button" data-live="fc-delete" ${F.sel?'':'disabled'}>Delete corner</button><button class="button" data-live="fc-clear" ${F.wall.length||F.openings.length||F.current.length?'':'disabled'}>Clear</button><button class="button primary" data-live="fc-save" ${res.r?'':'disabled'}>Save measurement</button></div></div>`;
  }
  function facadeDialog(s,a,D,pick,w,h,imgHtml,views,title){
   const doc=pick.doc;if(!D.facade||D.facade.docId!==doc.id||D.facade.assetId!==a.id)D.facade=newFacade(a,doc,w,h);
@@ -856,7 +856,7 @@ ${table}
   const edge=(p,closed)=>{for(const l of PM.edgeLabels(p,closed,PM.edgeLengths(p,closed,frame),{k,font:MT_FONT}))if(l.mode!=='hidden'){const tb=PM.turnedBox(labelBox(l.text,k),l.angle);out.push({at:[l.x,l.y],w:tb.w,h:tb.h})}};
   for(const sh of t.shapes||[]){for(const {pts,closed} of ringsOf(sh))edge(pts,closed);
    const sum=PM.shapeSummary(sh,frame,{unit:t.unit,heightFt:Number(heightOf(t))||null});
-   if(sh.kind==='area'){const [x,y]=PM.labelPoint(sh.ring),w=Math.max(sum.area.length*1.2,sum.perimeter.length*0.95)*0.62*font+8*k;out.push({at:[x,y+font*0.4],w,h:font*2.7})}
+   if(sh.kind==='area'){const [x,y]=PM.labelPoint(sh.ring,sh.cutouts),w=Math.max(sum.area.length*1.2,sum.perimeter.length*0.95)*0.62*font+8*k;out.push({at:[x,y+font*0.4],w,h:font*2.7})}
    else if(sh.path.length>2||Number(heightOf(t))>0){const q=sh.path[sh.path.length-1],w=sum.text.length*0.62*font*1.05+8*k;out.push({at:[q[0]+10*k+w/2,q[1]-10*k],w,h:font*1.5})}}
   if(t.draft?.length>1)edge(t.draft,false);
   return out;
