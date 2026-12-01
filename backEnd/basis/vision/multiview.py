@@ -15,6 +15,12 @@ several photos at once and count from the pixels, with no per-photo analysis in 
   template (the row names a firm's schedule may use) -> the schedule rows directly
   (:class:`ModelSchedule`): system, bucket, quantity and unit, evidence images.
 
+* ``outside`` (prompt ``outside_elevations``, EVAL_REPORT 121): every outside photograph of
+  the property in one call -> the elevations the photographs show and each counted item
+  once on the elevation it is on (:class:`ModelElevationTakeoff`), the estimator's
+  elevation-by-elevation take-off. Only the counted outside labels
+  (:data:`OUTSIDE_COUNTED`); the result is the group's inventory of those labels.
+
 Requests follow the reconciliation call's layout: one user message per image, ``Image N``
 (with the room id for the property-wide calls), then one text message. Answers are checked
 against the request: an object or row whose image indices fall outside the request, a
@@ -31,6 +37,7 @@ from typing import Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from basis.domain.counted_items import EQUIPMENT, OPENINGS
 from basis.llm.prompts import Prompt
 from basis.llm.provider import ChatRequest, ImagePart, Message
 from basis.vision.prep import PreparedImage
@@ -41,19 +48,34 @@ from basis.vision.reconcile import (
     ModelRoomInventory,
     clip_text,
 )
+from basis.vision.schemas import ComponentLabel
 
-Scope = Literal["room", "house", "schedule"]
+Scope = Literal["room", "house", "schedule", "outside"]
 PROMPTS: Final[dict[str, str]] = {
     "room": "room_photos_inventory",
     "house": "house_inventory",
     "schedule": "house_schedule",
+    "outside": "outside_elevations",
 }
 MAX_IMAGES: Final = 100  # Anthropic's per-request image limit is the tighter one
 MAX_ROOMS: Final = 60
 MAX_OBJECTS_PER_ROOM: Final = 80
 MAX_ROWS: Final = 80
 # Output budgets: a room ~ 40 objects x 60 tokens; the property ~ 35 rooms x 15 objects.
-MAX_TOKENS: Final[dict[str, int]] = {"room": 6000, "house": 32000, "schedule": 16000}
+# The outside take-off lists every opening: ~60 entries x ~80 tokens, and the elevations.
+MAX_TOKENS: Final[dict[str, int]] = {
+    "room": 6000,
+    "house": 32000,
+    "schedule": 16000,
+    "outside": 8000,
+}
+MAX_ELEVATIONS: Final = 24
+MAX_OUTSIDE_OBJECTS: Final = 160
+# The elevation id of an item that is on no building's wall (a road sign, a condenser).
+SITE: Final = "site"
+# What the outside take-off counts: the labels section 120 counts once across the wall or
+# suggests across groups, and the outside lights (by takeoff key, equal to the labels).
+OUTSIDE_COUNTED: Final = frozenset(OPENINGS | EQUIPMENT | {"outdoor_lighting"})
 
 
 # --------------------------------------------------------------------------- schemas
@@ -119,10 +141,65 @@ class ModelSchedule(BaseModel):
     rows: list[ScheduleRow] = Field(max_length=MAX_ROWS)
 
 
+class ElevationSide(StrEnum):
+    FRONT = "front"
+    LEFT = "left"
+    RIGHT = "right"
+    REAR = "rear"
+    OTHER = "other"
+
+
+class Elevation(BaseModel):
+    """One side of one building that the photographs show."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    id: str = Field(min_length=1, max_length=40, description="A short name you choose")
+    building: str = Field(max_length=60)
+    side: ElevationSide
+    image_indices: list[int] = Field(
+        max_length=MAX_IMAGES, description="1-based numbers of the images that show this wall"
+    )
+
+    @field_validator("building", mode="before")
+    @classmethod
+    def _clip_building(cls, value: Any) -> Any:
+        return clip_text(value, 60)
+
+
+class ElevationObject(BaseModel):
+    """One counted item (or one set of the same fixtures) on one elevation."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    label: ComponentLabel
+    elevation_id: str = Field(max_length=40, description='An elevation id, or "site"')
+    count: int = Field(ge=1, le=100)
+    where: str = Field(max_length=NOTE_MAX, description="Where on the wall: storey, position")
+    image_indices: list[int] = Field(
+        max_length=MAX_IMAGES,
+        description="1-based numbers of the images in which this item is visible",
+    )
+    confidence: float = Field(ge=0.0, le=1.0)
+
+    @field_validator("where", mode="before")
+    @classmethod
+    def _clip_where(cls, value: Any) -> Any:
+        return clip_text(value)
+
+
+class ModelElevationTakeoff(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    elevations: list[Elevation] = Field(max_length=MAX_ELEVATIONS)
+    objects: list[ElevationObject] = Field(max_length=MAX_OUTSIDE_OBJECTS)
+
+
 RESPONSE_MODELS: Final[dict[str, type[BaseModel]]] = {
     "room": ModelRoomInventory,
     "house": ModelHouseInventory,
     "schedule": ModelSchedule,
+    "outside": ModelElevationTakeoff,
 }
 
 
@@ -178,7 +255,7 @@ def build_request(
         raise ValueError(f"at most {MAX_IMAGES} images per call, got {len(photos)}")
     if scope == "schedule" and not template:
         raise ValueError("the schedule call needs a template")
-    captioned = scope != "room"
+    captioned = scope in ("house", "schedule")
     images = tuple(
         Message(
             role="user",
@@ -196,6 +273,12 @@ def build_request(
             f"The {len(photos)} images above all show the same room. List each distinct "
             "physical object once, with its count and the numbers of the images where it "
             "is visible."
+        )
+    elif scope == "outside":
+        text = (
+            f"The {len(photos)} images above are every outside photograph of one property. "
+            "List the elevations they show, then each counted item once, on the elevation "
+            "it is on, with the numbers of the images where it is visible."
         )
     elif scope == "house":
         text = (
@@ -235,6 +318,8 @@ class Checked:
     rooms: dict[str, list[InventoryObject]] = field(default_factory=dict)
     rows: list[dict[str, Any]] = field(default_factory=list)
     dropped: list[dict[str, Any]] = field(default_factory=list)
+    # ``outside``: the elevations kept, each with its counts per label.
+    elevations: list[dict[str, Any]] = field(default_factory=list)
 
 
 def _indices_ok(indices: Sequence[int], images: int) -> bool:
@@ -260,6 +345,67 @@ def check_room(parsed: ModelRoomInventory, room_id: str, images: int) -> Checked
             out.dropped.append({"reason": "image_indices", "object": obj.model_dump(mode="json")})
             continue
         out.rooms[room_id].append(_object(obj))
+    return out
+
+
+def check_outside(parsed: ModelElevationTakeoff, room_id: str, images: int) -> Checked:
+    """The take-off as the group's inventory: one object per entry, its note the elevation
+    and the place on it. Dropped with the reason, never guessed into place: an elevation
+    with no valid image or a repeated id, an entry on an elevation that was not listed (or
+    was dropped), an entry whose images are outside the request, and a label the take-off
+    does not count (:data:`OUTSIDE_COUNTED`)."""
+    out = Checked(rooms={room_id: []})
+    kept: dict[str, dict[str, Any]] = {}
+    for elevation in parsed.elevations:
+        key = elevation.id.strip().lower()
+        reason = (
+            "elevation_id"
+            if key in kept or key == SITE or not key
+            else None
+            if _indices_ok(elevation.image_indices, images)
+            else "image_indices"
+        )
+        if reason is not None:
+            out.dropped.append({"reason": reason, "elevation": elevation.model_dump(mode="json")})
+            continue
+        kept[key] = {
+            "id": key,
+            "building": elevation.building,
+            "side": elevation.side.value,
+            "image_indices": sorted(set(elevation.image_indices)),
+            "counts": {},
+        }
+    site: dict[str, int] = {}
+    for obj in parsed.objects:
+        key = obj.elevation_id.strip().lower()
+        reason = (
+            "label"
+            if obj.label.value not in OUTSIDE_COUNTED
+            else "image_indices"
+            if not _indices_ok(obj.image_indices, images)
+            else "unknown_elevation"
+            if key != SITE and key not in kept
+            else None
+        )
+        if reason is not None:
+            out.dropped.append({"reason": reason, "object": obj.model_dump(mode="json")})
+            continue
+        counts = site if key == SITE else kept[key]["counts"]
+        counts[obj.label.value] = counts.get(obj.label.value, 0) + obj.count
+        out.rooms[room_id].append(
+            InventoryObject(
+                label=obj.label,
+                count=obj.count,
+                image_indices=list(obj.image_indices),
+                confidence=obj.confidence,
+                note=clip_text(f"{key}: {obj.where}"),
+            )
+        )
+    out.elevations = list(kept.values())
+    if site:
+        out.elevations.append(
+            {"id": SITE, "building": "", "side": "", "image_indices": [], "counts": site}
+        )
     return out
 
 

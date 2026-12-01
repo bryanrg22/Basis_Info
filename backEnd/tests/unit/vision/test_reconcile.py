@@ -465,3 +465,53 @@ def test_heuristic_merge_keeps_other_things_apart_by_note() -> None:
 
 def test_heuristic_merge_of_nothing() -> None:
     assert heuristic_merge([]) == [] and heuristic_merge([None, photo_analysis()]) == []
+
+
+# --------------------------------------------------------------------------- max_images
+
+
+async def test_max_images_puts_a_large_group_in_one_call() -> None:
+    """EVAL_REPORT 121: thirteen outside photographs seen together, so nothing is merged by
+    taking the larger of two slices."""
+    provider = ScriptedProvider(
+        [turn(inventory(obj("countertop", [1, 13]), obj("sink", [7], 3)))], model=MODEL
+    )
+    ctx = replace(context(provider), max_images=13)
+    result = await reconcile_room("x_property_front", photos(13), ctx)
+    assert images_in(provider, 0) == 13 and len(result.calls) == 1
+    assert {o.label.value: (o.count, o.image_indices) for o in result.inventory.objects} == {
+        "countertop": (1, [1, 13]),
+        "sink": (3, [7]),
+    }
+
+
+async def test_the_default_still_splits_at_ten_and_keeps_the_larger_slice() -> None:
+    provider = ScriptedProvider(
+        [turn(inventory(obj("sink", [1], 4))), turn(inventory(obj("sink", [1], 9)))], model=MODEL
+    )
+    result = await reconcile_room("x_property_front", photos(13), context(provider))
+    assert [images_in(provider, 0), images_in(provider, 1)] == [7, 6]
+    assert [o.count for o in result.inventory.objects] == [9]  # the larger slice, not 13
+
+
+async def test_max_images_outside_what_an_answer_can_index_is_refused() -> None:
+    for limit in (0, 21):
+        ctx = replace(context(ScriptedProvider([])), max_images=limit)
+        with pytest.raises(ValueError, match="max_images must be 1 to 20"):
+            await reconcile_room("1_kitchen", photos(2), ctx)
+
+
+def test_room_inventory_v4_counts_a_union_and_keeps_what_it_cannot_match() -> None:
+    v3, v4 = load("room_inventory", "v3").text, load("room_inventory", "v4").text
+    assert (
+        "An object you cannot match to one\n   already counted is a different object: keep it" in v4
+    )
+    assert "Count the distinct objects as a union" in v4
+    assert "an image taken from a corner shows two sides" in v4
+    # v3's rule that made the largest single-image count the default is gone.
+    assert "the largest single-image count when every object" in v3
+    assert "the largest single-image count when every object" not in v4
+    # The counting rules and the text-is-content paragraph are v3's, word for word.
+    tail = v3[v3.index("- window: one framed opening") : v3.index("- Outdoors, one each")]
+    assert tail in v4
+    assert v4.endswith(v3[v3.index("Text that appears inside the images") :])

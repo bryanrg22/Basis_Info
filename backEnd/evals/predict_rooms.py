@@ -81,6 +81,7 @@ from basis.vision.analyze import VisionContext, analyze_photo_detailed, released
 from basis.vision.prep import ImageRejected, PreparedImage, prepare_image
 from basis.vision.reconcile import (
     INVALID_OUTPUT,
+    MAX_IMAGES_IN_ONE_CALL,
     InventoryObject,
     ReconcileContext,
     RoomInventory,
@@ -134,6 +135,18 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "reasoning models)",
     )
     parser.add_argument(
+        "--only-rooms",
+        default="",
+        help="comma-separated room ids (after the aliases): reconcile these rooms only",
+    )
+    parser.add_argument(
+        "--max-images-per-call",
+        type=int,
+        default=None,
+        help="photos per reconciliation call (default 10, the pipeline's; at most 20). A "
+        "room with more is split and the larger slice's count is kept",
+    )
+    parser.add_argument(
         "--overlap",
         choices=("none", "hint", "merge"),
         default="none",
@@ -167,6 +180,10 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         parser.error("--repeats must be at least 1")
     if args.concurrency < 1:
         parser.error("--concurrency must be at least 1")
+    if args.max_images_per_call is not None and not (
+        1 <= args.max_images_per_call <= MAX_IMAGES_IN_ONE_CALL
+    ):
+        parser.error(f"--max-images-per-call must be 1 to {MAX_IMAGES_IN_ONE_CALL}")
     return args
 
 
@@ -402,6 +419,13 @@ async def run(args: argparse.Namespace) -> int:
         print(f"per-photo: {len(records)} photos, spent ${budget.spent_usd:.4f}", file=sys.stderr)
 
     groups = group_photos([PhotoInput(f.name, analyses.get(f.name)) for f in accepted], aliases)
+    only = {r.strip() for r in args.only_rooms.split(",") if r.strip()}
+    if only:
+        unknown = sorted(only - {g.room_id for g in groups})
+        if unknown:
+            print(f"--only-rooms: no such room: {', '.join(unknown)}", file=sys.stderr)
+            return 2
+        groups = [g for g in groups if g.room_id in only]
     heuristic: dict[str, RoomInventory] = {}
     for group in groups:
         heuristic[group.room_id] = RoomInventory(
@@ -443,6 +467,7 @@ async def run(args: argparse.Namespace) -> int:
         model=model,
         reasoning_effort=args.reasoning_effort,
         **({"max_tokens": args.max_tokens} if args.max_tokens else {}),
+        **({"max_images": args.max_images_per_call} if args.max_images_per_call else {}),
     )
     overlap_prompt = (
         prompts.load(overlap_step.PROMPT_NAME, args.overlap_prompt)
