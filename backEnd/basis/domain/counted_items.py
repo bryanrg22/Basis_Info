@@ -424,13 +424,10 @@ def _largest(rows: Sequence[Row]) -> Row:
 
 
 def _carrier(rows: Sequence[Row], on: Side) -> Row | None:
-    """The row that carries an opening's count, among the rule's own rows: the row that
-    carried before; else the row of the counted side no engineer decided anything about with
-    the largest count; else the first such row of the other side. A row an engineer decided
-    is never elected (its number would be reread as the line's): None when every row is."""
-    before = [r for r in rows if r.carried]
-    if before:
-        return before[0]
+    """The row elected to carry an opening's count when no row carried it before (the caller
+    keeps that one): the row of the counted side no engineer decided anything about with the
+    largest count; else the first such row of the other side. A row an engineer decided is
+    never elected (its number would be reread as the line's): None when every row is."""
     undecided = [r for r in rows if not r.engineer and r.count is not None]
     counted = [r for r in undecided if r.side == on]
     if counted:

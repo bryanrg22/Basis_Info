@@ -21021,7 +21021,7 @@ Cost: $0. No model call, no cloud change.
   an exit sign, `sprinkler_system` one sprinkler head, `security_system` one alarm unit,
   `landscaping` sod. Their assumptions say so; a material does not make them better or worse.
 
-## 123. One counted item priced in several photo groups (2026-11-30 to 12-01)
+## 123. One counted item priced in several photo groups (2026-11-30 to 12-02)
 
 **Question.** Section 119.7 left it open: a counted row is priced on its count, so a thing two
 photo groups show is priced twice. The property's one air conditioner was a row in the group
@@ -21030,6 +21030,14 @@ a condenser's full price; its windows were counted from the rooms and again from
 Section 119 folds a driveway by its label because a driveway has no dollar until measured; a
 count cannot be folded by label, because the rows are the quantity. Can the double count be
 taken out without undercounting a property that really has two?
+
+**Answer, in short.** Yes for an opening seen from both sides of the wall: one row carries
+the property's count and the others fold onto it, each fold said on both rows; a row the
+engineer decided anything about stands apart on its own count. No for equipment: it is only
+suggested. The overlap between outside views stays, flagged. On live run 8 replayed through
+the pipeline the rule changes the schedule's counts and lines and moves no dollar between
+classes (123.6). The first version was reviewed before merge and rebuilt (123.7); two choices
+are Bryan's (123.8).
 
 ### 123.1 The standard
 
@@ -21104,7 +21112,7 @@ model already gave.
 |---|---|---|---|---|
 | Per group (today, `COUNTED_ITEMS=per_group`) | Every row priced on its own count | None | $0 | none |
 | Suggest (`suggest`) | Names, on each row of an opening's uncounted side and each later row of outside equipment, the row it is probably the item of; the engineer confirms each | None | $0 | under 1 ms |
-| Once (`once`, shipped default) | An opening with rows on both sides is one row carrying the larger side's count; equipment is suggested | None | $0 | under 1 ms |
+| Once (`once`, the default shipped; 123.8) | An opening with rows on both sides is one row carrying the larger side's count; equipment is suggested | None | $0 | under 1 ms |
 | Once, counted inside (not shipped) | As once, always the inside count | None | $0 | under 1 ms |
 | Once, equipment folded (not shipped) | As once, and outside equipment is one item per property by label | None | $0 | under 1 ms |
 | One outside group, then once (not built) | The room step reconciles every outside photograph as one group (what merging the outside groups at the rooms review does) | The room step's: `gpt-6-luna`, reasoning effort low, prompt `room_inventory/v3`, temperature 0.0 in the request (the shipped settings); one variant on `claude-sonnet-5-5`, low | One more room call; not separated in the stored records (the whole room step cost $0.04 to $0.96 per three repeats of the property) | not recorded per call |
@@ -21131,7 +21139,8 @@ has; 0 % is inside. **Rows with a quantity**: rows the engineer reads as lines.
 |---|---|---|---|---|---|
 | Window (26 to 36) | Per group | 61 to 69 | +69 to +92 % | 27 to 29 | 0 |
 | | Suggest, all confirmed | 37 to 46 | +3 to +28 % | 7 to 10 | 137 in 7 runs |
-| | **Once** | **37 to 46** | **+3 to +28 %** | **1** | **0** |
+| | **Once** | **38 to 47** | **+6 to +31 %** | **2** | **7** (the furnace room's window, 123.4) |
+| | Once, the furnace room's window confirmed | 37 to 46 | +3 to +28 % | 1 | |
 | | Once, counted inside | 23 to 26 | -12 to 0 % | 1 | 0 |
 | | One outside group, stored replays (9 readings) | 24 to 26 | -8 to 0 % | | |
 | | One outside group, live answers (4 readings) | 23 to 25 | -12 to -4 % | | |
@@ -21168,169 +21177,358 @@ is another physical thing, over the seven runs.
 
 **Dollars.** Priced beyond the truth's count, the seven labels together, as a share of the
 study's cost total (0 % best; a minus is under the count). The one-outside-group rows are
-counts priced at the runs' mean unit prices.
+counts priced at the runs' mean unit prices. **What this measures**: the dollars the counted
+rows themselves are priced at beyond the count, the schedule's error in dollars. It is not the
+change in the client's allocation: in a study with the building model those dollars come out
+of the building component the rows are carved from and go back into its residual, and windows
+and doors are the same class as that residual (123.6).
 
 | Alternative | Beyond the count ↓ | Rows with a quantity | Engineer's answers needed, 7 runs | Wrong folds or suggestions |
 |---|---|---|---|---|
-| Per group (today) | +3.0 to +8.4 % | 45 to 48 | 0 | 0 |
-| Suggest, all confirmed | +0.2 to +1.4 % | 20 to 24 | 173 | 8 |
-| **Once (shipped)**, as the review opens | **+0.9 to +3.1 %** (0.9 to 1.5 % in the five later runs) | **15 to 17** | **22** | **8 suggested, none folded** |
-| Once, every suggestion answered as the truth says | +0.4 to +2.1 % | 13 to 15 | 22 | 0 folded (8 declined) |
-| Once, counted inside | -0.1 to +0.1 % | 15 to 17 | 0 | 0 |
-| Once, equipment folded | +0.2 to +1.4 % | 12 to 14 | 0 | 8 folded |
+| Per group (before the setting) | +3.0 to +8.4 % | 45 to 48 | 0 | 0 |
+| Suggest, all confirmed | +0.2 to +1.4 % | 20 to 24 | 173 | 8 suggested |
+| **Once**, as the review opens | **+1.0 to +3.2 %** (1.0 to 1.6 % in the five later runs) | **16 to 18** | **29** | **8 suggested, none folded** |
+| Once, equipment answered as the truth says | +0.5 to +2.2 % | 14 to 16 | 29 | 0 folded (8 declined) |
+| Once, counted inside | -0.1 to +0.1 % | 16 to 18 | 0 | 0 |
+| Once, equipment folded | +0.2 to +1.6 % | 13 to 15 | 7 | 8 folded |
 | One outside group, then once (13 readings) | -1.2 to -0.6 % | | | |
 
-Per run, today and under the shipped default as the assets review opens:
+Before the review of 123.7 `once` read +0.9 to +3.1 % with 22 suggestions: the furnace room's
+window is now in neither count (its group's type, `ambiguous` or `mechanical`, says nothing of
+the side) and is suggested instead of folded, one more window per run until the engineer
+answers (7 suggestions in 7 runs, each right by the photographs).
 
-| Run | Rows, today | Units, today | Beyond the count, today | Rows with a quantity, once | Units, once | Beyond the count, once | Suggested |
+Per run, before the setting and under `once` as the assets review opens:
+
+| Run | Rows, before | Units, before | Beyond the count, before | Rows with a quantity, once | Units, once | Beyond the count, once | Suggested |
 |---|---|---|---|---|---|---|---|
-| 10-29 (main) | 48 | 98 | +7.3 % | 16 | 70 | +2.1 % | 3 |
-| 10-29 (3B) | 48 | 104 | +8.4 % | 15 | 76 | +3.1 % | 3 |
-| 10-31 (run 4) | 48 | 105 | +3.4 % | 17 | 78 | +1.3 % | 3 |
-| 11-01 (run 5) | 45 | 95 | +3.0 % | 15 | 68 | +0.9 % | 3 |
-| 11-01 (run 6) | 47 | 106 | +3.6 % | 16 | 80 | +1.5 % | 3 |
-| 11-24 (run 7) | 48 | 107 | +3.7 % | 16 | 78 | +1.4 % | 3 |
-| 11-30 (run 8) | 48 | 105 | +3.6 % | 17 | 78 | +1.5 % | 4 |
+| 10-29 (main) | 48 | 98 | +7.3 % | 17 | 71 | +2.2 % | 4 |
+| 10-29 (3B) | 48 | 104 | +8.4 % | 16 | 77 | +3.2 % | 4 |
+| 10-31 (run 4) | 48 | 105 | +3.4 % | 18 | 79 | +1.3 % | 4 |
+| 11-01 (run 5) | 45 | 95 | +3.0 % | 16 | 69 | +1.0 % | 4 |
+| 11-01 (run 6) | 47 | 106 | +3.6 % | 17 | 81 | +1.6 % | 4 |
+| 11-24 (run 7) | 48 | 107 | +3.7 % | 17 | 79 | +1.5 % | 4 |
+| 11-30 (run 8) | 48 | 105 | +3.6 % | 18 | 79 | +1.5 % | 5 |
 
 What the numbers say:
 
 * **The two sides of a wall are the larger half and need no judgement.** Counting an opening
-  once takes out 58 to 72 % of the dollars beyond the count with no answer from the engineer
+  once takes out 56 to 70 % of the dollars beyond the count with no answer from the engineer
   and no wrong fold in seven runs: the garage door is right 7 times of 7, the exterior doors
-  land inside the range, 27 to 29 window rows become one.
+  land inside the range, 27 to 29 window rows become one carrying row and one suggested.
 * **Which side: the larger, said aloud.** The inside count is a floor (no two rooms share a
   window) and on this property, photographed room by room, it is the nearer number (-12 to
-  0 % against +3 to +28 %). It is not shipped as the rule because it is a floor by
+  0 % against +6 to +31 %). It is not used as the rule because it is a floor by
   construction: a property with fewer interior photographs is undercounted by every room not
-  walked into, with nothing on the row to say so, and it undercounts this property's
-  exterior doors by a third. The outside sum errs upward, towards the 39-year building, and
-  the row says so (`site:COUNT_SUMMED_OVER_VIEWS`) with both counts on it. With one property
-  measured this is a judgement between two errors, not a result: `once` is the default
-  because its error is the visible one.
+  walked into, with nothing on the row to say so, and it undercounts this property's exterior
+  doors by a third. The outside sum errs upward and the row says so
+  (`site:COUNT_SUMMED_OVER_VIEWS`) with both counts on it. With one property measured this is
+  a judgement between two errors, not a result.
 * **Equipment cannot be folded by label.** Folding was right for the air conditioner 7 times
   of 7 and wrong for the "panel" 7 times of 7 (a disconnect and a meter pedestal), and wrong
   once for a sign: 8 wrong merges in 22, each taking a unit priced in the thousands off the
   schedule silently. Suggested, the same 8 are questions the engineer declines. The cost is
   that the air conditioner stays priced twice until its question is answered.
-* **Suggesting everything is not a path.** 137 window questions in seven runs for what
-  `once` does unasked.
+* **Suggesting every opening is the other default** (123.8): 137 window questions in seven
+  runs, and nothing changes until they are answered.
 * **The overlap between outside views is not removed by any rule on the rows**, and the one
   measured way to remove it overshoots. Reconciling every outside photograph as one group
-  counts the air conditioner once in 13 readings of 13 and the sign nearly so, but counts
-  10 to 26 windows outside where the photographs show 26 to 36, 4 to 8 lights of 8 to 16 and
-  2 to 3 doors of 3 to 5: under on every label that is several. Separate groups overcount,
-  one group undercounts, and the truth is between them. It is not built: it would trade a
-  flagged overcount for an unflagged undercount, it changes what a photo group is for every
-  step after the rooms review (section 119's rows are per outside group), and nothing
-  verifies it short of a paid study. It is reachable today by merging the outside
-  groups at the rooms review, read from the code and not run.
+  counts the air conditioner once in 13 readings of 13 and the sign nearly so, but counts 10
+  to 26 windows outside where the photographs show 26 to 36, 4 to 8 lights of 8 to 16 and 2
+  to 3 doors of 3 to 5: under on every label that is several. It is not built: it would trade
+  a flagged overcount for an unflagged undercount, it changes what a photo group is for every
+  step after the rooms review, and nothing verifies it short of a paid study (section 121,
+  not merged, measures a fix).
 
 ### 123.4 The rule, and who can change it
 
-`basis/domain/counted_items.py`, applied by `process_assets` after section 119's plan, on
-the rows that plan left alone (docs/api/REVIEW_RULES.md 7.7):
-
-1. **The engineer's link and `own_item`** come first, as in 119.4. `own_item: true` takes a
-   row out of the rule and out of the count: it is priced on its own count beside the
-   property's (a detached building's windows).
-2. **The engineer's quantity** on a row of an opening is the property's count of it: that
-   row carries the item, whichever row it was typed on, and a second such row also counts
-   (119.4's rule 2, unchanged).
-3. **`COUNTED_ITEMS`** for the rows left:
+`basis/domain/counted_items.py`, applied by `process_assets` after section 119's plan, on the
+rows that plan left alone (docs/api/REVIEW_RULES.md 7.7; docs/api/OVERRIDES.md):
 
 | Label | `once` (default) | `suggest` | Why |
 |---|---|---|---|
-| Window, exterior door, garage door, with a row inside and a row outside | One item per property. The side whose rows count more is counted (outside on a tie); its row with the largest count carries that side's sum; every other row is folded | The uncounted side's rows are suggested | The same opening from both sides; 0 wrong folds in 7 runs |
+| Window, exterior door, garage door, with a row inside and a row outside | One item per property. The side whose rows count more is counted (outside on a tie); one row carries that count; every other row nobody decided is folded, flagged on both rows | The uncounted side's rows are suggested | The same opening from both sides; 0 wrong folds in 7 runs |
 | The same, seen from one side only | Unchanged | Unchanged | Nothing is counted twice across the wall |
-| Air conditioner, electrical panel, heating or cooling unit, sign, shed, pool, in several outside groups | Suggested (`site:SAME_ITEM_SUGGESTED`), priced as it stands | Suggested | 8 wrong merges in 22 if folded. The air conditioner, the panel and the sign were measured; the unit, the shed and the pool are on the list by the same reasoning, with no row to measure |
+| The same, in a group whose type does not say its side (`other`, `ambiguous`, `mechanical`) | In neither count; suggested to be the counted opening's | Suggested | A furnace room's window is very likely one of those seen outside; an `other` group may be a facade |
+| Air conditioner, electrical panel, heating or cooling unit, sign, shed, pool, in several outside groups (a condenser, shed, pool or sign also in a `mechanical` group) | Suggested (`site:SAME_ITEM_SUGGESTED`), priced as it stands | Suggested | 8 wrong merges in 22 if folded |
 | Every other counted label (lights, vents, fixtures, interior doors) | Unchanged | Unchanged | No rule on the rows separates one view's lights from another's |
 
-`per_group` is the path before. Left alone by the rule: a renovation project's rows, a row
-in no room, a row with no count, and a label the plan sizes for the property.
+`per_group` is the path before. Left alone by the rule: a renovation project's rows, a row in
+no room, a row with no count, a label the plan sizes for the property, and a row the engineer
+marked `own_item`. Rows are keyed by their own label (a hot tub is not a pool seen twice), as
+section 119 keys them. A `mechanical` group is the vocabulary's furnace room, "including
+outdoor equipment such as a condenser": a place a unit may be seen again only for what stands
+outside only (condenser, shed, pool, sign); a panel or a furnace there is the furnace room's.
 
-The carrying row is written with the count in place of its own (`takeoff.inputs.count`, its
-own as `own_count`), `quantity_source` `counted_once`, the formula "counted once per
-property: 43 from outside (9 rows); the 26 counted from inside (23 rows) are the same
-openings seen from the other side", and `counted_once` `{rule, count, counted_on, outside,
-inside, outside_rows, inside_rows}`; it is priced by the cost table as any counted row. When
-the count is a sum of several groups it carries the new flag `site:COUNT_SUMMED_OVER_VIEWS`
-(BASIS-CHECK-069). A folded row is section 119's folded row (quantity 0, $0.00, cost trail
-`same_item`, `measured_with_asset`) with `rule` `opening_counted_once`, and keeps its own
-`count`. The report folds it into the carrying row's "Whole property" line with every group
-it was seen in, and the caption of every photograph of a folded row names that line: no
-change to the report builder but the words for the carrying row's quantity ("counted in the
-photographs, once for the property").
+**Which row carries.** The row that carried in the revision these rows descend from (its own
+`counted_once` record, read through the revision a restore's rows come from, as section 120
+reads corrections); else the row of the counted side nobody decided anything about with the
+largest count, the first of equals in section 118's carry order; else the first such row of
+the other side. It does not move when another row's count grows, when two rows tie, or when
+the rows come in another order. A row an engineer decided anything about is never elected.
+
+**What the engineer decides, by row.** The test of "decided" is `process_assets._engineers`,
+the one the carry order and section 119 read: a quantity, a class or other standing
+correction, a unit price, an age, a removal, the row's material.
+
+* *On the carrying row* it is the whole line's: a count typed there is what the row is priced
+  at (the photographs' two counts stay in `counted_once`; `site:COUNT_BELOW_OTHER_SIDE` when
+  the opening then counts fewer than the side that counts fewer shows); a class, a price, an
+  age, a removal or a material there is the line's.
+* *On any other row* the row stands apart: its own line, its own count (the photographs', or
+  the number typed, exactly), its own price and class. Its count still counts on its side,
+  the larger side still decides the property's count, and the carrying row holds the rest,
+  never below 0. That subtraction assumes the row's openings are among those counted on the
+  other row; it is the rule's premise, so the carrying row's formula says it in words ("10
+  from outside (2 rows) ...; less 2 on the row in "Bed" (unit price, age), which the engineer
+  set and which stands on its own line, taken to be among the 10: this row holds the other
+  8") and both rows are flagged `site:COUNT_ROW_APART`, each naming the other's group. Rows
+  apart that count more than the property's count are left as set and flagged
+  `site:ROWS_COUNT_OVER_PROPERTY`; when every row is decided there is no carrying row, each
+  row stands, and together they count at least the larger side (tested over 4,000 random
+  arrangements: no count lost, nothing below 0, every typed number exactly its row's).
+* *A quantity that is not a count* (square feet, a traced shape, a fraction): the row is
+  priced as measured, is in neither count, and both it and the carrying row are flagged
+  `site:COUNT_NOT_SUBTRACTED`.
+* `own_item: true` takes a row out of the rule and out of the subtraction; `same_item_as` to
+  a row across the wall keeps the row's count on its side (the link says which line it is on,
+  not that its room has no window); `{"reset": true}` on a row apart folds it again.
+
+**Why a decided row stands apart here and takes the carry in sections 118 and 119.** A roof, a
+driveway, a fence is one thing seen twice: a decision about any of its rows is about the
+whole thing, so that row carries and its decision is the line's. A window line is a count of
+many things: a decision about one room's row is about that room's windows, and making that row
+carry would put its price, age or removal on every window of the property, or read its two as
+the property's ten (the reviewer's reproduction, 123.7). Labels under this rule: windows,
+exterior doors, garage doors. Under the carry of a shared quantity: every label measured once
+per property or room (roof, siding, gutters, landscaping, a room's floor). Under section 119:
+its site labels.
+
+**What is written.** The carrying row: the rest of the property's count in place of its own
+(`takeoff.inputs.count`, its own as `own_count`), `quantity_source` `counted_once`, the
+formula above, `counted_once` `{rule, count, counted_on, outside, inside, outside_rows,
+inside_rows}` with `carried`, `apart` (each row's component, count, whose number and what was
+decided), `engineer_count`, `photographs` and `not_subtracted` when they apply. A folded row
+is section 119's folded row (quantity 0, $0.00, cost trail `same_item`, `measured_with_asset`)
+with `rule` `opening_counted_once`, keeping its own `count`. Six new codes after section
+119's: `site:COUNT_SUMMED_OVER_VIEWS` (BASIS-CHECK-071), `site:COUNT_BELOW_OTHER_SIDE` (072),
+`site:ROWS_COUNT_OVER_PROPERTY` (073), `site:COUNT_NOT_SUBTRACTED` (074),
+`site:COUNT_ROW_APART` (075), `site:FOLDED_ROW_DIFFERS` (076: a folded row read as another
+material or class than the carrying row, which the opening is priced and classed on); and
+section 119's `site:SAME_ITEM_FOLDED` (069) and `site:SAME_ITEM_CARRIER` (070), the carrying
+row's ending "(the photographs count N from outside and M from inside)".
+
+**What reads an opening's count reads what it is priced at.** Every reader of a row's count
+was checked: the structure model's itemized rows (one keyed lockset per exterior door found,
+`structure.small_system_inputs`; smoke detectors are counted there the same way) now read the
+count each row is priced at, the carrying row's rest and each row apart's own (they read the
+carrying row's photograph count before: two doors on the schedule, one lockset);
+`evals.structure_replay.itemized_rows` skips a row that is another row's item (it counted a
+folded door again); `evals/takeoff_constants.py` reads only area and perimeter rows; the
+classifier's context count is never priced.
+
+**The report.** No change for a line with no row apart: the folded rows fold into the carrying
+row's "Whole property" line with every group it was seen in, and the caption of every
+photograph names that line. With a row apart, the carrying line reads "Whole property, other
+than line N", the row apart is its own line at its own location, and a photograph taken from
+the side the count was taken on names both lines (the rule's premise: the openings set apart
+are among those it shows).
 
 ### 123.5 Tests
 
 | File | Tests | What |
 |---|---|---|
-| `tests/unit/domain/test_counted_items.py` | 37 | The rule: the sides of every room type; the larger side, a tie, the largest count carrying; one side only; each label its own item; rows in no room, with no count, not free; the engineer's quantity on one row and on two; equipment suggested under both settings, never inside, never when measured; `per_group`, `suggest`; the rule beside section 119's plan, each setting its own, a linked row following its target's carrier |
-| `tests/unit/activities/test_counted_items_pipeline.py` | 18 | `process_assets` on Postgres, a made-up property: ten windows outside on two groups and three inside become one row of ten at ten times the price, flagged as a sum, the other rows $0.00 and naming it; a garage door once; an entry counted from inside when that is more; a condenser and a panel priced as before and suggested, one confirmed and one declined through two revisions; the engineer's count on the carrying row through four revisions and reset; a quantity on another row; `own_item` and its clearing; a removed carrier and a removed side; a rejection at the components and the rooms gate twice in a row; a reopen at the components and the assets gate twice; `per_group`; `suggest` and a confirmed suggestion; the two settings independent; the regression below |
-| `tests/unit/report/test_counted_once.py` | 3 | One "Whole property" window line seen in every group inside and outside, the totals tied; every photograph naming it; the quantity source in words |
-| `tests/unit/evals/test_counted_items_eval.py` | 12 | The harness on rows whose answers can be worked out by hand |
+| `tests/unit/domain/test_counted_items.py` | 59 | The rule, pure: sides (and the three types with none), the larger side, a tie, the carrying row kept from before or elected among rows nobody decided, rows apart on either side, a typed count on a room's row (2 of 2, 1 of 2, 12), on the carrying row, both, below the other side, rows over the property, the carrying row never below 0, every row decided, a row with no photograph count, a quantity that is not a count, the formula's words, a link across the wall and within one side, equipment (and a `mechanical` group), `per_group`, `suggest`, beside section 119's plan; 4,000 random arrangements for the invariant |
+| `tests/unit/activities/test_counted_items_pipeline.py` | 49 | `process_assets` on Postgres, a made-up property: the folds and both rows' flags with the two counts; the garage door; each of the six decisions on a room's row (the row keeps its count and decision, the opening stays 10) and on the carrying row; a typed count on a room's row through three revisions and reset; both typed; below the other side; every row decided, before and after the rule came on; a study typed row by row under `per_group` rebuilt under `once` (every typed row keeps its quantity and cents); a quantity in square feet; the carrying row removed while a row apart stands; the second reader's five cases (a price on the folded garage row, rows priced under `per_group`, the tie through ten revisions with identical dollars, the locksets, `own_item` and a typed count after a restore); a count overtaking the carrying row's; two equal rows through eight revisions across rejections and reopens; a restore through each gate; groups of no side; a link across the wall; a folded row of another material, and of another class; rejections, reopens, `per_group`, `suggest`, the regression |
+| `tests/unit/report/test_counted_once.py` | 5 | The "Whole property" line and its captions; the quantity source in words; a row set apart is its own line and the carrying line names it; an outside photograph names both lines |
+| `tests/unit/evals/test_counted_items_eval.py` | 13 | The harness on rows worked out by hand; the structure replay counting an opening once |
 | `tests/unit/config/test_counted_items_settings.py` | 11 | The default and the three values |
 
-**Regression.** The same components built under `per_group` (revision 1) and under `once`
-(revision 2): every row that is not an opening is the same to the formula, the inputs and
-the cent, and the two equipment labels keep their quantities and dollars. The 26 tests of
-section 119's pipeline pass unchanged with the default on, as does the rest of both suites
-(the made-up studies there have no opening on both sides).
+Changed with the merge: the settings test expects `SITE_ITEMS`'s default `suggest`; the report
+test expects folded rows out of the methodology counts (section 119.8); the web catalogue test
+counts 405 codes.
 
-**Mutation.** 23 deliberate breaks, one at a time, each run against the five files: a tie
-counted inside; always the outside; the carrying row holding both sides' sum; a row with the
-engineer's quantity folded; equipment folded; a row that is not free taken; an opening seen
-from one side folded; equipment inside suggested; an engineer's link not following the
-carrier; rows the site plan folded counted again; `per_group` acting; a sum never flagged;
-the carrying row keeping its own count; the flag not written; the count record not written;
-the setting ignored either way; a suggested row written before the row it names; `own_item`
-not taking a row out; the room's side not read; a folded opening said to be the engineer's;
-the default `per_group`; the report's words dropped. All 23 failed a test.
+**Regression.** Under `per_group` every row is as before the setting: the pipeline test of the
+same components under both settings, and live run 8 below. Section 119's pipeline tests,
+section 118's row-order tests and both suites pass with the default on.
 
-### 123.6 Verified, and not
+**Mutation.** 26 deliberate breaks, one at a time, each run against the five files: the row
+that carried before ignored; a decided row elected; the rest not subtracted; the engineer's
+count on the carrying row ignored; a typed count read as the photographs'; a decided row
+folded; an unknown room type counted inside; a panel in a `mechanical` group suggested; a row
+linked across the wall out of its sum; a row of no side not suggested; below the other side,
+rows over the property and a sum never said; the subtraction not said in words; `per_group`
+acting; the locksets reading the photographs' count; the carrying row's message without the
+two counts; a row apart, a quantity not subtracted and a differing material never flagged; a
+material not a decision's word; the previous carrier not read; a typed count left as the
+photographs' on its row; the replay counting a folded door; the carrying line still "Whole
+property"; a caption without the line set apart. 24 failed a test at once. Two survived and
+showed gaps: the first was a dead branch (the previous carrier was also kept a step earlier;
+the branch is removed and the break moved to the live line), the second had no test reading a
+row apart's recorded count, which the structure replay reads (one added). Run again, both fail
+a test: 26 of 26.
+
+### 123.6 Live run 8 through the pipeline: `main` beside the merged code
+
+Section 119.9's replay: the worker's own composition, no provider key, 0 model calls, $0, the
+run's storage read-only, one copy of the run's database per column (from the same base),
+exports compared row by row with `evals.row_order`, paired by lineage. `main` at 6cb8325a; the
+merged code at c1a94723. Every column read today's cost table (sha256 `bfd54214...a8fe`, after
+the two rows Bryan removed on 12-01). From revision 9 (signed): a reopen at the assets review
+(10), an assets rejection with nothing said (11), a reopen at the components review (12), a
+reopen at the assets review (13); then revision 1 (before any correction) restored as
+revision 14 and built again. Scripts and exports:
+`$BASIS_EVAL_DATA_DIR/work/counted_items/replay_merge/`; the dollars, private, in
+`$BASIS_EVAL_DATA_DIR/reports/COUNTED_ITEMS_RUN8_REPLAY_2026-12-01.md`.
+
+| Compared | Revisions 10 to 13 (299 rows) | Revision 1 restored (388 rows) |
+|---|---|---|
+| `main` and merged `per_group` | 0 rows differing, positions equal | 0 rows differing, positions equal |
+| merged `per_group` and `once` | 10: equal (assets copied); 11 to 13: 40 rows differ, 34 in quantity or price | the same 40 rows |
+| merged `per_group` and `suggest` | 10: equal; 11 to 13: 26 rows gain a suggestion, nothing else | the same 26 |
+
+What `once` does to run 8 (revision 1 restored; revision 11 alike):
+
+| Label | Rows | Units, per group | Units, once | What |
+|---|---|---|---|---|
+| Window | 28 | 69 | 46 | 26 rows folded onto one row of 45 (counted outside on 8 rows; 23 inside on 19 rows), flagged a sum; the furnace room's window (a `mechanical` group) suggested, 1 |
+| Exterior door | 4 | 6 | 4 | 3 rows folded onto one row of 4 (outside, 3 rows; 2 inside) |
+| Garage door | 2 | 2 | 1 | one door, from outside |
+| Air conditioner, panel | 2 each | 2 each | 2 each | one row of each suggested |
+| Signage | 3 | 5 | 5 | two rows suggested |
+| Access control (lockset per exterior door) | 1 | 6 | 4 | follows the doors priced |
+
+* **The allocation by class does not move.** The sum of every row's dollars is the same to
+  the cent under both settings, and so is each class's (5-, 7-, 15- and 39-year). The dollars
+  the rule takes off the windows, doors and locksets (1.9 % of the rows' dollars) go into the
+  exterior walls' residual: the building model's top-down figure for the walls is the same in
+  both, the itemized rows carved from it fall 22.8 % and the concealed residual rises by the
+  same dollars, nothing clamped; the reconciliation reads the same. Windows and doors are
+  39-year property like the walls they are carved from. So on this study the rule corrects the
+  schedule's counts and lines and what the residual holds, and changes no tax figure. It would
+  where an overcounted item is in another class than its residual (the equipment, which only
+  the engineer's answer folds), where itemized rows exceed the component's top-down figure
+  (clamped), or without the building model.
+* **Flags.** 26 more rows need review (182 to 208): 30 folds flagged on the folded rows and 3
+  on the carrying rows, the window sum, 5 suggestions, and 4 rows of a differing material
+  (three outside window rows read vinyl or glass folded onto a carrying row read wood, and that
+  carrying row). Two window rows that had no dollars (a material the table has no row for)
+  are folded and no longer wait.
+* **Under `suggest`** nothing is priced differently; 26 rows carry a question (20 windows, a
+  door, the garage door, the condenser, the panel, two signs).
+* **The report** of revisions 11 to 14 is withheld under every column alike: the table prices
+  by material (117) and the study has rows whose material it has no row for. Revisions 8 to
+  10 build their report, 267 lines each, the same in every column.
+
+**A real report PDF with a row apart** (`$BASIS_EVAL_DATA_DIR/work/counted_items/report_row_apart/`).
+The window rows `process_assets` wrote for the made-up property, with the bedroom's row priced
+by the engineer and given an age (two years, the owner's receipt), placed into the report
+tests' complete export (the made-up study has no appraisal, so no allocation of its own),
+rendered with `render_pdf` and read page by page as text. Page 10, the schedule: line 5
+"Window, engineer's price per EA, Bed (floor 1), 2 EA"; line 6 "Window (vinyl), Whole
+property, other than line 5, seen in Entry, Front, Side, 8 EA" (it read "Whole property"
+before this change, untrue with the bedroom's two on line 5). Page 6, components depreciated
+on their own age: line 5, Window, age 2, life 20, 10.0 %, "engineer inspection: replaced in
+2023, the owner's receipt". Pages 7 and 8, the photographs: the two outside photographs name
+lines 5 and 6, the entry's line 6, the bedroom's line 5 (before this change the outside ones
+named line 6 only). No page carries `counted_once`, a `site:` code or an asset id. The age
+entry in the export's summary was written by hand as the result step writes it (its "instead
+of" rate of 0.0 % is that, not an appraisal's), and the photographs are blank images.
+
+### 123.7 Review before merge (2026-12-01): what was wrong, and what changed
+
+The session that asked for this work reviewed the pull request at 243f0fc8, with a second
+reader, and reproduced each of these. None reached `main`.
+
+1. **Built on #216 before its review.** The branch lacked #216's review fixes and #215, #217,
+   #219. Merged `main` (6cb8325a): one test of an engineer-decided row (`_engineers`), one
+   carry order, one reader of what an earlier revision carried (through the revision a
+   restore's rows descend from).
+2. **An engineer's unit price on a room's window row was dropped without a word** (quantity
+   0, no price, $0.00), and so were a class, an age, a removal, a material. Now such a row
+   stands apart with its own count and decision.
+3. **A count typed on one room's row became the whole property's** (ten windows to the
+   bedroom's two, unflagged; a test pinned it). Now it is that room's count, exactly.
+4. **The carrying row moved between revisions** (another row's count overtaking it; a tie).
+   Now it is kept from the revision before.
+5. **The default was argued one way only.** 123.8 puts both to Bryan.
+6. **Section number** 120 was taken on `main`; this is 123.
+7. **The lockset row counted the carrying row's own doors** (two doors, one lockset). Fixed,
+   with the structure replay's same double count.
+8. **An engineer's price on the carrying row of a tie** took effect in alternate revisions
+   only, on the made-up property. Fixed by 4; tested through ten revisions.
+9. **Folds were silent.** Every fold is now flagged on both rows, with the two side counts.
+10. **Code numbers** follow section 119's 069 and 070: 071 to 076.
+11. **`other`, `ambiguous`, `mechanical` were counted inside.** Now no side; a `mechanical`
+    group is an equipment place only for what stands outside only.
+12. **A row linked across the wall was left out of its side's sum.** Now it counts there.
+13. **Smaller:** rows keyed by a rules-table alias (now their own label); no comparison of a
+    folded row's material or class (now flagged, 076); an unreachable guard (removed); the
+    catalogue's text for equipment (corrected).
+
+The rule for 2 and 3 is not the one the review first prescribed (the decided row carries the
+property's count and its decision is the line's); the reviewer accepted this one, which Bryan
+can overrule (123.8).
+
+### 123.8 Two choices for Bryan
+
+**A decision on one room's window row: that room's, or the whole line's?**
+
+| | This rule (shipped): the row stands apart | The other: the row takes the carry |
+|---|---|---|
+| A unit price on the bedroom's row (2 of 10 windows) | The bedroom's 2 at that price, the other 8 at the table's | All 10 at that price |
+| A renovation's age on the bedroom's row | The bedroom's 2 windows aged; the 8 not | All 10 aged |
+| Count 2 typed on the bedroom's row | The bedroom 2, the other row 8: 10 in all | 2 for the property, unless what the typed number meant is remembered per row, which brings the same error back when that row later carries |
+| What it costs | An engineer who meant every window corrects it on the carrying row, with the two lines in front of them, both flagged | A decision put on windows the engineer did not look at, silently |
+
+**The default: `once` or `suggest`?**
+
+| | `once` (shipped) | `suggest` |
+|---|---|---|
+| Rows priced beyond the count, as the review opens | +1.0 to +3.2 % of the study | +3.0 to +8.4 % until the engineer answers; +0.2 to +1.4 % if every suggestion is confirmed |
+| Questions to answer, seven runs | 29 (equipment, the furnace room's window) | 173 (137 of them windows) |
+| Wrong folds | 0 in seven runs | none (nothing folds) |
+| Rows at $0.00 that nothing waits for | the folded rows, each flagged on both rows | none |
+| The app today | shows no folded row and offers no merge or split (backlog 29, 30) | the same |
+| Run 8, the allocation by class | unchanged | unchanged |
+
+Section 119 chose `suggest` for site items because 14 of its 48 folds were two different
+things by the photographs; here 0 of the opening folds were. The app cannot yet show a folded
+row, which weighs for `suggest` in both.
+
+### 123.9 Verified, and not
 
 **Verified:** the counts and the alternatives on seven recorded runs and 13 stored readings
-of the outside photographs as one group (the run record is `verification/counted_items/v1/`,
-the rows by photo group with their dollars in
-`$BASIS_EVAL_DATA_DIR/reports/COUNTED_ITEMS_2026-11-30.md`); the rule in `process_assets` on
-a seeded study in Postgres through rejections, reopens and removals; the report's line and
-captions on a synthetic export.
+(run record `verification/counted_items/v1/HARNESS_PLACEHOLDER`); the rule in `process_assets`
+on a seeded study in Postgres through rejections, reopens, restores and removals; live run 8
+replayed through the merged code beside `main` (123.6); a rendered report PDF with a row
+apart, read page by page.
 
 **Not verified:**
 
-* **No live study and no replay through `process_assets` on the client's rows.** The before
-  and after of 123.3 is the rule's own function applied to the recorded rows. No paid call
-  was made.
-* **One property.** The larger-side rule, the equipment list and every percentage rest on
-  it. A second property decides whether the inside or the outside count is the better
-  default (123.3).
+* **No live study and no paid call.** The replay reads run 8's recorded answers; no model was
+  called.
+* **One property.** The larger-side rule, the equipment list and every percentage rest on it.
+  A second property decides whether the inside or the outside count is the better default.
 * **The truth is one reading of the photographs**, a range for four of the seven labels, and
-  not yet checked by the maintainer. Two entries have no door in any photograph; the windows
-  of the main house's rear are in one photograph.
-* **The one-outside-group readings are not the pipeline's output today.** Nine come from
-  replays of the room step on stored per-photo answers of section 16 to 28 (the outside
-  photographs were one room there by the labels' aliases), four from runs of v0.7.0 and
-  replays of its answers, when the pipeline still grouped by room type; none was made on the
-  seven runs' own answers. That merging the groups at the rooms review produces the same
-  call is read from the code, not run.
-* **Nothing in the app.** `web/FRONTEND_BACKLOG.md` section 28 lists what the API offers.
-* A real report PDF with a window line counted once was not rendered; the model and the
-  captions were.
+  not yet checked by the maintainer (`labels/counted_items_v1.json`).
+* **The PDF's row apart was placed into a synthetic export** (the made-up study has no
+  appraisal); the run 8 replay built no report for the revisions the rule changes (withheld
+  by the material pricing, every column alike).
+* **The one-outside-group readings are not the pipeline's output today** (123.3); that
+  merging the groups at the rooms review produces the same call is read from the code, not
+  run.
+* **Nothing in the app.** `web/FRONTEND_BACKLOG.md` section 30 lists what the API offers.
+* **`ROW_ORDER=id`** (the order before section 118) was not replayed: the carrying row is
+  still kept by its record, but a tie among rows nobody decided follows the id order there.
 
 **Found, not fixed:**
 
-* **The overlap between outside views stays**: after the rule the windows are 3 to 28 % over
-  the top of the range and the outside lights 13 to 31 %, flagged on the window row and not
-  flagged on the lights (nothing folds them, so there is no one row to flag).
-* **An air conditioner's disconnect is read as an electrical panel** and priced as one in
-  seven runs of seven. It is a label, not a count; the suggestion puts the two rows in front
-  of the engineer, who can correct the label there.
-* **Which of two equal rows carries or is named follows the rows' order**, not fixed between
-  revisions until section 118's change is in: two outside rows with the same largest count,
-  or two equipment rows. Once the engineer answers or types a count it is fixed.
-* **A quantity typed on a folded window row makes that row carry the property's count**
-  (119.4's rule 2). It is consistent and documented, and it would surprise an engineer who
-  meant "this room has three": the app should offer the field on the carrying row and
-  `own_item` on the others (backlog 28). A study corrected row by row under `per_group` and
-  rebuilt under `once` is read the same way: the first typed row carries the item, the other
-  typed rows count, the untyped rows fold.
+* **The overlap between outside views stays**: after the rule the windows are 6 to 31 % over
+  the top of the range (3 to 28 % once the furnace room's window is confirmed) and the
+  outside lights 13 to 31 %, flagged on the window row and not on the lights.
+* **An air conditioner's disconnect is read as an electrical panel** in seven runs of seven.
+* **A carrying row whose rows apart hold the whole count prints a line of 0** (the garage
+  door with the engineer's price on the garage's row: the outside row holds none). It is true and
+  flagged (read from the report model, not rendered); the report could fold it into the row
+  apart's line.

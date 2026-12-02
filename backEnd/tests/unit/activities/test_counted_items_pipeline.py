@@ -418,6 +418,10 @@ async def test_a_count_typed_on_a_rooms_row_is_that_rooms_count_never_the_proper
         }
         front, bed = of(rows, "window")["Front"], of(rows, "window")["Bed"]
         assert bed[1].inputs["quantity_source"] == "engineer"
+        # The row's count is the number typed (what the structure model and the replay read
+        # for an opening), the photographs' kept beside it when it differs.
+        assert bed[1].inputs["count"] == count
+        assert bed[1].inputs.get("own_count", 2) == 2
         assert ci.COUNTED_INPUT not in bed[1].inputs
         record = front[1].inputs[ci.COUNTED_INPUT]
         # The engineer's number is the bedroom's count in the inside sum; outside still counts
