@@ -458,7 +458,8 @@ def trail_of(material: str | None, materials: str = "strict") -> dict[str, Any]:
     assert check(trail) == []
     stored = json.loads(json.dumps(trail))
     sent = CostTrailOut.model_validate(stored).model_dump(mode="json", by_alias=True)
-    assert sent == {"override": None, "replaced": None, **stored}
+    # ``item`` is the member a ``same_item`` trail carries (EVAL_REPORT 119): null here.
+    assert sent == {"override": None, "replaced": None, "item": None, **stored}
     return trail
 
 
