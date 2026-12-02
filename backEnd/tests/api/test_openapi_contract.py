@@ -76,6 +76,12 @@ on 405 listed only the first route's methods (``test_errors.py``); a rejection a
 2**31 - 1 overflowed the INT bind parameter and answered 500 (``test_decisions.py``);
 correction field-name rules were published as ``patternProperties``, which admits other
 keys (``test_decisions.py``).
+
+Found later, by one draw in a full run (2026-12-01, EVAL_REPORT 124): the reprice reason was
+published as "no NUL" while the API refuses a blank one, so a generated reason of one
+vertical tab was valid data answered with 422. The document now states the rule
+(``NOT_BLANK_PATTERN``); ``test_reason_contract.py`` sends every such character, so the rule
+no longer waits for a draw.
 """
 
 from __future__ import annotations

@@ -89,7 +89,9 @@ became the bedroom's two). Now:
   (:data:`ROW_APART_REASON`). A number an engineer typed is always exactly what its row is
   priced at, and nothing an engineer set is written at 0 or multiplied by a count they did
   not look at. When the rows apart count more than the property's count, nothing of theirs
-  is changed and each is flagged (:data:`OVER_REASON`).
+  is changed and each is flagged (:data:`OVER_REASON`). When the rows apart hold the whole
+  count, a carrying row nobody decided anything about is folded into the largest of them (no
+  line of 0 prints; it keeps its record and carries again when the decision is taken off).
 * **A quantity that is not a count** (square feet, a traced shape, half a unit) cannot be
   taken out of a count: the row is priced as measured, is in neither sum, and both it and the
   carrying row say so (:data:`NOT_SUBTRACTED_REASON`).
