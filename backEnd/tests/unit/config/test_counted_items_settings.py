@@ -1,4 +1,4 @@
-"""``COUNTED_ITEMS`` (EVAL_REPORT 120): ``once`` by default, the two other paths reachable by
+"""``COUNTED_ITEMS`` (EVAL_REPORT 123): ``once`` by default, the two other paths reachable by
 the environment, anything else refused; and the example file names it."""
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ def test_each_path_is_reachable_and_leaves_the_site_setting_alone(
     env.setenv("COUNTED_ITEMS", value)
     reset_settings()
     settings = load_settings()
-    assert (settings.counted_items, settings.site_items) == (value, "once")
+    assert (settings.counted_items, settings.site_items) == (value, "suggest")
 
 
 @pytest.mark.parametrize("value", ["on", "off", "ONCE", "fold", "true", "inside"])
@@ -50,4 +50,4 @@ def test_the_example_file_and_the_settings_comment_name_it() -> None:
     backend = Path(__file__).resolve().parents[3]
     assert "\nCOUNTED_ITEMS=\n" in (backend / ".env.example").read_text()
     comment = (backend / "basis" / "config.py").read_text()
-    assert "# COUNTED_ITEMS (EVAL_REPORT 120" in comment
+    assert "# COUNTED_ITEMS (EVAL_REPORT 123" in comment

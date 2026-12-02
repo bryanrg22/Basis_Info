@@ -1,5 +1,5 @@
 """``evals.counted_items``: the units each counted label is priced at against the property's
-count, under each rule (EVAL_REPORT 120). The harness is checked on rows whose answers can be
+count, under each rule (EVAL_REPORT 123). The harness is checked on rows whose answers can be
 worked out by hand."""
 
 from __future__ import annotations

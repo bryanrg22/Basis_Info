@@ -712,87 +712,198 @@ Open, each the maintainer's to design:
   dropped)" in Review & send (it read "reset: — → true").
 * **The cost table's assumption is not shown** where the engineer sets a price: the driveway's
   row is priced as 4-inch concrete whatever its material (EVAL_REPORT 116.4); the dialog shows
-  "Cost table: $5.81" with no word of what that row assumes.
+  "Cost table: $5.81" with no word of what that row assumes. The API now says it (section 27).
 
-## 27. One item seen in several photo groups: what the API offers and the app does not use (EVAL_REPORT 119, November 2026)
+## 27. The cost row's material and assumption (EVAL_REPORT 117, November 2026)
 
-Backend only; nothing in `web/` was changed and nothing was looked at in a browser. The rules
-are docs/api/REVIEW_RULES.md 7.6, the fields docs/api/OVERRIDES.md 9. One driveway seen in four
-photo groups is now one row that waits for a measurement and three rows at quantity 0 and
-$0.00 (`SITE_ITEMS`, default `once`).
+The cost table prices a row by its label **and** material where it has a row per material
+(docs/api/COST_MATERIALS.md). Nothing in the app shows it yet; every item reads fields the API
+already returns on `GET /v1/studies/{id}/assets` (`cost.trail.base`, or `cost.trail.replaced.base`
+on a row the engineer priced) and on the result.
 
-What the Assets page gets with no change, read from the code and not seen running:
+* **Beside "Cost table: $x"** (the Correct dialog and the asset's cost detail), print the row
+  and what it assumes, from `base.row`, `base.materials`, `base.assumption` and `base.source`:
+  "priced as asphalt: 2-inch asphaltic concrete, no base (RSMeans Residential 2020 32 06 10.10
+  0021, p. 644)". `base.materials` empty means the line is for any material: print the
+  assumption and source alone, as the row's cost source does today.
+* **A material that was not identified** (`base.material_match` `assumed`, the review reason
+  `cost:MATERIAL_ASSUMED`): say "priced as vinyl; the material was not identified" and offer the
+  two ways to settle it: the unit price here, or the material at the components review (a
+  reopen when the gate has passed). On live run 8 that is 16 of 286 rows (windows, exterior
+  doors, bathtubs, sinks, a garage door, a countertop).
+* **A material the table has no row for** (the review reason `cost:MATERIAL_ROW_MISSING`; the
+  row has no cost; the result's blocker `cost_material` counts them): the row needs its own
+  state, not the generic "no cost row" one, because the fix is the unit price with the cost
+  book's line for the material, or the material. The cost row's `source_row` names the material
+  and the materials the table does price ("... in aluminum: the cost table prices it in vinyl,
+  plastic, wood"); print it. On live run 8 that is 4 rows.
+* **The result's blocker `cost_material`** needs its line in the blockers list (message and fix
+  come with it, like the others).
+* **Review & send** for a `component` correction's `material` could say when the new material
+  has a cost row and when it has none; the API does not offer that lookup (the table's
+  materials per label are not on any route). Recorded as not built.
+* **The catalogue** (`web/live/error-catalogue.js`, regenerated with this change: 394 codes)
+  carries BASIS-COST-007 to 009 and BASIS-CORRECT-049, so a flagged row's "what and fix" text
+  already reads from it.
+* **The Correct dialog's Material field is free text, and the API now refuses free text.** A
+  `component` correction's `material` must be one of the material vocabulary's values (or null);
+  anything else is a 422 at the correction's `after`, whose message lists the values
+  (docs/api/COST_MATERIALS.md section 2). The Add a component dialog already offers the list
+  (`M.MATERIALS`); the Correct dialog should offer the same list instead of a text box. Until
+  it does, an engineer who types "Asphalt shingle" gets the API's refusal when sending. The
+  sample API (mock mode) still accepts free text. Not changed here: the dialog is the app's.
+* **Done here (a plain bug in a live helper, with node tests):** the Assets page's "rows have
+  no price" panel (`web/live/row-removal.js`) counts `cost_material` among the blockers that
+  withhold the report and words these rows' need as "the cost table has no row for this
+  material: correct the material, set a price, or remove it"; a queued price answers such a
+  row. The wording and the panel's design are open to change.
 
-* The "rows have no price yet" panel lists rows whose `cost.total` is null
-  (`live/row-removal.js` `unpriced`). A folded row's total is `0.00`, so the panel lists the
-  one driveway row where it listed four.
-* Measure is offered on a row priced per area or length that is not measured with another row
-  (`live/property-model.js`, `takeoff.inputs.measured_with_asset`). A folded row carries that
-  member, so Measure is offered on the row that carries the item only.
+## 28. Rows that are the same row in every revision (EVAL_REPORT 118, November 2026)
+
+Backend only; nothing in the app was changed. What the API now gives that the app does not use:
+
+* **`takeoff.inputs.lineage`** on every asset of a revision built with `ROW_ORDER=stable` (the
+  default): the id of the first row of the row's `carried_from` chain, the same in every
+  revision. Two revisions' assets with the same `lineage` are the same row, so the Assets
+  table can keep a row's place, its selection and its open panel across a rejection or a
+  reopen without asking for the diff (docs/api/REVISIONS.md section 8). Absent on a revision
+  built before.
+* **The order of `GET .../result` `allocation.assets`** is no longer asset-id order for such a
+  revision: by room, label and category, the same in every revision. The app looks rows up by
+  `asset_id`, so nothing breaks; a table that showed them in the order given now shows a
+  meaningful one.
+* **`GET .../assets` is still paged by asset id** (`OutputRepository`: the cursor is the id),
+  so the Assets table's own order changes with every revision unless the app sorts it. Not
+  changed here: it needs a keyset on the stable order, which is its own piece of API work.
+* **A quantity measured once for several rows** keeps its carrying row from one revision to
+  the next, so "measured with <row>" on the other rows points at the same row each time, and
+  after a reopen at the assets review it points at a row of the open revision (it pointed at
+  the revision before). The carrying row follows the engineer: a class, a unit price, an age,
+  a removal or a material set on one of the rows moves the quantity and its dollars to that
+  row in the next revision. The item is priced and printed as the carrying row's material; the
+  other rows' readings are shown on their own rows only, and nothing says when they differ.
+  The Correct dialog on a row at 0 that is "measured with" another does not say so yet.
+* **`cost:ENGINEER_MATERIAL_NOT_PRICED`** (BASIS-COST-010, in the regenerated
+  `web/live/error-catalogue.js`: 395 codes) on two rows of one item: the engineer set a
+  material on a row that does not carry the item's quantity, and the carrying row's material
+  is another, so the engineer's material is not the one priced or printed. Each row's
+  `takeoff.inputs.material_not_priced` is a sentence naming the other row's photo group and
+  the two materials, ready to show under the flag; the app shows the catalogue's "what and
+  fix" for the reason today and not that sentence. The fix is a `component` correction of
+  `material` on either row (docs/api/COST_MATERIALS.md section 4).
+* **`takeoff.inputs.ordered_as`** on the rows of a revision that is a copy (a reopen at the
+  assets review) of one built before the lineage was recorded: the id of the asset each row
+  copies. Not for display.
+
+## 29. One item seen in several photo groups: what the API offers and the app does not use (EVAL_REPORT 119, November 2026)
+
+Backend only; nothing in `web/` was designed or looked at in a browser (the generated error
+catalogue `live/error-catalogue.js` was regenerated: 399 codes). The rules are
+docs/api/REVIEW_RULES.md 7.6, the fields docs/api/OVERRIDES.md 9.
+
+**A decision for the maintainer: the default.** `SITE_ITEMS` ships as `suggest`: Basis flags
+the second and later rows of a site label as probably the same item and folds nothing, so a
+study's rows and dollars are what they were. `once` is built and tested: a driveway, parking
+lot, sidewalk or fence becomes one row that waits for one measurement and the other rows go
+to quantity 0 and $0.00 (on seven runs of the client property, 69 such rows become 21). It is
+not the default because a folded row waits for nothing, a wrong fold is a missing measurement
+at $0.00, and the app has no screen that shows a folded row and no control that splits one.
+**The default is yours to change to `once` once the two items marked (needed for `once`) below
+exist.**
+
+What the app gets today under the default, read from the code and not seen running:
+
+* A suggested row carries `review_reasons` `site:SAME_ITEM_SUGGESTED` (code BASIS-CHECK-068,
+  in the regenerated catalogue, so it reads as a known code with its fix) and
+  `takeoff.inputs.same_item_suggested` `{asset, component}`. It is in the needs-review list
+  like any flagged row. Nothing else about it changes.
 
 What the app does not show or offer yet:
 
-* **A folded row reads as an ordinary row at 0.** It should read as the other row's item:
-  `takeoff.inputs.same_item` is `{role: "with", asset, component, by, rule}` (`by` `basis`:
-  folded by the rule; `engineer`: linked by hand), and `cost.trail.kind` is `same_item` with
-  `cost.trail.item`. Grouping the folded rows under the row that carries them, with "seen in
-  Street, Front, Side", is the natural reading; the carrying row has `same_item` `{role:
-  "carrier", components: [...]}`.
-* **Keep separate** on a folded row: an `asset` correction `{"own_item": true}` (the back
-  fence, the second patio). The row then waits for its own measurement.
-* **Same item as...** on any row: an `asset` correction `{"same_item_as": "<asset id>"}`, with
-  a picker of the other rows (the same label first). This is the control that replaces
-  removing a duplicate: the photograph keeps its link to the report line. The API refuses a
-  quantity in the same correction; offer it on rows with no quantity of their own, or say
-  that the row's quantity is set aside.
-* **A suggestion to confirm or decline.** A second patio, pad, deck, porch or retaining wall
-  row carries `review_reasons` `site:SAME_ITEM_SUGGESTED` and `takeoff.inputs.
-  same_item_suggested` `{asset, component}`: "The same porch as the Front row?" with Yes
-  (`same_item_as` that asset) and No (`own_item: true`). On live run 8's rows that is four
-  questions for the one porch, so a "yes to all of this label" belongs with it.
+* **A suggestion to confirm or decline.** "The same driveway as the Front row?" with Yes (an
+  `asset` correction `{"same_item_as": "<that asset id>"}`) and No (`{"own_item": true}`). On
+  live run 8's rows that is three questions for the one driveway, two for the fence and four
+  for the porch, so a "yes to all of this label" belongs with it.
+* **(needed for `once`) A folded row shown as what it is.** It reads today as an ordinary row
+  at 0. `takeoff.inputs.same_item` is `{role: "with", asset, component, by, rule}` (`by`
+  `basis`: folded by the rule; `engineer`: linked by hand) and `cost.trail.kind` is
+  `same_item` with `cost.trail.item`; a row Basis folded is flagged
+  `site:SAME_ITEM_FOLDED:<group>` and the carrying row `site:SAME_ITEM_CARRIER:<groups>`
+  (BASIS-CHECK-069 and 070). Grouping the folded rows under the row that carries them, with
+  "seen in Street, Front, Side", is the natural reading; the carrying row has `same_item`
+  `{role: "carrier", components: [...]}`.
+* **(needed for `once`) Keep separate** on a folded row: `{"own_item": true}` (the back fence,
+  the second patio). The row then waits for its own measurement.
+* **Same item as...** on any row, with a picker of the other rows (the same label first):
+  the control that replaces removing a duplicate, so the photograph keeps its link to the
+  report line. The API refuses a quantity in the same correction, a row the same decision
+  removes, a row of another schedule and a circle of links; a quantity or a unit price
+  already on the row is set aside while the link stands (`same_item.quantity_set_aside`,
+  `unit_price_set_aside`): say so before the engineer confirms.
 * **Undo** for both: `{"same_item_as": null}` or `{"own_item": false}`; Reset to Basis AI
   clears them too. The row's standing link is `takeoff.inputs.item_link` (`own`, or
   `same_as_component`, with the reason and the revision it was set in), the same way a standing
   correction is `takeoff.inputs.asset_correction`.
 * **Review & send** shows a queued `same_item_as` and `own_item` as raw fields; they need words
   ("the same item as the Front row", "kept as its own item").
-* **The sample API** (`live/sample-api.js`) does not fold or link: mock mode shows every row
-  alone, as `SITE_ITEMS=per_group`.
+* **The sample API** (`live/sample-api.js`) neither suggests, folds nor links: mock mode shows
+  every row alone, as `SITE_ITEMS=per_group`.
+* Under `once`, read from the code: the "rows have no price yet" panel lists rows whose
+  `cost.total` is null (`live/row-removal.js`), so it would list the one driveway row where it
+  listed four; Measure is offered only on a row not measured with another
+  (`live/property-model.js`), so only on the carrying row.
+* **The row that carries is the same row in every revision** (section 28's order: a row the
+  engineer decided something about, then the row that carried before), so a grouping under
+  the carrying row does not move between revisions. A row the engineer linked whose material
+  they also set, when it is not the carrying row's, is flagged with the carrying row
+  `cost:ENGINEER_MATERIAL_NOT_PRICED` and both carry `takeoff.inputs.material_not_priced`
+  (section 28): the same words as for a shared roof, nothing new to draw.
 
-## 28. One counted item priced in several photo groups: what the API offers and the app does not use (EVAL_REPORT 120, November 2026)
+## 30. One counted item priced in several photo groups: what the API offers and the app does not use (EVAL_REPORT 123, November to December 2026)
 
 Backend only; nothing in `web/` was changed and nothing was looked at in a browser. The rules
 are docs/api/REVIEW_RULES.md 7.7. A window, an exterior door or a garage door that has a row
 inside and a row outside is now one row carrying the property's count and the other rows at
-quantity 0 and $0.00 (`COUNTED_ITEMS`, default `once`); a second air conditioner, panel or
-sign row in another outside group is suggested as the same item and priced as it stands.
+quantity 0 and $0.00 (`COUNTED_ITEMS`, default `once`), each fold flagged on both rows; a row
+the engineer decided anything about stands apart on its own count; a second air conditioner,
+panel or sign row in another outside group is suggested as the same item and priced as it
+stands.
 
 What the Assets page gets with no change, read from the code and not seen running: the folded
-rows are section 27's folded rows (`takeoff.inputs.same_item`, `cost.trail.kind` `same_item`),
-so whatever is built for a folded driveway row shows a folded window row.
+rows are section 29's folded rows (`takeoff.inputs.same_item`, `cost.trail.kind` `same_item`,
+`site:SAME_ITEM_FOLDED` and `site:SAME_ITEM_CARRIER`), so whatever is built for a folded
+driveway row shows a folded window row.
 
 What the app does not show or offer yet:
 
 * **The row that carries the count reads as its photo group's row** ("Front: windows 43").
   It is the property's count: `takeoff.inputs.counted_once` is `{rule, count, counted_on:
-  "outside" | "inside", outside, inside, outside_rows, inside_rows}` and `own_count` is what
-  its own group showed. "Windows, whole property: 43 counted outside in 9 groups; 26 seen
-  again from inside" is the reading, with the folded rows under it by group and their own
-  `count`.
-* **The count is the one place to correct the label.** The row carries `review_reasons`
-  `site:COUNT_SUMMED_OVER_VIEWS` when the count is a sum of several groups (outside views
-  overlap, so it can be high). Typing a quantity on it (the existing quantity fields) sets
-  the property's count. Typing a quantity on one of the folded rows makes that row carry the
-  property's count instead: say so before the engineer does it, or offer the field on the
-  carrying row only and `own_item` ("count this group apart") on the others.
+  "outside" | "inside", outside, inside, outside_rows, inside_rows}` (plus `carried`,
+  `apart`, `engineer_count`, `photographs`, `not_subtracted` when they apply) and `own_count`
+  is what its own group showed. "Windows, whole property: 43 counted outside in 9 groups; 26
+  seen again from inside" is the reading, with the folded rows under it by group and their
+  own `count`.
+* **Where a correction goes decides what it means.** On the carrying row a count, price,
+  class, age or material is the whole line's. On any other row it is that room's: the row
+  stands apart with its own count and the carrying row holds the rest (`counted_once.apart`
+  lists each with its count, `by` and `why`; `site:COUNT_ROW_APART:<group>` on both rows).
+  The form should say which before the engineer saves: "This prices the bedroom's 2 windows;
+  to price every window, set it on the Windows (whole property) row."
+* **The flags to settle**, each on the row to act on: `site:COUNT_SUMMED_OVER_VIEWS` (a sum of
+  several outside views, may be high), `site:COUNT_BELOW_OTHER_SIDE` (an engineer's count
+  under what the rooms show), `site:ROWS_COUNT_OVER_PROPERTY` (rows apart that count more
+  than the property), `site:COUNT_NOT_SUBTRACTED` (a quantity in square feet on a window row
+  that the count could not take out), `site:FOLDED_ROW_DIFFERS:<group>` (a folded row read as
+  another material or class; `takeoff.inputs.folded_row_differs` has both readings).
 * **A suggestion with dollars on it.** `site:SAME_ITEM_SUGGESTED` on a second air
-  conditioner, panel, sign, shed or pool row is section 27's question ("The same air
+  conditioner, panel, sign, shed or pool row is section 29's question ("The same air
   conditioner as the AC Condenser row?"), but here both rows are priced in full until it is
   answered, so it belongs with the things to settle before approving, with the row's dollars
-  beside it.
+  beside it. The same flag is on a window or door row of a group whose type does not say its
+  side (`other`, `ambiguous`, `mechanical`), naming the carrying row.
 * **Merging the outside photo groups at the rooms review** (`room` correction `merge_into`,
   already offered) makes the room step count the outside photographs together. In stored
-  predictions that counted low where the separate groups count high (EVAL_REPORT 120.3), so
+  predictions that counted low where the separate groups count high (EVAL_REPORT 123.3), so
   it is a second reading for the engineer, not the answer; nothing in the app relates it to
   the flag above.
 * **The sample API** (`live/sample-api.js`) counts every row alone, as

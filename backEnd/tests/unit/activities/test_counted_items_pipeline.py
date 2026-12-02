@@ -1,5 +1,5 @@
 """One counted item is priced once: openings seen from both sides, equipment seen twice
-(EVAL_REPORT 120).
+(EVAL_REPORT 123).
 
 Seven recorded runs of the client property priced its one garage door twice (a row in the
 garage, a row outside), its windows once from the rooms and again from the facades, and its
@@ -22,6 +22,7 @@ in two outside groups, four porch lights and a sign.
 from __future__ import annotations
 
 import json
+import uuid
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -94,8 +95,12 @@ class Counted(Site):
         self.deps = self.with_settings(**kw)
 
     async def counted(
-        self, groups: dict[str, tuple[str, dict[str, int]]] | None = None
+        self,
+        groups: dict[str, tuple[str, dict[str, int]]] | None = None,
+        materials: dict[str, str] | None = None,
     ) -> dict[str, Row]:
+        """The property's first revision. ``materials``: ``"<label>@<group>"`` -> the material
+        the photographs read on that row (none otherwise)."""
         await seed_extraction(self.base, self.seeded, MEASURED_FIELDS)
         async with session_scope(self.base.sessionmaker) as session:
             repo = RoomRepository(session)
@@ -126,7 +131,7 @@ class Counted(Site):
                         document_id=None,
                         room_id=room.id,
                         label=label,
-                        material=None,
+                        material=(materials or {}).get(f"{label}@{name}"),
                         attachment=None,
                         confidence=0.9,
                         raw={"source": "vision", "count": count, "group": name},
@@ -166,8 +171,22 @@ def dollars(rows: dict[str, Row], label: str) -> Decimal:
     return sum((c.total or ZERO for _, _, c in of(rows, label).values()), ZERO)
 
 
+FOLD_FLAGS = (site_items.FOLDED_REASON, site_items.CARRIER_REASON)
+
+
 def reasons(row: Row) -> list[str]:
-    return [r for r in (row[0].review_reason or "").split("; ") if r.startswith("site:")]
+    """The row's ``site:`` review reasons other than the two every fold puts on its rows
+    (:func:`folds` reads those)."""
+    return [
+        r
+        for r in (row[0].review_reason or "").split("; ")
+        if r.startswith("site:") and not r.startswith(FOLD_FLAGS)
+    ]
+
+
+def folds(row: Row) -> list[str]:
+    """The fold flags on a row (section 119's, used for an opening's folds too)."""
+    return [r for r in (row[0].review_reason or "").split("; ") if r.startswith(FOLD_FLAGS)]
 
 
 async def unit_price(site: Counted) -> Decimal:
@@ -218,6 +237,13 @@ async def test_windows_seen_inside_and_outside_are_one_row_with_the_outside_coun
     )
     # A sum of two outside groups whose views may overlap: said on the one row to correct.
     assert reasons(windows["Front"]) == [ci.SUMMED_REASON]
+    # No fold is silent: the carrying row names every group folded into it and the two counts
+    # the photographs give, and each folded row names the carrying row's group.
+    (carrier_flag,) = folds(windows["Front"])
+    assert carrier_flag.startswith(f"{site_items.CARRIER_REASON}:")
+    named, _, counts = carrier_flag.removeprefix(f"{site_items.CARRIER_REASON}:").partition(" (")
+    assert sorted(named.split(", ")) == ["Bed", "Entry", "Side"]
+    assert counts == "the photographs count 10 from outside and 3 from inside)"
     assert cost.trail["kind"] == "unit_price"
     assert cost.trail["quantity"]["inputs"][ci.COUNTED_INPUT]["count"] == 10
     record = takeoff.inputs[site_items.ITEM_INPUT]
@@ -242,6 +268,8 @@ async def test_windows_seen_inside_and_outside_are_one_row_with_the_outside_coun
         assert (zero.total, zero.unit_cost) == (ZERO, None)
         assert zero.trail["kind"] == "same_item" and zero.trail["item"]["rule"] == ci.RULE_OPENING
         assert reasons(windows[group]) == [] and "cross:" not in (asset.review_reason or "")
+        assert folds(windows[group]) == [f"{site_items.FOLDED_REASON}:Front"]
+        assert asset.needs_review
     for _, _, c in rows.values():
         CostTrailOut.model_validate(c.trail)
         assert cost_trail.check(c.trail) == []
@@ -263,6 +291,13 @@ async def test_a_garage_door_is_one_door_and_an_entry_is_counted_from_inside_whe
     assert garage[1].inputs[ci.COUNTED_INPUT]["counted_on"] == "outside"
     assert reasons(garage) == []
     assert folded_on(rows, "garage_door", "Garage").id == garage[0].id
+    # One row, one fold: still said on both, with the two sides' counts (one each). Where the
+    # sides photograph different openings this is the case that would hide an undercount.
+    assert folds(garage) == [
+        f"{site_items.CARRIER_REASON}:Garage (the photographs count 1 from outside and 1 "
+        "from inside)"
+    ]
+    assert folds(of(rows, "garage_door")["Garage"]) == [f"{site_items.FOLDED_REASON}:Front"]
     # The entry door and its storm door, seen from inside; one of them seen from outside.
     assert quantities(rows, "exterior_door") == {"Front": ZERO, "Entry": D("2.00")}
     entry = of(rows, "exterior_door")["Entry"]
@@ -400,6 +435,10 @@ async def test_a_count_typed_on_a_rooms_row_is_that_rooms_count_never_the_proper
         assert f"{count} on the row in" in front[1].formula and "Bed" in front[1].formula
         assert dollars(rows, "window") == (10 * unit).quantize(D("0.01"))
         assert folded_on(rows, "window", "Side").id == front[0].id
+        # The subtraction across the wall is said on both rows, each naming the other.
+        assert f"{ci.ROW_APART_REASON}:Bed" in reasons(front)
+        assert reasons(bed) == [f"{ci.ROW_APART_REASON}:Front"]
+        assert "taken to be among the 10" in front[1].formula
         rows = await site.correct()
     rows = await site.correct(asset_correction(of(rows, "window")["Bed"], {"reset": True}))
     assert carriers(rows, "window") == ["Front"]
@@ -522,11 +561,6 @@ async def test_what_the_engineer_decides_on_a_rooms_row_is_kept_on_that_rooms_wi
         rows = await site.correct()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="needs main: an engineer's material as a decision (EVAL_REPORT 118); "
-    "the mark goes when main is merged in",
-)
 async def test_an_engineers_material_on_a_rooms_row_is_kept_on_that_rooms_windows(
     deps: Deps,
     analyzed: SeededStudy,
@@ -550,7 +584,59 @@ async def test_an_engineers_material_on_a_rooms_row_is_kept_on_that_rooms_window
         assert carriers(rows, "window") == ["Bed", "Front"], f"revision {site.revision}"
         assert quantities(rows, "window")["Bed"] == D("2.00")
         assert quantities(rows, "window")["Front"] == D("8.00")
+        record = of(rows, "window")["Front"][1].inputs[ci.COUNTED_INPUT]
+        assert [a["why"] for a in record["apart"]] == [["material"]]
         rows = await site.correct()
+
+
+async def test_an_engineers_material_on_the_carrying_row_is_the_lines(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    tmp_path: Path,  # noqa: F811
+) -> None:
+    """The sixth decision on the carrying row: its material is the opening's, the row keeps
+    the ten and the carry, and no row stands apart."""
+    site = Counted(deps, analyzed, activity_env, tmp_path)
+    rows = await site.counted()
+    front = of(rows, "window")["Front"]
+    rows = await site.at_components(
+        CorrectionInput(
+            entity_type="component",
+            entity_id=str(front[0].component_id),
+            after={"material": "vinyl"},
+            reason="vinyl throughout, the invoice",
+        )
+    )
+    for _ in range(2):
+        assert carriers(rows, "window") == ["Front"], f"revision {site.revision}"
+        assert quantities(rows, "window")["Front"] == D("10.00")
+        assert "apart" not in of(rows, "window")["Front"][1].inputs[ci.COUNTED_INPUT]
+        rows = await site.correct()
+
+
+async def test_a_folded_row_that_reads_another_material_is_said_on_both_rows(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    tmp_path: Path,  # noqa: F811
+) -> None:
+    """The bedroom's window read as wood from inside, the facade's as vinyl from outside:
+    the same window, most likely. Nobody decided either, so the bedroom's row folds and the
+    opening is priced as the carrying row reads it; the difference is said on both rows."""
+    site = Counted(deps, analyzed, activity_env, tmp_path)
+    rows = await site.counted(materials={"window@Front": "vinyl", "window@Bed": "wood"})
+    bed, front = of(rows, "window")["Bed"], of(rows, "window")["Front"]
+    assert quantities(rows, "window")["Bed"] == ZERO
+    assert bed[1].inputs[ci.DIFFERS_INPUT] == {
+        "material": {"this_row": "wood", "priced_as": "vinyl"}
+    }
+    assert reasons(bed) == [f"{ci.DIFFERS_REASON}:Front"]
+    assert f"{ci.DIFFERS_REASON}:Bed" in reasons(front)
+    # Rows that read the same material, or none, are not flagged.
+    for group in ("Side", "Entry"):
+        assert ci.DIFFERS_INPUT not in of(rows, "window")[group][1].inputs
+        assert reasons(of(rows, "window")[group]) == []
 
 
 async def test_what_the_engineer_decides_on_the_carrying_row_is_the_lines(
@@ -1056,11 +1142,6 @@ async def test_a_price_and_a_class_on_the_carrying_row_of_a_tie_hold_through_ten
         rows = await site.correct()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="needs main: the revision a restore's rows descend from (EVAL_REPORT 120); "
-    "the mark goes when main is merged in",
-)
 async def test_an_own_item_and_a_typed_count_are_what_a_restore_brings_back(
     deps: Deps,
     analyzed: SeededStudy,
@@ -1090,14 +1171,7 @@ async def test_an_own_item_and_a_typed_count_are_what_a_restore_brings_back(
 @pytest.mark.parametrize(
     "through",
     [
-        pytest.param(
-            "components_review",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="needs main: the revision a restore's rows descend from (EVAL_REPORT "
-                "120); the mark goes when main is merged in",
-            ),
-        ),
+        "components_review",
         "assets_review",
     ],
 )
@@ -1464,3 +1538,28 @@ async def test_a_property_with_each_opening_on_one_side_is_untouched_by_the_defa
             row[1].inputs
         )
     assert quantities(rows, "window") == {"Bed": D("2.00"), "Office": D("1.00")}
+
+
+def test_a_folded_row_of_another_class_is_said_and_a_row_with_no_reading_is_not() -> None:
+    """The class half of the comparison, on the helper itself: two readings that disagree are
+    said, a row with no reading contradicts nothing, and only an opening's fold is compared."""
+    from types import SimpleNamespace
+
+    from basis.activities.process_assets import _folded_differs
+    from basis.db.enums import Bucket
+
+    def row(material: str | None, bucket: Bucket | None) -> Any:
+        return SimpleNamespace(material=material), SimpleNamespace(bucket=bucket)
+
+    opening = site_items.Membership(uuid.uuid4(), "basis", ci.RULE_OPENING)
+    carrier_component, carrier_asset = row("vinyl", Bucket.Y39)
+    host = SimpleNamespace(component=carrier_component, asset=carrier_asset)
+    component, asset = row("vinyl", Bucket.Y5)
+    assert _folded_differs(component, asset, opening, host) == {  # type: ignore[arg-type]
+        "class": {"this_row": Bucket.Y5.value, "priced_as": Bucket.Y39.value}
+    }
+    component, asset = row(None, None)
+    assert _folded_differs(component, asset, opening, host) == {}  # type: ignore[arg-type]
+    site_fold = site_items.Membership(uuid.uuid4(), "basis", site_items.RULE_ONCE)
+    component, asset = row("wood", Bucket.Y5)
+    assert _folded_differs(component, asset, site_fold, host) == {}  # type: ignore[arg-type]

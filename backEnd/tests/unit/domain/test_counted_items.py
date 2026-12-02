@@ -1,4 +1,4 @@
-"""One counted item, counted once: the rule by itself (EVAL_REPORT 120).
+"""One counted item, counted once: the rule by itself (EVAL_REPORT 123).
 
 An opening seen inside and outside is counted on the side that counts more, on one row; a
 piece of outside equipment seen in two groups is suggested, never folded; the engineer's
@@ -624,7 +624,7 @@ def test_suggest_folds_nothing_and_suggests_the_uncounted_sides_rows() -> None:
 
 
 def site_row(r: ci.Row, **kw: Any) -> site_items.Row:
-    return site_items.Row(id=r.id, key=r.key, quantity=r.quantity is not None, **kw)
+    return site_items.Row(id=r.id, key=r.key, engineer=r.engineer, **kw)
 
 
 def test_the_site_plan_is_returned_as_it_was_when_the_rule_finds_nothing() -> None:

@@ -26,6 +26,7 @@ from sqlalchemy import select
 
 from basis.activities import Deps
 from basis.activities.apply_corrections import ApplyCorrections
+from basis.activities.carry_revision import CarryRevision
 from basis.activities.corrections import check_asset
 from basis.activities.process_assets import ProcessAssets
 from basis.db.enums import Bucket, ClassificationMethod
@@ -34,7 +35,7 @@ from basis.db.session import session_scope
 from basis.domain import measure_drafts as md
 from basis.domain import traced
 from basis.evidence.result import compute_result, load_schedule
-from basis.workflow.contracts import ApplyCorrectionsInput, CorrectionInput
+from basis.workflow.contracts import ApplyCorrectionsInput, CarryRevisionInput, CorrectionInput
 
 from .conftest import Env
 from .test_measure_drafts_pipeline import (
@@ -430,3 +431,75 @@ async def test_a_typed_quantity_on_rows_that_share_one_measurement_is_never_coun
         assert quantities == [D("0.00"), D("300.00")]
         assert sum("asset_correction" in t.inputs for _, t in rows["flooring"]) == 1
         rows = await study.reject()
+
+
+# ------------------------------------------------ a restore of an older revision (EVAL_REPORT 120)
+
+
+async def restore(study: Study, revision: int) -> Rows:
+    """Restore ``revision`` through the components gate (the API's restore of a revision that
+    stopped there): the new revision's components are copies of that revision's, not of the
+    latest one's, and the assets are built again."""
+    new = study.revision + 1
+    await study.env.run(
+        CarryRevision(study.deps).run,
+        CarryRevisionInput(
+            study_id=str(study.seeded.study_id),
+            from_revision=revision,
+            to_revision=new,
+            through="components_review",
+            reason="restore",
+            idempotency_key=f"restore:r{revision}:to{new}",
+        ),
+    )
+    study.revision = new
+    return await build(study)
+
+
+async def test_a_restored_revision_keeps_the_corrections_it_had_and_not_later_ones(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,  # noqa: F811
+) -> None:
+    """The corrections that stand are the ones of the revision the rows descend from. The
+    latest revision with assets was read instead: a restore of revision 2 while revision 3
+    exists found none of its rows in revision 3 (they are cousins, not ancestors) and every
+    correction was lost."""
+    study = Study(deps, analyzed, activity_env)
+    rows = await study.first()
+    ((gutter, _),) = rows["gutter"]
+    ((siding, siding_t),) = rows["siding"]
+    drafted_siding = siding_t.quantity
+    rows = await study.reject(correct(gutter, typed(120, "LF")))  # revision 2
+    rows = await study.reject(correct(rows["siding"][0][0], typed(900)))  # revision 3
+    assert rows["siding"][0][1].quantity == D("900.00")
+    assert rows["gutter"][0][1].quantity == D("120.00")
+    rows = await restore(study, 2)  # revision 4 from revision 2
+    assert study.revision == 4
+    ((gutter, gutter_t),) = rows["gutter"]
+    assert (gutter_t.quantity, gutter.method) == (D("120.00"), ClassificationMethod.MANUAL)
+    # Revision 3's correction was made after the revision restored: it does not come back.
+    assert rows["siding"][0][1].quantity == drafted_siding
+    assert "asset_correction" not in rows["siding"][0][1].inputs
+    rows = await study.reject()  # and revision 5 follows revision 4
+    assert rows["gutter"][0][1].quantity == D("120.00")
+    assert rows["siding"][0][1].quantity == drafted_siding
+
+
+async def test_a_restore_of_a_revision_with_no_assets_reaches_the_one_before_it(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,  # noqa: F811
+) -> None:
+    study = Study(deps, analyzed, activity_env)
+    rows = await study.first()
+    ((gutter, _),) = rows["gutter"]
+    await study.reject(correct(gutter, typed(120, "LF")))  # revision 2, with assets
+    await components_rejection(study)  # revision 3: components only, never built
+    await components_rejection(study)  # revision 4
+    rows = await build(study)  # revision 4 has assets, the gutter at 120
+    rows = await study.reject(correct(rows["gutter"][0][0], typed(96, "LF")))  # revision 5
+    assert rows["gutter"][0][1].quantity == D("96.00")
+    rows = await restore(study, 3)  # revision 6 from revision 3, which descends from 2
+    assert study.revision == 6
+    assert rows["gutter"][0][1].quantity == D("120.00")  # revision 2's, not revision 5's 96

@@ -277,7 +277,9 @@ async def put_draft(
     await check_removal_targets(session, study.id, body.revision, body.corrections)
     await check_field_add_targets(session, study.id, body.corrections)
     await check_unit_cost_targets(session, study.id, body.corrections)
-    await check_item_link_targets(session, study.id, body.revision, body.corrections)
+    await check_item_link_targets(
+        session, study.id, body.revision, body.corrections, study.renovations
+    )
     await check_measurement_targets(session, study.id, body.corrections)
     await check_removal_projects(session, study.id, body.corrections)
     condition = parse_if_match(if_match)

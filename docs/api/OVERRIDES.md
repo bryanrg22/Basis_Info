@@ -147,7 +147,9 @@ component carries it: later rejections at any gate, a reprice, a reopen and a re
 components review or after. A clearing correction removes it.
 
 **What prices.** `process_assets` prices a component's asset at the asset's own price if one
-is set, else the component's (the asset's wins), else the cost table:
+is set, else the component's (the asset's wins), else the cost table, by the row for the
+component's label and material (docs/api/COST_MATERIALS.md: the trail's `base.row`,
+`base.materials` and `base.assumption` say which row and what it assumes):
 
 * `cost.unit_cost` is the engineer's price and `cost.total` it times the quantity, rounded
   half up to the cent; no year, location or overhead factor is applied (the price is taken
@@ -161,16 +163,27 @@ is set, else the component's (the asset's wins), else the cost table:
   <date>; reason: <reason>); replaces: <the table's own source_row>";
 * the review reasons that describe the table's price (`cost:YEAR_INDEX_MISSING`,
   `cost:YEAR_INDEX_CONVERTED`, `cost:LOCATION_STATE_MISMATCH`, `cross:COST_ROW_MISSING`,
-  `cross:COST_NEEDS_QUANTITY`) are not written for that row; the classification's and the
+  `cross:COST_NEEDS_QUANTITY`, `cost:MATERIAL_ASSUMED`, `cost:MATERIAL_ROW_MISSING`,
+  `cost:MATERIAL_MISMATCH`) are not written for that row; the classification's and the
   quantity's are, and so is the range check on the price itself (`cross:COST_ABOVE_RANGE` or
   `BELOW`, a guard against a typo).
 
 **Fail-safe money (EVAL_REPORT 78).** A price is not a quantity: a row whose quantity is a
 missing input (`input:<code>`) stays unpriced with its blocker until the quantity is measured,
 and its trail carries the waiting `override`. A row the cost table could not price (no row,
-or a row in another unit than the takeoff) is priced by the engineer's price and its
-`unpriced` blocker goes: an engineer's price with its source is the engineer's evidence, not
-a substitute value.
+a row in another unit than the takeoff, or no row for the component's material:
+`cost:MATERIAL_ROW_MISSING`, EVAL_REPORT 117) is priced by the engineer's price and its
+`unpriced` or `cost_material` blocker goes: an engineer's price with its source is the
+engineer's evidence, not a substitute value.
+
+**The table's price is by material (EVAL_REPORT 117, docs/api/COST_MATERIALS.md).** Before
+section 117 the unit price was the only way to price an asphalt driveway as asphalt, and
+nothing said the table's row was 4-inch concrete. The table now prices the row by its
+material where it has a row for it (on live run 8 the asphalt row gives the dollars the
+engineer had entered from the book), says what the row assumes on the trail
+(`base.materials`, `base.assumption`), flags a row whose material was not identified
+(`cost:MATERIAL_ASSUMED`) and leaves unpriced a row whose material it has no row for, which
+the unit price is then the way to price.
 
 **Everything downstream** reads the cost rows: the structure model's carve-out (an itemized
 row inside the model takes its engineer's total), the reconciliation, the allocation, the
@@ -503,21 +516,25 @@ stands (`web/live/live-review.js` `Live.standingCorrection`). The sample API fol
 
 ## 9. Two rows that are one item, and a row that is its own (EVAL_REPORT 119)
 
-One driveway seen in four photo groups was four rows. Basis now folds the paving, the walks
-and the fencing onto one row by itself (`SITE_ITEMS`, default `once`) and suggests the rest;
-the engineer merges and splits with two fields of an `asset` correction. The rules, with what a
-folded row looks like on `GET /v1/studies/{id}/assets`, are docs/api/REVIEW_RULES.md 7.6; in
-short:
+One driveway seen in four photo groups was four rows. By default (`SITE_ITEMS=suggest`) Basis
+flags the second and later rows of a site label as probably the same item and folds nothing;
+the engineer merges and splits with two fields of an `asset` correction. Under `SITE_ITEMS=once`
+Basis folds the paving, the walks and the fencing itself and flags every fold. The rules, with
+what a folded row looks like on `GET /v1/studies/{id}/assets`, are docs/api/REVIEW_RULES.md
+7.6; in short:
 
 | What | Correction (`asset`) | Notes |
 |---|---|---|
-| This row is that row's item | `after` `{"same_item_as": "<asset id of the other row>"}` | any two rows of the photographs, any labels, whatever `SITE_ITEMS` is; the row holds no quantity and no dollars and the report folds it into the other's line; never with a quantity or a measurement in the same correction (422) |
+| This row is that row's item | `after` `{"same_item_as": "<asset id of the other row>"}` | any two rows of the photographs on one schedule, any labels, whatever `SITE_ITEMS` is; the row holds no quantity and no dollars and the report folds it into the other's line; a quantity or a unit price standing on it is set aside while the link stands; never with a quantity or a measurement in the same correction (422) |
 | This row is its own item | `after` `{"own_item": true}` | Basis no longer folds or suggests it; it waits for its own measurement |
 | Undo either | `{"same_item_as": null}`, `{"own_item": false}`, or `{"reset": true}` | the row is Basis's again |
 
-Both stand in every later revision, as a row's age does. Either may ride with a class or a
-price in the same correction. Refused with a 422 (`correction_value`, or `correction_target`
-for a row that cannot be named): the cases listed in REVIEW_RULES 7.6.
+Both stand in every later revision, as a row's age does, and a restore of an older revision
+brings back that revision's. Either may ride with a class or a price in the same correction.
+A row holding anything an engineer set is never folded or suggested by Basis; only the
+engineer's own `same_item_as` writes such a row at 0. Refused with a 422 (`correction_value`,
+or `correction_target` for a row that cannot be named, is removed in the same decision, is on
+another schedule or closes a circle of links): the cases listed in REVIEW_RULES 7.6.
 
 ```json
 {"entity_type": "asset", "entity_id": "<the Side row's asset id>",
@@ -525,16 +542,19 @@ for a row that cannot be named): the cases listed in REVIEW_RULES 7.6.
  "reason": "The same driveway as the Front row; measured there"}
 ```
 
-**Counted items (EVAL_REPORT 120, REVIEW_RULES 7.7).** The same two fields settle a counted,
+**Counted items (EVAL_REPORT 123, REVIEW_RULES 7.7).** The same two fields settle a counted,
 priced row. A second air conditioner, panel or sign row in another outside photo group is
 suggested as the same item and priced as it stands until the engineer sends `same_item_as`
 (one unit seen twice) or `own_item: true` (two units). A window, an exterior door or a garage
 door seen inside and outside is folded by Basis onto one row that carries the property's
-count (`COUNTED_ITEMS`, default `once`):
+count (`COUNTED_ITEMS`, default `once`). What an engineer sets differs by row:
 
-| What | Correction (`asset`) | Notes |
+| What | Correction (`asset`, or `component` for a material) | What happens |
 |---|---|---|
-| The property has this many | `quantity`, `quantity_unit` `EA`, `quantity_source` on the row that carries the count | the one place the label is counted; clears `site:COUNT_SUMMED_OVER_VIEWS` |
-| Count this group apart | `{"own_item": true}` on a folded row | the row is priced on its own count beside the property's (a detached building's windows) |
-| A quantity on a folded row | the quantity fields on that row | that row now carries the property's count and the others are its item (7.6's rule 2): to add a group, use `own_item` instead |
+| The property's count | `quantity`, `quantity_unit` `EA`, `quantity_source` on the row that carries the count | that row is priced at it; the photographs' two counts stay in `counted_once`; flagged `site:COUNT_BELOW_OTHER_SIDE` if the opening then counts fewer than the side that counts fewer shows |
+| One room's count, price, class, age, removal or material | the field on that room's row | the row stands apart on its own line with its own count, exactly as typed (or the photographs' count), and its own price and class; the carrying row holds the rest of the property's count; both rows flagged `site:COUNT_ROW_APART` |
+| Every window's price, class, age or material | the field on the row that carries the count | it is the line's: the carrying row keeps the count and every folded row |
+| A quantity that is not a count | square feet, a traced shape, a fraction on any row | the row is priced as measured and is in neither count; it and the carrying row are flagged `site:COUNT_NOT_SUBTRACTED` |
+| Count this group apart, not among the others | `{"own_item": true}` on a folded row | the row is priced on its own count beside the property's (a detached building's windows) and is not taken out of it |
+| Back to Basis | `{"reset": true}` on a row apart | it folds again and the carrying row takes its count back |
 

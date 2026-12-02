@@ -52,7 +52,7 @@ from basis.db.models import Asset, Citation, Component, Extraction, PhotoObject
 from basis.db.repositories.asset import AssetRepository
 from basis.db.repositories.room import RoomRepository
 from basis.db.repositories.study_event import StudyEventRepository
-from basis.domain import site_items
+from basis.domain import row_order, site_items
 from basis.workflow.contracts import (
     CARRIED_THROUGH,
     CarryRevisionInput,
@@ -62,6 +62,8 @@ from basis.workflow.contracts import (
 
 INVENTORIES: Final = "room_inventories"
 ASSETS: Final = "assets"
+# ``takeoffs.inputs``: the asset that carries a quantity this row shares (``process_assets``).
+MEASURED_WITH: Final = "measured_with_asset"
 
 
 class CarryRevision:
@@ -179,55 +181,37 @@ async def _extraction_source(
     return str(extraction.document_id), report
 
 
-# The takeoff input naming the asset a row is counted with, and the inputs that name it too.
-COUNTED_WITH: Final = "measured_with_asset"
-REPOINTED_INPUTS: Final = (
-    COUNTED_WITH,
+# ``takeoffs.inputs``: the records of an item several rows show (EVAL_REPORT 119). Each names
+# a row of the same revision, by its asset or its component.
+ITEM_RECORDS: Final = (
     site_items.ITEM_INPUT,
     site_items.SUGGESTED_INPUT,
     site_items.LINK_INPUT,
 )
 
 
-def _repointed(value: Any, names: dict[str, str], *, only: tuple[str, ...] | None = None) -> Any:
-    """``value`` with every old asset id of ``names`` replaced by its copy's: in a text
-    ("see asset <id>"), and through a record's members (``only`` those keys at the top level:
-    the records that point at a row of the same revision; an ``asset_correction`` names the
-    asset it corrected, of an earlier revision, and is left as it is)."""
-    if not names:
-        return value
+def _repointed(inputs: Any, pointers: dict[str, str]) -> Any:
+    """Takeoff inputs with the item records (:data:`ITEM_RECORDS`) naming this revision's
+    rows: every copied asset's and component's id in them replaced by its copy's. Only those
+    records: an ``asset_correction`` names the asset it corrected, of an earlier revision,
+    and is left as it is. (:func:`_renamed` renames the one row a quantity is carried by,
+    wherever it is quoted; these records name other rows too, and by component.)"""
+    if not isinstance(inputs, dict):
+        return inputs
+    return {
+        key: _pointed(value, pointers) if key in ITEM_RECORDS else value
+        for key, value in inputs.items()
+    }
+
+
+def _pointed(value: Any, pointers: dict[str, str]) -> Any:
     if isinstance(value, str):
-        for old, new in names.items():
-            value = value.replace(old, new)
-        return value
+        return pointers.get(value, value)
     if isinstance(value, dict):
-        return {
-            k: _repointed(v, names) if only is None or k in only else v for k, v in value.items()
-        }
+        return {key: _pointed(item, pointers) for key, item in value.items()}
     if isinstance(value, list):
-        return [_repointed(v, names) for v in value]
+        return [_pointed(item, pointers) for item in value]
     return value
-
-
-def _repointed_trail(
-    trail: Any, names: dict[str, str], ids: dict[str, str]
-) -> dict[str, Any] | None:
-    """A cost trail's copy: its quantity block (the formula and the same inputs) and, for a
-    ``same_item`` row, the row that carries it. ``names`` is the row's own host (texts),
-    ``ids`` every copied asset and component (records). The amounts are never touched."""
-    if not isinstance(trail, dict):
-        return None
-    out = dict(trail)
-    quantity = out.get("quantity")
-    if isinstance(quantity, dict):
-        out["quantity"] = {
-            **quantity,
-            "formula": _repointed(quantity.get("formula"), names),
-            "inputs": _repointed(quantity.get("inputs"), ids, only=REPOINTED_INPUTS),
-        }
-    if "item" in out:
-        out["item"] = _repointed(out["item"], ids)
-    return out
 
 
 async def _carry_assets(
@@ -240,13 +224,13 @@ async def _carry_assets(
     """Copy the assets of ``from_revision`` with their takeoffs, cost estimates and citations;
     an asset of a component goes on the component's copy (``raw.carried_from``), a concealed
     row (no component) is copied as it is. A component with no copy (its room was dropped: no
-    photo, no engineer-added row) loses its asset with it.
-
-    A row that is counted with another row names that row's asset (a second roof row, a
-    driveway seen in another photograph: ``measured_with_asset``, EVAL_REPORT 119). The copy
-    names the copied asset: copied as written it named the old revision's, so the report of
-    the reopened revision could not find the line the row belongs to and printed it as a line
-    of its own at $0.00 (:func:`_repointed`)."""
+    photo, no engineer-added row) loses its asset with it. A row whose quantity was measured
+    with another row (``inputs.measured_with_asset``) names that row's copy, in its takeoff
+    and in the copy of the takeoff its cost trail keeps: it named the asset of
+    ``from_revision``, which the report could not find in this revision, so the row became a
+    line of its own at $0 instead of part of the measured line (EVAL_REPORT 118). The same
+    holds for a row that is another row's item (a driveway seen in another photograph,
+    EVAL_REPORT 119), and its records name rows by component too: :func:`_repointed`."""
     copies: dict[uuid.UUID, uuid.UUID] = {}
     for component in new_components:
         raw = component.raw if isinstance(component.raw, dict) else {}
@@ -261,13 +245,12 @@ async def _carry_assets(
     by_asset: dict[uuid.UUID, list[Citation]] = {}
     for citation in await repo.citations(ids):
         by_asset.setdefault(citation.asset_id, []).append(citation)
-    copied = 0
-    kept = [a for a in old_assets if a.component_id is None or a.component_id in copies]
-    # Every asset first: a row may name a row that is copied after it.
-    new_assets: dict[uuid.UUID, Asset] = {}
-    for old in kept:
+    made: list[tuple[Asset, Asset]] = []
+    for old in old_assets:
         heartbeat("asset")
-        new_assets[old.id] = await repo.create(
+        if old.component_id is not None and old.component_id not in copies:
+            continue
+        new = await repo.create(
             study_id=study_id,
             revision=to_revision,
             component_id=None if old.component_id is None else copies[old.component_id],
@@ -281,36 +264,45 @@ async def _carry_assets(
             review_reason=old.review_reason,
             convention=dict(old.convention) if isinstance(old.convention, dict) else None,
         )
-    new_ids = {str(old_id): str(new.id) for old_id, new in new_assets.items()}
-    # The records that point at a row of the same revision name its asset or its component.
-    pointers = {**new_ids, **{str(parent): str(copy) for parent, copy in copies.items()}}
-    for old in kept:
+        made.append((old, new))
+    new_ids = {old.id: new.id for old, new in made}
+    # The records of an item several rows show name a row of the same revision by its
+    # asset or its component (EVAL_REPORT 119): every copied asset and component.
+    pointers = {
+        **{str(old_id): str(new_id) for old_id, new_id in new_ids.items()},
+        **{str(parent): str(copy) for parent, copy in copies.items()},
+    }
+    for old, new in made:
         heartbeat("asset")
-        new = new_assets[old.id]
         takeoff = takeoffs.get(old.id)
+        named: tuple[str, str] | None = None
+        copy_of: str | None = None
         if takeoff is not None:
-            inputs = dict(takeoff.inputs) if isinstance(takeoff.inputs, dict) else takeoff.inputs
-            host = inputs.get(COUNTED_WITH) if isinstance(inputs, dict) else None
-            names = {str(host): new_ids[str(host)]} if str(host) in new_ids else {}
+            inputs, formula, named = _measured_with(takeoff.inputs, takeoff.formula, new_ids)
+            inputs = _repointed(inputs, pointers)
+            if isinstance(inputs, dict) and row_order.lineage_of(inputs) is None:
+                # A row built before its lineage was recorded is ordered by its asset id, and
+                # this copy has another: it is ordered as the asset it copies (EVAL_REPORT
+                # 118.8), so the copy is the revision it copies, to the cent.
+                copy_of = inputs.setdefault(row_order.ORDERED_AS, str(old.id))
             await repo.add_takeoff(
                 asset=new,
                 quantity=takeoff.quantity,
                 unit=takeoff.unit,
-                formula=_repointed(takeoff.formula, names),
-                inputs=_repointed(inputs, pointers, only=REPOINTED_INPUTS),
+                formula=formula,
+                inputs=inputs,
             )
-        else:
-            names = {}
         cost = costs.get(old.id)
         if cost is not None:
             await repo.add_cost_estimate(
                 asset=new,
                 unit_cost=cost.unit_cost,
                 total=cost.total,
-                source_row=_repointed(cost.source_row, names),
+                # A row that is another row's item names it here too (EVAL_REPORT 119).
+                source_row=_renamed(cost.source_row, named),
                 location_factor=cost.location_factor,
                 cost_year=cost.cost_year,
-                trail=_repointed_trail(cost.trail, names, pointers),
+                trail=_copied_trail(cost.trail, named, copy_of, pointers),
             )
         for citation in by_asset.get(old.id, []):
             row = await repo.add_citation(
@@ -320,6 +312,79 @@ async def _carry_assets(
                 verification_method=citation.verification_method,
             )
             row.verified_at = citation.verified_at
-        copied += 1
     await session.flush()
-    return copied
+    return len(made)
+
+
+def _measured_with(
+    inputs: Any, formula: str | None, new_ids: dict[uuid.UUID, uuid.UUID]
+) -> tuple[Any, str | None, tuple[str, str] | None]:
+    """A copied takeoff's inputs and formula, the row it was measured with
+    (``measured_with_asset``, and the id the formula quotes) replaced by that row's copy, and
+    ``(the id named, the copy's)``. Unchanged, and None, when it names no row or a row that
+    was not copied."""
+    if not isinstance(inputs, dict):
+        return inputs, formula, None
+    named = inputs.get(MEASURED_WITH)
+    try:
+        host = new_ids.get(uuid.UUID(str(named))) if named else None
+    except ValueError:
+        host = None
+    if host is None:
+        return dict(inputs), formula, None
+    renamed = (str(named), str(host))
+    return _renamed(dict(inputs), renamed), _renamed(formula, renamed), renamed
+
+
+def _copied_trail(
+    trail: Any,
+    named: tuple[str, str] | None,
+    copy_of: str | None,
+    pointers: dict[str, str] | None = None,
+) -> Any:
+    """A copied cost trail: the carrying row it quotes renamed (:func:`_renamed`), the item
+    records of the takeoff inputs it keeps and the ``item`` of a ``same_item`` row naming
+    this revision's rows (:func:`_repointed`, also in the pricing an engineer's price
+    replaced), and those inputs given the copy's ``ordered_as``, so they stay the takeoff's."""
+    if not isinstance(trail, dict):
+        return None
+    out = _renamed(dict(trail), named)
+    if pointers:
+        out = _trail_repointed(out, pointers)
+    quantity = out.get("quantity")
+    if (
+        copy_of is not None
+        and isinstance(quantity, dict)
+        and isinstance(quantity.get("inputs"), dict)
+    ):
+        out["quantity"] = {
+            **quantity,
+            "inputs": {**quantity["inputs"], row_order.ORDERED_AS: copy_of},
+        }
+    return out
+
+
+def _trail_repointed(trail: dict[str, Any], pointers: dict[str, str]) -> dict[str, Any]:
+    out = dict(trail)
+    quantity = out.get("quantity")
+    if isinstance(quantity, dict) and isinstance(quantity.get("inputs"), dict):
+        out["quantity"] = {**quantity, "inputs": _repointed(quantity["inputs"], pointers)}
+    if "item" in out:
+        out["item"] = _pointed(out["item"], pointers)
+    if isinstance(out.get("replaced"), dict):
+        out["replaced"] = _trail_repointed(out["replaced"], pointers)
+    return out
+
+
+def _renamed(value: Any, named: tuple[str, str] | None) -> Any:
+    """``value`` with every mention of the asset id ``named[0]`` replaced by ``named[1]``, in
+    its strings at any depth (a cost trail keeps the takeoff's inputs and formula)."""
+    if named is None:
+        return value
+    if isinstance(value, str):
+        return value.replace(*named)
+    if isinstance(value, dict):
+        return {key: _renamed(item, named) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_renamed(item, named) for item in value]
+    return value

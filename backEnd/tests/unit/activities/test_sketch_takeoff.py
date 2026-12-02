@@ -152,6 +152,7 @@ def test_a_patio_the_sketch_dimensions_is_left_to_that_and_never_suggested() -> 
     from types import SimpleNamespace
 
     from basis.activities.item_links import Links
+    from basis.activities.line_annotations import Annotations
     from basis.activities.process_assets import _item_plan
     from basis.domain.renovations import Membership
 
@@ -159,16 +160,14 @@ def test_a_patio_the_sketch_dimensions_is_left_to_that_and_never_suggested() -> 
     rows = [component("patio", front), component("patio", rear), component("fence", rear)]
     prepared: Any = SimpleNamespace(
         overrides={},
-        carried={},
-        carried_keys={},
-        rooms={front.id: front, rear.id: rear},
-        property_class="residential_rental",
+        annotations=Annotations(),
+        engineer_materials=frozenset(),
         links=Links(),
         membership=Membership({}, frozenset()),
     )
     on = plan_for(fields(), [front, rear], takeoff_areas="appraisal", takeoff_sketch="on")
     assert "patio" in on.property
-    assert not _item_plan(prepared, on, {}, "once", rows)
+    assert not _item_plan(prepared, on, "once", rows)
     off = plan_for(fields(), [front, rear], takeoff_areas="appraisal")
     assert "patio" not in off.property
-    assert _item_plan(prepared, off, {}, "once", rows).suggested == {rows[1].id: rows[0].id}
+    assert _item_plan(prepared, off, "once", rows).suggested == {rows[1].id: rows[0].id}

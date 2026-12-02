@@ -85,7 +85,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Annotated, Any, Final
 
 from fastapi import Depends, Request, status
@@ -102,7 +102,7 @@ from basis.api.schemas.reviews import CorrectionIn, DecisionAccepted, DecisionIn
 from basis.api.users import CurrentUserDep, study_access
 from basis.config import Settings
 from basis.db.enums import OrgRole, Stage
-from basis.db.models import Asset, Document, Study
+from basis.db.models import Asset, Document, Study, Takeoff
 from basis.db.repositories import CorrectionInput, ReviewRepository, VisibleStudy
 from basis.db.repositories.extraction import ExtractionRepository
 from basis.db.repositories.room import RoomRepository
@@ -115,7 +115,7 @@ from basis.domain import (
     site_items,
     traced,
 )
-from basis.domain.counts import count_problem, room_component_problems
+from basis.domain.counts import count_problem, material_problem, room_component_problems
 from basis.domain.rooms import room_field_problems
 from basis.errors.codes import E
 from basis.extraction import added_fields
@@ -221,7 +221,8 @@ def check_correction_values(
     facade_measure: bool = False,
 ) -> None:
     """422 naming every count the rooms review would refuse (:mod:`basis.domain.counts`): a
-    ``component`` ``count`` that is not a whole number from 1, or a ``room_component`` that
+    ``component`` ``count`` that is not a whole number from 1 or ``material`` that is not one
+    of the vocabulary's (the message lists them), or a ``room_component`` that
     is not a known label with a count (and known material and attachment), and a
     ``photo_room`` that is not exactly a ``room_id`` UUID, and a ``room`` whose ``name``,
     ``room_type`` or ``floor`` it could not store (:mod:`basis.domain.rooms`). Refused here, because
@@ -236,9 +237,14 @@ def check_correction_values(
         errors += measurement_errors(index, item, enabled=traced_measurement, facade=facade_measure)
         errors += annotation_errors(index, item)
         problems: list[str] = []
-        if item.entity_type == "component" and "count" in item.after:
-            problem = count_problem(item.after["count"])
-            problems = [problem] if problem is not None else []
+        if item.entity_type == "component":
+            found = [
+                count_problem(item.after["count"]) if "count" in item.after else None,
+                # EVAL_REPORT 117: the cost table prices by the material, so it is one of
+                # the vocabulary's (the 422 lists them), never free text.
+                material_problem(item.after["material"]) if "material" in item.after else None,
+            ]
+            problems = [p for p in found if p is not None]
         elif item.entity_type == "room_component":
             problems = room_component_problems(item.after)
         elif item.entity_type == "photo_room" and not _is_move(item.after):
@@ -472,12 +478,20 @@ async def check_unit_cost_targets(
 
 
 async def check_item_link_targets(
-    session: AsyncSession, study_id: uuid.UUID, revision: int, corrections: Sequence[CorrectionIn]
+    session: AsyncSession,
+    study_id: uuid.UUID,
+    revision: int,
+    corrections: Sequence[CorrectionIn],
+    renovations_doc: renovations.StudyRenovations | None = None,
 ) -> None:
-    """422 naming every asset correction whose link cannot be applied (EVAL_REPORT 119,
-    :mod:`basis.domain.site_items`): the corrected row is a row of the building model (it has
-    no component; its total is a share of the building), or ``same_item_as`` names the row
-    itself, an asset that is not in the decided revision, or a row of the building model.
+    """422 naming every asset correction whose link cannot be applied or would do nothing
+    (EVAL_REPORT 119, :mod:`basis.domain.site_items`): the corrected row is a row of the
+    building model (it has no component; its total is a share of the building), or
+    ``same_item_as`` names the row itself, an asset that is not in the decided revision, a row
+    of the building model, a row this same decision removes (``component_remove``), a row
+    that, with the links already standing and this decision's, leads back to the row itself
+    (A is B's item and B is A's), or a row of another schedule (a renovation project's row
+    and the acquisition's: the report folds a row only into a line of its own schedule).
     Runs after the target check (the values were checked before)."""
     linked = {
         index: item
@@ -498,9 +512,14 @@ async def check_item_link_targets(
         )
     )
     component_of = dict(found.tuples().all())
+    removed = {
+        item.entity_id for item in corrections if item.entity_type == removals.COMPONENT_REMOVE
+    }
     errors: list[dict[str, Any]] = []
+    sound: dict[int, tuple[uuid.UUID, uuid.UUID]] = {}  # index -> (row, the row it names)
     for index, item in linked.items():
-        if component_of.get(item.entity_id) is None:
+        own = component_of.get(item.entity_id)
+        if own is None:
             errors.append(
                 _correction_error(
                     index,
@@ -521,16 +540,112 @@ async def check_item_link_targets(
                 f"{site_items.SAME_ITEM_AS} {target} is not an asset of revision {revision} "
                 "of this study"
             )
-        elif component_of[target] is None:
+        elif (other := component_of[target]) is None:
             problem = (
                 f"{site_items.SAME_ITEM_AS} {target} is a row of the building model, not a row "
                 "of the photographs"
             )
+        elif other in removed:
+            problem = (
+                f"{site_items.SAME_ITEM_AS} {target} is a row this decision removes "
+                "(component_remove): the link would have nothing to name; keep the row or "
+                "name another"
+            )
         else:
+            sound[index] = (own, other)
             continue
         errors.append(_correction_error(index, "after", problem, CORRECTION_TARGET_ERROR))
+    if sound:
+        errors += await _link_graph_errors(
+            session, study_id, revision, corrections, component_of, sound, renovations_doc
+        )
     if errors:
         raise RequestValidationError(errors)
+
+
+async def _link_graph_errors(
+    session: AsyncSession,
+    study_id: uuid.UUID,
+    revision: int,
+    corrections: Sequence[CorrectionIn],
+    component_of: Mapping[uuid.UUID, uuid.UUID | None],
+    sound: Mapping[int, tuple[uuid.UUID, uuid.UUID]],
+    renovations_doc: renovations.StudyRenovations | None,
+) -> list[dict[str, Any]]:
+    """The 422 entries of links that are each well formed and together do nothing: a circle
+    (with the links standing on the decided revision's rows and this decision's other
+    changes), and a link across two schedules. ``sound``: ``index -> (the row's component,
+    the component it names)``."""
+    # The links standing on the decided revision, by component.
+    standing = await session.execute(
+        select(Asset.component_id, Takeoff.inputs)
+        .join(Takeoff, Takeoff.asset_id == Asset.id)
+        .where(
+            Asset.study_id == study_id,
+            Asset.revision == revision,
+            Asset.component_id.is_not(None),
+        )
+    )
+    edges: dict[uuid.UUID, uuid.UUID] = {}
+    for component_id, inputs in standing.tuples():
+        record = inputs.get(site_items.LINK_INPUT) if isinstance(inputs, dict) else None
+        target = record.get("same_as_component") if isinstance(record, dict) else None
+        if component_id is not None and isinstance(target, str):
+            try:
+                edges[component_id] = uuid.UUID(target)
+            except ValueError:
+                continue
+    # This decision's changes on top: a link replaces, a split, a clear or a reset removes.
+    for item in corrections:
+        if item.entity_type != "asset":
+            continue
+        component = component_of.get(item.entity_id)
+        if component is None:
+            continue
+        if "reset" in item.after or site_items.has_link(item.after):
+            edges.pop(component, None)
+    for own, other in sound.values():
+        edges[own] = other
+    errors: list[dict[str, Any]] = []
+    for index, (own, _other) in sound.items():
+        at, seen = edges.get(own), {own}
+        while at is not None and at not in seen:
+            seen.add(at)
+            at = edges.get(at)
+        if at == own:
+            errors.append(
+                _correction_error(
+                    index,
+                    "after",
+                    f"{site_items.SAME_ITEM_AS} leads back to the row itself through the "
+                    "other rows' links (a circle: each row is another's item and none carries "
+                    "it); link the rows to one row that carries the item",
+                    CORRECTION_TARGET_ERROR,
+                )
+            )
+    if renovations_doc is not None:
+        repo = RoomRepository(session)
+        room_photos: dict[uuid.UUID, list[uuid.UUID]] = {}
+        for assignment in await repo.photo_rooms(study_id, revision):
+            room_photos.setdefault(assignment.room_id, []).append(assignment.document_id)
+        projects = renovations.membership(
+            [(c.id, c.document_id, c.room_id) for c in await repo.components(study_id, revision)],
+            room_photos,
+            renovations_doc.photo_projects(),
+        ).projects
+        for index, (own, other) in sound.items():
+            if projects.get(own) != projects.get(other):
+                errors.append(
+                    _correction_error(
+                        index,
+                        "after",
+                        f"{site_items.SAME_ITEM_AS} names a row of another schedule (a "
+                        "renovation project's rows and the acquisition's are scheduled apart): "
+                        "a row is folded only into a line of its own schedule",
+                        CORRECTION_TARGET_ERROR,
+                    )
+                )
+    return errors
 
 
 def quantity_problems(after: dict[str, Any]) -> list[str]:
@@ -782,7 +897,16 @@ def check_no_corrections_on_approve(decision: str, corrections: Sequence[Correct
         "at most 10,000,000; null clears it) with `unit_cost_source` (1 to 300 characters) "
         "and a required `reason`, refused for a concealed row of the structure model and "
         "while `GET /v1/capabilities` says `unit_cost_override: false` "
-        "(docs/api/OVERRIDES.md); otherwise 422 with one `errors` entry per offending "
+        "(docs/api/OVERRIDES.md); an `asset` correction may also say the row is another "
+        "row's item seen in another photograph, `same_item_as` (the other row's asset id; "
+        "null clears it), or its own item, `own_item` (true; false or null clears it) "
+        "(EVAL_REPORT 119, docs/api/REVIEW_RULES.md 7.6), refused when the two are sent as a "
+        "link and a split, when a quantity or a measurement rides with a link, on a row of "
+        "the building model, and for a `same_item_as` that names the row itself, an asset "
+        "that is not in the decided revision, a row of the building model, a row the same "
+        "decision removes, a row of another schedule (a renovation project's and the "
+        "acquisition's) or a row whose own links lead back to this one; "
+        "otherwise 422 with one `errors` entry per offending "
         'correction, located at `["body", "corrections", <index>, "entity_type" | '
         '"entity_id" | "after" | "reason"]`. '
         "A `component_remove` (an erroneous room inventory component row: `entity_id` a "
@@ -845,7 +969,9 @@ async def record_decision(
     await check_removal_targets(session, access.study.id, body.revision, body.corrections)
     await check_field_add_targets(session, access.study.id, body.corrections)
     await check_unit_cost_targets(session, access.study.id, body.corrections)
-    await check_item_link_targets(session, access.study.id, body.revision, body.corrections)
+    await check_item_link_targets(
+        session, access.study.id, body.revision, body.corrections, access.study.renovations
+    )
     await check_measurement_targets(session, access.study.id, body.corrections)
     await check_removal_projects(session, access.study.id, body.corrections)
     return DecisionAccepted(

@@ -6,9 +6,15 @@ its own item (``own_item``): :mod:`basis.domain.site_items`. Like a row's age
 it is kept on the row's takeoff (``takeoffs.inputs["item_link"]``) and every later revision's
 row of the same line gets it again here.
 
-* The row is found by its lineage (the ``carried_from`` chain of its component), from the
-  latest earlier revision that has assets, so a rejection at any gate, a reopen and a restore
-  keep it.
+* The row is found by its lineage (the ``carried_from`` chain of its component), in **the
+  nearest revision of that chain that has assets**
+  (:func:`basis.activities.line_annotations.source_revision`, the one reading a row's age,
+  its standing corrections and the row that carried use: EVAL_REPORT 120): an assets
+  rejection's is the one before, a rejection at an earlier gate's is further back, and a
+  restore of an older revision's is the restored revision, not the latest one (EVAL_REPORT
+  119.8: read from the latest earlier revision with assets, a restore of revision 2 after
+  revision 3 found no row and lost every link). So a rejection at any gate, a reopen and a
+  restore keep it.
 * The row a link names is found the same way: the record holds the component the target was in
   the revision that wrote it, and ``process_assets`` writes it again with this revision's.
 * This rejection's corrections are applied on top: a link replaces the row's earlier one,
@@ -26,10 +32,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from basis.activities.line_annotations import lineage
+from basis.activities import line_annotations
 from basis.db.models import Asset, Component, Takeoff
 from basis.domain import site_items
 from basis.workflow.contracts import CorrectionInput
@@ -82,18 +88,24 @@ async def load(
     corrections: Sequence[CorrectionInput],
 ) -> Links:
     """The links of this revision's rows (module doc); empty for the first revision with
-    assets and when nothing earlier or now carries one."""
+    assets and when nothing earlier or now carries one. ``revision`` is the one being built
+    (written on a new record)."""
     edits = _edits(corrections)
-    source = await session.scalar(
-        select(func.max(Asset.revision)).where(
-            Asset.study_id == study_id, Asset.revision < revision
-        )
-    )
+    # The revision these rows descend from, as a row's age and standing corrections are read
+    # (EVAL_REPORT 120): after a restore it is the restored revision, not the latest one.
+    source = await line_annotations.source_revision(session, study_id, revision, components)
     if source is None:
         return Links()
+    lineage_of = await line_annotations.lineage(session, study_id, source, components)
+    if not lineage_of:
+        return Links()
+    current_of = {old: current for current, old in lineage_of.items()}
     old_assets = (
         await session.scalars(
-            select(Asset).where(Asset.study_id == study_id, Asset.revision == source)
+            # The ancestors are components of ``source``, so these are its assets.
+            select(Asset).where(
+                Asset.study_id == study_id, Asset.component_id.in_(list(current_of))
+            )
         )
     ).all()
     by_asset = {str(a.id): a for a in old_assets}
@@ -105,7 +117,7 @@ async def load(
             )
         ).all()
     }
-    # Each old component's record, then this rejection's edits (by the old revision's ids).
+    # Each ancestor component's record, then this rejection's edits (by the old asset ids).
     state: dict[uuid.UUID, dict[str, Any]] = {}
     for asset in old_assets:
         if asset.component_id is None:
@@ -132,12 +144,6 @@ async def load(
                 continue  # refused by the decision route; nothing to link to
             record[SAME_AS_COMPONENT] = str(named.component_id)
         state[corrected.component_id] = record
-    if not state:
-        return Links()
-    current_of = {
-        old: current
-        for current, old in (await lineage(session, study_id, source, components)).items()
-    }
     own: set[uuid.UUID] = set()
     same: dict[uuid.UUID, uuid.UUID] = {}
     records: dict[uuid.UUID, dict[str, Any]] = {}

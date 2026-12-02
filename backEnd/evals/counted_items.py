@@ -1,5 +1,5 @@
 """``python -m evals.counted_items``: one counted item priced in several photo groups
-(EVAL_REPORT 120).
+(EVAL_REPORT 123).
 
 Counts, on recorded studies, how many units each counted label is priced at and how many the
 property has, then replays each rule of :mod:`basis.domain.counted_items` on the same rows.

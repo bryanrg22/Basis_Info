@@ -22,7 +22,8 @@ float or a re-rounded value), every date ISO 8601::
              | "same_item",
      "quantity": {"value", "unit", "formula", "method", "inputs", "assumptions"},
      "base": {"unit_cost", "unit", "table", "row", "tier", "source", "base_year",
-              "row_unit", "conversion", "assumption"} | null,
+              "row_unit", "conversion", "assumption", "basis", "basis_how", "markup",
+              "materials", "material", "material_match"} | null,
      "year": {"cost_year", "factor", "index": INDEX, "base": INDEX, "assumption",
               "conversion", "citation", "from"} | null,
      "location": {"factor", "from", "lookup", "zip", "lookup_from", "state", "city",
@@ -57,6 +58,20 @@ model (fire alarms, data outlets, ...) is priced from the cost table like any la
 ``unit_price`` or ``unpriced`` with ``structure`` set. ``store`` is null for a value read
 from the released book file (or the store's seed of the book's location table, which is
 the file's table object).
+
+``base.row`` is the row's name in the table: the label, or ``<label>@<material>`` for the
+label's row in another material (EVAL_REPORT 117, :mod:`basis.domain.cost_table`).
+``base.materials`` are the materials that row's line is for (empty: the line is for any),
+``base.material`` the component's material as compared (null: not identified, or the pricing
+looked at no material) and ``base.material_match`` how the row was chosen: ``material`` (the
+row lists the component's material), ``label`` (the row is for any material), ``assumed`` (the
+material was not identified, so the row's is assumed: flagged ``cost:MATERIAL_ASSUMED``),
+``other`` (``COST_MATERIALS=flag`` only: no row lists the material, the label's row priced it,
+flagged ``cost:MATERIAL_MISMATCH``) or null (``COST_MATERIALS=label``, every row priced
+before section 117, and a row whose quantity another row carries: it has no dollars, so its
+own material is not looked at, EVAL_REPORT 118.9). A material no row lists leaves the row
+``unpriced`` under ``COST_MATERIALS=strict``, ``missing`` naming the material and what the
+table prices instead.
 
 ``engineer_price`` (EVAL_REPORT 90): the engineer set the unit price
 (:mod:`basis.domain.price_overrides`). ``unit_cost`` is ``override.unit_cost`` exactly as
@@ -252,6 +267,11 @@ def base_block(row: PricedRow) -> dict[str, Any]:
         "markup": None
         if row.markup_rate is None
         else {"rate": _dec(row.markup_rate), "source": row.markup_source},
+        # EVAL_REPORT 117: what the row's line is made of, the component's material as
+        # compared, and how the row was chosen (module doc).
+        "materials": list(row.materials),
+        "material": row.material,
+        "material_match": row.material_match,
     }
 
 

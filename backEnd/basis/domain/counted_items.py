@@ -1,9 +1,9 @@
 """One counted item, counted once: openings seen from both sides, equipment seen twice
-(EVAL_REPORT 120).
+(EVAL_REPORT 123).
 
 Every photograph group ("room") counts what its photographs show, and a counted row is priced
 on its count. Two things are then priced twice (measured on seven recorded runs of the client
-property, 120.2):
+property, 123.2):
 
 * **An opening in the outside wall is seen from both sides.** A window is counted in the
   bedroom it lights and again on the photograph of the facade; the one garage door was a row
@@ -12,7 +12,7 @@ property, 120.2):
   in the group that photographs it and a row in the group that photographs the gas meter
   beside it, each at the full price of a condenser, in seven runs of seven.
 
-The standard (120.1): a take-off identifies each property unit once (IRS Publication 5653
+The standard (123.1): a take-off identifies each property unit once (IRS Publication 5653
 chapter 4 C.8) and is checked for duplication (chapter 5); openings are counted from the
 schedule, and where there is none the exterior elevations are where they are counted, and
 "exterior elevations ... are similar to photographs of the exterior" (the same guide's
@@ -27,18 +27,23 @@ the project's):
     **Openings** (:data:`OPENINGS`: windows, exterior doors, garage doors) with a row inside
     and a row outside are one item per property. The side whose rows count more is the side
     that is counted (outside on a tie: the elevations see every opening of a wall, an
-    interior photograph only the rooms someone walked into); its row with the largest count
-    carries the whole count, and every other row of the label is written at quantity 0 as
-    "the same item, seen in another photograph", exactly as a second driveway row is, so
-    every photograph keeps its link to the one line. The larger side is not a guess at the
-    truth: the inside count is a floor (no two rooms share a window) and the outside sum is a
-    ceiling where the views overlap, so the row says when it is a sum of several groups
-    (:data:`SUMMED_REASON`) and the engineer corrects one quantity instead of nine.
+    interior photograph only the rooms someone walked into). One row carries that count
+    (below), and every other row of the label nobody decided anything about is written at
+    quantity 0 as "the same item, seen in another photograph", exactly as a second driveway
+    row is, so every photograph keeps its link to the one line; each fold is flagged on both
+    rows (``site:SAME_ITEM_FOLDED``, ``site:SAME_ITEM_CARRIER`` with the two sides' counts).
+    The larger side is not a guess at the truth: the inside count is a floor (no two rooms
+    share a window) and the outside sum is a ceiling where the views overlap, so the row says
+    when it is a sum of several groups (:data:`SUMMED_REASON`) and the engineer corrects one
+    quantity instead of nine.
 
     **Equipment** (:data:`EQUIPMENT`) with rows in several outside groups is only suggested
     to be one item (``site:SAME_ITEM_SUGGESTED``, the reason section 119 added): the rows may
     be one condenser seen twice or two condensers, and a row is a unit at a price of
-    thousands. The engineer confirms with ``same_item_as`` or declines with ``own_item``.
+    thousands. The engineer confirms with ``same_item_as`` or declines with ``own_item``. A
+    ``mechanical`` group (the vocabulary's furnace room, "including outdoor equipment such as
+    a condenser") counts as a place a unit may be seen again only for what stands outside
+    only (:data:`OUTDOOR_ONLY`): a panel or a furnace there is the furnace room's.
 
 ``suggest``
     Nothing is folded. The rows of an opening on the side that is not counted are suggested
@@ -47,37 +52,76 @@ the project's):
 ``per_group``
     Nothing: every row stands alone, as before this section.
 
-What an engineer set (found in review before merge, 123.7). Two things were wrong in the
-first rule: a count typed on a room's row became the property's count (ten windows became the
-bedroom's two), and a unit price, a class, an age or a removal on a row that did not carry
-was written at 0 without a word. Now:
+**Sides** (:func:`side_of`). ``exterior`` and ``parking`` are outside; ``other`` (what any
+unknown type becomes), ``ambiguous`` and ``mechanical`` say nothing of the side, and an
+opening's row in such a group is in neither sum and is suggested to be the counted opening's
+(a furnace room's window is very likely one of those counted outside); every other type is a
+room indoors.
 
-* **Which row carries** does not move. It is the row that carried in the revision these rows
-  descend from (:attr:`Row.carried`); only when there is none is it the row of the counted
-  side with the largest count that no engineer decided anything about, the first of equals in
-  the rows' order (which is stable: EVAL_REPORT 118).
-* **What an engineer sets on the carrying row is about the line.** A quantity typed there is
-  what the row is priced at, in place of Basis's count; the photographs' two counts stay in
-  its record, and it is flagged when the line then counts fewer than the other side's
-  photographs alone show (:data:`BELOW_REASON`).
-* **Any other row an engineer decided anything about stands apart** (:attr:`Row.engineer`: a
-  quantity, a class, a unit price, an age, a removal, its material). It is priced on its own
-  count, the photographs' or the engineer's number exactly as typed, with its own price and
-  class, on its own schedule line. Its count still feeds its side's sum, the larger side
-  still decides the property's count, and the carrying row holds the rest: the property's
-  count less the rows apart, never below 0, each of them named in its record and formula.
-  So a number an engineer typed is always exactly what its row is priced at, and nothing an
-  engineer set is ever written at 0 or multiplied by a count they did not look at.
-* When the rows apart count more than the property's count, nothing of theirs is changed and
-  each is flagged (:data:`OVER_REASON`): they may show the same openings.
+**Which row carries an opening's count** does not move between revisions. It is the row
+that carried in the revision these rows descend from (:attr:`Row.carried`, read from its own
+``counted_once`` record through ``line_annotations.source_revision``); only when there is
+none is it the row of the counted side, no engineer having decided anything about it, with
+the largest count, the first of equals in the rows' order (the carry order of EVAL_REPORT
+118, which puts an engineer-decided row and the previous carrier first and is otherwise the
+same in every revision); else the first such row of the other side. A row an engineer
+decided anything about is never elected: its number would be reread as the line's.
+
+**What an engineer sets** (found in review before merge, 123.7). The first version of this
+rule wrote a unit price, a class, an age or a removal on a row that did not carry at 0
+without a word, and made a count typed on a room's row the property's count (ten windows
+became the bedroom's two). Now:
+
+* **On the carrying row, it is about the line.** A quantity typed there is what the row is
+  priced at, in place of Basis's count; the photographs' two counts stay in its record, and
+  it is flagged when the opening then counts fewer than the other side's photographs alone
+  show (:data:`BELOW_REASON`). A class, a price, an age, a removal or a material there is the
+  whole line's.
+* **Any other row an engineer decided anything about stands apart** (:attr:`Row.engineer`, the
+  same test as the carry order's and section 119's: a quantity, a class or other standing
+  correction, a unit price, an age, a removal, its material). It is priced on its own count,
+  the photographs' or the engineer's number exactly as typed, with its own price and class,
+  on its own schedule line. Its count still feeds its side's sum, the larger side still
+  decides the property's count, and the carrying row holds the rest: the property's count
+  less the rows apart, never below 0. That subtraction takes the row's openings to be among
+  the ones the counted side shows; it is the rule's premise, not a measurement, so the
+  carrying row's formula says it in words and both rows are flagged, each naming the other
+  (:data:`ROW_APART_REASON`). A number an engineer typed is always exactly what its row is
+  priced at, and nothing an engineer set is written at 0 or multiplied by a count they did
+  not look at. When the rows apart count more than the property's count, nothing of theirs
+  is changed and each is flagged (:data:`OVER_REASON`).
+* **A quantity that is not a count** (square feet, a traced shape, half a unit) cannot be
+  taken out of a count: the row is priced as measured, is in neither sum, and both it and the
+  carrying row say so (:data:`NOT_SUBTRACTED_REASON`).
+* A folded row that reads another material or class than the carrying row (the same window
+  read as wood from inside, vinyl from outside) is said on both rows (:data:`DIFFERS_REASON`):
+  the opening is priced and classed as the carrying row reads it.
+
+**Why this differs from the carry of a shared quantity** (EVAL_REPORT 118, ``process_assets``
+carry order; section 119's site items). A roof, a driveway, a fence is one thing seen twice:
+a decision about any row of it (a class, a price, a material) is a decision about the whole
+thing, so that row takes the carry and its decision is the line's. A window line is a count
+of many things: a decision about one room's row is about that room's windows (the bedroom's
+sashes were replaced, the bedroom's two were quoted), and making that row carry would put
+its price, age or removal on every window of the property, or read its two as the
+property's ten. So under this rule the decided row keeps its own windows and the carrying
+row the others. Labels under this rule: :data:`OPENINGS`. Under the carry of a shared
+quantity: every label measured once per property or room (roof, siding, gutters,
+landscaping, a room's floor and walls). Under section 119: its site labels (driveway, parking
+lot, sidewalk, fence, patio, pad, deck, porch, retaining wall). The cost of this choice: an
+engineer who prices one room's window row meaning every window gets two lines, that room's
+at their price and the rest at the table's, and corrects it on the carrying row; the other
+rule's cost is a price or an age put on windows the engineer did not look at.
 
 ``own_item: true`` takes a row out of the rule altogether: it is counted on its own line,
-beside the property's count, and is not taken out of the carrying row's.
+beside the property's count, and is not taken out of the carrying row's. A row the engineer
+linked with ``same_item_as`` to a row on the other side of the wall still counts on its side
+(the link says which line it is on, not that its room has no window); linked to a row on its
+own side, it says the two views overlap and its count is the other's.
 
-What this does not do (120.3): tell how far the outside views overlap. Thirteen windows in
+What this does not do (123.3): tell how far the outside views overlap. Thirteen windows in
 the front group and eleven in the right-side group share the corner of the house, and no rule
-on the rows can say by how much; reconciling every outside photograph in one call can, and
-is measured there.
+on the rows can say by how much (a fix is measured in section 121, not merged).
 
 Pure: no I/O. :func:`extend` is used by ``process_assets`` and by ``evals.counted_items``.
 """
@@ -133,6 +177,15 @@ OVER_REASON: Final = "site:ROWS_COUNT_OVER_PROPERTY"
 # it cannot be taken out of the property's count, so the openings it measures may be counted
 # again on the carrying row. Said on both rows (CHECK_COUNT_NOT_SUBTRACTED).
 NOT_SUBTRACTED_REASON: Final = "site:COUNT_NOT_SUBTRACTED"
+# A row of an opening standing apart from the carrying row, and the carrying row it was taken
+# out of: each names the other's photo group (CHECK_COUNT_ROW_APART). The subtraction across
+# the wall is the rule's premise, so it is never silent.
+ROW_APART_REASON: Final = "site:COUNT_ROW_APART"
+# A folded row of an opening whose material or class is not the carrying row's, which the
+# opening is priced on: said on both rows (CHECK_FOLDED_ROW_DIFFERS); the folded row's
+# ``takeoffs.inputs["folded_row_differs"]`` says what differs.
+DIFFERS_REASON: Final = "site:FOLDED_ROW_DIFFERS"
+DIFFERS_INPUT: Final = "folded_row_differs"
 
 
 def side_of(room_type: str | None) -> Side | None:
@@ -569,6 +622,8 @@ def extend(items: Plan, rows: Sequence[Row], mode: Mode) -> tuple[Plan, Counted]
 __all__ = [
     "BELOW_REASON",
     "COUNTED_INPUT",
+    "DIFFERS_INPUT",
+    "DIFFERS_REASON",
     "EQUIPMENT",
     "MODES",
     "NOT_SUBTRACTED_REASON",
@@ -578,6 +633,7 @@ __all__ = [
     "OUTSIDE_ROOMS",
     "OVER_REASON",
     "QUANTITY_SOURCE",
+    "ROW_APART_REASON",
     "RULE_OPENING",
     "SUMMED_REASON",
     "Apart",
