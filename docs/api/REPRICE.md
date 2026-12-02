@@ -85,6 +85,13 @@ Engineer role, `Idempotency-Key`. Body:
   not waiting at the assets review of that revision.
 * 422: a blank reason, an unknown member, a class or type outside the RSMeans vocabulary.
 
+`reason` is 1 to 4,000 characters with no NUL and is not blank: at least one character is not
+whitespace. Whitespace here is the 29 characters Python's `str.strip()` removes (the tab to
+the carriage return, U+001C to the space, U+0085, U+00A0, U+1680, U+2000 to U+200A, U+2028,
+U+2029, U+202F, U+205F, U+3000); the `pattern` in `openapi.json` lists them rather than
+writing `\s`, which is a different set in each regex dialect, so a client's validator and the
+server agree on every string (EVAL_REPORT 124). The reason is recorded as written.
+
 202 records, in one transaction: an assets-review **rejection** (the review row, comment =
 reason), the `reprice` correction (`entity_id` = the study, `after` = `{fingerprint}`), the
 `structure_model` correction when given, the `assets.reprice_requested` event (before = the

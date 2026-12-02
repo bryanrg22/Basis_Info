@@ -799,8 +799,11 @@ async def test_a_unit_price_on_the_folded_garage_row_prices_the_one_door(
     tmp_path: Path,  # noqa: F811
 ) -> None:
     """The second reader's case: the invoice's price was sent on the garage's row, which was
-    folded onto the outside row, and the door stayed at the table's price. The garage's row
-    now stands with the one door at the invoice's price, and the outside row holds none."""
+    folded onto the outside row, and the door stayed at the table's price. Then, in review: the
+    garage's row standing apart held the door and the outside row, carrying, held none, a line
+    of 0 on the report. The garage's row now holds the one door at the invoice's price and the
+    outside row is folded into it, keeping its record, so when the price is taken off
+    (``unit_cost: null``) the outside row carries again."""
     site = Counted(deps, analyzed, activity_env, tmp_path)
     rows = await site.counted()
     rows = await site.correct(
@@ -810,13 +813,29 @@ async def test_a_unit_price_on_the_folded_garage_row_prices_the_one_door(
             "priced from the invoice",
         )
     )
-    for _ in range(2):
+    for _ in range(3):
         assert quantities(rows, "garage_door") == {"Front": ZERO, "Garage": D("1.00")}
-        assert dollars(rows, "garage_door") == D("2400.00")
-        front = of(rows, "garage_door")["Front"]
-        assert front[1].inputs[ci.COUNTED_INPUT]["carried"] == 0
-        assert front[2].total == ZERO and "less 1 on the row in" in front[1].formula
+        assert dollars(rows, "garage_door") == D("2400.00"), f"revision {site.revision}"
+        front, garage = of(rows, "garage_door")["Front"], of(rows, "garage_door")["Garage"]
+        # The outside row: folded into the garage's, at 0 and $0.00, naming it.
+        assert carriers(rows, "garage_door") == ["Garage"]
+        assert folded_on(rows, "garage_door", "Front").id == garage[0].id
+        assert front[2].total == ZERO and front[2].trail["kind"] == "same_item"
+        record = front[1].inputs[ci.COUNTED_INPUT]
+        assert (record["carried"], record["folded_into"]) == (0, str(garage[0].component_id))
+        assert folds(front) == [f"{site_items.FOLDED_REASON}:Garage"]
+        assert folds(garage) == [f"{site_items.CARRIER_REASON}:Front"]
+        assert reasons(garage) == [f"{ci.ROW_APART_REASON}:Front"]
+        assert garage[2].trail["kind"] == "engineer_price"
         rows = await site.correct()
+    # The price taken off: the outside row carries the door again (its record), the garage's
+    # row folds into it, and the door is priced at the table's price, as before it was set.
+    rows = await site.correct(
+        asset_correction(of(rows, "garage_door")["Garage"], {"unit_cost": None}, "the table's")
+    )
+    assert quantities(rows, "garage_door") == {"Front": D("1.00"), "Garage": ZERO}
+    assert carriers(rows, "garage_door") == ["Front"]
+    assert dollars(rows, "garage_door") == (await unit_price(site)).quantize(D("0.01"))
 
 
 async def test_rows_priced_and_classed_before_the_setting_keep_their_dollars_when_it_comes_on(

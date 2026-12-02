@@ -89,7 +89,9 @@ became the bedroom's two). Now:
   (:data:`ROW_APART_REASON`). A number an engineer typed is always exactly what its row is
   priced at, and nothing an engineer set is written at 0 or multiplied by a count they did
   not look at. When the rows apart count more than the property's count, nothing of theirs
-  is changed and each is flagged (:data:`OVER_REASON`).
+  is changed and each is flagged (:data:`OVER_REASON`). When the rows apart hold the whole
+  count, a carrying row nobody decided anything about is folded into the largest of them (no
+  line of 0 prints; it keeps its record and carries again when the decision is taken off).
 * **A quantity that is not a count** (square feet, a traced shape, half a unit) cannot be
   taken out of a count: the row is priced as measured, is in neither sum, and both it and the
   carrying row say so (:data:`NOT_SUBTRACTED_REASON`).
@@ -312,6 +314,9 @@ class Total:
     # Rows whose engineer's quantity is not a count: priced as measured, not taken out of
     # this row's count (they cannot be), so their openings may be counted here again.
     not_subtracted: tuple[uuid.UUID, ...] = ()
+    # The row apart this row is folded into when it holds none of the count (no engineer's
+    # count on it): its photographs are of that row's line (found in review, 123.7).
+    folded_into: uuid.UUID | None = None
 
     @property
     def rest(self) -> int:
@@ -366,6 +371,8 @@ class Total:
             ]
         if self.engineer_count is not None:
             out["engineer_count"] = self.engineer_count
+        if self.folded_into is not None:
+            out["folded_into"] = str(self.folded_into)
         if self.not_subtracted:
             out["not_subtracted"] = [
                 {"component": str(row), "why": "the engineer's quantity is not a count"}
@@ -535,7 +542,19 @@ def _opening(
     out.not_subtracted.update({r.id: carrier.id for r in measured})
     # A row in a group that does not say its side is very likely one of the openings counted
     # here (the furnace room's window): said, never folded.
-    out.suggested.update({r.id: carrier.id for r in loose if not r.engineer})
+    host = carrier.id
+    if total.carried == 0 and not carrier.engineer and apart:
+        # The rows apart hold the whole count: a line of 0 would print. The carrying row,
+        # which nobody decided anything about, is folded into the row apart with the largest
+        # count (the first of equals) like the opening's other rows, and keeps its record, so
+        # it carries again in the next revision when the engineer's decision is taken off
+        # (found in review, 123.7). A carrying row an engineer decided stands, at 0, flagged:
+        # folding it would set aside what they set.
+        largest = max(apart, key=lambda a: a.count)
+        host = largest.id
+        total = replace(total, folded_into=host)
+        out.followers[carrier.id] = Membership(host, "basis", RULE_OPENING)
+    out.suggested.update({r.id: host for r in loose if not r.engineer})
     out.totals[carrier.id] = total
     out.counts[carrier.id] = total.carried
     if total.over:
@@ -543,7 +562,7 @@ def _opening(
         out.over.add(carrier.id)
     for row in rows:
         if row.id != carrier.id and not row.engineer:
-            out.followers[row.id] = Membership(carrier.id, "basis", RULE_OPENING)
+            out.followers[row.id] = Membership(host, "basis", RULE_OPENING)
 
 
 def _equipment(rows: Sequence[Row], out: Counted) -> None:

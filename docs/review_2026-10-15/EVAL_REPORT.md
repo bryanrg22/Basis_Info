@@ -21278,10 +21278,10 @@ scripted models. The private tables are `$BASIS_EVAL_DATA_DIR/reports/OUTSIDE_VI
   is unchanged for every room the setting does not act on.
 * **Found, not fixed:** `.env.example` says `ROOM_MODEL` defaults to `claude-sonnet-5-5`;
   the default has been `gpt-6-luna` since section 31.
-* **Found, not fixed:** the OpenAPI document allows a whitespace-only `reason` on
-  `POST /v1/studies/{study_id}/assets/reprice` that the API refuses with 422. The
+* **Found here, fixed elsewhere:** the OpenAPI document allowed a whitespace-only `reason` on
+  `POST /v1/studies/{study_id}/assets/reprice` that the API refuses with 422; the
   property-based contract test generated one (a single vertical tab) in one run of the
-  integration suite here and not in three others; the route is not touched by this work.
+  integration suite here. Section 124 (#222) fixed it on `main`.
 
 ### 121.11 What was paid, run by run
 
@@ -21955,6 +21955,12 @@ reads corrections); else the row of the counted side nobody decided anything abo
 largest count, the first of equals in section 118's carry order; else the first such row of
 the other side. It does not move when another row's count grows, when two rows tie, or when
 the rows come in another order. A row an engineer decided anything about is never elected.
+When the rows apart hold the whole count, the carrying row (if nobody decided anything about
+it) is folded into the row apart with the largest count, like the opening's other rows,
+flagged on both, keeping its `counted_once` record (with `folded_into`), so no line of 0
+prints and it carries again when the engineer's decision is taken off (the garage door with
+the engineer's price on the garage's row, 123.7). A carrying row an engineer decided stands,
+at 0, flagged: folding it would set aside what they set.
 
 **What the engineer decides, by row.** The test of "decided" is `process_assets._engineers`,
 the one the carry order and section 119 read: a quantity, a class or other standing
@@ -22027,7 +22033,7 @@ are among those it shows).
 
 | File | Tests | What |
 |---|---|---|
-| `tests/unit/domain/test_counted_items.py` | 59 | The rule, pure: sides (and the three types with none), the larger side, a tie, the carrying row kept from before or elected among rows nobody decided, rows apart on either side, a typed count on a room's row (2 of 2, 1 of 2, 12), on the carrying row, both, below the other side, rows over the property, the carrying row never below 0, every row decided, a row with no photograph count, a quantity that is not a count, the formula's words, a link across the wall and within one side, equipment (and a `mechanical` group), `per_group`, `suggest`, beside section 119's plan; 4,000 random arrangements for the invariant |
+| `tests/unit/domain/test_counted_items.py` | 61 | The rule, pure: sides (and the three types with none), the larger side, a tie, the carrying row kept from before or elected among rows nobody decided, rows apart on either side, a typed count on a room's row (2 of 2, 1 of 2, 12), on the carrying row, both, below the other side, rows over the property, the carrying row never below 0, every row decided, a row with no photograph count, a quantity that is not a count, the formula's words, a carrying row holding none folded into the largest row apart (and never one an engineer decided), a link across the wall and within one side, equipment (and a `mechanical` group), `per_group`, `suggest`, beside section 119's plan; 4,000 random arrangements for the invariant |
 | `tests/unit/activities/test_counted_items_pipeline.py` | 49 | `process_assets` on Postgres, a made-up property: the folds and both rows' flags with the two counts; the garage door; each of the six decisions on a room's row (the row keeps its count and decision, the opening stays 10) and on the carrying row; a typed count on a room's row through three revisions and reset; both typed; below the other side; every row decided, before and after the rule came on; a study typed row by row under `per_group` rebuilt under `once` (every typed row keeps its quantity and cents); a quantity in square feet; the carrying row removed while a row apart stands; the second reader's five cases (a price on the folded garage row, rows priced under `per_group`, the tie through ten revisions with identical dollars, the locksets, `own_item` and a typed count after a restore); a count overtaking the carrying row's; two equal rows through eight revisions across rejections and reopens; a restore through each gate; groups of no side; a link across the wall; a folded row of another material, and of another class; rejections, reopens, `per_group`, `suggest`, the regression |
 | `tests/unit/report/test_counted_once.py` | 5 | The "Whole property" line and its captions; the quantity source in words; a row set apart is its own line and the carrying line names it; an outside photograph names both lines |
 | `tests/unit/evals/test_counted_items_eval.py` | 13 | The harness on rows worked out by hand; the structure replay counting an opening once |
@@ -22055,7 +22061,8 @@ property"; a caption without the line set apart. 24 failed a test at once. Two s
 showed gaps: the first was a dead branch (the previous carrier was also kept a step earlier;
 the branch is removed and the break moved to the live line), the second had no test reading a
 row apart's recorded count, which the structure replay reads (one added). Run again, both fail
-a test: 26 of 26.
+a test: 26 of 26. For the fold of a carrying row holding none (123.7, item 14), three more: the
+row left at 0, a decided carrying row folded, its record not kept; all three fail a test.
 
 ### 123.6 Live run 8 through the pipeline: `main` beside the merged code
 
@@ -22120,7 +22127,11 @@ before this change, untrue with the bedroom's two on line 5). Page 6, components
 on their own age: line 5, Window, age 2, life 20, 10.0 %, "engineer inspection: replaced in
 2023, the owner's receipt". Pages 7 and 8, the photographs: the two outside photographs name
 lines 5 and 6, the entry's line 6, the bedroom's line 5 (before this change the outside ones
-named line 6 only). No page carries `counted_once`, a `site:` code or an asset id. The age
+named line 6 only). No page carries `counted_once`, a `site:` code or an asset id. The garage
+door with the engineer's price on the garage's row, rendered the same way
+(`.../report_garage_door/`): page 9 has one line, "Garage door, engineer's price per EA,
+Whole property, seen in Front (floor 1), Garage (floor 1), 1 EA", no line of 0, and both
+photographs name it. The age
 entry in the export's summary was written by hand as the result step writes it (its "instead
 of" rate of 0.0 % is that, not an appraisal's), and the photographs are blank images.
 
@@ -22154,6 +22165,16 @@ reader, and reproduced each of these. None reached `main`.
 13. **Smaller:** rows keyed by a rules-table alias (now their own label); no comparison of a
     folded row's material or class (now flagged, 076); an unreachable guard (removed); the
     catalogue's text for equipment (corrected).
+
+14. **(Second review, at 0a9c2210.) A carrying row holding none of the count printed a line
+    of 0.** The garage door seen from the drive and from inside, with the engineer's price on
+    the garage's row (the row with the door's details, the one most likely to be priced): the
+    garage's row stood apart at 1 and the outside row carried 0. Now that row is folded into
+    the row apart, record kept; tested through three revisions and the price taken off
+    (`unit_cost: null`), after which the outside row carries the door again; the report
+    rendered and read (123.6). The 4,000-arrangement test holds it everywhere, and caught the
+    first version folding a carrying row an engineer had decided (now never).
+15. **`main` merged again** (2272ba0f, #222): section 124 and its ledger rows kept beside these.
 
 The rule for 2 and 3 is not the one the review first prescribed (the decided row carries the
 property's count and its decision is the line's); the reviewer accepted this one, which Bryan
@@ -22217,7 +22238,152 @@ apart, read page by page.
   the top of the range (3 to 28 % once the furnace room's window is confirmed) and the
   outside lights 13 to 31 %, flagged on the window row and not on the lights.
 * **An air conditioner's disconnect is read as an electrical panel** in seven runs of seven.
-* **A carrying row whose rows apart hold the whole count prints a line of 0** (the garage
-  door with the engineer's price on the garage's row: the outside row holds none). It is true and
-  flagged (read from the report model, not rendered); the report could fold it into the row
-  apart's line.
+
+## 124. A reason that must not be blank: the document says what the API enforces (2026-12-01)
+
+**Found by one draw of the contract test.** A full local run on another branch (2026-12-01)
+failed once in `tests/api/test_openapi_contract.py`: Schemathesis generated a reprice
+(`POST /v1/studies/{id}/assets/reprice`) whose `reason` was one vertical tab, valid by the
+document, and the API answered 422. The contract test passed when run again alone. Nothing in
+that branch had touched the route: `RepriceIn.reason` was published as 1 to 4,000 characters
+with no NUL, while the model refuses a reason that is empty after `str.strip()`. Any pull
+request's CI could fail on it.
+
+**Question.** Which characters does the API treat as blank, can a pattern say exactly that to
+every program that reads the document, and which other request fields have the same gap?
+
+**The standard.** JSON Schema's core specification (section 6.4, "Regular Expressions") says a
+pattern should be valid ECMA-262 and that schema authors should keep to literal characters,
+character classes and ranges, complemented classes, quantifiers, the `^` and `$` anchors,
+grouping and alternation; the shorthand classes (`\s`, `\S`, `\d`, `\w`) are not in the list.
+(Read 2026-12-01 at json-schema.org/draft/2020-12/json-schema-core, which served the text of
+draft-bhutton-json-schema-01.) OpenAPI 3.1.0 section 4.4 defines its Schema Object as a
+superset of JSON Schema 2020-12; no statement of its own about the dialect was found (the
+middle of that page was not read word for word). The house rule is in
+`basis/api/schemas/common.py`: "the patterns in the schema are what the server enforces,
+character for character".
+
+**Setup.** Nothing paid, nothing deployed. Python 3.12.15 (Unicode 15.0), pydantic 2.14.3 with
+pydantic-core 2.50.4 (the server's regex engine), Schemathesis 4.33.4 with Hypothesis 6.169.4
+(it generates strings with Python's `re`) and jsonschema-rs 0.61.2 (its validator), Node 23.9.0
+for ECMA-262. The "before" numbers are `main` at 0e965802 in its own checkout, with the new
+test file copied in; local PostgreSQL 18.
+
+### 124.1 `\s` is a different set in every reader
+
+Every code point but the surrogates (1,112,064), one character at a time:
+
+| Reader | Characters `\s` matches | Against the 29 that `str.strip()` removes |
+|---|---|---|
+| Python `str.strip()`, `str.isspace()`, `re` | 29 | the same set |
+| pydantic-core (the server) | 25 | lacks U+001C, U+001D, U+001E, U+001F |
+| jsonschema-rs (the contract test's validator) | 25 | lacks those four and U+0085; adds U+FEFF |
+| ECMA-262 (Node, with no flag, `u` and `v`) | 25 | lacks those four and U+0085; adds U+FEFF |
+
+The 29: U+0009 to U+000D, U+001C to U+0020, U+0085, U+00A0, U+1680, U+2000 to U+200A, U+2028,
+U+2029, U+202F, U+205F, U+3000. So `\S`, the pattern the Not counted reason already carried
+for "not blank", does not mean "has a character `strip()` keeps" to the server, and means
+something else again to a JavaScript client.
+
+### 124.2 What `main` did, by route
+
+Each stripped character alone, all 29 together, and NUL alone and beside text (and the empty
+reason on the two bodies), sent through the API and checked against the committed document
+with jsonschema-rs. A disagreement is a request the document calls valid that the API refuses
+or fails.
+
+| Route | Sent | Disagreements on `main` | What the API answered | After |
+|---|---|---|---|---|
+| `POST .../assets/reprice` | 35 | 30 | 422 to each stripped character and to all together: the flake | 0 |
+| `PATCH .../objects/{id}` (Not counted) | 35 | 10 | 500 to U+001C, U+001D, U+001E, U+001F and to all together (trimmed to nothing after validation), 500 to the four with a NUL (it reached PostgreSQL); 422 to U+0085, which jsonschema-rs calls valid | 0 |
+| `GET /v1/ops/.../content` (operator opens a file) | 34 | 34 | 200 to the 30 blank ones, each recorded on the firm's timeline with an empty reason; 500 to the four with a NUL | 0 |
+
+The contract test has not reported the second and third rows. By its setup (read, not run for
+this): it replaces only the study and firm ids of a generated request, so the object id is
+random and the route answers 404, and its app has no operator, so the ops routes answer 403.
+
+How often the first row bit: the contract test's own setup narrowed to the reprice POST, 40
+examples, no example database, 30 runs each.
+
+| Tree | Runs | Failed |
+|---|---|---|
+| `main` 0e965802 | 30 | 2 |
+| this change | 30 | 0 |
+
+The two failing draws were not kept. `main` was then run until it failed again, which took 33
+more runs: Schemathesis's check ST202, "Schema-valid request rejected", on a reason of one
+space answered with 422. Three failures in 63 runs of the one operation: on this small
+sample, about one run of the contract test in twenty failed for this reason alone.
+
+### 124.3 Built
+
+`NOT_BLANK_PATTERN` (`basis/api/schemas/common.py`): no NUL and at least one character that
+`strip()` keeps, with the 29 characters written as a class of code point ranges
+(`STRIPPED_RANGES`) and no shorthand class, so it is the same rule in every dialect. Its
+leading class and the next share no character, so a match never backtracks (4,000 characters
+of whitespace: under 0.1 ms in Python's `re`). Checked for every code point, alone and beside
+a letter: 0 disagreements with "not NUL and `strip()` keeps it" in Python's `re`,
+pydantic-core, jsonschema-rs, and Node (no flag, `u`, `v`).
+
+| Field | Before | After |
+|---|---|---|
+| `RepriceIn.reason` | published "no NUL"; blank refused by the model's validator | publishes `NOT_BLANK_PATTERN`. What the server runs is unchanged (the no-NUL pattern, then the validator), so every answer is the same as before, the 422 for a blank reason word for word. The two are the same set of strings: every code point as a one-character reason, 23 longer cases and 500 generated ones |
+| `ExcludeIn.reason` | `\S` | `NOT_BLANK_PATTERN`, enforced: a reason of U+001C to U+001F, or with a NUL, is 422 where it was 500 |
+| the operator's `reason` | 3 to 300 characters | `NOT_BLANK_PATTERN` as well: a blank reason, or one with a NUL, is 422 and nothing is recorded, where an empty reason was recorded or the answer was 500 |
+
+For the reprice reason the published pattern is not the one pydantic runs. That was chosen to
+keep the blank reason's 422 as it is (`errors: [{"loc": ["body"], "detail": "Value error,
+reason must not be blank", "type": "value_error"}]`); enforcing the pattern instead would move
+the error to the field and replace the sentence with the pattern's text. The price is two
+statements of one rule, which `tests/unit/api/test_not_blank_pattern.py` holds together.
+
+### 124.4 The other fields checked
+
+| Field | `strip()` or blank check | Result |
+|---|---|---|
+| Firm name (`FirmCreate`, `FirmRename`), study `property_name`, demo request `name` and `company`, cost index `citation` and `derived`, the intake's and the report inputs' text (`TEXT_PATTERN`, the same string as `LINE_PATTERN`), upload `filename` | pattern first, trimmed after | left as they are: these patterns use `\s`, but refuse the control characters first, U+001C to U+001F and U+0085 among them, so the server and Python agree on every code point (0 of 1,112,064 differ) and nothing accepted trims to nothing. jsonschema-rs and ECMA-262 differ on one value: a text of only U+FEFF, which they refuse and the server accepts |
+| Demo request `note`, `page`, `website`; `CountAgainIn.reason`; the study search `q` | trimmed; blank is allowed and means absent | no rule to publish |
+| `CancelIn.reason` | none | blank is accepted, as the document says |
+| A correction's `reason` and the text inside `after` (unit price override, component age, removal, room name, traced image source) | required and not blank for some correction types | the rule depends on the correction's type and on the stage, which the schema does not say; the contract test empties `corrections` for that reason (its header) |
+| The intake's `land.flat_source` | required and not blank for one land method | a rule between two fields; the contract test sends one valid intake |
+| Signer details (`PUT /v1/me/signer`: name, credentials, license number and state) | trimmed **before** validation | a different gap, in the other direction, not changed here: see Open |
+
+### 124.5 Tests
+
+`tests/unit/api/test_not_blank_pattern.py` (110 tests, about 6 s, no database): the ranges are
+exactly what `strip()` removes; the pattern in three engines for every code point; the reprice
+model against the published pattern; the wording of the three 422s; the committed document
+carries the pattern on all three fields; the `\s` patterns agree between the server and
+Python. `tests/api/test_reason_contract.py` (15 tests, real Postgres): the three routes
+against the committed document, for every stripped character and NUL, and the accepted forms
+(text between stripped characters, stored as before). On `main` 3 of its 15 fail, with the
+disagreements of 124.2; the 12 that pass there are the accepted forms and the 422 wording,
+which is how "unchanged" was checked.
+
+Four mutations of the code, each run against the unit file (110 pass unmutated): the ranges
+without U+001C to U+001F fail 10; the pattern written with `\S` fails 35; the reprice reason
+publishing its old pattern fails 3; the reprice validator stripping only the space, tab and
+line breaks, fewer characters than the document lists, fails 6.
+
+### 124.6 Open
+
+- **Invisible is not blank.** U+200B (zero-width space) and U+FEFF are not whitespace to
+  `strip()`, so a reason of one of them is accepted on all three routes, before and after. The
+  rule was made exact, not changed; whether a reason must have a visible character is a
+  product decision.
+- **Signer details are trimmed before they are validated.** On `main`, `PUT /v1/me/signer`
+  answers 200 to a name with a leading tab or U+001C, to 500 characters followed by two
+  spaces, and to a license state of ` NY ` (4 of 6 probes; a name of only U+001C or only a
+  line feed is 422), all invalid by the document. The contract test's negative-data check
+  would report one if it drew it; it has not been seen to. Making it "pattern first, trim
+  after" like the other fields refuses a pasted name with a trailing line break, so it is a
+  decision, not a correction.
+- **The `\s` patterns** could be rewritten with `STRIPPED_RANGES` so that a JavaScript client
+  agrees on U+FEFF too; it changes the published pattern of about a dozen fields and nothing
+  the server does, and was left out of this change.
+- **The operator's minimum** of 3 characters counts the reason as sent: ` a ` passes and is
+  recorded as `a`.
+- **Not verified.** The draw that failed on 2026-12-01 was not replayed (its seed was not
+  kept); its kind is reproduced by sending the character. ECMA-262 was measured once with
+  Node and is not in the suite. The set is Unicode 15.0's: a Python whose `isspace()` differs
+  fails the unit test rather than drifting silently.

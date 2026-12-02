@@ -633,7 +633,10 @@ The default is Bryan's to decide (EVAL_REPORT 123.8 puts `once` and `suggest` si
   row of the counted side nobody decided anything about with the largest count, the first of
   equals in the carry order of 118, else the first such row of the other side. It does not
   move when another row's count grows or the rows come in another order; a row an engineer
-  decided is never made the carrying row.
+  decided is never made the carrying row. When the rows set apart (below) hold the whole
+  count, the carrying row, if nobody decided anything about it, is folded into the largest of
+  them like any other row (no line of 0 prints) and keeps its record, so it carries again
+  once the engineer's decision is taken off.
 * **Every fold is said on both rows**: the folded row `site:SAME_ITEM_FOLDED:<carrying row's
   group>`, the carrying row `site:SAME_ITEM_CARRIER:<folded groups> (the photographs count N
   from outside and M from inside)`. A folded row that reads another material or class than the

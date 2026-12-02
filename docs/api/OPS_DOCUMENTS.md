@@ -30,7 +30,9 @@ serves them (the registered content type, `Content-Disposition` with the file's 
 - **Never cached**: `Cache-Control: no-store`, no `ETag`, and `If-None-Match` is ignored (no
   304). Each open is an access, so each is answered and recorded, and the operator's browser
   keeps no copy.
-- **A reason is required**: `reason`, 3 to 300 characters, what support is helping with (for
+- **A reason is required**: `reason`, 3 to 300 characters with no NUL and not blank (at least
+  one character that is not whitespace, as [REPRICE.md](REPRICE.md) section 4 defines it; it
+  is recorded trimmed), what support is helping with (for
   example `support: study_input input:gla (record 1a2b3c4d)`); it is shown to the firm, so it
   carries no client figures. `client_error_id` (optional) names the record the open comes
   from.
@@ -43,7 +45,7 @@ serves them (the registered content type, `Content-Disposition` with the file's 
 | 404 `BASIS-UPLOAD-006` | no such document in that study (nothing recorded) |
 | 409 `upload-missing` | the upload is not confirmed (nothing recorded) |
 | 404 `BASIS-UPLOAD-007` | the bytes are gone from storage (the retention purge): the access was granted and stays recorded |
-| 422 | no reason, a reason under 3 or over 300 characters, a malformed `client_error_id` (nothing recorded) |
+| 422 | no reason, a blank reason, a reason under 3 or over 300 characters or with a NUL, a malformed `client_error_id` (nothing recorded) |
 
 ## 4. The access record
 
