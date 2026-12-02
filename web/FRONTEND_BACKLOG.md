@@ -795,6 +795,22 @@ Backend only; nothing in the app was changed. What the API now gives that the ap
   assets review) of one built before the lineage was recorded: the id of the asset each row
   copies. Not for display.
 
+## 29. Signer details and one-line text: what the API enforces (EVAL_REPORT 125, December 2026)
+
+Nothing to build; two facts for whoever next touches the forms or the sample API.
+
+* **`PUT /v1/me/signer` validates each value as sent** and trims the three texts after. The
+  form already trims and takes the jurisdiction from the list (`firm-model.js`, `signerBody`),
+  so it is not affected. A value that reaches the API with a tab, a line break or another
+  control character at an end, padded past its limit, or a jurisdiction that is not exactly
+  one of the 55 codes is 422 at that field (it was accepted before). `trim()` does not remove
+  U+001C to U+001F or U+0085; a pasted name carrying one is 422.
+* **The sample API's `TEXT` check** (`sample-api.js`) is the one-line pattern as it was
+  written before, with `\s`: in JavaScript that refuses a text of only U+FEFF, which the API
+  accepts. The pattern the API now publishes lists its characters and reads the same in
+  JavaScript (docs/api/openapi.json, any one-line field); copying it would make the sample
+  agree.
+
 ## 17. The traced measurement: what the API offers and the app does not use (EVAL_REPORT 97)
 
 The backend accepts a measurement the engineer **traced** instead of typed

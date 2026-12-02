@@ -92,7 +92,7 @@ def text_values(limit: int) -> list[str]:
 def state_values() -> list[str]:
     codes = sorted(US_LICENSING_JURISDICTIONS)
     padded = [form for char in BLANKS for form in (f"{char}NY", f"NY{char}", f"{char}NY{char}")]
-    return [*codes, *padded, " NY ", "ny", "Ny", "AS", "XX", "N", "NYC", "", " ", "N Y"]
+    return [*codes, *padded, "ny", "Ny", "AS", "XX", "N", "NYC", "", " ", "N Y"]
 
 
 async def disagreements(api: Api, field: str, values: list[str]) -> list[tuple[str, bool, int]]:
@@ -129,7 +129,11 @@ def test_the_characters_this_file_sends() -> None:
     assert len(set(BLANKS) & set(CONTROLS)) == 10
     assert ZERO_WIDTH_SPACE not in BLANKS and BYTE_ORDER_MARK not in BLANKS
     assert len(PROBED) == 86
-    assert len(state_values()) == 55 + 29 * 3 + 10
+    assert len(state_values()) == 55 + 29 * 3 + 9
+    # 1,480 values in all, none sent twice to one field.
+    for values in (state_values(), *(text_values(limit) for limit in MAX_LENGTH.values())):
+        assert len(set(values)) == len(values)
+    assert len(text_values(500)) == len(text_values(50)) == 86 * 5 + 11 + 2
 
 
 def test_the_document_is_valid_for_the_details_this_file_varies() -> None:

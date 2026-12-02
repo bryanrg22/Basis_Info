@@ -20689,3 +20689,195 @@ line breaks, fewer characters than the document lists, fails 6.
   kept); its kind is reproduced by sending the character. ECMA-262 was measured once with
   Node and is not in the suite. The set is Unicode 15.0's: a Python whose `isspace()` differs
   fails the unit test rather than drifting silently.
+
+## 125. Signer details are validated as sent, and the one-line patterns list their characters (2026-12-01)
+
+**Why.** Section 124 closed one direction of the gap between the OpenAPI document and the API
+(a request the document calls valid, refused) and left one open in the other direction:
+`PUT /v1/me/signer` trimmed its four strings before it validated them, so it accepted
+requests the document calls invalid. Schemathesis's negative-data check reports such an
+answer as "accepted invalid data" when it draws one; it had not been seen to.
+
+**Question.** What exactly does the route accept that the document refuses, which rule should
+it have, and does any reader of the document still disagree with the server afterwards?
+
+**The standard.** JSON Schema validation (read 2026-12-01 at
+json-schema.org/draft/2020-12/json-schema-validation, which served the text of
+draft-bhutton-json-schema-validation-01): 6.3.1, "The length of a string instance is defined
+as the number of its characters as defined by RFC 8259"; 6.3.3, "A string instance is
+considered valid if the regular expression matches the instance successfully. Recall: regular
+expressions are not implicitly anchored." The page has no word about trimming or normalising
+an instance before validating it (searched for "trim", "whitespace", "normaliz"): a schema
+describes the value as it is sent. Schemathesis (schemathesis.readthedocs.io, reference,
+checks, read the same day): `negative_data_rejection` "Verifies the API properly rejects
+invalid input data", `positive_data_acceptance` "Verifies the API accepts valid request data";
+both on by default. The house rule (`RequestModel`, `basis/api/schemas/common.py`): strings
+are not stripped before validation, so the patterns in the document are what the server
+enforces. `SignerDetails` lives in `basis/report/inputs.py`, not under `RequestModel`, and did
+not follow it. The other trimmed fields (firm name, study name, the demo request) validate
+first and trim after.
+
+**Setup.** Nothing paid, nothing deployed. Python 3.12.15 (Unicode 15.0), pydantic 2.14.3 with
+pydantic-core 2.50.4 (the server's regex engine), jsonschema-rs 0.61.2 (the contract test's
+validator), Schemathesis 4.33.4 with Hypothesis 6.169.4, Node 23.9.0 for ECMA-262, local
+PostgreSQL 18.7. "Before" is `main` at ef177ca9 in its own checkout with the new test file
+copied in. The branch is stacked on section 124's branch (`claude/reason-not-blank`, pull
+request 222, not merged when this was written): the second change uses its
+`STRIPPED_RANGES`.
+
+### 125.1 What the web app sends
+
+Read, not assumed: `web/live/firm-model.js` (`signerBody`) trims every field with
+`String.prototype.trim()`, upper-cases the state and refuses one that is not in its list of 55
+codes; `web/live/firm-pages.js` takes the state from a `<select>` of those codes and the three
+texts from single-line inputs, and sends the body with `If-Match`. So the app never sends a
+padded value. The sample API the mock mode runs on (`web/live/sample-api.js`) already
+validates the body as sent and trims after. `trim()` in ECMA-262 does not remove U+001C to
+U+001F or U+0085, which `str.strip()` does: a name pasted with one of those at an end was
+accepted before and is 422 now (not tried in a browser).
+
+### 125.2 What `main` did
+
+`tests/api/test_signer_contract.py` sends 1,480 values, one field at a time over otherwise
+valid details, and compares the API's answer with the committed document read by
+jsonschema-rs. Per text field (`name`, `credentials`, `license_number`), 443 values: each of
+86 characters (the 29 that `str.strip()` removes, the 65 control characters, 10 of them both,
+plus U+200B and U+FEFF) alone, three times, in front of text, behind it and inside it; the
+length limit from both sides with and without padding; an astral character at the limit; two
+ordinary names. For `license_state`, 151: the 55 codes, `NY` with each of the 29 characters in
+front, behind and both, and 9 others (lower case, `AS`, one letter, three, empty).
+
+| Tree | Disagreements of 1,480 | Tests failed of 18 |
+|---|---|---|
+| `main` ef177ca9 | 162 | 16 |
+| the first commit alone (d43216fa) | 6 | 3 |
+| this change | 0 | 0 |
+
+All 162 on `main` are one kind: invalid by the document, answered 200. None was the other
+way.
+
+| Field | Sent | Disagreed on `main` | Which |
+|---|---|---|---|
+| each of the three text fields | 443 | 25 | 20: a control character that `strip()` removes (tab, line feed, U+000B, U+000C, carriage return, U+001C to U+001F, U+0085) in front of the text or behind it. 3: a value over the limit as sent and within it once trimmed. 2: a value of only U+FEFF (one, three), see 125.4 |
+| `license_state` | 151 | 87 | `NY` with any of the 29 characters in front, behind or both |
+
+The other 19 characters `strip()` removes (the space, U+00A0, U+1680 and the rest) at an end
+of a text are valid by the document and accepted, before and after. The contract test has not
+reported any of this. Why not was not investigated; section 124.2 gives the general reason a
+draw is rare.
+
+### 125.3 The decision and the first change
+
+Put to Bryan on 2026-12-01 with the numbers above (as 157 of 1,481; one state value was in
+the list twice, since removed): (a) validate as sent and trim after, like the firm name, or
+(b) keep the leniency and publish it (a pattern that allows the stripped characters at both
+ends, the length restated on the raw string, the state as a pattern or a wider enum). He
+chose (a). Reasons recorded with the recommendation: the web app sends none of these values,
+the document does not change, and it is the rule every other trimmed field has.
+
+Built (`basis/report/inputs.py`): `SignerDetails._trimmed` runs after validation on the three
+text fields; `license_state` is one of the 55 codes or refused. What the pattern accepts has a
+character `strip()` keeps, so a trimmed value is never empty: every code point but the
+surrogates, alone and between two spaces, on each of the three fields
+(`tests/unit/report/test_signer_details.py`).
+
+| Request | Before | After |
+|---|---|---|
+| `"  Alice Licensee "` | 200, saved `Alice Licensee` | the same |
+| a tab, line break or other control character at an end of a text | 200, trimmed | 422 at the field |
+| 500 characters and a space (501 as sent) | 200 | 422 |
+| `" NY "` | 200, saved `NY` | 422 |
+| a control character inside a text, a blank text, `ny`, `AS` | 422 | 422 |
+
+Rows already saved are read through the same model (`SignerDetailsRow.details`): each was
+stored trimmed and passed the same pattern, so each still validates (by reasoning from the
+old code path; the 34 tests of `tests/api/test_signer_details.py` read saved rows back and
+pass). Signing with a typed `engineer` is not touched: `Engineer` never trimmed, and
+`SignerDetails.matches` still compares trimmed.
+
+### 125.4 The byte order mark, and the second change
+
+Six of the 162 are not about trimming. The three text fields carry the one-line pattern,
+whose "a visible character" was written with `\s`:
+
+`^[^\x00-\x1f\x7f-\x9f]*[^\x00-\x1f\x7f-\x9f\s][^\x00-\x1f\x7f-\x9f]*$`
+
+Section 124.1 measured what `\s` means to each reader. Here the control characters are
+refused first, so the server and Python agree; jsonschema-rs and ECMA-262 count U+FEFF as
+`\s`, so to them a value of only byte order marks is invalid, and the server accepts it.
+Section 124.6 left this open for "about a dozen fields". Counted in the committed document it
+is 45 schema locations: 42 with the one-line pattern (`LINE_PATTERN` in
+`basis/api/schemas/common.py` and the intake's `TEXT_PATTERN`, the same string: firm and
+study names, the demo request, cost index citations, the intake, the report inputs, signer
+details, renovations, the pin's address) and 3 with the upload file name's
+(`FILENAME_PATTERN`). Bryan chose to rewrite all of them in this change (asked as "about a
+dozen", the count the earlier section gave; the 45 are the same three patterns).
+
+Built: the class names its characters by code point, `CONTROL_OR_STRIPPED_CHARS`, made by
+`char_class` from the control ranges and section 124's `STRIPPED_RANGES` (overlapping and
+touching ranges written as one). The one-line pattern is now
+
+`^[^\x00-\x1f\x7f-\x9f]*[^\x00-\x20\x7f-\xa0\u1680\u2000-\u200a\u2028-\u2029\u202f\u205f\u3000][^\x00-\x1f\x7f-\x9f]*$`
+
+and the file name's
+
+`^[^\x00-\x1f\x7f-\x9f/\\]*[^\x00-\x20\x7f-\xa0\u1680\u2000-\u200a\u2028-\u2029\u202f\u205f\u3000/\\.][^\x00-\x1f\x7f-\x9f/\\]*$`
+
+**Nothing the server does changes.** Every code point but the surrogates (1,112,064), alone,
+after a letter and before a letter, each pattern released and new:
+
+| Reader | Released against new | New against the rule written without a regex |
+|---|---|---|
+| the server (pydantic-core) | 0 differ | 0 differ |
+| jsonschema-rs | differ on U+FEFF alone, and nothing else: the difference closed | 0 differ |
+| Python `re` | 0 differ | 0 differ but one: `a` followed by a line feed matches, released and new. Python's `$` also matches before a final line feed; Rust's and ECMA-262's do not. It is the anchor, not the class, and is true of every `$` in the document |
+| ECMA-262 (Node; no flag, `u`, `v`) | differ on U+FEFF alone | 0 differ. Under `v` the file name's pattern does not compile, released or new (`/` in a class) |
+
+The Node run is 16,680,960 tests, measured once and not in the suite. Also in the suite: 22
+longer strings and 300 generated lists of strings over the characters the dialects disagree
+about, read alike by the three engines and as the released pattern read them on the server.
+
+### 125.5 Tests
+
+`tests/api/test_signer_contract.py` (18 tests, real Postgres, about 12 s): the 1,480 values
+against the committed document, and 12 of the requests `main` accepted, each on its own: 422
+at the field and nothing written. `tests/unit/report/test_signer_details.py` (97 tests; 16
+new, 1 changed: `" NY "` was asserted to become `NY`, and is now among the refused, because
+the document has always published the 55 codes and nothing else).
+`tests/unit/api/test_one_line_patterns.py` (43 tests, about 7 s): the table of 125.4 for the
+three engines, the released patterns kept as literals, the committed document carrying the new
+patterns 42 and 3 times and no `\s` or `\S` anywhere. `tests/api/test_signer_details.py`
+is unchanged and passes (34).
+
+Nine mutations of the code, each run against those files (149 and 153 pass unmutated):
+
+| Mutation | Failed |
+|---|---|
+| the three texts trimmed before validation again | 23 |
+| no trim at all | 6 |
+| the state trimmed before validation again | 5 |
+| the class without U+3000 | 19 |
+| the class with U+FEFF, as ECMA-262 reads `\s` | 17 |
+| the visible character written with `\s` again | 7 |
+| the file name's key character without the dot | 7 |
+| the intake's literal without U+00A0 | 2 |
+| `char_class` not joining touching ranges | 4 |
+
+### 125.6 Open
+
+- **Invisible is not blank**, as in 124.6: U+200B and U+FEFF are text. The rule was made
+  exact, not changed.
+- **One `\d` is left in the document**: the `code` filter of `GET /v1/ops/client-errors`
+  (`^BASIS-[A-Z]+-\d{3}$`). The server's `\d` is every Unicode digit, jsonschema-rs's and
+  ECMA-262's are 0 to 9: a code written with Arabic-Indic digits passes the server's pattern
+  and not the document's (tried once in each). It is an operator's read filter that then
+  matches nothing; not changed here.
+- **The sample API's one-line check** (`web/live/sample-api.js`, `TEXT`) is the released
+  pattern in JavaScript, so the mock refuses a text of only U+FEFF that the API accepts.
+  Recorded in `web/FRONTEND_BACKLOG.md`; the frontend is not changed here.
+- **The file name's pattern under the `v` flag** does not compile (before and after). JSON
+  Schema asks for ECMA-262 and readers use no flag or `u`; escaping the `/` would fix it.
+- **Not verified.** No browser was driven: what the form sends is read from its code. The
+  contract test was never seen to report the signer route, before or after; the proof is the
+  values sent. ECMA-262 was measured once. Saved rows were not scanned in a real database
+  (staging is parked; the argument is in 125.3).

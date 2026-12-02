@@ -33,13 +33,31 @@ PE). When a license is given, it is given as a seal gives it: number and jurisdi
 
 | Field | Rule |
 |---|---|
-| `name` | required; one line, 1 to 500 characters, trimmed |
+| `name` | required; one line, 1 to 500 characters, with at least one visible character |
 | `credentials` | required; same rule; e.g. `PE`, `PE, CCSP` |
-| `license_number` | optional; one line, 1 to 50 characters, trimmed (the web app's limit) |
-| `license_state` | with `license_number`, and only with it; a two-letter code of a jurisdiction that licenses engineers: the 50 states, `DC`, `GU`, `MP`, `PR`, `VI` (the 55 NCEES member jurisdictions; `AS` has no board). Upper case; an `enum` in the OpenAPI document. |
+| `license_number` | optional; one line, 1 to 50 characters (the web app's limit), with at least one visible character |
+| `license_state` | with `license_number`, and only with it; a two-letter code of a jurisdiction that licenses engineers: the 50 states, `DC`, `GU`, `MP`, `PR`, `VI` (the 55 NCEES member jurisdictions; `AS` has no board). Upper case, exactly the code; an `enum` in the OpenAPI document. |
 
 Anything else is 422 (an unknown field too). Saving logs `signer details saved` with the user,
 the versions and the names of the changed fields (never the values).
+
+**Validated as sent, trimmed after** (EVAL_REPORT 125). The rules run on each value as the
+request carries it, so the OpenAPI document's patterns and lengths are what the API enforces:
+
+- "One line" refuses every control character (U+0000 to U+001F, U+007F to U+009F) anywhere in
+  the value: a tab or a line break at either end is 422, not trimmed away.
+- The length counts the value as sent: 500 characters followed by a space is 501, and 422.
+- "A visible character" is one that is neither a control character nor one of the characters
+  `str.strip()` removes (the space, U+00A0, U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F,
+  U+205F, U+3000): a value of only spaces is 422.
+- What passes is stored with those characters trimmed from both ends: `"  Alice Licensee "` is
+  accepted and saved as `Alice Licensee`.
+- `license_state` is never trimmed: `" NY "` and `"ny"` are 422.
+
+Until this change the four values were trimmed first and validated second, so the API accepted
+values the document calls invalid (a tab in front of a name, a padded value over the limit,
+`" NY "`). The web app is not affected: its form trims each field and takes the jurisdiction
+from a list before it sends.
 
 Where others see them (read-only):
 
@@ -105,6 +123,9 @@ the details for that report, not the signer's standing choice.
 
 `tests/api/test_signer_details.py` (the routes, validation, the preview, every signing case,
 the setting, two engineers on two revisions, changed since signing, the members list, two first
-saves at once), `tests/unit/report/test_signer_details.py` (the model over every jurisdiction,
-the preparer order, `_signer`, the value comparison, the setting),
-`tests/integration/db/test_migrations.py` (0032). Rows in `tests/LEDGER.md`.
+saves at once), `tests/api/test_signer_contract.py` (the `PUT` against the committed OpenAPI
+document: 1,481 values of the four fields, each accepted exactly when the document calls it
+valid), `tests/unit/report/test_signer_details.py` (the model over every jurisdiction, values
+validated as sent and never trimmed to nothing, the preparer order, `_signer`, the value
+comparison, the setting), `tests/integration/db/test_migrations.py` (0032). Rows in
+`tests/LEDGER.md`.
