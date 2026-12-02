@@ -144,7 +144,11 @@ _QUANTITY_SOURCES: Final[Mapping[str, str]] = {
     "draft": "drafted by Basis from the photographs and public records",
     "appraisal_derived": "from the appraisal's dimensions",
     "structure_model": "from the cost source's building model",
+    # EVAL_REPORT 119: a row that is another row's item (basis.domain.site_items). Said of
+    # one row; such rows are left out of the methodology table's count (quantity_sources).
+    "same_item": "the same item as another line, seen in another photograph",
 }
+SAME_ITEM_SOURCE: Final = "same_item"
 _ROOM_AREA_SOURCES: Final[Mapping[str, str]] = {
     "gla_share": "from the room's share of the gross living area",
     "basement_share": "from the room's share of the basement area",
@@ -179,6 +183,10 @@ def quantity_sources(assets: Sequence[Mapping[str, Any]], summary: Mapping[str, 
     for asset in assets:
         inputs = asset.get("takeoff_inputs")
         if isinstance(inputs, Mapping) and inputs:
+            if inputs.get("quantity_source") == SAME_ITEM_SOURCE:
+                # Another line's item seen in another photograph: it has no quantity of its
+                # own, so it is not a quantity the client's table counts (EVAL_REPORT 119.8).
+                continue
             counts[quantity_basis(inputs)] += 1
     if not counts:
         for code, n in (summary.get("area_sources") or {}).items():

@@ -18,7 +18,8 @@ Shape (``version`` 1), every Decimal a string exactly as used (``"1.2330"``, nev
 float or a re-rounded value), every date ISO 8601::
 
     {"version": 1,
-     "kind": "unit_price" | "unpriced" | "structure_residual" | "engineer_price",
+     "kind": "unit_price" | "unpriced" | "structure_residual" | "engineer_price"
+             | "same_item",
      "quantity": {"value", "unit", "formula", "method", "inputs", "assumptions"},
      "base": {"unit_cost", "unit", "table", "row", "tier", "source", "base_year",
               "row_unit", "conversion", "assumption", "basis", "basis_how", "markup",
@@ -34,7 +35,8 @@ float or a re-rounded value), every date ISO 8601::
      "intake_version", "property_class", "cost_year", "location_factor",
      "unit_cost", "total", "rounding", "priced_per", "missing",
      "override": OVERRIDE (engineer_price; an unpriced row waiting for its quantity),
-     "replaced": REPLACED (engineer_price only)}
+     "replaced": REPLACED (engineer_price only),
+     "item": {"asset", "component", "by", "rule"} (same_item only)}
 
     OVERRIDE = {"unit_cost", "source", "reason", "by", "by_name", "at", "level",
                 "correction_id", "revision"}      (basis.domain.price_overrides.record)
@@ -80,6 +82,14 @@ the study's index as an unpriced row does (what the table would have been priced
 ``replaced`` is the cost table's own pricing of the same quantity (a ``unit_price`` with its
 base row and amounts, or an ``unpriced`` with why), so the table's value is never lost and
 :func:`check` verifies both. ``base`` is null: no cost row priced it.
+
+``same_item`` (EVAL_REPORT 119, :mod:`basis.domain.site_items`): the row is another row's item
+seen in another photograph (one driveway in four photo groups), by Basis's rule or by the
+engineer's ``same_item_as``. It has no dollars of its own: ``total`` is ``"0.00"``,
+``unit_cost`` and ``base`` are null, the quantity is 0, and ``item`` names the row that carries
+the item (``asset``, ``component``), who said so (``by``: ``basis`` or ``engineer``) and the
+``rule``. The cost table is not asked; ``year`` and ``location`` record the study's index as an
+unpriced row does.
 """
 
 from __future__ import annotations
@@ -113,6 +123,11 @@ STRUCTURE_ROUNDING: Final = (
     "(the total when the quantity is 0); the total is not recomputed from the unit cost"
 )
 ENGINEER_PRICE: Final = "engineer_price"
+SAME_ITEM: Final = "same_item"
+SAME_ITEM_ROUNDING: Final = (
+    "total = 0.00: the row is another row's item seen in another photograph (item.asset "
+    "carries its quantity and its dollars)"
+)
 ENGINEER_ROUNDING: Final = (
     "unit_cost = the engineer's price per takeoff unit, as entered (dollars to the cent; no "
     "year, location or overhead factor is applied); total = unit_cost x quantity, rounded "
@@ -335,6 +350,25 @@ def priced_trail(
         "rounding": None if estimate is None else UNIT_PRICE_ROUNDING,
         "priced_per": priced_per if estimate is None else None,
         "missing": missing if estimate is None else None,
+    }
+
+
+def same_item_trail(
+    quantity: dict[str, Any],
+    index: CostIndex,
+    *,
+    context: TrailContext,
+    item: Mapping[str, Any],
+) -> dict[str, Any]:
+    """The trail of a row that is another row's item (``item``: the carrying row's ``asset``
+    and ``component``, ``by`` and ``rule``): no dollars of its own, total 0.00."""
+    trail = priced_trail(quantity, None, index, context=context)
+    return {
+        **trail,
+        "kind": SAME_ITEM,
+        "total": _dec(Decimal("0.00")),
+        "rounding": SAME_ITEM_ROUNDING,
+        "item": json_safe(dict(item)),
     }
 
 
