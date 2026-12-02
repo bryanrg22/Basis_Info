@@ -20833,8 +20833,11 @@ after a letter and before a letter, each pattern released and new:
 | Python `re` | 0 differ | 0 differ but one: `a` followed by a line feed matches, released and new. Python's `$` also matches before a final line feed; Rust's and ECMA-262's do not. It is the anchor, not the class, and is true of every `$` in the document |
 | ECMA-262 (Node; no flag, `u`, `v`) | differ on U+FEFF alone | 0 differ. Under `v` the file name's pattern does not compile, released or new (`/` in a class) |
 
-The Node run is 16,680,960 tests, measured once and not in the suite. Also in the suite: 22
-longer strings and 300 generated lists of strings over the characters the dialects disagree
+The suite holds the server's row, the difference on U+FEFF between the server and
+jsonschema-rs under the released patterns, and the right-hand column for the three engines.
+The left-hand column for Python and jsonschema-rs was measured once by script (18 comparisons
+of 1,112,064 texts), and the Node run (16,680,960 tests) once; neither is in the suite. Also
+in the suite: 22 longer strings and 300 generated lists of strings over the characters the dialects disagree
 about, read alike by the three engines and as the released pattern read them on the server.
 
 ### 125.5 Tests

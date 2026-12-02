@@ -267,7 +267,7 @@ def test_longer_strings_are_read_alike_and_as_before(name: str) -> None:
 
 
 @pytest.mark.parametrize("name", sorted(NOW))
-@settings(max_examples=300, deadline=None)
+@settings(max_examples=300, derandomize=True, deadline=None)
 @given(texts=st.lists(st.text(alphabet=ALPHABET, max_size=12), min_size=1, max_size=20))
 def test_generated_strings_are_read_alike_and_as_before(name: str, texts: list[str]) -> None:
     before = server(RELEASED[name], texts)
