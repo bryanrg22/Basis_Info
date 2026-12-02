@@ -21499,7 +21499,7 @@ row, which weighs for `suggest` in both.
 ### 123.9 Verified, and not
 
 **Verified:** the counts and the alternatives on seven recorded runs and 13 stored readings
-(run record `verification/counted_items/v1/HARNESS_PLACEHOLDER`); the rule in `process_assets`
+(run record `verification/counted_items/v1/run_6f0985f8_20261202T024502`, whose tables are the ones above); the rule in `process_assets`
 on a seeded study in Postgres through rejections, reopens, restores and removals; live run 8
 replayed through the merged code beside `main` (123.6); a rendered report PDF with a row
 apart, read page by page.
