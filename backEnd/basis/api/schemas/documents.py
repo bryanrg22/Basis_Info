@@ -19,16 +19,23 @@ from typing import Annotated, Any, Final, Literal
 
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
-from basis.api.schemas.common import JSON_NUMBER, RequestModel, ResponseModel
+from basis.api.schemas.common import (
+    CONTROL_OR_STRIPPED_CHARS,
+    JSON_NUMBER,
+    RequestModel,
+    ResponseModel,
+)
 from basis.db.enums import DocumentKind
 from basis.storage import safe_filename
 from basis.storage.base import MAX_FILENAME_BYTES
 
 MAX_UPLOAD_BYTES: Final = 50 * 1024 * 1024
 # A file name, not a path: no separators and no control characters (C0, DEL, C1), and at
-# least one character that is not a dot or whitespace (so "", ".", ".." are impossible).
+# least one character that is not a dot or one ``str.strip()`` removes (so "", ".", ".." are
+# impossible). The characters are listed, not written ``\s``, which is another set in each
+# regex dialect (EVAL_REPORT 124.1, 125).
 _NAME_CHAR: Final = r"[^\x00-\x1f\x7f-\x9f/\\]"
-_NAME_KEY_CHAR: Final = r"[^\x00-\x1f\x7f-\x9f/\\.\s]"
+_NAME_KEY_CHAR: Final = rf"[^{CONTROL_OR_STRIPPED_CHARS}/\\.]"
 FILENAME_PATTERN: Final = rf"^{_NAME_CHAR}*{_NAME_KEY_CHAR}{_NAME_CHAR}*$"
 MAX_FILENAME_CHARS: Final = 255
 _EXTENSION_KEEP: Final = 16

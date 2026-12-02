@@ -13,6 +13,11 @@ The document is read with jsonschema-rs, the validator the contract test itself 
 characters come from ``str.strip()`` and from the Unicode ranges here, not from the pattern,
 so this file states the rule independently (and runs against a tree without the fix: it fails
 there). Real Postgres; synthetic rows.
+
+A text of only byte order marks (U+FEFF) is among the values: the server has always accepted
+it, and the document's pattern refused it while it was written with ``\\s``, which
+jsonschema-rs and ECMA-262 read as including U+FEFF. The pattern now lists its characters
+(``tests/unit/api/test_one_line_patterns.py``), so the two agree there too.
 """
 
 from __future__ import annotations
@@ -49,14 +54,6 @@ BYTE_ORDER_MARK: Final = chr(0xFEFF)
 # Every character whose handling could differ between the document and the API, once each.
 PROBED: Final = sorted({*BLANKS, *CONTROLS, ZERO_WIDTH_SPACE, BYTE_ORDER_MARK})
 MAX_LENGTH: Final = {"name": 500, "credentials": 500, "license_number": 50}
-# One difference this file knows of and does not hide: the pattern's `\s` means the byte
-# order mark too to jsonschema-rs and to ECMA-262, not to the server (EVAL_REPORT 124.1), so a
-# text of only byte order marks is invalid by the document and accepted.
-KNOWN: Final = {
-    (field, BYTE_ORDER_MARK * count)
-    for field in ("name", "credentials", "license_number")
-    for count in (1, 3)
-}
 
 
 def body_validator() -> Any:
@@ -108,11 +105,8 @@ async def disagreements(api: Api, field: str, values: list[str]) -> list[tuple[s
         valid = document.is_valid(body)
         response = await put(api, "alice", ME, body)
         assert response.status_code in (200, 422), (ascii(value), response.text)
-        if valid != (response.status_code == 200) and (field, value) not in KNOWN:
+        if valid != (response.status_code == 200):
             found.append((ascii(value), valid, response.status_code))
-        if (field, value) in KNOWN:
-            # Still true: when it stops being true the entry is removed.
-            assert (valid, response.status_code) == (False, 200), ascii(value)
         if response.status_code == 422:
             assert [field] == sorted({e["loc"][-1] for e in response.json()["errors"]}), ascii(
                 value

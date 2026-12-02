@@ -19,9 +19,10 @@ What is checked, for every Unicode code point (surrogates cannot be sent in JSON
 * ``RepriceIn`` accepts a reason exactly when the published pattern does, with the 422 for a
   blank reason and for a NUL worded as before;
 * the three fields that carry the rule publish this pattern in the committed document;
-* the one-line patterns that still use ``\\s`` (``LINE_PATTERN``, the intake's, the file
-  name's) mean the same to the server and to Python, and never accept text that trims to
-  nothing: they exclude the control characters the dialects disagree about.
+* the one-line patterns (``LINE_PATTERN``, the intake's, the file name's) mean the same to
+  the server and to Python, and never accept text that trims to nothing. They were written
+  with ``\\s`` when this file was added and list their characters since EVAL_REPORT 125
+  (``test_one_line_patterns.py`` has the checks against every reader).
 """
 
 from __future__ import annotations
@@ -288,10 +289,11 @@ def test_the_committed_document_states_the_rule_on_all_three_reasons() -> None:
     ids=["line", "intake-text", "filename"],
 )
 def test_the_one_line_patterns_mean_the_same_to_the_server_and_to_python(pattern: str) -> None:
-    """They keep ``\\s``, safely: U+001C to U+001F and U+0085, where the server's engine and
-    Python's differ, are refused as control characters before ``\\s`` is asked. So the
-    contract test never draws a value the server reads differently, and what is accepted
-    always has a character left after the trim that follows."""
+    """U+001C to U+001F and U+0085, where the server's ``\\s`` and Python's differ, are
+    refused as control characters, so this held while the patterns were written with
+    ``\\s`` and holds now that they list their characters: the contract test never draws a
+    value the server reads differently, and what is accepted always has a character left
+    after the trim that follows."""
     in_python, on_server = python_re(pattern), server(pattern)
     wrong = [f"U+{ord(char):04X}" for char in CHARS if in_python(char) != on_server(char)]
     assert wrong == []
