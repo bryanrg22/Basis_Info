@@ -24,6 +24,42 @@ _VISIBLE_CHAR: Final = r"[^\x00-\x1f\x7f-\x9f\s]"
 LINE_PATTERN: Final = rf"^{_LINE_CHAR}*{_VISIBLE_CHAR}{_LINE_CHAR}*$"
 INT32_MAX: Final = 2**31 - 1
 
+# The characters Python's ``str.strip()`` removes (``str.isspace()``, Unicode 15.0), as
+# inclusive code point ranges. They are written out because ``\s`` is a different set in
+# every regex dialect that reads the OpenAPI document (EVAL_REPORT 124): the server's engine
+# leaves out U+001C to U+001F, ECMA-262 and the contract test's validator leave out those and
+# U+0085 and add U+FEFF. A pattern with ``\s`` therefore says one thing to the server and
+# another to a client; a class of code points says the same thing to all of them, and JSON
+# Schema asks schema authors to keep to such classes (core, section 6.4).
+STRIPPED_RANGES: Final = (
+    (0x09, 0x0D),
+    (0x1C, 0x20),
+    (0x85, 0x85),
+    (0xA0, 0xA0),
+    (0x1680, 0x1680),
+    (0x2000, 0x200A),
+    (0x2028, 0x2029),
+    (0x202F, 0x202F),
+    (0x205F, 0x205F),
+    (0x3000, 0x3000),
+)
+
+
+def _escaped(code_point: int) -> str:
+    """The escape every dialect reads: two hex digits below U+0100, four from there on."""
+    return f"\\x{code_point:02x}" if code_point < 0x100 else f"\\u{code_point:04x}"
+
+
+# The inside of a character class: ``[{STRIPPED_CHARS}]`` is one character strip() removes.
+STRIPPED_CHARS: Final = "".join(
+    _escaped(first) if first == last else f"{_escaped(first)}-{_escaped(last)}"
+    for first, last in STRIPPED_RANGES
+)
+# Text that is not blank: no NUL, and at least one character ``str.strip()`` keeps. The
+# leading class and the one after it share no character, so the match never backtracks.
+# ``tests/unit/api/test_not_blank_pattern.py`` checks it against strip() for every code point.
+NOT_BLANK_PATTERN: Final = rf"^[{STRIPPED_CHARS}]*[^\x00{STRIPPED_CHARS}][^\x00]*$"
+
 
 def _json_number(value: Any) -> Any:
     if isinstance(value, bool) or not isinstance(value, int | float):
