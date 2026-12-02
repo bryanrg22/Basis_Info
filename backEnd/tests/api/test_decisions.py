@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -22,6 +23,8 @@ from basis.api.idempotency import IDEMPOTENCY_HEADER, REPLAYED_HEADER
 from basis.api.schemas.common import MAX_REVISION
 from basis.db.enums import (
     REVIEW_STAGES,
+    Bucket,
+    ClassificationMethod,
     Decision,
     DocumentKind,
     OrgRole,
@@ -30,6 +33,7 @@ from basis.db.enums import (
     status_for_stage,
 )
 from basis.db.models import (
+    Asset,
     Component,
     Correction,
     Document,
@@ -39,6 +43,7 @@ from basis.db.models import (
     PhotoRoom,
     Review,
     Study,
+    Takeoff,
 )
 from basis.db.repositories import (
     DECISION_TRANSITIONS,
@@ -48,6 +53,7 @@ from basis.db.repositories import (
 )
 from basis.db.repositories.review import CORRECTION_TARGET_TYPES
 from basis.db.session import session_scope
+from basis.domain.renovations import StudyRenovations
 from basis.errors.codes import E
 from basis.vision.rooms import ROOM_INVENTORY_SOURCE
 from basis.workflow.contracts import CORRECTION_TYPES, SINGLE_ROOMS_GATE_TYPES, correction_types
@@ -1708,3 +1714,326 @@ async def test_a_viewer_cannot_remove_a_row_at_the_assets_review(
     )
     assert response.status_code == 403, response.text
     await assert_nothing_written(sessionmaker, study["id"], Stage.ASSETS_REVIEW, 1)
+
+
+# ------------------------------------------- one item in several photo groups (EVAL_REPORT 119)
+# An asset correction's ``same_item_as`` (the row is another row's item) and ``own_item`` (it
+# is its own): the values and the rows they name are refused here, before anything is recorded.
+
+
+async def second_asset(
+    sessionmaker: async_sessionmaker[AsyncSession],
+    sid: str,
+    targets: dict[str, str],
+    *,
+    revision: int = 1,
+    concealed: bool = False,
+    own_photo: bool = False,
+) -> str:
+    """Another row of the study: a second photo row of the seeded room (of the same
+    photograph, or with ``own_photo`` of a new one), or (``concealed``) a row of the building
+    model, which has no component."""
+    async with sessionmaker() as session, session.begin():
+        component_id = None
+        if not concealed:
+            first = await session.get(Component, uuid.UUID(targets["component"]))
+            assert first is not None
+            photo = first.document_id
+            if own_photo:
+                photo = uuid.uuid4()
+                session.add(
+                    Document(
+                        id=photo,
+                        study_id=uuid.UUID(sid),
+                        kind=DocumentKind.PHOTO,
+                        filename=f"photo-{photo.hex[:6]}.bin",
+                        content_type="application/octet-stream",
+                        bytes=10,
+                        sha256=uuid.uuid4().hex * 2,
+                        gcs_uri=f"gs://basis-local/studies/{sid}/{photo}/file",
+                    )
+                )
+                await session.flush()
+            component = Component(
+                study_id=uuid.UUID(sid),
+                revision=revision,
+                document_id=photo,
+                room_id=first.room_id,
+                label="cabinet",
+            )
+            session.add(component)
+            await session.flush()
+            component_id = component.id
+        asset = Asset(
+            study_id=uuid.UUID(sid),
+            revision=revision,
+            component_id=component_id,
+            category="cabinetry",
+            bucket=Bucket.Y5,
+            recovery_period=Decimal("5"),
+            method=ClassificationMethod.RULE,
+        )
+        session.add(asset)
+        await session.flush()
+        return str(asset.id)
+
+
+@pytest.mark.parametrize("field", ["same_item_as", "own_item", "clear", "with a class"])
+async def test_a_link_between_two_rows_is_accepted_with_the_rejection(
+    api: Api, seed: Seed, sessionmaker: async_sessionmaker[AsyncSession], field: str
+) -> None:
+    sid = await study_at(api, seed, Stage.ASSETS_REVIEW)
+    targets = await seed.outputs(sid)
+    other = await second_asset(sessionmaker, sid, targets)
+    after: dict[str, Any] = {
+        "same_item_as": {"same_item_as": other},
+        "own_item": {"own_item": True},
+        "clear": {"same_item_as": None},
+        "with a class": {"same_item_as": other, "bucket": "y15", "recovery_period": "15"},
+    }[field]
+    correction = {"entity_type": "asset", "entity_id": targets["asset"], "after": after}
+    response = await api.post(
+        "alice",
+        f"/v1/studies/{sid}/decisions",
+        decision("assets_review", 1, "reject", corrections=[correction]),
+    )
+    assert response.status_code == 202, response.text
+    async with sessionmaker() as session:
+        (stored,) = (await session.scalars(select(Correction))).all()
+    assert stored.after == after  # as sent: process_assets reads it from the rejection
+
+
+@pytest.mark.parametrize(
+    ("after", "message", "kind"),
+    [
+        ({"same_item_as": "the other driveway"}, "id of another row", "correction_value"),
+        ({"own_item": "yes"}, "true, false or null", "correction_value"),
+        ({"same_item_as": "OTHER", "own_item": True}, "opposite things", "correction_value"),
+        (
+            {
+                "same_item_as": "OTHER",
+                "quantity": "40",
+                "quantity_unit": "LF",
+                "quantity_source": "tape",
+            },
+            "no quantity of its own",
+            "correction_value",
+        ),
+        ({"same_item_as": "SELF"}, "names the row itself", "correction_target"),
+        ({"same_item_as": "NOWHERE"}, "is not an asset of revision 1", "correction_target"),
+        ({"same_item_as": "EARLIER"}, "is not an asset of revision 2", "correction_target"),
+        ({"same_item_as": "CONCEALED"}, "row of the building model", "correction_target"),
+    ],
+)
+async def test_a_link_that_cannot_be_applied_is_422_and_writes_nothing(
+    api: Api,
+    seed: Seed,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    after: dict[str, Any],
+    message: str,
+    kind: str,
+) -> None:
+    """Each of these would otherwise reach ``process_assets`` and be dropped without a word
+    (a link to nothing is no link) or fail the stage."""
+    revision = 2 if after.get("same_item_as") == "EARLIER" else 1
+    sid = await study_at(api, seed, Stage.ASSETS_REVIEW, revision=revision)
+    earlier = await seed.outputs(sid)  # revision 1's rows
+    targets = await seed.outputs(sid, revision=revision) if revision == 2 else earlier
+    names = {
+        "OTHER": await second_asset(sessionmaker, sid, targets, revision=revision),
+        "SELF": targets["asset"],
+        "NOWHERE": str(uuid.uuid4()),
+        "EARLIER": earlier["asset"],
+        "CONCEALED": await second_asset(
+            sessionmaker, sid, targets, revision=revision, concealed=True
+        ),
+    }
+    sent = {k: names.get(v, v) if k == "same_item_as" else v for k, v in after.items()}
+    correction = {"entity_type": "asset", "entity_id": targets["asset"], "after": sent}
+    response = await api.post(
+        "alice",
+        f"/v1/studies/{sid}/decisions",
+        decision("assets_review", revision, "reject", corrections=[correction]),
+    )
+    assert response.status_code == 422, response.text
+    [error] = response.json()["errors"]
+    assert error["loc"] == ["body", "corrections", 0, "after"]
+    assert message in error["detail"] and error["type"] == kind
+    await assert_nothing_written(sessionmaker, sid, Stage.ASSETS_REVIEW, revision)
+
+
+@pytest.mark.parametrize("after", [{"own_item": True}, {"same_item_as": "OTHER"}])
+async def test_a_row_of_the_building_model_takes_no_link(
+    api: Api,
+    seed: Seed,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    after: dict[str, Any],
+) -> None:
+    sid = await study_at(api, seed, Stage.ASSETS_REVIEW)
+    targets = await seed.outputs(sid)
+    concealed = await second_asset(sessionmaker, sid, targets, concealed=True)
+    sent = {k: targets["asset"] if v == "OTHER" else v for k, v in after.items()}
+    response = await api.post(
+        "alice",
+        f"/v1/studies/{sid}/decisions",
+        decision(
+            "assets_review",
+            1,
+            "reject",
+            corrections=[{"entity_type": "asset", "entity_id": concealed, "after": sent}],
+        ),
+    )
+    assert response.status_code == 422, response.text
+    [error] = response.json()["errors"]
+    assert "row of the building model" in error["detail"]
+    await assert_nothing_written(sessionmaker, sid, Stage.ASSETS_REVIEW, 1)
+
+
+async def linked_standing(
+    sessionmaker: async_sessionmaker[AsyncSession], sid: str, asset_id: str, target_asset: str
+) -> None:
+    """A link already standing on ``asset_id``'s row (as ``process_assets`` writes it on the
+    takeoff): the row is ``target_asset``'s item."""
+    async with sessionmaker() as session, session.begin():
+        target = await session.get(Asset, uuid.UUID(target_asset))
+        assert target is not None
+        session.add(
+            Takeoff(
+                study_id=uuid.UUID(sid),
+                asset_id=uuid.UUID(asset_id),
+                quantity=Decimal("0"),
+                unit="EA",
+                formula="the same item, set by the engineer",
+                inputs={"item_link": {"same_as_component": str(target.component_id)}},
+            )
+        )
+
+
+async def test_a_link_to_a_row_the_same_decision_removes_is_422(
+    api: Api, seed: Seed, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    """Found in review before merge: it answered 202 and did nothing (the removed row has no
+    copy in the next revision, so the link named nothing and was dropped without a word)."""
+    sid = await study_at(api, seed, Stage.ASSETS_REVIEW, components_gate=True)
+    targets = await seed.outputs(sid)
+    other = await second_asset(sessionmaker, sid, targets)
+    async with sessionmaker() as session:
+        gone = await session.get(Asset, uuid.UUID(other))
+        assert gone is not None and gone.component_id is not None
+    link = {"entity_type": "asset", "entity_id": targets["asset"], "after": {"same_item_as": other}}
+    response = await api.post(
+        "alice",
+        f"/v1/studies/{sid}/decisions",
+        decision("assets_review", 1, "reject", corrections=[link, removal(str(gone.component_id))]),
+    )
+    assert response.status_code == 422, response.text
+    [error] = response.json()["errors"]
+    assert error["loc"] == ["body", "corrections", 0, "after"]
+    assert "a row this decision removes" in error["detail"]
+    assert error["type"] == "correction_target"
+    await assert_nothing_written(sessionmaker, sid, Stage.ASSETS_REVIEW, 1)
+
+
+async def test_two_rows_linked_to_each_other_in_one_decision_are_422(
+    api: Api, seed: Seed, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    """Found in review before merge: A is B's item and B is A's answered 202, and neither
+    link was applied (a circle has no row that carries the item)."""
+    sid = await study_at(api, seed, Stage.ASSETS_REVIEW)
+    targets = await seed.outputs(sid)
+    other = await second_asset(sessionmaker, sid, targets)
+    corrections = [
+        {"entity_type": "asset", "entity_id": targets["asset"], "after": {"same_item_as": other}},
+        {"entity_type": "asset", "entity_id": other, "after": {"same_item_as": targets["asset"]}},
+    ]
+    response = await api.post(
+        "alice",
+        f"/v1/studies/{sid}/decisions",
+        decision("assets_review", 1, "reject", corrections=corrections),
+    )
+    assert response.status_code == 422, response.text
+    errors = response.json()["errors"]
+    assert [e["loc"][2] for e in errors] == [0, 1]
+    assert all("leads back to the row itself" in e["detail"] for e in errors)
+    await assert_nothing_written(sessionmaker, sid, Stage.ASSETS_REVIEW, 1)
+
+
+@pytest.mark.parametrize("also", [None, "clear", "reset"], ids=["alone", "cleared", "reset"])
+async def test_a_link_that_closes_a_circle_with_a_standing_one_is_422_unless_that_one_is_undone(
+    api: Api, seed: Seed, sessionmaker: async_sessionmaker[AsyncSession], also: str | None
+) -> None:
+    """B is already A's item (a link from an earlier revision). Linking A to B closes the
+    circle, unless the same decision clears or resets B's link."""
+    sid = await study_at(api, seed, Stage.ASSETS_REVIEW)
+    targets = await seed.outputs(sid)
+    other = await second_asset(sessionmaker, sid, targets)
+    await linked_standing(sessionmaker, sid, other, targets["asset"])
+    corrections = [
+        {"entity_type": "asset", "entity_id": targets["asset"], "after": {"same_item_as": other}}
+    ]
+    if also is not None:
+        undo = {"same_item_as": None} if also == "clear" else {"reset": True}
+        corrections.append({"entity_type": "asset", "entity_id": other, "after": undo})
+    response = await api.post(
+        "alice",
+        f"/v1/studies/{sid}/decisions",
+        decision("assets_review", 1, "reject", corrections=corrections),
+    )
+    if also is None:
+        assert response.status_code == 422, response.text
+        [error] = response.json()["errors"]
+        assert "leads back to the row itself" in error["detail"]
+        await assert_nothing_written(sessionmaker, sid, Stage.ASSETS_REVIEW, 1)
+    else:
+        assert response.status_code == 202, response.text
+
+
+async def test_a_link_between_a_renovation_projects_row_and_the_acquisitions_is_422(
+    api: Api, seed: Seed, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    """The report folds a row only into a line of its own schedule: a link across two was
+    accepted and would have left the linked row at $0.00 on a schedule that has no such line."""
+    sid = await study_at(api, seed, Stage.ASSETS_REVIEW)
+    targets = await seed.outputs(sid)
+    other = await second_asset(sessionmaker, sid, targets, own_photo=True)
+    async with sessionmaker() as session, session.begin():
+        doc = StudyRenovations.model_validate(
+            {
+                "projects": [
+                    {
+                        "key": "kitchen-2025",
+                        "kind": "after_service",
+                        "scope": "Kitchen remodel",
+                        "work_start_date": "2025-03-03",
+                        "placed_in_service_date": "2025-05-30",
+                        "invoice_total": "1000.00",
+                        "after_photos": [targets["photo"]],
+                    }
+                ]
+            }
+        )
+        await session.execute(
+            update(Study)
+            .where(Study.id == uuid.UUID(sid))
+            .values(renovations=doc, renovations_version=1)
+        )
+    for row, names in ((targets["asset"], other), (other, targets["asset"])):
+        link = {"entity_type": "asset", "entity_id": row, "after": {"same_item_as": names}}
+        response = await api.post(
+            "alice",
+            f"/v1/studies/{sid}/decisions",
+            decision("assets_review", 1, "reject", corrections=[link]),
+        )
+        assert response.status_code == 422, response.text
+        [error] = response.json()["errors"]
+        assert "another schedule" in error["detail"] and error["type"] == "correction_target"
+    await assert_nothing_written(sessionmaker, sid, Stage.ASSETS_REVIEW, 1)
+    # Two rows of the project itself may be linked.
+    same = await second_asset(sessionmaker, sid, targets)
+    link = {"entity_type": "asset", "entity_id": same, "after": {"same_item_as": targets["asset"]}}
+    response = await api.post(
+        "alice",
+        f"/v1/studies/{sid}/decisions",
+        decision("assets_review", 1, "reject", corrections=[link]),
+    )
+    assert response.status_code == 202, response.text

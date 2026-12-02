@@ -28,7 +28,8 @@ each) and `draft`, or `skipped` (`code`, `message`) when there is nothing to rep
   capitalized costs less land, all against the depreciable basis (`BASIS-REPORT-003`).
 * Every export asset is on exactly one line: a priced line, folded into the line its
   quantity was measured with (`takeoff_inputs.measured_with_asset`: the site-wide
-  landscaping, the roof), or listed as awaiting a measurement outside the totals
+  landscaping, the roof, and a driveway or fence several photo groups show, which is one
+  item: docs/api/REVIEW_RULES.md 7.6), or listed as awaiting a measurement outside the totals
   (`BASIS-REPORT-004`).
 
 Systems with no priced line (`summary.basis.not_produced`) are disclosed in the limiting

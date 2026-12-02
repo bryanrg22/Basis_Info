@@ -432,16 +432,32 @@ class CostTrailReplacedOut(ResponseModel):
     missing: str | None
 
 
+class CostTrailItemOut(ResponseModel):
+    """The row that carries a `same_item` row's quantity and dollars."""
+
+    asset: uuid.UUID = Field(description="The carrying row's asset id.")
+    component: uuid.UUID = Field(description="The carrying row's component id.")
+    by: Literal["basis", "engineer"] = Field(
+        description="`basis`: the once-per-property rule (`SITE_ITEMS`); `engineer`: the "
+        "engineer's `same_item_as`."
+    )
+    rule: str = Field(description="`once_per_property` or `same_item_as`.")
+
+
 class CostTrailOut(ResponseModel):
     """How the cost row's amounts were reached, recorded once when the row was priced and
     never recomputed (docs/api/COST_INDICES.md, "Per-asset cost trail")."""
 
     version: int = Field(description="The trail's shape version (1).")
-    kind: Literal["unit_price", "unpriced", "structure_residual", "engineer_price"] = Field(
-        description="`unit_price`: base x year factor x location factor x quantity; "
-        "`unpriced`: no cost row (see `missing`); `structure_residual`: a concealed row whose "
-        "total is the residual of the building RCN; `engineer_price`: the engineer's unit "
-        "price x quantity, no factor applied (`override`; the table's pricing in `replaced`)."
+    kind: Literal["unit_price", "unpriced", "structure_residual", "engineer_price", "same_item"] = (
+        Field(
+            description="`unit_price`: base x year factor x location factor x quantity; "
+            "`unpriced`: no cost row (see `missing`); `structure_residual`: a concealed row whose "
+            "total is the residual of the building RCN; `engineer_price`: the engineer's unit "
+            "price x quantity, no factor applied (`override`; the table's pricing in `replaced`); "
+            "`same_item`: the row is another row's item seen in another photograph, with no "
+            "dollars of its own (total 0.00; `item` names the row that carries it)."
+        )
     )
     quantity: CostTrailQuantityOut
     base: CostTrailBaseOut | None = Field(description="Null when no cost row was used.")
@@ -484,6 +500,10 @@ class CostTrailOut(ResponseModel):
         default=None,
         description="For `engineer_price`: the cost table's own pricing of the same quantity "
         "(kept, never lost).",
+    )
+    item: CostTrailItemOut | None = Field(
+        default=None,
+        description="For `same_item`: the row that carries this row's item (EVAL_REPORT 119).",
     )
 
 

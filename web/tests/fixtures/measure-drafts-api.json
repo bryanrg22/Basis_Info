@@ -58,6 +58,7 @@
       },
       "cost_year": 2026,
       "intake_version": null,
+      "item": null,
       "kind": "unit_price",
       "location": {
        "citation": "mean of 19 IL cities (0.92-1.00), RSMeans Residential 2020 Location Factors - Residential pp.718-722",
@@ -350,6 +351,7 @@
       "base": null,
       "cost_year": 2026,
       "intake_version": null,
+      "item": null,
       "kind": "unpriced",
       "location": {
        "citation": "mean of 19 IL cities (0.92-1.00), RSMeans Residential 2020 Location Factors - Residential pp.718-722",
@@ -646,6 +648,7 @@
       "base": null,
       "cost_year": 2026,
       "intake_version": null,
+      "item": null,
       "kind": "unpriced",
       "location": {
        "citation": "mean of 19 IL cities (0.92-1.00), RSMeans Residential 2020 Location Factors - Residential pp.718-722",
@@ -980,6 +983,7 @@
       },
       "cost_year": 2026,
       "intake_version": null,
+      "item": null,
       "kind": "unit_price",
       "location": {
        "citation": "mean of 19 IL cities (0.92-1.00), RSMeans Residential 2020 Location Factors - Residential pp.718-722",
@@ -1290,6 +1294,7 @@
       "base": null,
       "cost_year": 2026,
       "intake_version": null,
+      "item": null,
       "kind": "unpriced",
       "location": {
        "citation": "mean of 19 IL cities (0.92-1.00), RSMeans Residential 2020 Location Factors - Residential pp.718-722",
@@ -1632,6 +1637,7 @@
       },
       "cost_year": 2026,
       "intake_version": null,
+      "item": null,
       "kind": "unit_price",
       "location": {
        "citation": "mean of 19 IL cities (0.92-1.00), RSMeans Residential 2020 Location Factors - Residential pp.718-722",
@@ -1932,6 +1938,7 @@
       "base": null,
       "cost_year": 2026,
       "intake_version": null,
+      "item": null,
       "kind": "unpriced",
       "location": {
        "citation": "mean of 19 IL cities (0.92-1.00), RSMeans Residential 2020 Location Factors - Residential pp.718-722",
@@ -2160,6 +2167,7 @@
       },
       "cost_year": 2026,
       "intake_version": null,
+      "item": null,
       "kind": "unit_price",
       "location": {
        "citation": "mean of 19 IL cities (0.92-1.00), RSMeans Residential 2020 Location Factors - Residential pp.718-722",
@@ -2390,6 +2398,7 @@
       },
       "cost_year": 2026,
       "intake_version": null,
+      "item": null,
       "kind": "unit_price",
       "location": {
        "citation": "mean of 19 IL cities (0.92-1.00), RSMeans Residential 2020 Location Factors - Residential pp.718-722",
@@ -2598,6 +2607,7 @@
       "base": null,
       "cost_year": 2026,
       "intake_version": null,
+      "item": null,
       "kind": "unpriced",
       "location": {
        "citation": "mean of 19 IL cities (0.92-1.00), RSMeans Residential 2020 Location Factors - Residential pp.718-722",
