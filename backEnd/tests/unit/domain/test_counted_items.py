@@ -258,11 +258,13 @@ def test_with_no_row_that_carried_a_row_nobody_decided_carries() -> None:
     side, bed = row("window", "exterior", 4), row("window", "bedroom", 2)
     made = ci.plan([priced, side, bed], "once")
     assert set(made.totals) == {side.id} and set(made.followers) == {bed.id}
-    # Only the other side has a row nobody decided: it carries what is left.
+    # Only the other side has a row nobody decided: it carries what is left, none, so it is
+    # folded into the row apart (no line of 0 prints) and keeps its record.
     outside = row("window", "exterior", 9, engineer=True)
     made = ci.plan([outside, bed], "once")
     assert set(made.totals) == {bed.id} and made.totals[bed.id].carried == 0
-    assert not made.followers
+    assert made.followers == {bed.id: ci.Membership(outside.id, "basis", ci.RULE_OPENING)}
+    assert made.totals[bed.id].record()["folded_into"] == str(outside.id)
 
 
 # ------------------------------------------------------------------ what the engineer set
@@ -427,12 +429,52 @@ def test_the_only_row_of_the_counted_side_decided_leaves_the_carry_to_the_other_
     outside = row("window", "exterior", 9, engineer=True, why=("class",))
     bed, den = row("window", "bedroom", 2), row("window", "kitchen", 3)
     made = ci.plan([outside, bed, den], "once")
-    # The first row nobody decided on the other side, in the rows' order: nothing of the
-    # nine is left for it, and the nine stand on the engineer's row.
-    assert set(made.totals) == {bed.id} and made.followers[den.id].host == bed.id
+    # The first row nobody decided on the other side, in the rows' order, is elected: nothing
+    # of the nine is left for it, so it and the den's row fold into the engineer's row, which
+    # holds the nine. No line of 0.
+    assert set(made.totals) == {bed.id}
+    assert {r: m.host for r, m in made.followers.items()} == {
+        bed.id: outside.id,
+        den.id: outside.id,
+    }
     total = made.totals[bed.id]
     assert (total.count, total.counted_on, total.carried, total.line) == (9, "outside", 0, 9)
-    assert not made.over
+    assert total.folded_into == outside.id and not made.over
+
+
+def test_a_carrying_row_that_holds_none_folds_into_the_largest_row_apart() -> None:
+    """The garage door: seen from the drive (carried before) and from inside, the engineer's
+    price on the garage's row. The garage's row holds the door; the drive's row, holding none,
+    is folded into it, record kept. Two rows apart: the larger takes the fold; equal, the
+    first."""
+    drive = row("garage_door", "exterior", 1, carried=True)
+    garage = row("garage_door", "garage", 1, engineer=True, why=("unit price",))
+    made = ci.plan([drive, garage], "once")
+    assert made.followers == {drive.id: ci.Membership(garage.id, "basis", ci.RULE_OPENING)}
+    assert made.totals[drive.id].carried == 0 and made.counts == {garage.id: 1, drive.id: 0}
+    front = row("window", "exterior", 6, carried=True)
+    side = row("window", "exterior", 4, engineer=True)
+    bed = row("window", "bedroom", 6, engineer=True)
+    entry = row("window", "hallway", 1)
+    made = ci.plan([front, side, bed, entry], "once")
+    assert made.totals[front.id].carried == 0
+    assert {r: m.host for r, m in made.followers.items()} == {front.id: bed.id, entry.id: bed.id}
+    # Equal rows apart that hold more than the count (4 + 5 outside, 5 inside: 9, apart 10):
+    # the first of them takes the fold, and the rows are flagged as over.
+    small = row("window", "exterior", 4, carried=True)
+    even = row("window", "exterior", 5, engineer=True)
+    made = ci.plan([small, even, row("window", "bedroom", 5, engineer=True)], "once")
+    assert made.followers[small.id].host == even.id and small.id in made.over
+
+
+def test_a_carrying_row_the_engineer_decided_stands_even_at_none() -> None:
+    """Folding it would set aside its class: it stands at 0 with the rows apart, flagged."""
+    front = row("window", "exterior", 6, carried=True, engineer=True, why=("class",))
+    bed = row("window", "bedroom", 6, engineer=True)
+    side = row("window", "exterior", 4, engineer=True)
+    made = ci.plan([front, bed, side], "once")
+    assert front.id not in made.followers and made.totals[front.id].carried == 0
+    assert made.totals[front.id].folded_into is None
 
 
 def test_rows_apart_on_both_sides_are_both_taken_out() -> None:
@@ -509,6 +551,12 @@ def test_no_arrangement_of_rows_loses_a_count() -> None:
             assert sum(priced.values()) >= larger, "a count was lost"
         if carrier is None:
             assert not made.followers and made.over == {r.id for r in rows}
+        else:
+            total = made.totals[carrier]
+            carrier_row = next(r for r in rows if r.id == carrier)
+            if total.carried == 0 and total.apart and not carrier_row.engineer:
+                # No line of 0 prints: it is folded into a row apart, record kept.
+                assert made.followers[carrier].host in {a.id for a in total.apart}
 
 
 # ------------------------------------------------------------------ a link across the wall

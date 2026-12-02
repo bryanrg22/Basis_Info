@@ -977,6 +977,13 @@ async def _write(
             takeoff, draft = _draft_takeoff(component, room, rule_key, plan, measured, asset.id)
         # EVAL_REPORT 123: the row that carries an opening's count for the property.
         total = None if with_item is not None else counted.totals.get(component.id)
+        if with_item is not None and component.id in counted.totals:
+            # The carrying row folded into a row apart because it holds none of the count: it
+            # keeps its record, which the next revision reads to keep the carry on it.
+            extra_inputs = {
+                **extra_inputs,
+                counted_items.COUNTED_INPUT: counted.totals[component.id].record(),
+            }
         if total is not None:
             extra_inputs = {**extra_inputs, counted_items.COUNTED_INPUT: total.record()}
             if total.engineer_count is None:

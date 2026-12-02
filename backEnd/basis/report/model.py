@@ -634,14 +634,23 @@ def _with_rows_apart(items: tuple[ItemLine, ...], by_id: Mapping[str, Any]) -> t
     }
     out: list[ItemLine] = []
     for item in items:
-        inputs = by_id[item.asset_ids[0]].get("takeoff_inputs") or {}
-        record = inputs.get("counted_once") if isinstance(inputs, Mapping) else None
+        # The record is on the carrying row, the line's first row; or on a row folded into
+        # the line when the carrying row held none of the count and was folded into a row
+        # apart (EVAL_REPORT 123.7).
+        record: Any = None
+        for row_id in item.asset_ids:
+            inputs = by_id[row_id].get("takeoff_inputs") or {}
+            found = inputs.get("counted_once") if isinstance(inputs, Mapping) else None
+            if isinstance(found, Mapping):
+                record = found
+                break
         rows = record.get("apart") if isinstance(record, Mapping) else None
         lines = sorted(
             {
-                line_of[aid]
+                line_of[other]
                 for r in rows or []
-                if (aid := asset_of_component.get(str(r.get("component")))) in line_of
+                if (other := asset_of_component.get(str(r.get("component")))) in line_of
+                and line_of[other].line != item.line
             },
             key=lambda i: i.line,
         )
