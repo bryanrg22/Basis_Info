@@ -73,7 +73,7 @@ MAX_ELEVATIONS: Final = 24
 MAX_OUTSIDE_OBJECTS: Final = 160
 # The elevation id of an item that is on no building's wall (a road sign, a condenser).
 SITE: Final = "site"
-# What the outside take-off counts: the labels section 120 counts once across the wall or
+# What the outside take-off counts: the labels section 123 counts once across the wall or
 # suggests across groups, and the outside lights (by takeoff key, equal to the labels).
 OUTSIDE_COUNTED: Final = frozenset(OPENINGS | EQUIPMENT | {"outdoor_lighting"})
 

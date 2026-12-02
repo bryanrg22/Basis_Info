@@ -61,17 +61,18 @@ def test_suggest_folds_nothing_and_per_group_says_nothing() -> None:
     assert not nothing and nothing.followers == {} and nothing.suggested == {}
 
 
-def test_the_row_with_the_engineers_quantity_carries_the_item_wherever_it_is() -> None:
+def test_the_row_holding_an_engineers_value_carries_the_item_wherever_it_is() -> None:
     a, b, c = ids(3)
-    made = plan([Row(a, "fence"), Row(b, "fence", quantity=True), Row(c, "fence")], "once")
+    made = plan([Row(a, "fence"), Row(b, "fence", engineer=True), Row(c, "fence")], "once")
     assert set(made.followers) == {a, c}
     assert {m.host for m in made.followers.values()} == {b}
 
 
-def test_two_rows_with_a_quantity_both_count() -> None:
-    """A front fence and a back fence, each measured: neither is folded."""
+def test_two_rows_holding_engineers_values_both_stand() -> None:
+    """A front fence and a back fence, each measured or priced: neither is folded, and
+    neither is suggested (EVAL_REPORT 119.8: a folded row's unit price was dropped)."""
     a, b, c = ids(3)
-    rows = [Row(a, "fence", quantity=True), Row(b, "fence", quantity=True), Row(c, "fence")]
+    rows = [Row(a, "fence", engineer=True), Row(b, "fence", engineer=True), Row(c, "fence")]
     made = plan(rows, "once")
     assert made.followers == {c: Membership(a, "basis", "once_per_property")}
     assert plan(rows, "suggest").suggested == {c: a}  # and never suggested either
@@ -93,9 +94,10 @@ def test_the_engineers_link_works_for_any_label_and_whatever_the_setting() -> No
 
 
 def test_a_linked_row_holds_no_quantity_even_when_one_stands_on_it() -> None:
-    """The link says the other row's quantity is the item's."""
+    """The link says the other row's quantity is the item's: the one way a row holding an
+    engineer's value is written at 0, because the engineer said so."""
     a, b = ids(2)
-    made = plan([Row(a, "fence", quantity=True), Row(b, "fence", quantity=True, same_as=a)], "once")
+    made = plan([Row(a, "fence", engineer=True), Row(b, "fence", engineer=True, same_as=a)], "once")
     assert made.followers == {b: Membership(a, "engineer", "same_item_as")}
 
 
@@ -120,6 +122,29 @@ def test_a_link_to_nothing_to_itself_or_round_a_cycle_is_no_link() -> None:
     made = plan([Row(a, "fence"), Row(b, "fence", same_as=gone), Row(c, "fence")], "once")
     assert set(made.followers) == {b, c}
     assert made.followers[b] == Membership(a, "basis", "once_per_property")
+
+
+def test_a_link_between_two_schedules_is_no_link() -> None:
+    """A renovation project's row and the acquisition's are scheduled apart: the report folds
+    a row only into a line of its own schedule."""
+    a, b, c = ids(3)
+    crossed = plan([Row(a, "driveway"), Row(b, "driveway", same_as=a, scope="drive-2025")], "once")
+    assert not crossed  # no link, and Basis's rule does not fold across schedules either
+    inside = [Row(a, "porch", scope="p"), Row(b, "porch", same_as=a, scope="p")]
+    assert plan(inside, "per_group").followers == {b: Membership(a, "engineer", "same_item_as")}
+    # Through a chain too: c names b, b names a row of another schedule.
+    chained = [Row(a, "porch", scope="p"), Row(b, "porch", same_as=a), Row(c, "porch", same_as=b)]
+    assert plan(chained, "per_group").followers == {c: Membership(b, "engineer", "same_item_as")}
+
+
+def test_the_rule_reads_the_rows_own_label_and_the_reasons_have_their_words() -> None:
+    """A rules-table alias is not in the rule: ``gate`` is a fence to the classifier and a
+    counted gate to an estimator; no row of the measurement had one (EVAL_REPORT 119.8)."""
+    assert {"gate", "walkway", "fencing", "asphalt", "path"}.isdisjoint(site_items.SITE_LABELS)
+    a, b = ids(2)
+    assert not plan([Row(a, "fence"), Row(b, "gate")], "once")
+    assert site_items.FOLDED_REASON == "site:SAME_ITEM_FOLDED"
+    assert site_items.CARRIER_REASON == "site:SAME_ITEM_CARRIER"
 
 
 def test_a_suggested_row_the_engineer_links_is_no_longer_suggested() -> None:

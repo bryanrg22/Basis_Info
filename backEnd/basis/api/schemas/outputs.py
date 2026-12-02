@@ -259,7 +259,10 @@ class CostTrailBaseOut(ResponseModel):
         description="The configured cost table's name (`COST_TABLE_PATH`); the legacy "
         "placeholder rows were removed (EVAL_REPORT 78)."
     )
-    row: str = Field(description="The table row's label.")
+    row: str = Field(
+        description="The table row's name: the label, or `<label>@<material>` for the "
+        "label's row in another material (`driveway@asphalt`)."
+    )
     tier: str | None = Field(description="Always null (the legacy tiers were removed).")
     source: str | None = Field(
         description="The row's printed source (book, line, page) as the table records it; "
@@ -288,6 +291,26 @@ class CostTrailBaseOut(ResponseModel):
         description="The square-foot model's general contractor's overhead and profit spread "
         "on the row: `unit_cost x (1 + rate)` is what the year and location factors multiply. "
         "Null when none.",
+    )
+    materials: list[str] = Field(
+        default_factory=list,
+        description="The materials the row's cost line is for (`concrete`; `metal`, `steel`); "
+        "empty when the line prices the label whatever it is made of. With `assumption`, "
+        "what the price assumes (docs/api/COST_MATERIALS.md).",
+    )
+    material: str | None = Field(
+        default=None,
+        description="The component's material as it was compared with `materials`; null when "
+        "it was not identified (none, `unknown`, `other`) or the pricing looked at no material.",
+    )
+    material_match: Literal["label", "material", "assumed", "other"] | None = Field(
+        default=None,
+        description="How the row was chosen: `material` (the row lists the component's "
+        "material), `label` (the row is for any material), `assumed` (the material was not "
+        "identified, so the row's is assumed; the asset is flagged `cost:MATERIAL_ASSUMED`), "
+        "`other` (`COST_MATERIALS=flag` only: no row lists the material and the label's row "
+        "priced it; flagged `cost:MATERIAL_MISMATCH`). Null for a row priced before material "
+        "pricing or with `COST_MATERIALS=label`.",
     )
 
 
@@ -421,7 +444,7 @@ class CostTrailItemOut(ResponseModel):
     rule: str = Field(
         description="`once_per_property` (a site item, EVAL_REPORT 119), "
         "`opening_counted_once` (a window or door seen from the other side of the wall, "
-        "EVAL_REPORT 120) or `same_item_as`."
+        "EVAL_REPORT 123) or `same_item_as`."
     )
 
 

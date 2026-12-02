@@ -1,5 +1,5 @@
 """``evals.counted_items``: the units each counted label is priced at against the property's
-count, under each rule (EVAL_REPORT 120). The harness is checked on rows whose answers can be
+count, under each rule (EVAL_REPORT 123). The harness is checked on rows whose answers can be
 worked out by hand."""
 
 from __future__ import annotations
@@ -183,3 +183,30 @@ def test_a_run_writes_its_record_and_refuses_a_revision_already_folded(tmp_path:
     export.write_text(json.dumps({"assets": assets}))
     assert harness.main(["--truth", str(truth), f"a={export}"]) == 2
     assert harness.main([]) == 2
+
+
+def test_the_structure_replay_counts_an_opening_once_as_the_assets_step_does() -> None:
+    """Found in review (EVAL_REPORT 123.7): one keyed lockset per exterior door found. The
+    carrying row holds the property's doors and a folded row is the same door seen from the
+    other side: the replay reads the carrying row's count and skips the folded row."""
+    from evals.structure_replay import itemized_rows
+
+    carrying = {
+        "label": "exterior_door",
+        "bucket": "39-year",
+        "total": "628.24",
+        "takeoff_inputs": {"count": 2, "own_count": 1, "counted_once": {"count": 2}},
+    }
+    folded = {
+        "label": "exterior_door",
+        "bucket": "39-year",
+        "total": "0.00",
+        "takeoff_inputs": {
+            "count": 1,
+            "measured_with_asset": "a",
+            "same_item": {"role": "with", "asset": "a", "by": "basis"},
+        },
+    }
+    apart = {"label": "exterior_door", "bucket": "39-year", "total": "900.00"}
+    rows = itemized_rows([carrying, folded, {**apart, "takeoff_inputs": {"count": 1}}])
+    assert [(r.label, r.count) for r in rows] == [("exterior_door", 2), ("exterior_door", 1)]

@@ -1,7 +1,7 @@
 """``python -m evals.outside_views``: one outside item seen in several outside photo groups
 (EVAL_REPORT 121).
 
-Section 120 counts an opening once across the wall (inside or outside). What it leaves is the
+Section 123 counts an opening once across the wall (inside or outside). What it leaves is the
 overlap between outside views: two outside groups show part of the same wall, so the sum of
 the outside groups is over what the property has, and the stored readings that reconcile
 every outside photograph as one group are under it. This harness puts every way of getting
@@ -117,7 +117,7 @@ class RunCounts:
 
 def run_counts(rows: Sequence[CountedRow]) -> RunCounts:
     """The counted rows of a run split by side. A row in no room or a room of no type has no
-    side and is left out, as the rule of section 120 leaves it alone."""
+    side and is left out, as the rule of section 123 leaves it alone."""
     outside: dict[str, dict[str, int]] = {}
     inside: dict[str, int] = {}
     for row in rows:

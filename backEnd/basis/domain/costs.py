@@ -33,6 +33,25 @@ Index of the cost year over the books' Jan. 1, 2020 basis; the location factor i
 Residential Location Factor of the study's city (by ZIP) or the mean of its state's
 cities. Every cost row cites the index values, book and page it used; a cost year after
 the latest published index carries the assumption on the row (``year_assumption``).
+
+Material (EVAL_REPORT 117, :mod:`basis.domain.cost_table` "Material"): the table lists the
+materials each row's line is for, and a label may have a row per material. ``materials``
+(:data:`MaterialPricing`, the ``COST_MATERIALS`` setting) says what the estimate does with the
+component's material:
+
+* ``label``: nothing; the label's own row prices every material (the behaviour before
+  section 117, on which an asphalt driveway took the 4-inch concrete line at 3.7 times the
+  asphalt line).
+* ``strict`` (production): the row that lists the material prices it. A material that was not
+  identified (none, ``unknown``, ``other``, or a word outside the component vocabulary, such
+  as free text typed into an older revision) is priced on the label's row and the estimate
+  says so (``material_match`` ``assumed``: the caller flags it for review). An identified
+  material (one of the vocabulary's) no row lists is not
+  priced: :class:`MaterialNotPriced`, because another material's price is a substitute value
+  (:mod:`basis.domain.money_inputs`), and the caller writes the row unpriced with the reason.
+* ``flag``: as ``strict``, except that an identified material no row lists is priced on the
+  label's row (``material_match`` ``other``) for the caller to flag. Measured beside ``strict``
+  in section 117; not the default.
 """
 
 from __future__ import annotations
@@ -44,7 +63,7 @@ from typing import Final, Literal
 
 from basis.domain import cost_indices
 from basis.domain.cost_indices import YearFactor, YearIndex, year_factor_for
-from basis.domain.cost_table import CostTable
+from basis.domain.cost_table import CostTable, RowChoice, outside_vocabulary
 from basis.domain.takeoffs import Takeoff
 
 CENTS: Final = Decimal("0.01")
@@ -60,6 +79,22 @@ BASE_YEAR: Final = 2020  # the RSMeans 2020 books' cost basis (Jan. 1, 2020)
 # cost for profit"; "The average mark-up ... is 72% over and above bare labor costs"; "The
 # equipment rates include 10% for profit".
 CostBasis = Literal["bare", "installed"]
+# What an estimate does with the component's material (module doc, "Material").
+MaterialPricing = Literal["label", "flag", "strict"]
+MATERIAL_PRICINGS: Final[tuple[MaterialPricing, ...]] = ("label", "flag", "strict")
+DEFAULT_MATERIAL_PRICING: Final[MaterialPricing] = "strict"
+# The review reasons material pricing writes on an asset (the catalogue's COST_MATERIAL_*).
+# ASSUMED: the material was not identified, so the label's row and the material it assumes
+# priced the row. ROW_MISSING: the material is identified and no row of the label lists it;
+# the row is unpriced (``strict``). MISMATCH: the same case priced on the label's row (``flag``).
+MATERIAL_ASSUMED_REASON: Final = "cost:MATERIAL_ASSUMED"
+MATERIAL_ROW_MISSING_REASON: Final = "cost:MATERIAL_ROW_MISSING"
+MATERIAL_MISMATCH_REASON: Final = "cost:MATERIAL_MISMATCH"
+# An engineer set a material on a row of an item several rows share, another row carries the
+# item's quantity, and that row's material is a different one: the engineer's material is not
+# the one priced or printed (the catalogue's COST_ENGINEER_MATERIAL_NOT_PRICED, EVAL_REPORT
+# 118.10). Written on both rows by ``process_assets``, which never changes who carries for it.
+ENGINEER_MATERIAL_NOT_PRICED_REASON: Final = "cost:ENGINEER_MATERIAL_NOT_PRICED"
 COST_BASES: Final[tuple[CostBasis, ...]] = ("bare", "installed")
 DEFAULT_COST_BASIS: Final[CostBasis] = "installed"
 MATERIAL_PROFIT: Final = Decimal("1.10")
@@ -92,6 +127,30 @@ class CostError(ValueError):
 
 class MissingCostRow(CostError):
     pass
+
+
+class MaterialNotPriced(MissingCostRow):
+    """The table prices the label, but in other materials than the component's
+    (``materials="strict"``): ``material`` the component's, ``row`` the label's own row key,
+    ``priced`` every material some row of the label lists, ``assumption`` the label's own
+    row's. A :class:`MissingCostRow`, so a caller that only knows a missing row leaves the
+    component unpriced."""
+
+    def __init__(
+        self,
+        label: str,
+        material: str,
+        *,
+        row: str,
+        priced: tuple[str, ...],
+        assumption: str | None,
+    ) -> None:
+        self.label, self.material, self.row = label, material, row
+        self.priced, self.assumption = priced, assumption
+        names = ", ".join(priced)
+        super().__init__(
+            f"no cost row for {label!r} in {material}: the cost table prices it in {names}"
+        )
 
 
 class UnknownCostYear(CostError):
@@ -134,6 +193,13 @@ class PricedRow:
     # ``unit_cost x (1 + markup_rate)`` is what the year and location factors multiply.
     markup_rate: Decimal | None = None
     markup_source: str | None = None
+    # Material (module doc): the materials the row's line is for (empty: any), the component's
+    # material as compared (None: not identified, or not looked at), and how the row was
+    # chosen (:data:`basis.domain.cost_table.MaterialMatch`; None when the estimate was asked
+    # not to look, ``materials="label"``).
+    materials: tuple[str, ...] = ()
+    material: str | None = None
+    material_match: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -190,12 +256,18 @@ def estimate_cost(
     year: YearFactor | None = None,
     basis: CostBasis = DEFAULT_COST_BASIS,
     markup: Markup | None = None,
+    material: str | None = None,
+    materials: MaterialPricing = "label",
 ) -> CostEstimate:
     """Price a takeoff: ``unit_cost = base x (1 + markup) x year factor x location``;
     ``total = unit_cost x qty``.
 
     The row is the cost table's row for ``label`` (the component's label), else its row for
-    the takeoff component. Raises :class:`MissingCostRow` (no table, or no row),
+    the takeoff component; with ``materials`` ``strict`` or ``flag``, the row of that label
+    that lists ``material`` (module doc, "Material"; the default ``label`` looks at no
+    material, so a caller that passes none prices as before section 117). Raises
+    :class:`MissingCostRow` (no table, or no row), :class:`MaterialNotPriced` (``strict``: no
+    row of the label lists the identified material),
     :class:`NeedsQuantity` (a table row in another unit), :class:`UnknownCostYear` or
     :class:`UnitMismatch` instead of guessing.
     ``year`` is the resolved time factor of the study (``CostIndex.year``, which may carry
@@ -210,11 +282,26 @@ def estimate_cost(
     location = Decimal(str(location_factor))
     if not location.is_finite() or location <= 0:
         raise CostError(f"location factor must be positive, got {location_factor!r}")
-    found = None
+    choice: RowChoice | None = None
     if table is not None:
-        found = table.row(label) or table.row(takeoff.component)
-    if found is None:
+        looked = material if materials != "label" else None
+        choice = table.choose(label, looked) or table.choose(takeoff.component, looked)
+    if choice is None:
         raise MissingCostRow(f"no cost row for {takeoff.component!r}")
+    found = choice.row
+    if materials == "label":
+        match = None
+    else:
+        match = choice.match
+        if match == "other" and materials == "strict":
+            assert table is not None and choice.material is not None
+            raise MaterialNotPriced(
+                found.label,
+                choice.material,
+                row=found.key or found.label,
+                priced=table.priced_materials(found.label),
+                assumption=found.assumption,
+            )
     if table is not None and table.base_year != BASE_YEAR:
         raise CostError(
             f"cost table {table.name} is based on {table.base_year}; the year factors "
@@ -227,7 +314,7 @@ def estimate_cost(
             found.unit,
         )
     assert table is not None
-    source = f"{table.name}[{found.label}] {found.source} per {found.unit}"
+    source = f"{table.name}[{found.key or found.label}] {found.source} per {found.unit}"
     if found.factor != 1:
         source += f" x{found.factor} from per {found.source_unit}"
     basis_how = None
@@ -246,9 +333,20 @@ def estimate_cost(
         source += f"; {basis_how}"
     if found.assumption:
         source += f"; assumes {found.assumption}"
+    listed = ", ".join(found.materials)
+    if match == "assumed":
+        written = outside_vocabulary(material)
+        why = (
+            "the material was not identified"
+            if written is None
+            else f"the material {written!r} is not one of the material list's"
+        )
+        source += f"; priced as {listed}: {why}"
+    elif match == "other":
+        source += f"; priced as {listed}: the cost table has no row in {choice.material}"
     priced = PricedRow(
         table=table.name,
-        key=found.label,
+        key=found.key or found.label,
         tier=None,
         unit_cost=base,
         unit=found.unit,
@@ -259,6 +357,9 @@ def estimate_cost(
         assumption=found.assumption,
         basis=basis,
         basis_how=basis_how,
+        materials=found.materials,
+        material=None if match is None else choice.material,
+        material_match=match,
     )
     if year is None or year.cost_year != cost_year:
         year = year_factor_index(cost_year)

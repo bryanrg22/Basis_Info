@@ -62,6 +62,13 @@ component with nothing to carry, normally none, is counted in `reclassified`). R
 (quantity, unit, unit cost, total) and `change`, the reconciliation `before` and `after`
 (status, RCN, RCNLD, building basis, gap, allocated, missing).
 
+The preview prices in the API process, with the API's settings and its copy of the cost table;
+the rebuild prices in the worker. The two must run the same pricing settings and table for a
+preview to be what its rebuild writes. That includes `COST_MATERIALS` (EVAL_REPORT 117): under
+`strict` in both, a row whose material the table has no row for shows `after.total` null and
+no `change`, and the rebuild leaves it unpriced (docs/api/COST_MATERIALS.md section 7).
+`COST_MATERIALS` is part of the fingerprint.
+
 ## 4. The rebuild: `POST /v1/studies/{id}/assets/reprice`
 
 Engineer role, `Idempotency-Key`. Body:

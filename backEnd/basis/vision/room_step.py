@@ -100,7 +100,7 @@ ROOM_CALL_PROMPT_VERSION: Final = "v2"
 RECONCILE_ROOM_TYPES: Final = frozenset(
     {RoomType.EXTERIOR.value, RoomType.PARKING.value, RoomType.MECHANICAL.value}
 )
-# Rooms photographed from outside (the same two types section 120 counts as the outside of
+# Rooms photographed from outside (the same two types section 123 counts as the outside of
 # the wall). Their photographs show different walls of one building, so a group of them is
 # not "one room seen twice": with ROOM_OUTSIDE_MODEL they are read in one call (121).
 OUTSIDE_ROOM_TYPES: Final = OUTSIDE_ROOMS
