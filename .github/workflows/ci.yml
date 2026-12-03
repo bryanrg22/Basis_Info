@@ -104,7 +104,7 @@ jobs:
   # minutes on main over twelve merges (2026-11-27 to 12-02, the spread is the runner) and a
   # slower runner cancelled PR 220 at the old 45-minute limit with no failing test. The JUnit
   # reports of those runs put the time in two equal halves: tests/api 20.7 minutes and
-  # everything else 20.3 on the slowest run (12.3 and 14.1 on a fast one); the 7,000 tests
+  # everything else 20.3 on the slowest run (12.3 and 14.0 on a fast one); the 7,000 tests
   # under tests/unit other than tests/unit/activities take about 3. So: one shard is
   # tests/api, the other is tests/ with tests/api ignored, which takes every other directory,
   # including one added later, by construction. Each shard keeps today's environment (its
