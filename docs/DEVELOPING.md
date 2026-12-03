@@ -214,8 +214,10 @@ Markers (`pyproject.toml`): `integration` needs Docker (testcontainers starts
 `pgvector/pgvector:pg16`); `slow` takes more than a few seconds; `eval_data` needs the private
 data and is deselected in CI; `regression` guards a fixed bug and is never deleted without a
 stated reason. The suites in `tests/` and what each covers are tabulated in `README.md`
-"Testing". CI's `backend-test` job runs the whole suite with `--timeout=600` per test and a
-45-minute job limit; the suite takes about 26 minutes there, so do not add tests that sleep.
+"Testing". CI runs the whole suite in two shards at once (`backend-test-shard`: `tests/api`,
+and `tests/` without `tests/api`) with `--timeout=600` per test and a 35-minute limit per
+shard; each shard takes about 13 to 21 minutes there, so do not add tests that sleep. The
+required check `backend-test` is green only when both shards are.
 A lifecycle test is rerun once, and only, when it failed with Temporal's deadlock timer
 (`TMPRL1101`): the SDK's 2 s are wall-clock time, and a CPU-starved CI runner trips them with no
 code at fault (`tests/lifecycle/deadlock_rerun.py`, `pytest-rerunfailures`). No other failure is
@@ -304,7 +306,7 @@ and is what CI runs), every runner prints its cost, and the tests never call a p
 - **Before you push**, every gate is green locally (`AGENTS.md` lists them) with provider
   keys unset. `pre-commit` runs the fast ones on each commit.
 - **CI** (`.github/workflows/ci.yml`) runs on every pull request and push to `main`:
-  `backend-lint`, `backend-test` (the full suite, about 26 minutes), `frontend`,
+  `backend-lint`, `backend-test` (the full suite in two shards, about 13 to 21 minutes each), `frontend`,
   the gitleaks scan, `client-data-guard`, `docker-build`; `deploy-staging` only when the
   repository variable enables it (it does not). `main` requires lint, test, the Docker
   build, the gitleaks scan and the client-data guard; a red check is fixed in the branch,

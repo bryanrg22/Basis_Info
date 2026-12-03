@@ -100,12 +100,34 @@ jobs:
         if: env.BACKEND_CHANGED == 'true'
         run: uv run --no-sync mypy
 
-  backend-test:
+  # The suite runs in two shards on two runners at once. Run whole, it took 25.9 to 42.3
+  # minutes on main over twelve merges (2026-11-27 to 12-02, the spread is the runner) and a
+  # slower runner cancelled PR 220 at the old 45-minute limit with no failing test. The JUnit
+  # reports of those runs put the time in two equal halves: tests/api 20.7 minutes and
+  # everything else 20.3 on the slowest run (12.3 and 14.1 on a fast one); the 7,000 tests
+  # under tests/unit other than tests/unit/activities take about 3. So: one shard is
+  # tests/api, the other is tests/ with tests/api ignored, which takes every other directory,
+  # including one added later, by construction. Each shard keeps today's environment (its
+  # own Postgres container, its own Temporal servers, tests in one process and in order).
+  # pytest-xdist was not used: four workers on the four vCPUs would starve the lifecycle
+  # tests, whose 2 s Temporal deadlock timer is wall-clock time (docs/DEVELOPING.md,
+  # "Testing"). A hung test is stopped by --timeout=600; the 35-minute job limit is about
+  # 1.6 times the slowest shard measured (about 22 minutes with setup).
+  # Rebalance if one shard grows well past the other (tests/api/test_openapi_contract.py,
+  # 8 of the api shard's minutes, is the piece to move).
+  backend-test-shard:
     needs: changes
     runs-on: ubuntu-latest
-    # The full suite takes about 26 minutes on a typical runner and 31 on a slow
-    # one (run 41306571662 was cancelled at 30 with the unit tests still to go).
-    timeout-minutes: 45
+    timeout-minutes: 35
+    strategy:
+      # Both shards finish, so one red run shows every failing test.
+      fail-fast: false
+      matrix:
+        include:
+          - shard: api
+            paths: tests/api
+          - shard: rest
+            paths: tests --ignore=tests/api
     env:
       BACKEND_CHANGED: ${{ needs.changes.outputs.backend }}
       BASIS_ENV: test
@@ -161,10 +183,13 @@ jobs:
           path: ~/.cache/basis-tiktoken
           key: tiktoken-cl100k_base-v1
 
-      # The whole suite, including integration tests: ubuntu-latest runners ship
+      # This shard of the suite, including integration tests: ubuntu-latest runners ship
       # Docker, and testcontainers starts the pgvector Postgres image on demand.
-      - name: pytest (full suite, including integration)
+      - name: pytest (${{ matrix.shard }} shard, including integration)
         if: env.BACKEND_CHANGED == 'true'
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARD_PATHS: ${{ matrix.paths }}
         run: |
           # Tests must import the installed project, never a path hack.
           unset PYTHONPATH
@@ -172,20 +197,39 @@ jobs:
           export TIKTOKEN_CACHE_DIR="$HOME/.cache/basis-tiktoken"
           mkdir -p "$TIKTOKEN_CACHE_DIR"
           # eval_data tests need the private eval data, which CI never has.
-          uv run --no-sync pytest -q \
+          # SHARD_PATHS is split into words on purpose (paths and --ignore options).
+          # shellcheck disable=SC2086
+          uv run --no-sync pytest -q $SHARD_PATHS \
             -m "not eval_data" \
             --timeout=600 \
-            --junitxml=../reports/backend.xml \
+            --durations=15 \
+            --junitxml="../reports/backend-${SHARD}.xml" \
             -p no:cacheprovider
 
       - name: Upload JUnit report
         if: ${{ !cancelled() && env.BACKEND_CHANGED == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: backend-junit
-          path: reports/backend.xml
+          name: backend-junit-${{ matrix.shard }}
+          path: reports/backend-${{ matrix.shard }}.xml
           if-no-files-found: warn
           retention-days: 14
+
+  # The required check `backend-test` (branch protection names it): green only when every
+  # shard succeeded. `always()` makes it report even when a shard failed, timed out or was
+  # cancelled; a skipped required check would count as passing.
+  backend-test:
+    needs: [changes, backend-test-shard]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every shard passed
+        env:
+          SHARDS_RESULT: ${{ needs.backend-test-shard.result }}
+        run: |
+          echo "backend-test-shard: $SHARDS_RESULT"
+          test "$SHARDS_RESULT" = "success"
 
   # Independent of the change filter on purpose: secret and client-data checks
   # must run on every change, even if the `changes` job fails.
