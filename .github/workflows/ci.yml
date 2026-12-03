@@ -100,34 +100,44 @@ jobs:
         if: env.BACKEND_CHANGED == 'true'
         run: uv run --no-sync mypy
 
-  # The suite runs in two shards on two runners at once. Run whole, it took 25.9 to 42.3
+  # The suite runs in three shards on three runners at once. Run whole, it took 25.9 to 42.3
   # minutes on main over twelve merges (2026-11-27 to 12-02, the spread is the runner) and a
-  # slower runner cancelled PR 220 at the old 45-minute limit with no failing test. The JUnit
-  # reports of those runs put the time in two equal halves: tests/api 20.7 minutes and
-  # everything else 20.3 on the slowest run (12.3 and 14.0 on a fast one); the 7,000 tests
-  # under tests/unit other than tests/unit/activities take about 3. So: one shard is
-  # tests/api, the other is tests/ with tests/api ignored, which takes every other directory,
-  # including one added later, by construction. Each shard keeps today's environment (its
-  # own Postgres container, its own Temporal servers, tests in one process and in order).
+  # slower runner cancelled PR 220 at the old 45-minute limit with no failing test. Minutes
+  # by area on the slowest of those runs (JUnit, run 46793367894): tests/api 20.7, of which
+  # tests/api/test_openapi_contract.py 7.9; tests/failure, integration and lifecycle 9.1;
+  # tests/unit 11.1 (7.6 of it tests/unit/activities); evals, load and node 0.2. The shards:
+  #   api        tests/api without the contract test                      12.8
+  #   services   the contract test, tests/failure, integration, lifecycle 17.0
+  #   unit       everything else (tests/ minus the two above)             11.2
+  # The unit shard is tests/ with the other shards' paths ignored, so a directory added
+  # later runs there by construction; keep its --ignore list equal to the other two shards'
+  # paths. A two-shard split (tests/api against the rest) was tried first: its api shard
+  # took 25.2 minutes on a slow runner. Each shard keeps today's environment (its own
+  # Postgres container, its own Temporal servers, tests in one process and in order).
   # pytest-xdist was not used: four workers on the four vCPUs would starve the lifecycle
   # tests, whose 2 s Temporal deadlock timer is wall-clock time (docs/DEVELOPING.md,
   # "Testing"). A hung test is stopped by --timeout=600; the 35-minute job limit is about
-  # 1.6 times the slowest shard measured (about 22 minutes with setup).
-  # Rebalance if one shard grows well past the other (tests/api/test_openapi_contract.py,
-  # 8 of the api shard's minutes, is the piece to move).
+  # twice the longest shard measured on main's slowest run.
   backend-test-shard:
+    name: backend-test-shard (${{ matrix.shard }})
     needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
-      # Both shards finish, so one red run shows every failing test.
+      # Every shard finishes, so one red run shows every failing test.
       fail-fast: false
       matrix:
         include:
           - shard: api
-            paths: tests/api
-          - shard: rest
-            paths: tests --ignore=tests/api
+            paths: tests/api --ignore=tests/api/test_openapi_contract.py
+          - shard: services
+            paths: >-
+              tests/api/test_openapi_contract.py
+              tests/failure tests/integration tests/lifecycle
+          - shard: unit
+            paths: >-
+              tests --ignore=tests/api
+              --ignore=tests/failure --ignore=tests/integration --ignore=tests/lifecycle
     env:
       BACKEND_CHANGED: ${{ needs.changes.outputs.backend }}
       BASIS_ENV: test

@@ -339,7 +339,7 @@ Every test file, the invariant it protects and the release that introduced it ar
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request and on pushes to `main`. Every job always runs and skips its own steps when its area did not change, so required checks never stay pending. Actions are pinned to commit SHAs.
 
 - **backend-lint**: `ruff check`, `ruff format --check`, `mypy`.
-- **backend-test**: the full pytest suite including integration tests (testcontainers starts the pgvector image; the Temporal SDK starts its test servers), run as two shards on two runners at once (`backend-test-shard`: `tests/api`, and `tests/` without `tests/api`), each uploading its JUnit report; `backend-test` is green only when both shards are. The OpenAPI document is checked by a test in this suite.
+- **backend-test**: the full pytest suite including integration tests (testcontainers starts the pgvector image; the Temporal SDK starts its test servers), run as three shards on three runners at once (`backend-test-shard`: `api` is `tests/api` without the contract test; `services` is the contract test, `tests/failure`, `tests/integration` and `tests/lifecycle`; `unit` is everything else), each uploading its JUnit report; `backend-test` is green only when every shard is. The OpenAPI document is checked by a test in this suite.
 - **secrets-scan**: gitleaks.
 - **client-data-guard**: tests and runs [`tooling/check_no_client_data.py`](tooling/check_no_client_data.py) over every tracked file.
 - **docker-build**: builds the backend image and imports `basis` in it (`continue-on-error` until deployment makes the image a gate).
