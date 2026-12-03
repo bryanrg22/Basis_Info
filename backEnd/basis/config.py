@@ -753,6 +753,24 @@ class Settings(BaseSettings):
     # is never folded or suggested; the engineer's own same_item_as and own_item are applied
     # whatever the setting.
     site_items: Literal["per_group", "suggest", "once"] = "suggest"
+    # COUNTED_ITEMS (EVAL_REPORT 123, basis.domain.counted_items): what Basis does with a
+    # window, an exterior door or a garage door seen from both sides of the wall, and with
+    # outside equipment seen in two outside groups. ``once`` (the default): an opening with a
+    # row inside and a row outside is one item per property, counted on the side whose rows
+    # count more (outside on a tie). One row carries that count (the row that carried in the
+    # revision before, else the largest of the counted side that no engineer decided
+    # anything about); every other row nobody decided is written at quantity 0 naming it,
+    # each fold flagged on both rows. A row the engineer decided anything about (a quantity,
+    # a class, a unit price, an age, a removal, its material) stands apart on its own count
+    # and the carrying row holds the rest, said in its formula and flagged. Equipment is only
+    # suggested. ``suggest``: nothing is folded; the uncounted side's rows are suggested.
+    # ``per_group``: every row priced on its own count, as before the setting.
+    # On seven runs of the client property the seven labels measured were priced 3.0 to 8.4 %
+    # of the study's cost total beyond the property's count under ``per_group``, 1.0 to 3.2 %
+    # under ``once`` and 0.2 to 1.6 % under ``suggest`` if every suggestion were confirmed
+    # (123.3); which default is Bryan's (123.8). Folding equipment by itself merged two
+    # different items in 8 of 22 cases, so it is not offered.
+    counted_items: Literal["per_group", "suggest", "once"] = "once"
 
     # Property pictures (docs/review_2026-10-15/PROPERTY_CAPTURE.md, docs/api/PROPERTY_CAPTURE.md,
     # EVAL_REPORT section 98): a separate worker (`python -m basis.capture`) opens the property in

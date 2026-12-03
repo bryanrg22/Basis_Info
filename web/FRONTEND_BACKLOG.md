@@ -859,7 +859,57 @@ What the app does not show or offer yet:
   `cost:ENGINEER_MATERIAL_NOT_PRICED` and both carry `takeoff.inputs.material_not_priced`
   (section 28): the same words as for a shared roof, nothing new to draw.
 
-## 30. Signer details and one-line text: what the API enforces (EVAL_REPORT 125, December 2026)
+## 30. One counted item priced in several photo groups: what the API offers and the app does not use (EVAL_REPORT 123, November to December 2026)
+
+Backend only; nothing in `web/` was changed and nothing was looked at in a browser. The rules
+are docs/api/REVIEW_RULES.md 7.7. A window, an exterior door or a garage door that has a row
+inside and a row outside is now one row carrying the property's count and the other rows at
+quantity 0 and $0.00 (`COUNTED_ITEMS`, default `once`), each fold flagged on both rows; a row
+the engineer decided anything about stands apart on its own count; a second air conditioner,
+panel or sign row in another outside group is suggested as the same item and priced as it
+stands.
+
+What the Assets page gets with no change, read from the code and not seen running: the folded
+rows are section 29's folded rows (`takeoff.inputs.same_item`, `cost.trail.kind` `same_item`,
+`site:SAME_ITEM_FOLDED` and `site:SAME_ITEM_CARRIER`), so whatever is built for a folded
+driveway row shows a folded window row.
+
+What the app does not show or offer yet:
+
+* **The row that carries the count reads as its photo group's row** ("Front: windows 43").
+  It is the property's count: `takeoff.inputs.counted_once` is `{rule, count, counted_on:
+  "outside" | "inside", outside, inside, outside_rows, inside_rows}` (plus `carried`,
+  `apart`, `engineer_count`, `photographs`, `not_subtracted` when they apply) and `own_count`
+  is what its own group showed. "Windows, whole property: 43 counted outside in 9 groups; 26
+  seen again from inside" is the reading, with the folded rows under it by group and their
+  own `count`.
+* **Where a correction goes decides what it means.** On the carrying row a count, price,
+  class, age or material is the whole line's. On any other row it is that room's: the row
+  stands apart with its own count and the carrying row holds the rest (`counted_once.apart`
+  lists each with its count, `by` and `why`; `site:COUNT_ROW_APART:<group>` on both rows).
+  The form should say which before the engineer saves: "This prices the bedroom's 2 windows;
+  to price every window, set it on the Windows (whole property) row."
+* **The flags to settle**, each on the row to act on: `site:COUNT_SUMMED_OVER_VIEWS` (a sum of
+  several outside views, may be high), `site:COUNT_BELOW_OTHER_SIDE` (an engineer's count
+  under what the rooms show), `site:ROWS_COUNT_OVER_PROPERTY` (rows apart that count more
+  than the property), `site:COUNT_NOT_SUBTRACTED` (a quantity in square feet on a window row
+  that the count could not take out), `site:FOLDED_ROW_DIFFERS:<group>` (a folded row read as
+  another material or class; `takeoff.inputs.folded_row_differs` has both readings).
+* **A suggestion with dollars on it.** `site:SAME_ITEM_SUGGESTED` on a second air
+  conditioner, panel, sign, shed or pool row is section 29's question ("The same air
+  conditioner as the AC Condenser row?"), but here both rows are priced in full until it is
+  answered, so it belongs with the things to settle before approving, with the row's dollars
+  beside it. The same flag is on a window or door row of a group whose type does not say its
+  side (`other`, `ambiguous`, `mechanical`), naming the carrying row.
+* **Merging the outside photo groups at the rooms review** (`room` correction `merge_into`,
+  already offered) makes the room step count the outside photographs together. In stored
+  predictions that counted low where the separate groups count high (EVAL_REPORT 123.3), so
+  it is a second reading for the engineer, not the answer; nothing in the app relates it to
+  the flag above.
+* **The sample API** (`live/sample-api.js`) counts every row alone, as
+  `COUNTED_ITEMS=per_group`.
+
+## 31. Signer details and one-line text: what the API enforces (EVAL_REPORT 125, December 2026)
 
 Nothing to build; two facts for whoever next touches the forms or the sample API.
 

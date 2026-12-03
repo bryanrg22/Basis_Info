@@ -37,6 +37,13 @@ an engineer added to a room at the rooms review always), with the quantity of ea
    engineer linked with ``same_item_as`` are written that way, and a row holding anything an
    engineer set (a quantity, a unit price, a class, an age) or marked ``own_item`` is never
    folded or suggested by Basis;
+   A window, an exterior door or a garage door with a row inside and a row outside is counted
+   once per property (EVAL_REPORT 123, :mod:`basis.domain.counted_items`, ``COUNTED_ITEMS``):
+   one row carries the count of the side that counts more (``counted_once``), every other row
+   nobody decided is folded onto it as above and flagged on both rows, and a row an engineer
+   decided anything about stands apart on its own count while the carrying row holds the
+   rest (``site:COUNT_ROW_APART``); outside equipment in several groups (an air conditioner,
+   a panel, a sign) is only suggested;
 3. price it (:func:`basis.domain.costs.estimate_cost`: the six legacy rows, else the
    ``COST_TABLE_PATH`` table's row for the component's label and, where the table prices
    the label by material, its material: ``COST_MATERIALS``, EVAL_REPORT 117. A material that
@@ -142,9 +149,9 @@ import logging
 import uuid
 from collections import Counter, defaultdict
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any, Final
 
 from sqlalchemy import select
@@ -205,7 +212,12 @@ from basis.db.models import (
 from basis.db.repositories.activity_result import COMPLETED, ActivityResultRepository
 from basis.db.repositories.asset import AssetRepository
 from basis.db.repositories.extraction import ExtractionRepository
-from basis.db.repositories.lineage import MEASURED_WITH, component_roots, previous_carriers
+from basis.db.repositories.lineage import (
+    MEASURED_WITH,
+    component_roots,
+    previous_carriers,
+    previous_with,
+)
 from basis.db.repositories.provenance import ProvenanceResolver
 from basis.db.repositories.room import RoomRepository
 from basis.db.repositories.study import StudyRepository
@@ -213,6 +225,7 @@ from basis.db.repositories.study_event import StudyEventRepository
 from basis.db.session import session_scope
 from basis.domain import (
     component_age,
+    counted_items,
     price_overrides,
     removals,
     renovations,
@@ -504,6 +517,10 @@ class _Prepared:
     # prices a row by its material (EVAL_REPORT 117), so it is a decision about the dollars
     # and brings the carry (EVAL_REPORT 118.9). Empty with ROW_ORDER=id.
     engineer_materials: frozenset[uuid.UUID] = frozenset()
+    # EVAL_REPORT 123: the components whose row carried an opening's count in the revision these
+    # rows descend from (its takeoff had the ``counted_once`` record there): they keep the
+    # carry. Read whatever ROW_ORDER is; empty with COUNTED_ITEMS=per_group.
+    opening_carriers: frozenset[uuid.UUID] = frozenset()
 
 
 async def _ensure_cost_year(deps: Deps, prepared: _Prepared) -> None:
@@ -699,13 +716,20 @@ async def _prepare(
     roots: dict[uuid.UUID, uuid.UUID] = {}
     carriers: frozenset[uuid.UUID] = frozenset()
     engineer_materials: frozenset[uuid.UUID] = frozenset()
-    if settings.row_order == "stable":
-        roots = await component_roots(session, study_id, components)
+    opening_carriers: frozenset[uuid.UUID] = frozenset()
+    source: int | None = None
+    if settings.row_order == "stable" or settings.counted_items != "per_group":
         # The revision these rows descend from, not the latest one with assets: after a
         # restore they differ (EVAL_REPORT 120, 118.11).
         source = await line_annotations.source_revision(
             session, study_id, input.revision, components
         )
+    if settings.counted_items != "per_group":
+        opening_carriers = await previous_with(
+            session, study_id, source, components, counted_items.COUNTED_INPUT
+        )
+    if settings.row_order == "stable":
+        roots = await component_roots(session, study_id, components)
         carriers = await previous_carriers(session, study_id, source, components)
         # The same reading the export reports as ``components[].material_by``.
         by_engineer = await ProvenanceResolver(session, study_id).material_set_by_engineer(
@@ -743,6 +767,7 @@ async def _prepare(
         roots=roots,
         carriers=carriers,
         engineer_materials=engineer_materials,
+        opening_carriers=opening_carriers,
     )
 
 
@@ -873,8 +898,27 @@ async def _write(
     # decided something about, then the row that carried before, then the stable order. A row
     # that is another row's item is built after the row that carries it (a stable sort: with
     # no shared item, every row keeps its place), so an engineer's link outranks that order.
-    items = _item_plan(prepared, plan, settings.site_items, components)
-    components = sorted(components, key=lambda c: c.id in items.followers)
+    # EVAL_REPORT 123: an opening seen inside and outside is one of those items, read from the
+    # same order. Its carrying row differs from the other two kinds in one thing: a row the
+    # engineer decided something about never carries an opening's count (it stands apart on
+    # its own count and the carrying row holds the rest; :mod:`basis.domain.counted_items`).
+    items, counted = _counted_plan(
+        prepared,
+        plan,
+        settings.counted_items,
+        components,
+        _item_plan(prepared, plan, settings.site_items, components),
+    )
+    # A row suggested to be the item of a row that comes after it (an opening's carrying row is
+    # its side's largest count, not its first row) is built after that row too: it names it.
+    place = {c.id: n for n, c in enumerate(components)}
+    late = {r for r, named in items.suggested.items() if place.get(named, -1) > place.get(r, -1)}
+    components = sorted(components, key=lambda c: 2 * (c.id in items.followers) + (c.id in late))
+    # Each row of an opening standing apart, by the carrying row whose count it was taken out
+    # of (the two rows' flags name each other's photo group), and the folded rows that read
+    # another material or class than their carrying row, by its asset.
+    apart_from = {a.id: carrier for carrier, total in counted.totals.items() for a in total.apart}
+    differs_into: dict[uuid.UUID, list[str]] = defaultdict(list)
     # ``written`` by component id, and the rows folded into each carrying row, by its asset.
     by_component: dict[uuid.UUID, _Written] = {}
     folded_into: dict[uuid.UUID, list[tuple[Component, site_items.Membership]]] = defaultdict(list)
@@ -931,6 +975,20 @@ async def _write(
                 with_item["unit_price_set_aside"] = True
         else:
             takeoff, draft = _draft_takeoff(component, room, rule_key, plan, measured, asset.id)
+        # EVAL_REPORT 123: the row that carries an opening's count for the property.
+        total = None if with_item is not None else counted.totals.get(component.id)
+        if with_item is not None and component.id in counted.totals:
+            # The carrying row folded into a row apart because it holds none of the count: it
+            # keeps its record, which the next revision reads to keep the carry on it.
+            extra_inputs = {
+                **extra_inputs,
+                counted_items.COUNTED_INPUT: counted.totals[component.id].record(),
+            }
+        if total is not None:
+            extra_inputs = {**extra_inputs, counted_items.COUNTED_INPUT: total.record()}
+            if total.engineer_count is None:
+                # The rest of the property's count: what the rows apart do not hold.
+                takeoff = _counted_once(takeoff, total, _apart_words(total, components, rooms))
         measure_reasons: list[str] = []
         # A row priced on Basis's draft (EVAL_REPORT 110): its record, its shape when it has
         # one (the measure tool draws it), and the draft's review flag.
@@ -982,6 +1040,26 @@ async def _write(
                         k: v for k, v in extra_inputs.items() if k != traced.MEASUREMENT
                     }
                 measure_reasons = []
+            if total is not None and total.engineer_count is not None:
+                # The engineer's count on the row that carries an opening: it is what the
+                # row is priced at, and the photographs' two counts stay beside it.
+                takeoff = replace(
+                    takeoff,
+                    formula=f"{takeoff.formula}; "
+                    f"{total.formula(_apart_words(total, components, rooms))}",
+                )
+            priced_count = counted.counts.get(component.id)
+            if priced_count is not None and takeoff.inputs.get("count") != priced_count:
+                # What the row is priced at is the engineer's number: it is the row's count
+                # for anything that counts the property's openings (EVAL_REPORT 123.7).
+                takeoff = replace(
+                    takeoff,
+                    inputs={
+                        **takeoff.inputs,
+                        "own_count": takeoff.inputs.get("count"),
+                        "count": priced_count,
+                    },
+                )
         if with_item is not None:
             # No dollars of its own either: the cost table is not asked (EVAL_REPORT 119).
             cost, priced_per, not_priced = None, None, None
@@ -1053,6 +1131,7 @@ async def _write(
         # The traced measurement's flags (basis.domain.traced.review_flags): for the reviewer,
         # never a change of the quantity.
         extra_reasons += measure_reasons
+        extra_reasons += _counted_reasons(component, total, counted, apart_from, groups)
         if with_item is not None and member is not None and host is not None:
             extra_inputs = {**extra_inputs, site_items.ITEM_INPUT: with_item}
             # The row that carries is marked once every row is built, as below.
@@ -1060,6 +1139,13 @@ async def _write(
             if member.by == "basis":
                 # No fold of Basis's is silent: the folded row names the row that carries it.
                 extra_reasons.append(f"{site_items.FOLDED_REASON}:{groups[host.component.id]}")
+            differs = _folded_differs(component, asset, member, host)
+            if differs:
+                # The opening is priced and classed as the carrying row reads it: a folded row
+                # that reads otherwise is said on both rows (EVAL_REPORT 123.7).
+                extra_inputs = {**extra_inputs, counted_items.DIFFERS_INPUT: differs}
+                extra_reasons.append(f"{counted_items.DIFFERS_REASON}:{groups[host.component.id]}")
+                differs_into[host.asset.id].append(groups[component.id])
         else:
             named = items.suggested.get(component.id)
             first = by_component.get(named) if named is not None else None
@@ -1180,15 +1266,25 @@ async def _write(
         if with_item is not None:
             continue  # the row that carries the item is the one the model carves
         itemized.append(
-            # An unknown count credits nothing found (the study is withheld for it anyway).
+            # An unknown count credits nothing found (the study is withheld for it anyway). A
+            # row of an opening counted once is the count it is priced at: the rest of the
+            # property's on the carrying row, a row apart its own (EVAL_REPORT 123.7: the
+            # carrying row's photograph count priced one lockset for two doors).
             ItemizedRow(
-                component.label, None if cost is None else cost.total, _count(component) or 0
+                component.label,
+                None if cost is None else cost.total,
+                counted.counts.get(component.id, _count(component) or 0),
             )
         )
     for carrying_id, others in unpriced_materials.items():
         needs_review += _flag_carrying_row(written[carrying_id], others)
     for carrying_id, members in folded_into.items():
         needs_review += _mark_item_carrier(written[carrying_id], members, groups)
+    for carrying_id, folded in differs_into.items():
+        needs_review += _add_reason(
+            written[carrying_id].asset,
+            f"{counted_items.DIFFERS_REASON}:{', '.join(dict.fromkeys(folded))}",
+        )
     for built in written.values():
         # As the loop does for each row it builds: the writes are two flushes a row.
         heartbeat(str(built.component.id), "written")
@@ -1960,6 +2056,190 @@ def _item_plan(
     return site_items.plan(rows, mode)
 
 
+def _counted_plan(
+    prepared: _Prepared,
+    plan: TakeoffPlan,
+    mode: counted_items.Mode,
+    components: list[Component],
+    items: site_items.Plan,
+) -> tuple[site_items.Plan, counted_items.Counted]:
+    """``items`` with ``COUNTED_ITEMS`` on the rows it left alone
+    (:func:`basis.domain.counted_items.extend`, EVAL_REPORT 123), and what the rule made: the
+    count each row that carries an opening holds, the rows to flag. ``components`` in the
+    order the rows are built in (the carry order), which breaks a tie between two rows of
+    equal count. A row the engineer decided something about is :func:`_engineers`'s, the one
+    definition the carry order and section 119's plan read. The rule leaves alone what
+    :func:`_item_plan` does, a row the engineer marked its own and a label waiting for a
+    property-level input. A row whose engineer's quantity is not a count (a traced shape,
+    square feet, half a unit) stands as the engineer measured it, out of both sums, and is
+    named on the row that carries the count."""
+    rows = []
+    for component in components:
+        # The row's own label, as section 119 keys its rows: a rules-table alias (a hot tub
+        # priced as a pool, a storage shed as a shed) is not that thing seen twice.
+        key = takeoff_key(component.label)
+        room = prepared.rooms.get(component.room_id) if component.room_id else None
+        room_type = room.room_type if room else None
+        override = prepared.overrides.get(component.id)
+        typed = _typed_count(override)
+        engineer = _engineers(
+            component, prepared.overrides, prepared.annotations, prepared.engineer_materials
+        )
+        rows.append(
+            counted_items.Row(
+                id=component.id,
+                key=key,
+                side=counted_items.side_of(room_type),
+                count=_count(component),
+                quantity=typed,
+                engineer=engineer,
+                why=_decisions(component, prepared) if engineer else (),
+                carried=component.id in prepared.opening_carriers,
+                outdoors=counted_items.equipment_place(room_type, key),
+                no_side=room_type in counted_items.NO_SIDE_ROOMS,
+                measured=_quantity_override(override) and typed is None,
+                free=key not in plan.property
+                and key not in plan.drafts
+                and key not in plan.property_missing
+                and component.id not in prepared.membership.projects
+                and component.id not in prepared.links.own,
+            )
+        )
+    return counted_items.extend(items, rows, mode)
+
+
+def _decisions(component: Component, prepared: _Prepared) -> tuple[str, ...]:
+    """What an engineer decided about a row :func:`_engineers` says they decided something
+    about, in words for the record: a quantity, a class (any other correction that stands or
+    is new), a unit price, an age, a removal, its material."""
+    out: list[str] = []
+    override = prepared.overrides.get(component.id)
+    if override is not None:
+        if _quantity_override(override):
+            out.append("quantity")
+        if set(override.after) - QUANTITY_FIELDS - {traced.MEASUREMENT}:
+            out.append("class")
+    if price_overrides.active(component.raw) is not None:
+        out.append("unit price")
+    annotations = prepared.annotations.by_component.get(component.id) or {}
+    if component_age.INPUT_KEY in annotations:
+        out.append("age")
+    if renovations.REMOVAL_INPUT in annotations:
+        out.append("removal")
+    if component.id in prepared.engineer_materials:
+        out.append("material")
+    return tuple(out) or ("a correction",)
+
+
+def _typed_count(override: Override | None) -> int | None:
+    """The engineer's typed quantity as a count (a whole number of ``EA``), or None when the
+    correction states no quantity or states one that is not a count."""
+    if override is None or traced.MEASUREMENT in override.after:
+        return None
+    after = override.after
+    if not QUANTITY_FIELDS <= set(after) or after.get("quantity_unit") != "EA":
+        return None
+    try:
+        quantity = Decimal(str(after["quantity"]))
+    except InvalidOperation:
+        return None
+    return int(quantity) if quantity == quantity.to_integral_value() and quantity > 0 else None
+
+
+def _apart_words(
+    total: counted_items.Total, components: list[Component], rooms: dict[uuid.UUID, Room]
+) -> dict[uuid.UUID, str]:
+    """Each row a carrying row's formula names (standing apart, or not subtracted), in words:
+    its photo group."""
+    by_id = {c.id: c for c in components}
+    out: dict[uuid.UUID, str] = {}
+    for row_id in (*(a.id for a in total.apart), *total.not_subtracted):
+        component = by_id.get(row_id)
+        room = rooms.get(component.room_id) if component and component.room_id else None
+        if room is not None:
+            out[row_id] = f'"{room.name}"'
+    return out
+
+
+def _counted_once(
+    takeoff: Takeoff, total: counted_items.Total, where: dict[uuid.UUID, str]
+) -> Takeoff:
+    """The counted takeoff of the row that carries an opening's count for the property
+    (:mod:`basis.domain.counted_items`): what the property counts on the side that counts
+    more, less the rows an engineer set apart, in place of the row's own count (kept as
+    ``own_count``)."""
+    return Takeoff(
+        component=takeoff.component,
+        quantity=Decimal(total.carried).quantize(Decimal("0.01")),
+        unit=takeoff.unit,
+        formula=total.formula(where),
+        inputs={
+            **takeoff.inputs,
+            "own_count": takeoff.inputs.get("count"),
+            "count": total.carried,
+            "quantity_source": counted_items.QUANTITY_SOURCE,
+        },
+        method=takeoff.method,
+        assumptions=takeoff.assumptions,
+    )
+
+
+def _counted_reasons(
+    component: Component,
+    total: counted_items.Total | None,
+    counted: counted_items.Counted,
+    apart_from: Mapping[uuid.UUID, uuid.UUID],
+    groups: Mapping[uuid.UUID, str],
+) -> list[str]:
+    """The review reasons :mod:`basis.domain.counted_items` puts on a row (EVAL_REPORT 123):
+    on the carrying row, a sum over several groups, an engineer's count below the other
+    side, the rows standing apart; on a row standing apart, the carrying row it was taken out
+    of; on either, a quantity that is not a count and rows that count over the property."""
+    out: list[str] = []
+    if total is not None and total.summed:
+        # A sum of several photograph groups whose views may overlap: the engineer's to
+        # confirm or correct, in this one place.
+        out.append(counted_items.SUMMED_REASON)
+    if total is not None and total.below:
+        out.append(counted_items.BELOW_REASON)
+    if total is not None and total.apart:
+        named = ", ".join(dict.fromkeys(groups[a.id] for a in total.apart))
+        out.append(f"{counted_items.ROW_APART_REASON}:{named}")
+    carrier = apart_from.get(component.id)
+    if carrier is not None:
+        out.append(f"{counted_items.ROW_APART_REASON}:{groups[carrier]}")
+    if component.id in counted.not_subtracted or (total is not None and total.not_subtracted):
+        # An engineer's quantity that is not a count cannot be taken out of the property's
+        # count: said on that row and on the row that carries the count.
+        out.append(counted_items.NOT_SUBTRACTED_REASON)
+    if component.id in counted.over:
+        # Rows an engineer decided that together count more than the property: nothing of
+        # theirs is changed, and each says the rows may show the same openings.
+        out.append(counted_items.OVER_REASON)
+    return out
+
+
+def _folded_differs(
+    component: Component, asset: Asset, member: site_items.Membership, host: _Written
+) -> dict[str, Any]:
+    """What a row Basis folded onto an opening's carrying row reads otherwise than that row
+    (its material, its class), which the opening is priced and classed on; empty when the
+    two agree, when either has no reading (nothing contradicts) or the fold is not an
+    opening's."""
+    if member.rule != counted_items.RULE_OPENING:
+        return {}
+    out: dict[str, Any] = {}
+    mine, theirs = component.material, host.component.material
+    if mine is not None and theirs is not None and mine != theirs:
+        out["material"] = {"this_row": mine, "priced_as": theirs}
+    if None not in (asset.bucket, host.asset.bucket) and asset.bucket != host.asset.bucket:
+        out["class"] = {
+            "this_row": None if asset.bucket is None else str(asset.bucket.value),
+            "priced_as": None if host.asset.bucket is None else str(host.asset.bucket.value),
+        }
+    return out
+
+
 def _item_takeoff(
     component: Component, rule_key: str | None, member: site_items.Membership, host: _Written
 ) -> Takeoff:
@@ -1968,7 +2248,7 @@ def _item_takeoff(
     the first: ``measured_with_asset``)."""
     said = (
         "counted once per property"
-        if member.rule == site_items.RULE_ONCE
+        if member.rule in (site_items.RULE_ONCE, counted_items.RULE_OPENING)
         else "the same item, set by the engineer"
     )
     return Takeoff(
@@ -2285,10 +2565,24 @@ def _mark_item_carrier(
     folded = [groups[component.id] for component, member in members if member.by == "basis"]
     if not folded:
         return 0
-    asset = carrying.asset
+    said = f"{site_items.CARRIER_REASON}:{', '.join(dict.fromkeys(folded))}"
+    counted = carrying.inputs.get(counted_items.COUNTED_INPUT)
+    if isinstance(counted, Mapping):
+        # An opening counted once: what the photographs count from each side, so the
+        # engineer sees the two numbers the carried count was chosen from (EVAL_REPORT 123).
+        seen = counted.get("photographs") or counted
+        said += (
+            f" (the photographs count {seen.get('outside')} from outside and "
+            f"{seen.get('inside')} from inside)"
+        )
+    return _add_reason(carrying.asset, said)
+
+
+def _add_reason(asset: Asset, reason: str) -> int:
+    """Add a review reason to an asset already built; 1 when it did not need review before."""
     newly = 0 if asset.needs_review else 1
     reasons = [r for r in (asset.review_reason or "").split("; ") if r]
-    reasons.append(f"{site_items.CARRIER_REASON}:{', '.join(dict.fromkeys(folded))}")
+    reasons.append(reason)
     asset.needs_review = True
     asset.review_reason = "; ".join(dict.fromkeys(reasons))
     return newly
