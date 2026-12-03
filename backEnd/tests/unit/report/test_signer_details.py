@@ -1,7 +1,8 @@
 """Signer details without a database (EVAL_REPORT 91).
 
 * :class:`SignerDetails`: the 55 NCEES licensing jurisdictions and nothing else, a license
-  number only with its state, values trimmed, ``matches`` on the four fields only.
+  number only with its state, values validated as sent and trimmed after (EVAL_REPORT 125),
+  ``matches`` on the four fields only.
 * The report's preparer: a signature's engineer, else the reader's saved details, else the
   firm's deprecated engineer; a license number with no state prints no "(None)".
 * :func:`basis.api.routes.report._signer`: which details a signing prints, and its refusals.
@@ -89,7 +90,63 @@ def test_a_license_number_is_up_to_50_characters_as_the_web_app_allows() -> None
 def test_no_license_at_all_is_allowed_and_values_are_trimmed() -> None:
     details = SignerDetails(name=" Alice ", credentials=" CCSP")
     assert (details.name, details.credentials, details.license_number) == ("Alice", "CCSP", None)
-    assert SignerDetails(**{**DETAILS, "license_state": " NY "}).license_state == "NY"
+    padded = SignerDetails(**{**DETAILS, "license_number": "\u00a0PE-012345\u3000"})
+    assert padded.license_number == "PE-012345"
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("name", "\tAlice Licensee"),
+        ("name", "Alice Licensee\n"),
+        ("name", "\x1cAlice Licensee"),
+        ("name", "Alice Licensee\x85"),
+        ("name", "x" * 500 + "  "),
+        ("name", " " + "x" * 500),
+        ("credentials", "PE\r\n"),
+        ("credentials", "x" * 500 + " "),
+        ("license_number", "PE-012345\n"),
+        ("license_number", "1" * 50 + " "),
+        # Until EVAL_REPORT 125 this was trimmed to NY and accepted; the document has always
+        # published the 55 codes and nothing else.
+        ("license_state", " NY "),
+        ("license_state", "NY\n"),
+    ],
+    ids=ascii,
+)
+def test_a_value_is_validated_as_sent_not_as_trimmed(field: str, value: str) -> None:
+    """Each of these is valid once trimmed and was accepted while trimming came first."""
+    assert SignerDetails(**{**DETAILS, field: value.strip()})
+    with pytest.raises(ValidationError) as refused:
+        SignerDetails(**{**DETAILS, field: value})
+    assert [error["loc"] for error in refused.value.errors()] == [(field,)]
+
+
+def test_the_length_limit_counts_the_value_as_sent() -> None:
+    at_the_limit = " " + "x" * 498 + " "
+    assert SignerDetails(**{**DETAILS, "name": at_the_limit}).name == "x" * 498
+    assert SignerDetails(**{**DETAILS, "license_number": " " + "1" * 49}).license_number == (
+        "1" * 49
+    )
+
+
+@pytest.mark.parametrize("field", ["name", "credentials", "license_number"])
+def test_an_accepted_value_is_never_trimmed_to_nothing(field: str) -> None:
+    """Every code point but the surrogates as a one-character value, and between two spaces:
+    refused, or kept as ``strip()`` leaves it and not empty."""
+    accepted = 0
+    for code_point in (*range(0xD800), *range(0xE000, 0x110000)):
+        char = chr(code_point)
+        for value in (char, f" {char} "):
+            try:
+                kept = getattr(SignerDetails(**{**DETAILS, field: value}), field)
+            except ValidationError:
+                assert not char.strip() or code_point < 0x20 or 0x7F <= code_point < 0xA0
+            else:
+                accepted += 1
+                assert kept == value.strip() == char
+    # All but the 65 control characters and the 19 other characters strip() removes.
+    assert accepted == 2 * (0x110000 - 0x800 - 65 - 19)
 
 
 def test_matches_compares_the_four_fields_trimmed_and_ignores_email() -> None:

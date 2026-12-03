@@ -40,8 +40,15 @@ MAX_MONEY: Final = Decimal("1000000000000")  # 10^12
 MAX_TEXT: Final = 200
 STATE_PATTERN: Final = r"^[A-Z]{2}$"
 ZIP_PATTERN: Final = r"^[0-9]{5}(-[0-9]{4})?$"
-# One line, no control characters, at least one visible character (the API's LINE_PATTERN).
-TEXT_PATTERN: Final = r"^[^\x00-\x1f\x7f-\x9f]*[^\x00-\x1f\x7f-\x9f\s][^\x00-\x1f\x7f-\x9f]*$"
+# One line, no control characters, at least one visible character: the API's LINE_PATTERN,
+# written out because the domain does not import the API (a unit test holds the two equal).
+# The visible character is neither a control character nor one str.strip() removes, listed by
+# code point and not as ``\s``, which is another set in each regex dialect (EVAL_REPORT 125).
+TEXT_PATTERN: Final = (
+    r"^[^\x00-\x1f\x7f-\x9f]*"
+    r"[^\x00-\x20\x7f-\xa0\u1680\u2000-\u200a\u2028-\u2029\u202f\u205f\u3000]"
+    r"[^\x00-\x1f\x7f-\x9f]*$"
+)
 
 Money = Annotated[
     Decimal,

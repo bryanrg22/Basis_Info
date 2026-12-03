@@ -17,11 +17,6 @@ from typing import Annotated, Any, Final
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
 NO_NUL_PATTERN: Final = r"^[^\x00]*$"
-# One-line text with at least one visible character: no control characters (C0, DEL, C1)
-# and not only whitespace. Values are trimmed after validation.
-_LINE_CHAR: Final = r"[^\x00-\x1f\x7f-\x9f]"
-_VISIBLE_CHAR: Final = r"[^\x00-\x1f\x7f-\x9f\s]"
-LINE_PATTERN: Final = rf"^{_LINE_CHAR}*{_VISIBLE_CHAR}{_LINE_CHAR}*$"
 INT32_MAX: Final = 2**31 - 1
 
 # The characters Python's ``str.strip()`` removes (``str.isspace()``, Unicode 15.0), as
@@ -45,20 +40,49 @@ STRIPPED_RANGES: Final = (
 )
 
 
+# The control characters a one-line value never carries: C0, DEL and C1.
+CONTROL_RANGES: Final = ((0x00, 0x1F), (0x7F, 0x9F))
+
+
 def _escaped(code_point: int) -> str:
     """The escape every dialect reads: two hex digits below U+0100, four from there on."""
     return f"\\x{code_point:02x}" if code_point < 0x100 else f"\\u{code_point:04x}"
 
 
+def char_class(*ranges: tuple[int, int]) -> str:
+    """The inside of a character class for the union of ``ranges`` (inclusive code points):
+    sorted, with overlapping and adjacent ranges written as one."""
+    merged: list[tuple[int, int]] = []
+    for first, last in sorted(ranges):
+        if merged and first <= merged[-1][1] + 1:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], last))
+        else:
+            merged.append((first, last))
+    return "".join(
+        _escaped(first) if first == last else f"{_escaped(first)}-{_escaped(last)}"
+        for first, last in merged
+    )
+
+
 # The inside of a character class: ``[{STRIPPED_CHARS}]`` is one character strip() removes.
-STRIPPED_CHARS: Final = "".join(
-    _escaped(first) if first == last else f"{_escaped(first)}-{_escaped(last)}"
-    for first, last in STRIPPED_RANGES
-)
+STRIPPED_CHARS: Final = char_class(*STRIPPED_RANGES)
+# A control character or one strip() removes: what "a visible character" is not.
+CONTROL_OR_STRIPPED_CHARS: Final = char_class(*CONTROL_RANGES, *STRIPPED_RANGES)
 # Text that is not blank: no NUL, and at least one character ``str.strip()`` keeps. The
 # leading class and the one after it share no character, so the match never backtracks.
 # ``tests/unit/api/test_not_blank_pattern.py`` checks it against strip() for every code point.
 NOT_BLANK_PATTERN: Final = rf"^[{STRIPPED_CHARS}]*[^\x00{STRIPPED_CHARS}][^\x00]*$"
+# One-line text with at least one visible character: no control characters (C0, DEL, C1)
+# and not only characters strip() removes. Values are trimmed after validation, and what the
+# pattern accepts never trims to nothing. The visible character was written
+# ``[^\x00-\x1f\x7f-\x9f\s]`` until EVAL_REPORT 125: the same set to the server (its ``\s``
+# differs from strip() only inside the control characters, already refused), but ECMA-262 and
+# jsonschema-rs count U+FEFF as ``\s``, so they refused a value of only byte order marks that
+# the server accepts. ``tests/unit/api/test_one_line_patterns.py`` holds the released patterns
+# and checks every code point against them.
+_LINE_CHAR: Final = rf"[^{char_class(*CONTROL_RANGES)}]"
+_VISIBLE_CHAR: Final = rf"[^{CONTROL_OR_STRIPPED_CHARS}]"
+LINE_PATTERN: Final = rf"^{_LINE_CHAR}*{_VISIBLE_CHAR}{_LINE_CHAR}*$"
 
 
 def _json_number(value: Any) -> Any:
