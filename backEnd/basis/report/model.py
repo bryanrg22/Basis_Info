@@ -27,12 +27,13 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Final
 
 from basis.db.enums import Bucket
+from basis.domain import counted_items
 from basis.domain.row_order import lineage_of, ordered_as
 from basis.domain.rules import RULES, canonical_key, lookup
 from basis.errors.codes import E
@@ -147,6 +148,8 @@ _QUANTITY_SOURCES: Final[Mapping[str, str]] = {
     # EVAL_REPORT 119: a row that is another row's item (basis.domain.site_items). Said of
     # one row; such rows are left out of the methodology table's count (quantity_sources).
     "same_item": "the same item as another line, seen in another photograph",
+    # EVAL_REPORT 123: an opening counted once for the property (basis.domain.counted_items).
+    "counted_once": "counted in the photographs, once for the property",
 }
 SAME_ITEM_SOURCE: Final = "same_item"
 _ROOM_AREA_SOURCES: Final[Mapping[str, str]] = {
@@ -291,6 +294,12 @@ class ItemLine:
     engineer_price: str | None = None
     # EVAL_REPORT 102: a renovation row the schedule prints as qualified improvement property.
     qip: bool = False
+    # EVAL_REPORT 123: an opening counted once whose carrying row holds the property's count
+    # less rows an engineer set apart: those rows' lines (with their category keys), and the
+    # rows of this line photographed from the side the count was taken on, whose photographs
+    # are taken to show the openings set apart too (the rule's premise).
+    apart: tuple[tuple[int, str], ...] = ()
+    shows_apart: tuple[str, ...] = ()
 
     @property
     def terms(self) -> ClassTerms:
@@ -614,6 +623,63 @@ def _authority(asset: Mapping[str, Any]) -> str:
     return "; ".join(refs[:2]) or (asset.get("method") or "")
 
 
+def _with_rows_apart(items: tuple[ItemLine, ...], by_id: Mapping[str, Any]) -> tuple[ItemLine, ...]:
+    """Each line of an opening counted once whose carrying row holds the property's count less
+    rows an engineer set apart (``counted_once.apart``, EVAL_REPORT 123): its location names
+    the lines set apart (it is no longer the whole property's), and it records which of its
+    rows were photographed from the side the count was taken on, for the captions."""
+    line_of = {aid: i for i in items for aid in i.asset_ids}
+    asset_of_component = {
+        str(a.get("component_id")): aid for aid, a in by_id.items() if a.get("component_id")
+    }
+    out: list[ItemLine] = []
+    for item in items:
+        # The record is on the carrying row, the line's first row; or on a row folded into
+        # the line when the carrying row held none of the count and was folded into a row
+        # apart (EVAL_REPORT 123.7).
+        record: Any = None
+        for row_id in item.asset_ids:
+            inputs = by_id[row_id].get("takeoff_inputs") or {}
+            found = inputs.get("counted_once") if isinstance(inputs, Mapping) else None
+            if isinstance(found, Mapping):
+                record = found
+                break
+        rows = record.get("apart") if isinstance(record, Mapping) else None
+        lines = sorted(
+            {
+                line_of[other]
+                for r in rows or []
+                if (other := asset_of_component.get(str(r.get("component")))) in line_of
+                and line_of[other].line != item.line
+            },
+            key=lambda i: i.line,
+        )
+        if not lines:
+            out.append(item)
+            continue
+        numbers = ", ".join(str(i.line) for i in lines)
+        location = (
+            f"Whole property, other than line{'s' if len(lines) > 1 else ''} {numbers}"
+            if item.location == "Whole property"
+            else item.location
+        )
+        counted_on = record.get("counted_on") if isinstance(record, Mapping) else None
+        shows = tuple(
+            aid
+            for aid in item.asset_ids
+            if counted_items.side_of(by_id[aid].get("room_type")) == counted_on
+        )
+        out.append(
+            replace(
+                item,
+                location=location,
+                apart=tuple((i.line, i.category_key) for i in lines),
+                shows_apart=shows,
+            )
+        )
+    return tuple(out)
+
+
 def build_report(
     document: Mapping[str, Any],
     inputs: ReportInputs | None = None,
@@ -746,6 +812,7 @@ def build_report(
         ItemLine(**{**{f: getattr(i, f) for f in ItemLine.__dataclass_fields__}, "line": n})
         for n, i in enumerate(raw, start=1)
     )
+    items = _with_rows_apart(items, by_id)
 
     # ---- renovations (EVAL_REPORT 102)
     renovation_schedules, next_line = _renovation_schedules(

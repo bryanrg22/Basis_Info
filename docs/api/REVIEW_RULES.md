@@ -339,9 +339,14 @@ its material and it is never unpriced or a `cost_material` blocker for it (EVAL_
 | `measure:IMAGE_AFTER_SERVICE` | The traced image was captured more than **365 days** after the intake's placed-in-service date (it may show work done after the purchase; no intake, no check) | `MEASURE_IMAGE_AFTER_SERVICE_DAYS` | BASIS-ASSETS-022 |
 | `measure:ERROR_UNKNOWN` | A shape traced in lon/lat with no pixel size: its expected error is unknown | none | BASIS-ASSETS-023 |
 | `measure:COARSE` | The traced measurement's expected error (one pixel on every edge, plus the scale's) is above **10 %** | `MEASURE_ERROR_FLAG_PCT` | BASIS-ASSETS-024 |
-| `site:SAME_ITEM_SUGGESTED` | Another row of the study has the same site label and may be the same item seen in another photo group (7.6): a second driveway, parking lot, sidewalk, fence, patio, pad, deck, porch or retaining wall row. Nothing is folded; `takeoff.inputs.same_item_suggested` names the row. Never on a row holding anything an engineer set | `SITE_ITEMS` (`suggest`, the default) | BASIS-CHECK-068 |
-| `site:SAME_ITEM_FOLDED:<photo group>` | Under `SITE_ITEMS=once` only: Basis folded this row onto the row of the photo group named; it is written at quantity 0 and $0.00 and nothing waits for it. If it is a second item, its measurement is missing until the engineer splits it (`own_item`) | `SITE_ITEMS` (`once`) | BASIS-CHECK-069 |
-| `site:SAME_ITEM_CARRIER:<photo groups>` | Under `SITE_ITEMS=once` only: Basis folded the rows of the photo groups named onto this row; its quantity is the whole item's | `SITE_ITEMS` (`once`) | BASIS-CHECK-070 |
+| `site:SAME_ITEM_SUGGESTED` | Another row of the study has the same site label and may be the same item seen in another photo group (7.6): a second driveway, parking lot, sidewalk, fence, patio, pad, deck, porch or retaining wall row. Also (7.7) a second row of outside equipment in another outside photo group (an air conditioner, an electrical panel, a sign, a shed, a pool), priced as it stands until the engineer says; a window or door row in a group whose type does not say which side of the wall it is (`other`, `ambiguous`, `mechanical`) beside an opening counted once; and with `COUNTED_ITEMS=suggest` a window or door row seen from the other side of the wall. Nothing is folded; `takeoff.inputs.same_item_suggested` names the row. Never on a row holding anything an engineer set | `SITE_ITEMS` (`suggest`, the default), `COUNTED_ITEMS` | BASIS-CHECK-068 |
+| `site:SAME_ITEM_FOLDED:<photo group>` | Under `SITE_ITEMS=once`, or `COUNTED_ITEMS=once` for a window, exterior door or garage door seen from both sides of the wall (7.7): Basis folded this row onto the row of the photo group named; it is written at quantity 0 and $0.00 and nothing waits for it. If it is a second item, its measurement or count is missing until the engineer splits it (`own_item`) | `SITE_ITEMS` (`once`), `COUNTED_ITEMS` (`once`, the default) | BASIS-CHECK-069 |
+| `site:SAME_ITEM_CARRIER:<photo groups>` | Under `SITE_ITEMS=once` or `COUNTED_ITEMS=once`: Basis folded the rows of the photo groups named onto this row; its quantity is the whole item's. For an opening the message ends with what the photographs count from outside and from inside | `SITE_ITEMS` (`once`), `COUNTED_ITEMS` (`once`, the default) | BASIS-CHECK-070 |
+| `site:COUNT_SUMMED_OVER_VIEWS` | The row carries a window's, exterior door's or garage door's count for the whole property (7.7), and the count is the sum of several photo groups of the side that was counted. Views of one wall or one corner show some of the same openings, so the sum can be over the property's count; `takeoff.inputs.counted_once` has both sides' counts. The one place to correct the label's count | `COUNTED_ITEMS` | BASIS-CHECK-071 |
+| `site:COUNT_BELOW_OTHER_SIDE` | The engineer's count on the carrying row leaves the opening (that row and the rows standing apart) with fewer than the side that counts fewer shows by itself (7.7) | `COUNTED_ITEMS` | BASIS-CHECK-072 |
+| `site:ROWS_COUNT_OVER_PROPERTY` | Rows of one opening that an engineer decided something about count more, together, than the property's count (7.7). Nothing of theirs is changed; on each such row and on the carrying row | `COUNTED_ITEMS` | BASIS-CHECK-073 |
+| `site:COUNT_NOT_SUBTRACTED` | A window or door row holds an engineer's quantity that is not a count (square feet, a traced shape), so nothing was taken out of the property's count for it and its openings may be counted again (7.7). On that row and on the carrying row | `COUNTED_ITEMS` | BASIS-CHECK-074 |
+| `site:COUNT_ROW_APART:<photo groups>` | A window or door row an engineer decided something about stands on its own line with its own count, and the carrying row holds the rest of the property's count (7.7). On the row apart (naming the carrying row's group) and on the carrying row (naming the rows apart) | `COUNTED_ITEMS` | BASIS-CHECK-075 |
 | `measure:DRAFT_UNVERIFIED` | The row is priced on a measurement Basis drafted (the lidar shell, or the room's photos: docs/api/MEASURE_DRAFTS.md) that the engineer has not verified; above an exposure (expected error x price) of **$250** it also holds the report (`blockers` `measure:draft_unverified`) | `MEASURE_DRAFTS_EXTERIOR`, `MEASURE_DRAFTS_INTERIOR`, `MEASURE_DRAFT_VERIFY_USD` | BASIS-MEASURE-001 |
 
 **Concealed building rows** (the structure model, setting `structure_step`, on by default;
@@ -538,7 +543,8 @@ are one item is decided in this order (`domain/site_items.py`; EVAL_REPORT 119):
 carrying row's unit; formula `counted once per property: see asset <id>` or `the same item,
 set by the engineer: see asset <id>`; `takeoff.inputs.measured_with_asset` (the same member a
 second roof row has), `quantity_source` `same_item` and `same_item` `{role: "with", asset,
-component, by: "basis" | "engineer", rule: "once_per_property" | "same_item_as"}`; cost total
+component, by: "basis" | "engineer", rule: "once_per_property" |
+"opening_counted_once" | "same_item_as"}`; cost total
 0.00 with no unit cost, `source_row` `same item as asset <id>: its dollars are on that row`,
 trail kind `same_item` with `item`. A row Basis folded is flagged
 `site:SAME_ITEM_FOLDED:<the carrying row's photo group>` and the carrying row
@@ -589,6 +595,95 @@ the other case of the same thing, and one order picks the carrying row for both
 
 A folded row is never asked for a price, so neither its material nor a missing cost row
 leaves it unpriced; the row that carries is priced as any row, by its own material.
+
+### 7.7 One counted item priced in several photo groups
+
+A counted row is priced on its count, so a thing two photo groups show is priced twice. On
+seven recorded runs of the client property (EVAL_REPORT 123) the one garage door was a row
+in the garage and a row outside in every run, the windows were counted from the rooms and
+again from the facades (61 to 69 priced for a house of about 30), and the one air conditioner
+was a row in two outside groups. `COUNTED_ITEMS` (`domain/counted_items.py`) acts on the rows
+7.6 left alone (a row the engineer linked or marked `own_item`).
+
+| Value | Window, exterior door, garage door with a row inside and a row outside | Air conditioner, electrical panel, heating or cooling unit, sign, shed, pool in several outside groups |
+|---|---|---|
+| `once` (default) | One item per property, counted on the side whose rows count more (outside on a tie). One row carries the count; every other row nobody decided anything about is folded onto it, flagged on both rows; a row an engineer decided stands apart (below) | Suggested only (`site:SAME_ITEM_SUGGESTED`); priced as it stands |
+| `suggest` | The other side's rows are suggested; nothing is folded | Suggested only |
+| `per_group` | Every row priced on its own count, as before the setting | Every row alone |
+
+The default is Bryan's to decide (EVAL_REPORT 123.8 puts `once` and `suggest` side by side).
+
+* **Sides.** `exterior` and `parking` groups are outside. `other` (any unknown room type),
+  `ambiguous` and `mechanical` say nothing of the side: a window or door row there is in
+  neither count and is suggested to be the counted opening's (a furnace room's window is very
+  likely one of those counted outside). Every other room type is inside. For equipment a
+  `mechanical` group is a place the unit may be seen again only for what stands outside only
+  (condenser, shed, pool, sign): a panel or furnace there is the furnace room's.
+* **Why the larger side.** An opening is counted from the schedule, and where there is none
+  from the exterior elevations, which the IRS guide likens to photographs of the exterior
+  (123.1). No two rooms share a window, so the inside count is a floor; the outside sum is a
+  ceiling where views overlap. The carrying row therefore says when it is a sum of several
+  groups (`site:COUNT_SUMMED_OVER_VIEWS`) and carries both counts (`takeoff.inputs.counted_once`
+  `{rule, count, counted_on, outside, inside, outside_rows, inside_rows}`, with `carried`,
+  `apart`, `engineer_count`, `photographs` and `not_subtracted` when they apply; the row's own
+  count as `own_count`, `quantity_source` `counted_once`).
+* **Which row carries.** The row that carried in the revision these rows descend from (by its
+  own `counted_once` record, read through the revision a restore's rows come from), else the
+  row of the counted side nobody decided anything about with the largest count, the first of
+  equals in the carry order of 118, else the first such row of the other side. It does not
+  move when another row's count grows or the rows come in another order; a row an engineer
+  decided is never made the carrying row. When the rows set apart (below) hold the whole
+  count, the carrying row, if nobody decided anything about it, is folded into the largest of
+  them like any other row (no line of 0 prints) and keeps its record, so it carries again
+  once the engineer's decision is taken off.
+* **Every fold is said on both rows**: the folded row `site:SAME_ITEM_FOLDED:<carrying row's
+  group>`, the carrying row `site:SAME_ITEM_CARRIER:<folded groups> (the photographs count N
+  from outside and M from inside)`. A folded row that reads another material or class than the
+  carrying row is flagged on both (`site:FOLDED_ROW_DIFFERS:<group>`;
+  `takeoff.inputs.folded_row_differs`): the opening is priced and classed as the carrying row
+  reads it.
+* **What the engineer sets on the carrying row is about the whole line**: a count typed there
+  is what it is priced at (`site:COUNT_BELOW_OTHER_SIDE` when the opening then counts fewer
+  than the side that counts fewer shows by itself); a class, a unit price, an age, a removal or
+  a material there is the line's.
+* **A row the engineer decided anything about stands apart** (a quantity, a class or other
+  correction, a unit price, an age, a removal, its material; the same test the carry order
+  uses). It is its own line with its own count (the photographs', or the number typed,
+  exactly) and its own price and class; its count still counts on its side, and the carrying
+  row holds the rest of the property's count, never below 0. That subtraction takes the row's
+  windows or doors to be among those counted on the other row; the carrying row's formula
+  says so in words and both rows are flagged, each naming the other
+  (`site:COUNT_ROW_APART:<group>`). Rows apart that count more than the property's count are
+  left as set and flagged (`site:ROWS_COUNT_OVER_PROPERTY`), the carrying row holding none.
+  This differs from 7.6 and from the carry of a shared quantity (118), where a decided row
+  takes the carry: a roof is one thing, so a decision about any of its rows is about the roof;
+  a window line is many things, so a decision about the bedroom's row is about the bedroom's
+  windows. To put a decision on every window, set it on the carrying row; to say a decided
+  row's windows are not among the counted ones, send `own_item: true` on it.
+* **A quantity that is not a count** (square feet, a traced shape, a fraction) on a window or
+  door row: the row is priced as measured, is in neither count, and it and the carrying row
+  are flagged `site:COUNT_NOT_SUBTRACTED`; the carrying row's record lists it.
+* **A row linked across the wall** with `same_item_as` still counts on its side (the link says
+  which line it is on, not that its room has no window); linked to a row on its own side, its
+  count is the other row's (the two views overlap).
+* **Why equipment is only suggested.** Two rows of a label may be one unit seen twice or two
+  units, a row is a unit at a price of thousands, and on the seven runs folding by label
+  merged two different things in 8 cases of 22 (a disconnect switch and the meter pedestal,
+  both read as panels).
+* **What stays as it was:** an opening seen from one side only (rooms' windows with no
+  outside photograph, or the reverse); every other counted label (lights, vents, fixtures);
+  a renovation project's rows; a row in no room or with no count.
+* **What this does not settle:** how far two outside views overlap. On the same seven runs
+  the windows are still priced 6 to 31 % over the top of what the photographs allow after the
+  rule, and the outside lights, which nothing folds, 13 to 31 % over. Counting every outside
+  photograph as one group (what merging the outside groups at the rooms review, 5.2, makes
+  the room step do) errs the other way in stored predictions (123.3).
+
+A folded row is as in 7.6, with `rule` `opening_counted_once` and the formula `counted once
+per property: see asset <id>`; it keeps its own `count`. In the report the folded rows fold
+into the carrying row's line ("Whole property", seen in every group); with rows apart that
+line reads "Whole property, other than line N", each row apart is its own line, and a
+photograph taken from the counted side also names the lines set apart.
 
 ## 8. Going back
 

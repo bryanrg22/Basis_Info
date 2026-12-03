@@ -543,3 +543,19 @@ another schedule or closes a circle of links): the cases listed in REVIEW_RULES 
  "reason": "The same driveway as the Front row; measured there"}
 ```
 
+**Counted items (EVAL_REPORT 123, REVIEW_RULES 7.7).** The same two fields settle a counted,
+priced row. A second air conditioner, panel or sign row in another outside photo group is
+suggested as the same item and priced as it stands until the engineer sends `same_item_as`
+(one unit seen twice) or `own_item: true` (two units). A window, an exterior door or a garage
+door seen inside and outside is folded by Basis onto one row that carries the property's
+count (`COUNTED_ITEMS`, default `once`). What an engineer sets differs by row:
+
+| What | Correction (`asset`, or `component` for a material) | What happens |
+|---|---|---|
+| The property's count | `quantity`, `quantity_unit` `EA`, `quantity_source` on the row that carries the count | that row is priced at it; the photographs' two counts stay in `counted_once`; flagged `site:COUNT_BELOW_OTHER_SIDE` if the opening then counts fewer than the side that counts fewer shows |
+| One room's count, price, class, age, removal or material | the field on that room's row | the row stands apart on its own line with its own count, exactly as typed (or the photographs' count), and its own price and class; the carrying row holds the rest of the property's count; both rows flagged `site:COUNT_ROW_APART` |
+| Every window's price, class, age or material | the field on the row that carries the count | it is the line's: the carrying row keeps the count and every folded row |
+| A quantity that is not a count | square feet, a traced shape, a fraction on any row | the row is priced as measured and is in neither count; it and the carrying row are flagged `site:COUNT_NOT_SUBTRACTED` |
+| Count this group apart, not among the others | `{"own_item": true}` on a folded row | the row is priced on its own count beside the property's (a detached building's windows) and is not taken out of it |
+| Back to Basis | `{"reset": true}` on a row apart | it folds again and the carrying row takes its count back |
+

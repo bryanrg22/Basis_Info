@@ -164,6 +164,37 @@ async def previous_carriers(
     return frozenset(leaf for leaf, ancestor in ancestors.items() if ancestor in carried)
 
 
+async def previous_with(
+    session: AsyncSession,
+    study_id: uuid.UUID,
+    source: int | None,
+    components: Sequence[Component],
+    key: str,
+) -> frozenset[uuid.UUID]:
+    """The given components whose row in revision ``source`` has the record ``key`` on its
+    takeoff inputs: for ``counted_once``, the row that carried an opening's count, which
+    keeps it (EVAL_REPORT 123). ``source`` as :func:`previous_carriers` takes it, the
+    revision these rows descend from. Empty when it is None or no row had the record."""
+    if source is None:
+        return frozenset()
+    found = (
+        await session.execute(
+            select(Asset.component_id)
+            .join(Takeoff, Takeoff.asset_id == Asset.id)
+            .where(
+                Asset.study_id == study_id,
+                Asset.revision == source,
+                Takeoff.inputs[key].astext.is_not(None),
+            )
+        )
+    ).scalars()
+    carried = {component for component in found if component is not None}
+    if not carried:
+        return frozenset()
+    ancestors = await component_ancestors(session, study_id, source, components)
+    return frozenset(leaf for leaf, ancestor in ancestors.items() if ancestor in carried)
+
+
 __all__ = [
     "CARRIED_FROM",
     "MAX_HOPS",
@@ -172,5 +203,6 @@ __all__ = [
     "component_roots",
     "parent_of",
     "previous_carriers",
+    "previous_with",
     "room_roots",
 ]

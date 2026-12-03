@@ -47,6 +47,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Final
 
+from basis.domain import site_items
 from basis.domain.cost_indices import YearIndex, supplement_for
 from basis.domain.cost_table import CostTable, load_cost_table
 from basis.domain.costs import (
@@ -229,6 +230,11 @@ def itemized_rows(assets: Sequence[Mapping[str, Any]]) -> list[ItemizedRow]:
             continue
         raw = a.get("takeoff_inputs")
         inputs: dict[str, Any] = raw if isinstance(raw, dict) else {}
+        if (site_items.applied_from_inputs(inputs) or {}).get("role") == "with":
+            # Another row's item, seen in another photograph (EVAL_REPORT 119, 123): the row
+            # that carries it is the one the model carves and counts, as ``process_assets``
+            # does. Its own count would count a door twice for the locksets.
+            continue
         count = inputs.get("count")
         total = a.get("total")
         rows.append(
