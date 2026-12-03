@@ -110,6 +110,8 @@ def step_config(settings: Settings) -> room_step.RoomStepConfig:
         room_call_reasoning_effort=settings.room_call_reasoning_effort,
         materials_model=settings.room_materials_model,
         materials_reasoning_effort=settings.room_materials_reasoning_effort,
+        outside_model=settings.room_outside_model,
+        outside_reasoning_effort=settings.room_outside_reasoning_effort,
     )
 
 
@@ -332,6 +334,8 @@ async def run(
                 "materials": config.materials,
                 "materials_model": config.look_model,
                 "materials_reasoning_effort": config.look_reasoning_effort,
+                "outside_model": config.outside_model,
+                "outside_reasoning_effort": config.outside_reasoning_effort,
             },
             "materials_second_look": settings.materials_second_look,
             "surface_crop_model": settings.surface_crop_model if surface_crops_on else None,

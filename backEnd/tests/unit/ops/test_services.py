@@ -787,6 +787,22 @@ def test_model_routes_are_structured_per_setting_with_the_deployment() -> None:
     assert s["sam3"].models == () and s["takeoff"].models == ()
 
 
+def test_the_outside_model_is_a_route_of_the_room_step_when_a_worker_reports_it() -> None:
+    """EVAL_REPORT 121: ROOM_OUTSIDE_MODEL is unset by default (no route, as above); set, the
+    room step depends on the model that reads the outside rooms."""
+
+    def outside_on_sol(report: dict[str, Any]) -> None:
+        for r in report["routes"]:
+            if r["model"] == "gpt-6.1-sol":
+                r["settings"] = [*r["settings"], "ROOM_OUTSIDE_MODEL"]
+
+    s = by_id(compose(with_report(outside_on_sol)))
+    rooms = {r.setting: r for r in s["room_inventory"].models}
+    assert list(rooms) == ["ROOM_MODEL", "ROOM_MATERIALS_MODEL", "ROOM_OUTSIDE_MODEL"]
+    assert rooms["ROOM_OUTSIDE_MODEL"].model == "gpt-6.1-sol"
+    assert rooms["ROOM_OUTSIDE_MODEL"].primary is not None
+
+
 def test_a_model_without_a_provider_is_a_route_with_no_primary() -> None:
     def unserved(report: dict[str, Any]) -> None:
         for r in report["routes"]:

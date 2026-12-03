@@ -702,7 +702,17 @@ Vision architecture alternatives (EVAL_REPORT section 26; `docs/review_2026-10-1
   scores be chosen.
 - `evals.predict_multiview --scope room|house|schedule`: one call per room with all its photos,
   one call for the whole property, or the schedule rows directly (`--template FILE`);
-  `room_inventory.json` / `room_raw.jsonl` or `schedule.json`.
+  `room_inventory.json` / `room_raw.jsonl` or `schedule.json`. `--scope outside --only-rooms
+  ROOM` (EVAL_REPORT 121): one call over the outside group that lists the elevations and each
+  counted outside item once on its elevation (`outside_elevations`); `room_raw.jsonl` also
+  holds the elevations with their counts. `--only-rooms` limits the room scope too.
+- `evals.outside_views` (no model): every way of counting an outside item several outside
+  photo groups show, against the truth's range: the recorded runs' sum, largest group and
+  elevation views, the same on the verified boxes, and any run directory in which the outside
+  photographs are one group (`--reading NAME=DIR`), as merged and with its slices added, with
+  the cost, tokens and seconds its own record holds. `evals.predict_rooms --only-rooms` and
+  `--max-images-per-call N` (at most 20) run the room call on the outside group alone and in
+  one call.
 - `evals.predict_surface_crops predict|score|apply`: segmentation-guided surface crops with a
   closed-choice material question; material accuracy per surface against the per-photo
   labels (`--combine NAME=CROPS,PER_PHOTO`: crop answers, the per-photo surfaces elsewhere);

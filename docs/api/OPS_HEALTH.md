@@ -118,7 +118,8 @@ and fails closed.
 * `models` (additive) is the structured form of `model` for the services that call chat
   models: one entry per worker setting that names a model (`VISION_MODEL`,
   `VISION_SURFACES_MODEL`, `VISION_FUSION_MODEL`, `ROOM_MODEL`, `ROOM_MATERIALS_MODEL`,
-  `ROOM_CALL_MODEL`, `SURFACE_CROP_MODEL`, `EXTRACTION_GROUNDED_MODEL`, `TEXT_MODEL`,
+  `ROOM_CALL_MODEL`, `ROOM_OUTSIDE_MODEL` when it is set, `SURFACE_CROP_MODEL`,
+  `EXTRACTION_GROUNDED_MODEL`, `TEXT_MODEL`,
   `CLASSIFY_MODEL`), with the model id, its `primary` route (`provider`: the pool's name;
   `service`: that provider's id in this document; `target`: the model or Azure deployment the
   request is sent to; null when no configured provider serves it) and its `fallbacks` in

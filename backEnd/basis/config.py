@@ -381,6 +381,29 @@ class Settings(BaseSettings):
     # be set apart). Defaults: the second look as section 16.5 measured it, on Sonnet low.
     room_materials_model: str = "claude-sonnet-5-5"
     room_materials_reasoning_effort: Effort = "low"
+    # ROOM_OUTSIDE_MODEL (EVAL_REPORT 121; unset by default, which keeps the room step as it
+    # was): the model that reconciles a multi-photo room photographed from outside (a room
+    # whose type is exterior or parking), at ROOM_OUTSIDE_REASONING_EFFORT, with every
+    # photograph in one call, instead of ROOM_MODEL in slices of ten whose larger count is
+    # kept. ONE CALL HOLDS TWENTY PHOTOGRAPHS: an outside room of twenty-one or more is read
+    # in slices of at most twenty and the larger slice's count is kept, the rule this
+    # setting exists to replace, on this model. Such a room is flagged, with or without the
+    # setting (`outside_slices:<n>` on the room and on its counted rows; the catalogue's
+    # CHECK_OUTSIDE_ROOM_IN_SLICES);
+    # the limit is not raised because no call of more than thirteen was measured. Measured on the
+    # client property's thirteen outside photographs as one group with room_inventory/v3 on
+    # gpt-6.1-sol at low effort, eleven readings on three per-photo inputs and through the
+    # room step (121.7): 23 to 30 windows (the property has 26 to 36; inside in 8 of 11, the
+    # misses 4 to 12 % under), 9 to 15 outside lights (8 to 16; 11 of 11), 4 to 7 exterior
+    # doors (3 to 5; 8 of 11), at $0.044 a study. The same call on gpt-6-luna counted 12 to 15
+    # windows and on claude-sonnet-5-5 14, so the model is the setting, not only the single
+    # call. It is not inside the range in every repeat, which is why it is off and not
+    # proposed as the default. It acts on outside photographs that are ONE room: the
+    # file-name grouping makes one room per outside view unless the study's room_aliases or a
+    # merge at the rooms review joins them (121.8: joining them by default is not built).
+    # Not measured: a second property, a two-photo outside room, a live study.
+    room_outside_model: str | None = None
+    room_outside_reasoning_effort: Effort = "low"
     # How analyze_photo puts a photo in a room (EVAL_REPORT 23.3 and 27): "filename" groups
     # by the file name's room (basis.vision.rooms.group_photos, after the study's
     # room_aliases) and uses the model's room identity only for a name that says nothing
@@ -1189,6 +1212,11 @@ class Settings(BaseSettings):
             ("ROOM", self.room_model, self.room_reasoning_effort),
             ("ROOM_MATERIALS", self.room_materials_model, self.room_materials_reasoning_effort),
             ("ROOM_CALL", self.room_call_model, self.room_call_reasoning_effort),
+            *(
+                [("ROOM_OUTSIDE", self.room_outside_model, self.room_outside_reasoning_effort)]
+                if self.room_outside_model
+                else []
+            ),
             ("SURFACE_CROP", self.surface_crop_model, self.surface_crop_reasoning_effort),
             (
                 "MEASURE_INTERIOR",

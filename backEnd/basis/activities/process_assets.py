@@ -148,7 +148,7 @@ import itertools
 import logging
 import uuid
 from collections import Counter, defaultdict
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
@@ -923,6 +923,11 @@ async def _write(
     by_component: dict[uuid.UUID, _Written] = {}
     folded_into: dict[uuid.UUID, list[tuple[Component, site_items.Membership]]] = defaultdict(list)
     groups = {c.id: _group(c, rooms) for c in components}
+    # EVAL_REPORT 121: the rows whose count comes from an outside room read in several slices,
+    # and each carrying row's rows of its opening (the folded rows and the rows apart).
+    sliced_rows = _sliced_rows(components, rooms, groups)
+    rows_of = _opening_rows(items, counted)
+    answered = {c for c, o in overrides.items() if _quantity_override(o)}
     for component in components:
         heartbeat(str(component.id))
         room = rooms.get(component.room_id) if component.room_id else None
@@ -1132,6 +1137,12 @@ async def _write(
         # never a change of the quantity.
         extra_reasons += measure_reasons
         extra_reasons += _counted_reasons(component, total, counted, apart_from, groups)
+        slices = _slices(component, total, with_item, takeoff, sliced_rows, rows_of, answered)
+        if slices is not None:
+            # EVAL_REPORT 121: a count from an outside room read in several slices may be low.
+            extra_inputs = {**extra_inputs, counted_items.SLICES_INPUT: slices}
+            if slices["answered_by"] is None:
+                extra_reasons += slices["reasons"]
         if with_item is not None and member is not None and host is not None:
             extra_inputs = {**extra_inputs, site_items.ITEM_INPUT: with_item}
             # The row that carries is marked once every row is built, as below.
@@ -2217,6 +2228,87 @@ def _counted_reasons(
         # theirs is changed, and each says the rows may show the same openings.
         out.append(counted_items.OVER_REASON)
     return out
+
+
+def _sliced_rows(
+    components: Sequence[Component],
+    rooms: Mapping[uuid.UUID, Room],
+    groups: Mapping[uuid.UUID, str],
+) -> dict[uuid.UUID, dict[str, Any]]:
+    """The rows whose room the room step read in several slices (``outside_slices:<n>`` in the
+    room's review reason, EVAL_REPORT 121): the reason, the row's photo group and its side."""
+    out: dict[uuid.UUID, dict[str, Any]] = {}
+    for component in components:
+        raw = component.raw if isinstance(component.raw, dict) else {}
+        reason = counted_items.slices_in(raw.get("room_review_reason"))
+        if reason is None:
+            continue
+        room = rooms.get(component.room_id) if component.room_id else None
+        out[component.id] = {
+            "reason": reason,
+            "group": groups.get(component.id),
+            "side": counted_items.side_of(room.room_type if room else None),
+        }
+    return out
+
+
+def _opening_rows(
+    items: site_items.Plan, counted: counted_items.Counted
+) -> dict[uuid.UUID, tuple[uuid.UUID, ...]]:
+    """Each carrying row of an opening with the rows of that opening: itself, the rows folded
+    into it and the rows standing apart from it."""
+    folded: dict[uuid.UUID, list[uuid.UUID]] = defaultdict(list)
+    for row, member in items.followers.items():
+        folded[member.host].append(row)
+    return {
+        carrier: (carrier, *folded.get(carrier, ()), *(a.id for a in total.apart))
+        for carrier, total in counted.totals.items()
+    }
+
+
+def _slices(
+    component: Component,
+    total: counted_items.Total | None,
+    with_item: Mapping[str, Any] | None,
+    takeoff: Takeoff,
+    sliced_rows: Mapping[uuid.UUID, Mapping[str, Any]],
+    rows_of: Mapping[uuid.UUID, tuple[uuid.UUID, ...]],
+    answered: frozenset[uuid.UUID] | set[uuid.UUID],
+) -> dict[str, Any] | None:
+    """``takeoffs.inputs["outside_slices"]`` of a row whose count rests on an outside room read
+    in several slices (EVAL_REPORT 121), or None.
+
+    The row that carries an opening's count rests on every row of the opening: on its own
+    count, on the rows folded into it and standing apart from it, and on the comparison of
+    the two sides that chose it, so any of its rows read in slices concerns it, whichever side
+    won. A row standing apart and any other counted row rest on their own count. A row that
+    is another row's item holds no count, and a measured row's quantity is not a slice's.
+
+    An engineer's count answers the flag (``answered``: the rows whose standing correction
+    states a quantity): on the row itself, or on the carrying row for the property; a sliced
+    row whose own count the engineer typed no longer weighs on its carrying row. The record
+    stays with ``answered_by`` "engineer" and the review reason goes; a reset brings the
+    reason back."""
+    if with_item is not None or takeoff.method != "count":
+        return None
+    rows = rows_of.get(component.id, (component.id,)) if total is not None else (component.id,)
+    found = [
+        {"component": str(r), **sliced_rows[r], "answered": r in answered}
+        for r in rows
+        if r in sliced_rows
+    ]
+    if not found:
+        return None
+    pending = [f for f in found if not f["answered"]]
+    # The carrying row's count for the property typed by the engineer is a quantity on that
+    # row (``Total.engineer_count`` comes from it), so ``answered`` holds it too.
+    engineer = component.id in answered
+    return {
+        "rows": found,
+        "sides": sorted({str(f["side"]) for f in found if f["side"] is not None}),
+        "reasons": list(dict.fromkeys(str(f["reason"]) for f in pending)),
+        "answered_by": "engineer" if engineer or not pending else None,
+    }
 
 
 def _folded_differs(

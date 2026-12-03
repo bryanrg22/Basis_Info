@@ -2,6 +2,9 @@
 see many photos at once (EVAL_REPORT section 26, :mod:`basis.vision.multiview`).
 
 ``--scope room``: one call per room with all its photos (no per-photo step);
+``--scope outside``: one call per room named in ``--only-rooms`` (the outside photographs
+as one group, by ``--aliases``) that lists the elevations and each counted outside item
+once on its elevation (``outside_elevations``, EVAL_REPORT 121);
 ``--scope house``: one call with every photo, captioned by room, returning every room's
 inventory; ``--scope schedule``: one call with every photo and a schedule template
 (``--template FILE``, a JSON list of row names, or ``{"rows": [{"name": ...}]}``)
@@ -82,7 +85,13 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="python -m evals.predict_multiview", description=__doc__)
     parser.add_argument("--photos", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--scope", choices=("room", "house", "schedule"), required=True)
+    parser.add_argument("--scope", choices=("room", "house", "schedule", "outside"), required=True)
+    parser.add_argument(
+        "--only-rooms",
+        default="",
+        help="comma-separated room ids (after the aliases): room and outside scope call "
+        "these rooms only; the outside scope needs it",
+    )
     parser.add_argument("--model", required=True)
     parser.add_argument("--reasoning-effort", default=None)
     parser.add_argument("--prompt", default="v1", help="released version of the scope's prompt")
@@ -227,6 +236,16 @@ async def run(args: argparse.Namespace, provider: ChatProvider | None = None) ->
         reasoning_effort=args.reasoning_effort,
     )
     rooms = group(photos)
+    only = {r.strip() for r in args.only_rooms.split(",") if r.strip()}
+    if scope == "outside" and not only:
+        print("--scope outside needs --only-rooms (the outside group)", file=sys.stderr)
+        return 2
+    if only and scope in ("room", "outside"):
+        unknown = sorted(only - set(rooms))
+        if unknown:
+            print(f"--only-rooms: no such room: {', '.join(unknown)}", file=sys.stderr)
+            return 2
+        rooms = {room: mine for room, mine in rooms.items() if room in only}
     semaphore = asyncio.Semaphore(args.concurrency)
     per_room: dict[str, list[dict[str, int]]] = {room: [] for room in rooms}
     raw_lines: list[dict[str, Any]] = []
@@ -237,7 +256,9 @@ async def run(args: argparse.Namespace, provider: ChatProvider | None = None) ->
     async def one_room(room: str, repeat: int) -> None:
         mine = rooms[room]
         async with semaphore:
-            request = multiview.build_request("room", mine, call_settings)
+            request = multiview.build_request(
+                "outside" if scope == "outside" else "room", mine, call_settings
+            )
             try:
                 parsed, record = await call_with_retries(provider, request, ctx)
             except Exception as exc:
@@ -248,6 +269,8 @@ async def run(args: argparse.Namespace, provider: ChatProvider | None = None) ->
         checked = (
             multiview.check_room(parsed, room, len(mine))
             if isinstance(parsed, ModelRoomInventory)
+            else multiview.check_outside(parsed, room, len(mine))
+            if isinstance(parsed, multiview.ModelElevationTakeoff)
             else Checked(rooms={room: []})
         )
         rec.case(
@@ -268,9 +291,10 @@ async def run(args: argparse.Namespace, provider: ChatProvider | None = None) ->
                 "objects": raw_objects(checked, room, [p.file for p in mine]),
                 "dropped": checked.dropped,
                 "usable": parsed is not None,
+                **({"elevations": checked.elevations} if scope == "outside" else {}),
             }
         )
-        calls.append({"scope": "room", "room": room, "repeat": repeat, **record})
+        calls.append({"scope": scope, "room": room, "repeat": repeat, **record})
 
     async def one_property(repeat: int) -> None:
         request = multiview.build_request(scope, photos, call_settings, template)
@@ -319,14 +343,14 @@ async def run(args: argparse.Namespace, provider: ChatProvider | None = None) ->
 
     started = time.monotonic()
     for repeat in range(1, args.repeats + 1):
-        if scope == "room":
+        if scope in ("room", "outside"):
             await asyncio.gather(*(one_room(room, repeat) for room in rooms))
         else:
             await one_property(repeat)
         print(f"repeat {repeat}/{args.repeats}: spent ${budget.spent_usd:.4f}", file=sys.stderr)
     wall = time.monotonic() - started
 
-    if scope in ("room", "house"):
+    if scope in ("room", "house", "outside"):
         (args.out / "room_inventory.json").write_text(
             json.dumps(
                 {r: (v[0] if len(v) == 1 else {"repeats": v}) for r, v in per_room.items()},

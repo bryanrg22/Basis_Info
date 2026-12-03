@@ -175,6 +175,7 @@ def test_tag_and_code_in() -> None:
         ("count_fusion_fallback:ProviderNotConfigured", E.CHECK_PHOTO_COUNT_FUSION_FALLBACK),
         ("invalid_model_output:photo_countables/v3", E.CHECK_PHOTO_INVALID_MODEL_OUTPUT),
         ("provider_error:ProviderUnavailable", E.CHECK_CLASSIFY_PROVIDER_ERROR),
+        ("outside_slices:2", E.CHECK_OUTSIDE_ROOM_IN_SLICES),
         ("something the catalogue does not know", None),
     ],
 )

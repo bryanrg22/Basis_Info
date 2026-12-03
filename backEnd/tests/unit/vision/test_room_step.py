@@ -397,3 +397,259 @@ async def test_the_second_look_runs_on_its_own_model_when_set() -> None:
 def test_without_a_second_look_model_the_look_follows_the_reconciler() -> None:
     plain = config(model="gpt-6-luna", reasoning_effort="minimal")
     assert (plain.look_model, plain.look_reasoning_effort) == ("gpt-6-luna", "minimal")
+
+
+# --------------------------------------------------------------------------- outside model
+
+SOL = "gpt-6.1-sol"
+
+
+def outside_photos(count: int) -> list[RoomPhoto]:
+    return [photo(f"{n:02d}_view", comp("window", 3)) for n in range(1, count + 1)]
+
+
+async def test_an_outside_room_is_read_in_one_call_by_the_outside_model() -> None:
+    """EVAL_REPORT 121: thirteen outside photographs seen together by ROOM_OUTSIDE_MODEL,
+    not split into two slices whose larger count is kept."""
+    chat = ModelKeyedProvider(
+        turns={(SOL, "room_inventory"): [inventory(("window", 28, [1, 7, 13], "unknown"))]}
+    )
+    set_ = config(materials="none", outside_model=SOL, outside_reasoning_effort="medium")
+    for room_type in ("exterior", "parking"):
+        chat.turns[(SOL, "room_inventory")] = [inventory(("window", 28, [1, 7, 13], "unknown"))]
+        chat.requests.clear()
+        out = await room_step.inventory_room(
+            "x", outside_photos(13), set_, call=call(), provider=chat, room_type=room_type
+        )
+        [request] = chat.requests
+        assert (request.model, request.reasoning_effort) == (SOL, "medium")
+        assert request.prompt_version == "room_inventory/v3"
+        assert sum(len(m.images) for m in request.messages) == 13
+        assert out.step == "model" and out.result.inventory.counts() == {"window": 28}
+        assert [c.images for c in out.result.calls] == [13]
+
+
+async def test_without_the_setting_an_outside_room_is_split_and_the_larger_slice_kept() -> None:
+    """The regression: the room step as it was."""
+    chat = ModelKeyedProvider(
+        turns={
+            (MODEL, "room_inventory"): [
+                inventory(("window", 9, [1], "unknown")),
+                inventory(("window", 17, [1], "unknown")),
+            ]
+        }
+    )
+    out = await room_step.inventory_room(
+        "x",
+        outside_photos(13),
+        config(materials="none"),
+        call=call(),
+        provider=chat,
+        room_type="exterior",
+    )
+    assert [(r.model, sum(len(m.images) for m in r.messages)) for r in chat.requests] == [
+        (MODEL, 7),
+        (MODEL, 6),
+    ]
+    assert out.result.inventory.counts() == {"window": 17}
+    # The count is the larger slice's and the room now says so (the count is unchanged).
+    assert (out.needs_review, out.result.review_reason) == (True, "outside_slices:2")
+
+
+async def test_the_outside_model_leaves_every_other_room_to_the_room_model() -> None:
+    set_ = config(materials="none", outside_model=SOL, outside_reasoning_effort="high")
+    for room_type in ("kitchen", "mechanical", None):
+        chat = ModelKeyedProvider(
+            turns={
+                (MODEL, "room_inventory"): [
+                    inventory(("window", 4, [1], "unknown")),
+                    inventory(("window", 5, [1], "unknown")),
+                ]
+            }
+        )
+        out = await room_step.inventory_room(
+            "r", outside_photos(13), set_, call=call(), provider=chat, room_type=room_type
+        )
+        assert [(r.model, r.reasoning_effort) for r in chat.requests] == [(MODEL, "low")] * 2
+        assert out.result.inventory.counts() == {"window": 5}
+
+
+async def test_a_one_photo_outside_room_stays_its_photo_and_two_photos_take_the_outside_model() -> (
+    None
+):
+    set_ = config(materials="none", outside_model=SOL, outside_reasoning_effort="low")
+    silent = ModelKeyedProvider(turns={})
+    one = await room_step.inventory_room(
+        "x", outside_photos(1), set_, call=call(), provider=silent, room_type="exterior"
+    )
+    assert one.step == "per_photo" and silent.requests == []
+    chat = ModelKeyedProvider(
+        turns={(SOL, "room_inventory"): [inventory(("window", 4, [1, 2], "unknown"))]}
+    )
+    two = await room_step.inventory_room(
+        "x", outside_photos(2), set_, call=call(), provider=chat, room_type="exterior"
+    )
+    assert [r.model for r in chat.requests] == [SOL] and two.result.inventory.counts() == {
+        "window": 4
+    }
+
+
+async def test_an_outside_room_over_twenty_photos_is_split_in_slices_of_twenty() -> None:
+    chat = ModelKeyedProvider(
+        turns={
+            (SOL, "room_inventory"): [
+                inventory(("window", 30, [1], "unknown")),
+                inventory(("window", 12, [1], "unknown")),
+            ]
+        }
+    )
+    set_ = config(materials="none", outside_model=SOL, outside_reasoning_effort="low")
+    out = await room_step.inventory_room(
+        "x", outside_photos(23), set_, call=call(), provider=chat, room_type="exterior"
+    )
+    assert [sum(len(m.images) for m in r.messages) for r in chat.requests] == [12, 11]
+    assert out.result.inventory.counts() == {"window": 30}
+    assert (out.needs_review, out.result.review_reason) == (True, "outside_slices:2")
+
+
+async def test_the_second_look_of_an_outside_room_stays_on_its_own_model() -> None:
+    chat = ModelKeyedProvider(
+        turns={
+            (SOL, "room_inventory"): [inventory(("wall_finish", 1, [1, 2], "ceramic"))],
+            ("claude-sonnet-5-5", "surface_material"): [look(SurfaceMaterial.CERAMIC)],
+        }
+    )
+    set_ = config(
+        materials="sensitive",
+        materials_model="claude-sonnet-5-5",
+        materials_reasoning_effort="low",
+        outside_model=SOL,
+        outside_reasoning_effort="low",
+    )
+    photos = [
+        photo("a", comp("wall_finish", 1, "ceramic")),
+        photo("b", comp("wall_finish", 1, "ceramic")),
+    ]
+    await room_step.inventory_room(
+        "x", photos, set_, call=call(), provider=chat, room_type="exterior"
+    )
+    assert [r.model for r in chat.requests] == [SOL, "claude-sonnet-5-5"]
+
+
+def test_the_outside_rooms_are_the_two_types_section_120_calls_outside() -> None:
+    from basis.domain import counted_items
+
+    assert room_step.OUTSIDE_ROOM_TYPES == counted_items.OUTSIDE_ROOMS == {"exterior", "parking"}
+    assert room_step.OUTSIDE_ROOM_TYPES <= room_step.RECONCILE_ROOM_TYPES
+    off = config()
+    assert off.outside_model is None and not off.reads_outside("exterior")
+    # An effort with no model is not kept: the setting is the model.
+    assert config(outside_reasoning_effort="high").outside_reasoning_effort is None
+
+
+# --------------------------------------------------------------------------- read in slices
+
+
+@pytest.mark.parametrize(
+    ("count", "slices"),
+    [(20, [20]), (21, [11, 10]), (40, [20, 20]), (41, [14, 14, 13])],
+)
+async def test_an_outside_room_past_the_one_call_limit_is_read_in_slices_and_says_so(
+    count: int, slices: list[int]
+) -> None:
+    """EVAL_REPORT 121: twenty photographs are one call; twenty-one are two slices whose
+    larger count is kept, the rule the setting exists to replace, so the room is flagged."""
+    turns = [inventory(("window", 10 + n, [1], "unknown")) for n in range(len(slices))]
+    chat = ModelKeyedProvider(turns={(SOL, "room_inventory"): turns})
+    set_ = config(materials="none", outside_model=SOL, outside_reasoning_effort="low")
+    out = await room_step.inventory_room(
+        "x", outside_photos(count), set_, call=call(), provider=chat, room_type="exterior"
+    )
+    assert [sum(len(m.images) for m in r.messages) for r in chat.requests] == slices
+    assert {r.model for r in chat.requests} == {SOL}
+    assert out.result.inventory.counts() == {"window": 10 + len(slices) - 1}  # the larger
+    if len(slices) == 1:
+        assert (out.needs_review, out.result.review_reason) == (False, None)
+    else:
+        assert out.needs_review
+        assert out.result.review_reason == f"outside_slices:{len(slices)}"
+
+
+async def test_an_inside_room_read_in_slices_is_not_flagged() -> None:
+    """Thirteen photographs of one room show the same room twice: the larger slice is the
+    room's count, and nothing is said."""
+    for room_type in ("kitchen", "mechanical", None):
+        chat = ModelKeyedProvider(
+            turns={
+                (MODEL, "room_inventory"): [
+                    inventory(("window", 4, [1], "unknown")),
+                    inventory(("window", 5, [1], "unknown")),
+                ]
+            }
+        )
+        out = await room_step.inventory_room(
+            "r",
+            outside_photos(13),
+            config(materials="none"),
+            call=call(),
+            provider=chat,
+            room_type=room_type,
+        )
+        assert len(chat.requests) == 2
+        assert (out.needs_review, out.result.review_reason) == (False, None)
+
+
+async def test_the_slices_reason_joins_another_reason_and_a_fallback_does_not_carry_it() -> None:
+    # A dropped object in one slice: both reasons, the dropped one first.
+    dropped = ModelKeyedProvider(
+        turns={
+            (MODEL, "room_inventory"): [
+                inventory(("window", 4, [1], "unknown"), ("window", 2, [99], "unknown")),
+                inventory(("window", 6, [1], "unknown")),
+            ]
+        }
+    )
+    out = await room_step.inventory_room(
+        "x",
+        outside_photos(13),
+        config(materials="none"),
+        call=call(),
+        provider=dropped,
+        room_type="parking",
+    )
+    assert out.result.review_reason == "dropped_objects:1; outside_slices:2"
+    # An unusable answer: the largest per-photo count stands in for the whole room, flagged
+    # as that; no slice's count was kept, so the slices reason is not added.
+    failing = ModelKeyedProvider(turns={(MODEL, "room_inventory"): [bad(), bad()]})
+    out = await room_step.inventory_room(
+        "x",
+        outside_photos(13),
+        config(materials="none"),
+        call=call(),
+        provider=failing,
+        room_type="exterior",
+    )
+    assert out.step == "heuristic" and out.result.review_reason == "invalid_model_output"
+    # The same when the first slice answered and the second did not: two calls were made,
+    # and the room's count is still the fallback's, not a slice's.
+    second = ModelKeyedProvider(
+        turns={(MODEL, "room_inventory"): [inventory(("window", 4, [1], "unknown")), bad(), bad()]}
+    )
+    out = await room_step.inventory_room(
+        "x",
+        outside_photos(13),
+        config(materials="none"),
+        call=call(),
+        provider=second,
+        room_type="exterior",
+    )
+    assert len(out.result.calls) == 2 and out.step == "heuristic"
+    assert out.result.review_reason == "invalid_model_output"
+
+
+def test_the_reconciler_of_a_room_is_the_model_its_record_names() -> None:
+    off = config()
+    assert off.reconciler("exterior") == (MODEL, "low")
+    on = config(outside_model=SOL, outside_reasoning_effort="medium")
+    assert on.reconciler("exterior") == on.reconciler("parking") == (SOL, "medium")
+    assert on.reconciler("kitchen") == on.reconciler(None) == (MODEL, "low")

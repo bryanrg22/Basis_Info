@@ -62,6 +62,7 @@ def args(tmp_path: Path, photos: Path, scope: str, **extra: Any) -> argparse.Nam
         "repeats": 1,
         "aliases": aliases,
         "template": None,
+        "only_rooms": "",
         "concurrency": 1,
         "budget_usd": 5.0,
     }
@@ -233,3 +234,111 @@ def test_read_template_rejects_duplicates(tmp_path: Path) -> None:
 def test_room_of_applies_the_aliases_to_the_file_name_hint() -> None:
     assert pm.room_of(FILES[1], ALIASES) == "1_kitchen"
     assert pm.room_of(FILES[2], ALIASES) == "1_bath"
+
+
+# --------------------------------------------------------------------------- outside
+
+
+def takeoff(*windows: tuple[str, list[int]], lights: int = 0) -> mv.ModelElevationTakeoff:
+    elevations = sorted({e for e, _ in windows})
+    objects: list[dict[str, Any]] = [
+        {
+            "label": "window",
+            "elevation_id": e,
+            "count": 1,
+            "where": "first floor",
+            "image_indices": indices,
+            "confidence": 0.9,
+        }
+        for e, indices in windows
+    ]
+    if lights:
+        objects.append(
+            {
+                "label": "outdoor_lighting",
+                "elevation_id": "site",
+                "count": lights,
+                "where": "in the bed",
+                "image_indices": [1],
+                "confidence": 0.7,
+            }
+        )
+    return mv.ModelElevationTakeoff.model_validate(
+        {
+            "elevations": [
+                {"id": e, "building": "house", "side": "other", "image_indices": [1, 2]}
+                for e in elevations
+            ],
+            "objects": objects,
+        }
+    )
+
+
+def test_outside_scope_is_one_call_for_the_named_group_with_its_elevations(
+    tmp_path: Path, photos: Path
+) -> None:
+    turns = {
+        "outside_elevations": [
+            ScriptedTurn(
+                parsed=takeoff(("front", [1, 2]), ("front", [2]), ("left", [1]), lights=2)
+            ),
+            ScriptedTurn(parsed=takeoff(("front", [1]), ("left", [3]))),  # image 3 of 2
+        ]
+    }
+    provider = PromptKeyedProvider(turns=turns, model="claude-sonnet-5-5")
+    a = args(tmp_path, photos, "outside", prompt="v1", only_rooms="1_kitchen", repeats=2)
+    assert asyncio.run(pm.run(a, provider=provider)) == 0
+    # Only the named group is called: one call per repeat, both of its photos in it.
+    assert len(provider.requests) == 2
+    assert sum(len(m.images) for m in provider.requests[0].messages) == 2
+    # The take-off's own request and answer shape, not the room call's.
+    assert provider.requests[0].response_model is mv.ModelElevationTakeoff
+    assert "List the elevations they show" in provider.requests[0].messages[-1].content
+    inventory = json.loads((a.out / "room_inventory.json").read_text())
+    assert inventory == {
+        "1_kitchen": {"repeats": [{"outdoor_lighting": 2, "window": 3}, {"window": 1}]}
+    }
+    raw = [json.loads(line) for line in (a.out / "room_raw.jsonl").read_text().splitlines()]
+    assert [(e["id"], e["counts"]) for e in raw[0]["elevations"]] == [
+        ("front", {"window": 2}),
+        ("left", {"window": 1}),
+        ("site", {"outdoor_lighting": 2}),
+    ]
+    assert raw[0]["objects"][0]["note"] == "front: first floor"
+    assert [d["reason"] for d in raw[1]["dropped"]] == ["image_indices"]
+    run = json.loads((a.out / "run.json").read_text())
+    assert run["scope"] == "outside" and run["prompt"] == "outside_elevations/v1"
+    assert run["rooms"] == 1 and run["calls"] == 2
+    calls = [json.loads(line) for line in (a.out / "calls.jsonl").read_text().splitlines()]
+    assert {c["scope"] for c in calls} == {"outside"}
+    manifest = json.loads((a.out / "manifest.json").read_text())
+    assert manifest["tree"]["component"] == "outside_elevations"
+    assert manifest["tree"]["version"] == "v1"
+
+
+def test_outside_scope_needs_the_group_and_refuses_one_that_is_not_there(
+    tmp_path: Path, photos: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    provider = PromptKeyedProvider(turns={}, model="claude-sonnet-5-5")
+    a = args(tmp_path, photos, "outside", prompt="v1")
+    assert asyncio.run(pm.run(a, provider=provider)) == 2
+    assert "--scope outside needs --only-rooms" in capsys.readouterr().err
+    a = args(tmp_path, photos, "outside", prompt="v1", only_rooms="x_property_front")
+    assert asyncio.run(pm.run(a, provider=provider)) == 2
+    assert "no such room: x_property_front" in capsys.readouterr().err
+    assert provider.requests == []
+
+
+def test_room_scope_can_be_limited_to_named_rooms(tmp_path: Path, photos: Path) -> None:
+    turns = {
+        "room_photos_inventory": [
+            ScriptedTurn(
+                parsed=ModelRoomInventory.model_validate({"objects": [obj("toilet", 1, [1])]})
+            )
+        ]
+    }
+    provider = PromptKeyedProvider(turns=turns, model="claude-opus-5-5")
+    a = args(tmp_path, photos, "room", only_rooms="1_bath")
+    assert asyncio.run(pm.run(a, provider=provider)) == 0
+    assert json.loads((a.out / "room_inventory.json").read_text()) == {"1_bath": {"toilet": 1}}
+    assert len(provider.requests) == 1

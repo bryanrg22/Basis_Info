@@ -52,6 +52,9 @@
       },
       "v3": {
         "sha256": "aad11a33a4828d0243dfff16d0a9c650867dbf343630af54f5402e947374cb1e"
+      },
+      "v4": {
+        "sha256": "d4f17212d52527899b7dd889457d45c208e345101a1bc9384fb4f2a1e1fe97c0"
       }
     },
     "surface_material": {
@@ -186,6 +189,11 @@
     "measure_facade_direct": {
       "v1": {
         "sha256": "693c5a226c99a2d347cffcf9bd938f349599cce93f9ad91da527fdeffd9680f4"
+      }
+    },
+    "outside_elevations": {
+      "v1": {
+        "sha256": "4839cf6c83a098a5aee7342bcc4d73c41a727769b78be252c44aeefc6734d857"
       }
     }
   }

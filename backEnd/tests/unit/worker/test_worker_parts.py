@@ -539,6 +539,7 @@ def test_pipeline_models_follow_the_settings_the_activities_read(settings: Setti
             "room_materials_model": "look-model",
             "room_call_model": "claude-room-call",
             "surface_crop_model": "claude-crops",
+            "room_outside_model": "outside-model",
         }
     )
     rooms = room_step.load_config(
@@ -552,8 +553,20 @@ def test_pipeline_models_follow_the_settings_the_activities_read(settings: Setti
         room_call_reasoning_effort=every.room_call_reasoning_effort,
         materials_model=every.room_materials_model,
         materials_reasoning_effort=every.room_materials_reasoning_effort,
+        outside_model=every.room_outside_model,
+        outside_reasoning_effort=every.room_outside_reasoning_effort,
     )
     models = pipeline_models(every, rooms)
+    assert models["outside-model"] == ["ROOM_OUTSIDE_MODEL"]
+    # The worker's own configuration carries it (EVAL_REPORT 121), and not when it is unset.
+    from basis.worker.main import room_config
+
+    started = room_config(every)
+    assert started is not None and started.outside_model == "outside-model"
+    assert started.outside_reasoning_effort == every.room_outside_reasoning_effort
+    unset = room_config(every.model_copy(update={"room_outside_model": None}))
+    assert unset is not None and unset.outside_model is None
+    assert "ROOM_OUTSIDE_MODEL" not in sum(pipeline_models(every, unset).values(), [])
     assert models["claude-fusion"] == ["VISION_FUSION_MODEL"]
     assert models["room-model"] == ["ROOM_MODEL"]
     assert models["look-model"] == ["ROOM_MATERIALS_MODEL"]

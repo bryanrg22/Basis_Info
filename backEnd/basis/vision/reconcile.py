@@ -67,6 +67,8 @@ from basis.vision.schemas import (
 PROMPT_NAME: Final = "room_inventory"
 MAX_ATTEMPTS: Final = 2
 MAX_IMAGES_PER_CALL: Final = 10
+# The most one call can be given: an answer's ``image_indices`` hold at most this many.
+MAX_IMAGES_IN_ONE_CALL: Final = MAX_IMAGES_PER_CALL * 2
 MAX_OBJECTS: Final = 80
 # ~40 objects x ~60 output tokens each = 2400; 4000 leaves room for notes.
 MAX_TOKENS: Final = 4000
@@ -108,7 +110,7 @@ class ModelInventoryObject(BaseModel):
     label: ComponentLabel
     count: int = Field(ge=1, le=500, description="How many distinct objects of this kind")
     image_indices: list[int] = Field(
-        max_length=MAX_IMAGES_PER_CALL * 2,
+        max_length=MAX_IMAGES_IN_ONE_CALL,
         description="1-based numbers of the images in which this object is visible",
     )
     material: Material
@@ -251,6 +253,10 @@ class ReconcileContext:
     heartbeat: Callable[[str], None] = field(default=_no_heartbeat)
     # Reasoning models only (ChatRequest.reasoning_effort); None = the provider's default.
     reasoning_effort: str | None = None
+    # Photos per call; a room with more is split into slices (:func:`chunks`). Production
+    # leaves the default. An evaluation raises it (at most :data:`MAX_IMAGES_IN_ONE_CALL`)
+    # to see a large group in one call (EVAL_REPORT 121).
+    max_images: int = MAX_IMAGES_PER_CALL
 
 
 @dataclass(frozen=True, slots=True)
@@ -389,8 +395,8 @@ def build_request(
     :mod:`basis.vision.overlap`) when given."""
     if not photos:
         raise ValueError("a reconciliation call needs at least one photo")
-    if len(photos) > MAX_IMAGES_PER_CALL:
-        raise ValueError(f"at most {MAX_IMAGES_PER_CALL} images per call, got {len(photos)}")
+    if len(photos) > ctx.max_images:
+        raise ValueError(f"at most {ctx.max_images} images per call, got {len(photos)}")
     image_messages = tuple(
         Message(
             role="user",
@@ -571,7 +577,9 @@ async def reconcile_room(
     files = [p.file for p in photos]
     result = RoomResult(room_id=room_id, files=files, inventory=RoomInventory(), source="model")
     per_call: list[list[InventoryObject]] = []
-    for number, indices in enumerate(chunks(len(photos)), start=1):
+    if not 1 <= ctx.max_images <= MAX_IMAGES_IN_ONE_CALL:
+        raise ValueError(f"max_images must be 1 to {MAX_IMAGES_IN_ONE_CALL}, got {ctx.max_images}")
+    for number, indices in enumerate(chunks(len(photos), ctx.max_images), start=1):
         record, parsed = await _one_call(
             [photos[i] for i in indices],
             indices.start,
