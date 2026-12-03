@@ -362,6 +362,7 @@ class E:
     CHECK_COUNT_NOT_SUBTRACTED = "BASIS-CHECK-074"
     CHECK_COUNT_ROW_APART = "BASIS-CHECK-075"
     CHECK_FOLDED_ROW_DIFFERS = "BASIS-CHECK-076"
+    CHECK_OUTSIDE_ROOM_IN_SLICES = "BASIS-CHECK-077"
 
     # ---------------------------------------------------------------- cost indices
     COST_YEAR_INDEX_MISSING = "BASIS-COST-001"

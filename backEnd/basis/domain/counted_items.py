@@ -188,6 +188,36 @@ ROW_APART_REASON: Final = "site:COUNT_ROW_APART"
 # ``takeoffs.inputs["folded_row_differs"]`` says what differs.
 DIFFERS_REASON: Final = "site:FOLDED_ROW_DIFFERS"
 DIFFERS_INPUT: Final = "folded_row_differs"
+# The room step's review reason ``outside_slices:<n>`` (the catalogue's
+# CHECK_OUTSIDE_ROOM_IN_SLICES, EVAL_REPORT 121): a room photographed from outside had more
+# photographs than one call takes, so it was read in ``n`` slices and each label's count is
+# the largest slice's. Outside the slices are different walls, so the count may be low. It
+# is written on the room, and at the assets review on every counted row of the room that
+# holds a count of its own and on the row that carries the count of an opening any of whose
+# rows came from such a room (``process_assets._slices``).
+SLICES_REASON: Final = "outside_slices"
+# ``takeoffs.inputs["outside_slices"]`` on a row whose count rests on such a room: the rows of
+# it that were read in slices, with their photo group and side, the reasons, and
+# ``answered_by`` "engineer" once an engineer's count stands on the row (the reason then goes;
+# the record stays).
+SLICES_INPUT: Final = "outside_slices"
+
+
+def slices_reason(calls: int) -> str:
+    """The reason for an outside room read in ``calls`` slices."""
+    return f"{SLICES_REASON}:{calls}"
+
+
+def slices_in(room_review_reason: object) -> str | None:
+    """The ``outside_slices:<n>`` part of a room's review reason (several reasons are joined
+    with ``"; "``), or None."""
+    if not isinstance(room_review_reason, str):
+        return None
+    for part in room_review_reason.split(";"):
+        text = part.strip()
+        if text.startswith(f"{SLICES_REASON}:"):
+            return text
+    return None
 
 
 def side_of(room_type: str | None) -> Side | None:
@@ -651,6 +681,8 @@ __all__ = [
     "QUANTITY_SOURCE",
     "ROW_APART_REASON",
     "RULE_OPENING",
+    "SLICES_INPUT",
+    "SLICES_REASON",
     "SUMMED_REASON",
     "Apart",
     "Counted",
@@ -663,4 +695,6 @@ __all__ = [
     "extend",
     "plan",
     "side_of",
+    "slices_in",
+    "slices_reason",
 ]
