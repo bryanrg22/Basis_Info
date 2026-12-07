@@ -138,3 +138,12 @@ test('the page’s pieces carry no setting or document name',()=>{
  const strings=(src.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g,'').match(/`[^`]*`|'[^'\n]*'/g)||[]).filter(t=>/[A-Za-z]{3,} [A-Za-z]{3,}/.test(t));
  for(const t of strings)assert.doesNotMatch(t.replace(/\$\{[^}]*\}/g,''),/SITE_ITEMS|COUNTED_ITEMS|EVAL_REPORT|REVIEW_RULES|OpenAI|Azure|Anthropic|Google/,t);
 });
+
+test('the cost card of a folded row: no equation at 0 and $0.00, and no asset id anywhere',async()=>{
+ const V=require('../live/result-view.js'),items=await rows({same:'once'});
+ const f=items.find(a=>SI.isFolded(a));
+ const html=V.costTrail(f);assert.doesNotMatch(html,/\$0\.00|cost-equation/);assert.match(html,/holds no quantity or dollars of its own/);
+ for(const a of items){const h=V.costTrail(a);assert.doesNotMatch(h,/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/,a.label)}
+ // The asset page's facts name the row that carries it instead of 0 and $0.00.
+ assert.match(read('live/live-review.js'),/if\(host\)return `<dl class="asset-facts si-facts"><div><dt>Quantity<\/dt><dd>On the \$\{esc\(SI\.group\(host\)\)\} row<\/dd>/);
+});
