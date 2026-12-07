@@ -257,6 +257,8 @@ def room_config(settings: Settings) -> room_step.RoomStepConfig | None:
         room_call_reasoning_effort=settings.room_call_reasoning_effort,
         materials_model=settings.room_materials_model,
         materials_reasoning_effort=settings.room_materials_reasoning_effort,
+        outside_model=settings.room_outside_model,
+        outside_reasoning_effort=settings.room_outside_reasoning_effort,
     )
 
 
@@ -268,11 +270,11 @@ def pipeline_models(
     ``VISION_SURFACES_MODEL`` and, when fusion is active, the fusion model of
     :func:`~basis.activities.analyze_photo.fusion_config`), the room step's configuration
     (``rooms``, from :func:`basis.vision.room_step.load_config`; ``None`` when
-    ``ROOM_RECONCILE`` is off: its reconciliation, second-look and room-call models, and the
-    surface-crop model when ``MATERIALS_SECOND_LOOK=surface_crops``), the appraisal's grounded
-    reading (``EXTRACTION_GROUNDED_MODEL`` when ``EXTRACTION_METHOD=grounded``), the extraction
-    fallback (``TEXT_MODEL``: the pipeline, also what a failed grounded reading falls back to)
-    and the residual classifier (``CLASSIFY_MODEL``)."""
+    ``ROOM_RECONCILE`` is off: its reconciliation, second-look, room-call and outside models,
+    and the surface-crop model when ``MATERIALS_SECOND_LOOK=surface_crops``), the appraisal's
+    grounded reading (``EXTRACTION_GROUNDED_MODEL`` when ``EXTRACTION_METHOD=grounded``), the
+    extraction fallback (``TEXT_MODEL``: the pipeline, also what a failed grounded reading
+    falls back to) and the residual classifier (``CLASSIFY_MODEL``)."""
     used: list[tuple[str, str]] = [("VISION_MODEL", settings.vision_model)]
     if settings.vision_photo_mode == "decomposed":
         used.append(("VISION_SURFACES_MODEL", settings.vision_surfaces_model))
@@ -286,6 +288,8 @@ def pipeline_models(
             used.append((look, rooms.look_model))
         if rooms.room_call is not None:
             used.append(("ROOM_CALL_MODEL", rooms.room_call.model))
+        if rooms.outside_model is not None:
+            used.append(("ROOM_OUTSIDE_MODEL", rooms.outside_model))
         if settings.materials_second_look == "surface_crops":
             used.append(("SURFACE_CROP_MODEL", settings.surface_crop_model))
     if settings.extraction_method == "grounded":

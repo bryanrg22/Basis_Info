@@ -9,7 +9,13 @@ from typing import Annotated, Final
 
 from pydantic import Field, model_validator
 
-from basis.api.schemas.common import NO_NUL_PATTERN, RequestModel, ResponseModel, Revision
+from basis.api.schemas.common import (
+    NO_NUL_PATTERN,
+    NOT_BLANK_PATTERN,
+    RequestModel,
+    ResponseModel,
+    Revision,
+)
 from basis.api.schemas.reviews import ReviewOut
 from basis.db.enums import Bucket, Stage
 from basis.domain.structure import BuildingType, Class
@@ -25,6 +31,11 @@ Reason = Annotated[
         min_length=1,
         max_length=MAX_REASON,
         pattern=NO_NUL_PATTERN,
+        # The document publishes the one pattern that says both rules. The server enforces
+        # them as it always has, so the 422 for a blank reason keeps its message: no NUL by
+        # the pattern above, not blank by ``RepriceIn._reason_not_blank``. The two are the
+        # same set of strings (tests/unit/api/test_not_blank_pattern.py, EVAL_REPORT 124).
+        json_schema_extra={"pattern": NOT_BLANK_PATTERN},
         description="Why the assets are rebuilt (recorded on the correction and the event); "
         "not blank.",
     ),

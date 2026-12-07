@@ -129,10 +129,15 @@ class SignerDetails(_Model):
         "`license_number`, and only with it.",
     )
 
-    @field_validator("name", "credentials", "license_number", "license_state", mode="before")
+    # Validated as sent, trimmed after (EVAL_REPORT 125): the patterns and lengths in the
+    # OpenAPI document are what the server enforces, character for character. Trimming first
+    # accepted what the document refuses (a tab in front of a name, 500 characters and two
+    # spaces, a state of " NY "). What the pattern lets through keeps a character strip() does
+    # not remove, so a trimmed value is never empty; the state is one of the codes or refused.
+    @field_validator("name", "credentials", "license_number")
     @classmethod
-    def _trimmed(cls, value: object) -> object:
-        return _strip(value)
+    def _trimmed(cls, value: str | None) -> str | None:
+        return value.strip() if value is not None else None
 
     @model_validator(mode="after")
     def _license_pair(self) -> SignerDetails:

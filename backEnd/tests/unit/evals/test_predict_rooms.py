@@ -798,3 +798,55 @@ async def test_single_photo_rooms_can_skip_the_call(
         "toilet": 1,
     }
     assert json.loads((out / "run.json").read_text())["single_photo_rooms"] == "per-photo"
+
+
+async def test_only_rooms_reconciles_the_named_rooms_and_refuses_an_unknown_one(
+    photo_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """EVAL_REPORT 121: the outside group alone, so a pairwise run pays for its pairs only."""
+    overlap = ScriptedProvider([pair_turn(("kitchen_cabinet", 6))], model="gpt-4.1-mini")
+    use(monkeypatch, TypedRouter(FixtureVisionProvider(), overlap=overlap))
+    out = tmp_path / "out"
+    code = await run(
+        "--photos", str(photo_dir), "--out", str(out), "--overlap", "merge",
+        "--only-rooms", "1_kitchen",
+    )  # fmt: skip
+    assert code == 0
+    assert json.loads((out / "room_inventory.json").read_text()) == {
+        "1_kitchen": {"kitchen_cabinet": 6, "countertop": 2}
+    }
+    assert [r["room_id"] for r in jsonl(out / "room_raw.jsonl")] == ["1_kitchen"]
+    assert json.loads((out / "run.json").read_text())["rooms"] == 1
+    bad = tmp_path / "bad"
+    code = await run("--photos", str(photo_dir), "--out", str(bad), "--only-rooms", "x_nowhere")
+    assert code == 2
+    assert "--only-rooms: no such room: x_nowhere" in capsys.readouterr().err
+    assert not (bad / "room_inventory.json").exists()
+
+
+def test_max_images_per_call_is_within_what_an_answer_can_index() -> None:
+    base = ["--photos", "p", "--out", "o"]
+    assert predict_rooms.parse_args(base).max_images_per_call is None
+    assert (
+        predict_rooms.parse_args([*base, "--max-images-per-call", "13"]).max_images_per_call == 13
+    )
+    for bad in ("0", "21"):
+        with pytest.raises(SystemExit):
+            predict_rooms.parse_args([*base, "--max-images-per-call", bad])
+
+
+async def test_max_images_per_call_reaches_the_reconciliation_call(
+    photo_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use(monkeypatch, FixtureVisionProvider())
+    one, split = tmp_path / "one", tmp_path / "split"
+    base = ["--photos", str(photo_dir), "--only-rooms", "1_kitchen"]
+    assert await run(*base, "--out", str(one)) == 0
+    assert await run(*base, "--out", str(split), "--max-images-per-call", "1") == 0
+    [together] = jsonl(one / "room_raw.jsonl")
+    [apart] = jsonl(split / "room_raw.jsonl")
+    assert [c["images"] for c in together["calls"]] == [2]
+    assert [c["images"] for c in apart["calls"]] == [1, 1]

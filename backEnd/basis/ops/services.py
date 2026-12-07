@@ -1134,7 +1134,13 @@ def compose(inputs: Inputs) -> list[Service]:
     else:
         deps, texts, routes = _uses(
             report,
-            ["ROOM_MODEL", "ROOM_MATERIALS_MODEL", "ROOM_CALL_MODEL", "SURFACE_CROP_MODEL"],
+            [
+                "ROOM_MODEL",
+                "ROOM_MATERIALS_MODEL",
+                "ROOM_CALL_MODEL",
+                "ROOM_OUTSIDE_MODEL",
+                "SURFACE_CROP_MODEL",
+            ],
             by_id,
         )
         extra: list[tuple[Service, bool]] = []

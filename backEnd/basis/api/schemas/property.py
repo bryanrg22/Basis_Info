@@ -205,3 +205,58 @@ class CaptureHealthOut(ResponseModel):
     last_success_at: datetime | None
     last_navigation_at: datetime | None
     capturing: bool = Field(description="A worker holds the capture lease now.")
+
+
+# The panorama ids the street-level viewer hands out: letters, digits, '-' and '_' (the
+# service's own ids are 22 characters; a visitor's photo sphere is longer and starts with
+# `CIHM0og` or `AF1Qip`, refused by the route with its own code). Listed by character, not a
+# shorthand class (EVAL_REPORT 125).
+PANO_ID_PATTERN = r"^[A-Za-z0-9_-]{1,200}$"
+
+
+class StreetViewIn(RequestModel):
+    """One view to save: the panorama and the engineer's camera direction."""
+
+    pano_id: str = Field(pattern=PANO_ID_PATTERN, description="The panorama's id.")
+    heading_deg: float = Field(
+        ge=0, lt=360, description="Clockwise from north, in [0, 360) (the client normalises)."
+    )
+    pitch_deg: float = Field(ge=-90, le=90, description="Up is positive.")
+    zoom: float = Field(ge=0, le=5, description="The viewer's zoom (0: widest).")
+    note: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=300,
+        pattern=LINE_PATTERN,
+        description="What the view shows, in the engineer's words (one line).",
+    )
+    label: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=200,
+        pattern=LINE_PATTERN,
+        description="The component label the view is for (`driveway`, `fence`): set by "
+        '"Check from the street" on an outside row at the assets review, so the view shows '
+        "on that label's rows in every revision. It must be a label of the study's "
+        "components. Omitted for a view of the property as a whole.",
+    )
+
+
+class StreetViewOut(ResponseModel):
+    id: uuid.UUID
+    pano_id: str
+    heading_deg: float
+    pitch_deg: float
+    zoom: float
+    note: str | None
+    label: str | None = Field(description="The component label the view was saved for, or null.")
+    saved_by: uuid.UUID
+    saved_at: datetime
+
+
+class StreetViewListOut(ResponseModel):
+    items: list[StreetViewOut] = Field(description="Oldest first.")
+    limit: int = Field(description="Most views a study keeps (`STREET_VIEW_MAX_SAVED`).")
+    enabled: bool = Field(
+        description="New views can be saved (`GET /v1/capabilities` `street_view`)."
+    )

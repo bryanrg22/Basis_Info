@@ -20105,6 +20105,488 @@ revision 3 an engineer's quantity on another row (which takes it), revision 4 re
 through the components gate. Before: the first row by the key carried in 4. Now: the row that
 carried in 2, every row of 4 equal to its row of 2, and revision 5 reads 4 as any other.
 
+## 119. One site item seen in several photo groups is one row (2026-11-30)
+
+**Question.** Sections 112.3 and 116.4 left it open: on live run 8 the property's one driveway
+was four asset rows and its one fence three, one per photo group that shows it, each unpriced
+until the engineer measures or prices it. The engineer measured one row of each and removed the other five as
+duplicates, and a removed row's photograph loses its link to the schedule line. The roof, the
+siding, the gutter and the landscaping are measured once per property (section 110.6.1). Can a
+site item be one row too, without hiding a property that really has two?
+
+(Sections 117 and 118 are left for two pieces of work started the same day: a row's price by
+its material, and the row order between revisions.)
+
+### 119.1 The standard
+
+* **The take-off identifies each unit once.** IRS Publication 5653 (rev. 2-2025), chapter 4
+  C.8 (p. 39-40): "engineering 'take-offs' are carefully documented to show derived unit
+  costs, and individual property units are clearly identified or highlighted" on the drawings.
+  Chapter 3 (p. 29), the detailed engineering approach: "Prepare quantity take-offs for all
+  assets", then "Apply unit costs to each asset". C.10 (p. 40) asks the study to list separately
+  acquired property to prevent "possible duplication", and the examiner's own checklist
+  (chapter 5, p. 47) asks of a schedule: "Have these costs been duplicated?"
+* **The estimator's rule against counting twice.** RSMeans Residential Costs 2020, "Tips for
+  Accurate Estimating" (R011105-05, p. 723): "Mark drawings with different colors as items are
+  taken off", "Keep similar items together, different items separate", "Identify location and
+  drawing numbers to aid in future checking for completeness", and of repeated areas "extreme
+  caution is needed here so as not to omit or duplicate an area". A photo group is our
+  drawing sheet: the same driveway on four sheets is taken off once, and the sheets it is on
+  are noted.
+* **The unit of a site line is the system, measured.** RSMeans prices "Sidewalks, Driveways
+  and Patios" (32 06 10.10) per square foot and fencing per linear foot; the guide's asset
+  tables put paving, "perimeter fences, and sidewalks" in one land-improvement class (00.3).
+  A fence is taken off by run and the runs are summed on the line.
+* **What the client's engineer did.** The engineer's schedule for this property has one line
+  per site system: one each for the driveway, the sidewalks and curbs, the exterior fencing,
+  the retaining walls, the equipment pads and the signage (`labels/engineer_report_v1.json`).
+  Not a line per vantage point, and not a line per run.
+* A web search for a published study with a per-foot site take-off found none that prints its
+  quantities; the three sources above are what the rule rests on.
+
+### 119.2 Measured: rows per site label, and the items they are
+
+`evals.site_items` (new; no model, no paid call) on the seven plain runs of the client
+property that have a revision from before any engineer's correction: six stored exports
+(revision 1 of the runs of 10-29 twice, 10-31, 11-01 twice and 11-24) and revision 1 of live
+run 8, which was never exported and was read from its database. One property, seven
+independent readings of its 52 photographs, 12 exterior photo groups each. Truth, a new private
+label file (`labels/site_items_v1.json`): which photo groups show which physical item, read
+from the 13 exterior photographs, and the engineer's lines from the engineer's report. The
+physical reading is this section's own and is **not yet verified by the maintainer**; the
+schedule lines are the engineer's.
+
+| Label | Runs with it | Rows, 7 runs | Rows per run | Physical items per run | Engineer's lines |
+|---|---|---|---|---|---|
+| driveway | 7 | 35 | 4 to 7 | 1 | 1 |
+| fence | 7 | 18 | 2 to 3 | 2 (one fence, one screen) | 1 |
+| sidewalk | 7 | 16 | 1 to 3 | 1 to 2 (front and rear walks) | 1 |
+| porch | 7 | 39 | 5 to 6 | 1 | 1 (with the stairs) |
+| concrete pad | 6 | 7 | 1 to 2 | 1 to 2 | 1 |
+| patio | 6 | 6 | 1 | 1 (a slab read as a patio) | none |
+| retaining wall | 7 | 7 | 1 | 1 | 1 |
+| all | | 128 | 17 to 20 | | |
+
+Two rows of one label can be in the same photo group (run 6: two driveway rows in one group
+of two photographs), so the photo group cannot be the key. A parking lot and a deck appear
+only in the corrected runs, where an engineer relabelled rows.
+
+Also found by the same count, and **not** a site label: counted, priced labels with a row in
+more than one exterior photo group. Per run: 2 air conditioner rows and 2 electrical panel
+rows in 7 of 7 runs, 2 to 4 exterior door rows, 6 to 7 outdoor lighting rows, 7 to 10 window
+rows, 2 to 3 signage rows. These carry dollars as they stand (119.7).
+
+### 119.3 The alternatives, side by side
+
+Each alternative on the same 128 rows. **Waiting**: rows with no dollars when the assets
+review opens (each one withholds the report). **Actions**: the engineer's removals,
+confirmations, merges and splits to reach the true items. **Wrong merges**: rows Basis folded
+onto a row that is another item. **Links lost**: photo groups whose row is gone from the
+schedule.
+
+Scored against the engineer's schedule (the six labels it carries, 122 rows, 41 lines):
+
+| Alternative | Waiting | Actions | Wrong merges | Links lost |
+|---|---|---|---|---|
+| Removal (before, `SITE_ITEMS=per_group`) | 122 | 81 | 0 | 81 |
+| Suggest, the engineer confirms (`suggest`, the shipped default: 119.8) | 122 | 81 | 0 | 0 |
+| Once for paving, walks and fencing, suggest the rest (`once`) | 74 | 33 | 0 | 0 |
+| Once, keyed by label and material (not shipped) | 87 | 46 | 0 | 0 |
+
+Scored against the physical reading (all seven labels, 128 rows, 61 items):
+
+| Alternative | Waiting | Actions | Wrong merges | Links lost |
+|---|---|---|---|---|
+| Removal | 128 | 67 | 0 | 67 |
+| Suggest (the shipped default) | 128 | 67 | 0 | 0 |
+| Once | 80 | 47 | 14 | 0 |
+| Once, by label and material | 93 | 60 | 14 | 0 |
+
+By label, `once` against removal, actions over seven runs (schedule reading, then
+physical reading): driveway 0 against 28, and 0 against 28; fence 0 against 11, and 9 against
+4; sidewalk 0 against 9, and 6 against 3; porch 32 against 32 in both (suggested, not folded).
+
+What the numbers say:
+
+* **The driveway is unambiguous.** 35 rows, 7 driveways under either reading; folding by
+  label removes all 28 duplicates with no wrong merge.
+* **The material cannot be the key.** The same drive is read as asphalt in one group and
+  concrete in another in every run (the apron at the garage is concrete); keyed by material,
+  10 of the 28 driveway duplicates stay.
+* **The fence and the sidewalk depend on what a line is.** By the engineer's schedule, one
+  line each: folding is right 20 times out of 20 and saves 20 actions. By the physical
+  reading (a screen beside the fence, a rear walk beside the front one), folding merges two
+  things 14 times in seven runs, two per study, each one split away if the engineer wants it
+  on its own line. The standard and the engineer's own schedule say one line per system; the
+  engineer of live run 8 also took the three fence rows as one fence.
+* **What a wrong merge costs.** As first written, this section said a wrong merge "costs a
+  click, not a dollar", because "these labels have no dollar until the engineer measures
+  them". **That was wrong on both counts** (119.8). An unmeasured row is a count of 1, and an
+  engineer's unit price multiplies it, so such a row can hold dollars; and a row folded onto
+  another is written at $0.00 with nothing waiting, so a second fence nobody measured is not
+  a click away: it is off the schedule until someone notices. What is true: Basis itself
+  never prices these labels before the engineer acts (the cost table prices them per area or
+  length and Basis has a count), a fold changes how many rows wait for a measurement the tool
+  takes as up to 50 shapes (both runs of a fence in one), and a missed merge withholds the
+  report until each row is dealt with, where a wrong one withholds nothing.
+* **A porch is not folded, though it would have been right here** (39 rows, 7 porches). It is
+  counted, not measured, and has no cost row: two rows folded into one halve a count that an
+  engineer's price multiplies, and a front porch and a back deck are common. With one
+  property measured, that is a judgement, not a result; `suggest` costs the engineer four to
+  five confirmations per study on this property until the app offers "yes to all".
+
+**The default.** As first written this section chose `once`, as the cheapest candidate with
+no wrong merge by the standard's reading. The review before merge reversed that (119.8): the
+14 wrong merges of the physical reading are each a missing measurement written at $0.00 with
+no flag and no screen to see it on, which the project's rule about money does not allow a
+default to do. The shipped default is `suggest`; `once` is a setting, with every fold flagged.
+
+Per run, before and after under `once`:
+
+| Run | Rows in the study | Site rows | Driveway, fence, sidewalk rows | The same, after | Site rows waiting, after | Rows only suggested |
+|---|---|---|---|---|---|---|
+| 10-29 (main) | 382 | 20 | 11 | 3 | 12 | 5 |
+| 10-29 (3B) | 381 | 19 | 10 | 3 | 12 | 5 |
+| 10-31 (run 4) | 384 | 18 | 9 | 3 | 12 | 5 |
+| 11-01 (run 5) | 384 | 18 | 9 | 3 | 12 | 5 |
+| 11-01 (run 6) | 366 | 19 | 12 | 3 | 10 | 5 |
+| 11-24 (run 7) | 388 | 17 | 9 | 3 | 11 | 4 |
+| 11-30 (run 8) | 388 | 17 | 9 | 3 | 11 | 4 |
+| all | | 128 | 69 | 21 | 80 | 33 |
+
+On live run 8 the engineer removed five rows as duplicates (three driveway, two fence); the
+rule folds the same three and two. Which row of a label it keeps as the carrier is the first
+in the rows' order, not necessarily the one the engineer kept (since the merge with section
+118 that order is the carry order, the same in every revision: 119.9).
+
+### 119.4 The rule, and who can change it
+
+In this order (`basis/domain/site_items.py`; docs/api/REVIEW_RULES.md 7.6):
+
+1. **The engineer's link**, two fields of an `asset` correction, kept on the row
+   (`takeoffs.inputs.item_link`) and carried to every later revision by the component's
+   lineage, as a row's age is (`activities/item_links.py`): `same_item_as` (the asset id of
+   another row: this row is that row's item; any two rows of the photographs, any labels,
+   whatever the setting) and `own_item: true` (this row is its own item). `same_item_as: null`,
+   `own_item: false` and `{"reset": true}` clear it.
+2. **The engineer's values.** A row holding anything an engineer set (a quantity, a unit
+   price, a class or another standing correction, an age, a removal) is never folded or
+   suggested by Basis. One such row carries its item, whichever row it is; two both stand,
+   and only the engineer's own link writes either at 0 (119.8).
+3. **`SITE_ITEMS`** for the rows left, by the row's own label: `suggest` (default) folds
+   nothing and flags a second row of any of the nine labels as probably the same item; `once`
+   folds a driveway, parking lot, sidewalk or fence on its first row, flags the fold on both
+   rows, and suggests a second patio, pad, deck, porch or retaining wall row; `per_group` is
+   the path before.
+
+| Label | Under `once` | Why |
+|---|---|---|
+| driveway, parking lot | once | Paving; 35 rows were 7 items and 7 lines. The parking lot had no row to measure and follows the driveway by the guide's class |
+| sidewalk | once | One line in the engineer's schedule; 16 rows, 7 lines; 6 wrong merges in 7 runs by the physical reading, each a split |
+| fence | once | One line in the engineer's schedule, runs summed; 18 rows, 7 lines; 8 wrong merges in 7 runs by the physical reading |
+| patio, concrete pad, retaining wall | suggested | No duplicate of the same item in the measurement (a second pad row was a second pad) |
+| porch, deck | suggested | Counted, no cost row: the rows are the quantity |
+| roof, siding, gutter, landscaping | unchanged | Already once per property, by their own code path |
+
+Left alone by Basis's rule: a renovation project's rows (a project's new driveway is not the
+acquisition's) and a patio the appraisal's sketch dimensions (already once per property).
+
+A folded row is written, not dropped: quantity 0 in the carrying row's unit, `measured_with_asset`
+naming that row as a second roof row does, `same_item` saying who folded it and by which rule,
+cost total 0.00 on a new cost trail kind `same_item`, and (when Basis folded it) a review flag
+on it and on the row that carries it. The cost table is not asked, so a folded
+porch (no cost row) is not a blocker. The report already folds a row measured with another into
+one "Whole property" line with the groups it was seen in, and the exhibit caption names that
+line under every photograph of every folded row; nothing in the report changed but that the
+methodology table's count of quantities leaves folded rows out.
+
+### 119.5 Defect found and fixed: a reopen at the assets gate copied the pointer as written
+
+`carry_revision` copies the assets when a study is reopened at the assets gate (the app's
+Start a new revision). It copied each takeoff's inputs as stored, so a row measured with
+another row (`measured_with_asset`: a second roof, siding, gutter or landscaping row, since
+before this section) named the asset of the revision it was copied from. The report matches
+that id against the revision's own rows: with a stale id the row is not folded and prints as
+a line of its own at $0.00, and its group is no longer "seen in" (checked on the report
+builder with the synthetic export: one landscaping line became two, the second at $0.00).
+The copy now writes every asset first and repoints the records that name a row of the same
+revision (the takeoff's formula and inputs, the cost row's source sentence and trail) at the
+copies; a record that names an earlier revision's asset (`asset_correction`) is left as it is.
+The test reopens twice and fails on the old copy.
+
+### 119.6 Tests
+
+Counts as of 119.8 (the review's fixes are in them).
+
+| File | Tests | What |
+|---|---|---|
+| `tests/unit/domain/test_site_items.py` | 40 | The rule: each label's list, the three settings, the engineer's values, `own_item`, links (any label, chains, cycles, a missing target, another schedule), the row's own label and not its rules alias, the fields accepted and refused |
+| `tests/unit/activities/test_site_items_pipeline.py` | 39 | `process_assets` on Postgres: the default changes no row or dollar; one driveway in three groups under `once`, every fold flagged on both rows; a second fence nobody measured under `once` and under the default; a gate and a walkway left alone; two rows the engineer priced keep their dollars when the rule comes on; a unit price on a folded row kept and multiplied by its later measurement; a price on one row and a measurement on another both standing; a class or an age on a folded row; the engineer's quantity on either row counted once through four revisions; split, both measured, cleared, reset; suggested and confirmed or declined; a link over a standing quantity; a removal of a folded row, of the carrier and of the measured row; a link to a removed row; a rejection at each of the three earlier gates twice in a row; a reopen at the components and the assets gates; a restore of an older revision at both; a renovation project's driveway, and a link to it; a reprice; `per_group`; the regression below |
+| `tests/api/test_decisions.py` | 20 added | The link is accepted and recorded as sent; eight ways it is refused with a 422 and nothing written; a row of the building model takes none; a link to a row the same decision removes; two rows linked to each other; a circle closed with a standing link (and not when that link is cleared or reset in the same decision); a link across two schedules |
+| `tests/unit/report/test_same_item.py` | 4 | One line seen in three groups, every photograph naming it; the removed duplicate's photograph naming none (the path replaced); the methodology table counting quantities, not folded rows |
+| `tests/unit/evals/test_site_items_eval.py` | 9 | The harness on rows whose answers can be worked out by hand |
+| `tests/unit/config/test_site_items_settings.py` | 10 | The default (`suggest`) and the three values |
+| `tests/unit/domain/test_cost_trail.py` | 1 added | The `same_item` trail: total 0.00, no base, nothing to recompute, served unchanged |
+| `tests/unit/activities/test_sketch_takeoff.py` | 1 added | A patio the sketch dimensions is left to its own once-per-property path and never suggested |
+
+**Regression.** The same components built under `per_group` (revision 1) and under `once` and
+`suggest` (revisions 2 and 3): the eight roof, siding, gutter and landscaping rows and every
+other row that is not a site label are the same to the formula, the inputs and the cent. Under
+the default, every row of the study, site rows included, has the quantity, unit, unit cost,
+total and trail kind it has under `per_group`.
+
+**Mutation.** Two rounds of deliberate breaks, one at a time. Before the review, 15: the
+reopen copying inputs or the trail as written; a link's target not followed to the new
+revision; reset not clearing a link; a row with the engineer's quantity folded; `own_item`
+ignored; a suggested label folded; a folded row applying its own typed quantity, asking the
+cost table, or left with no total; rows not ordered carriers first; a project's rows folded
+with the acquisition's; the default changed; the route not checking the target; the report's
+words dropped. 14 failed a test at once; one (a folded row asking the cost table once its
+carrier is measured) survived, a test was tightened, and it fails now. After the review, 16
+more, on its fixes: a unit price, an age, or anything but a quantity not protecting a row; a
+fold not flagged on the folded row or on the carrier; the default set to `once`; a fold's flag
+carried by a reprice; the rule folding, or a link holding, across schedules; the rule reading
+the rules alias; a linked row's price applied; a link to a removed row, a circle or a link
+across schedules accepted; the report counting folded rows; and the link loader as it was
+(reading the latest revision with assets). 15 failed a test at once; one (a linked row's
+price applied as $8,500 x 0) survived, a test was tightened, and it fails now.
+
+### 119.7 Verified, and not
+
+**Verified:** the counts and the four alternatives on seven recorded runs (the run record is
+`verification/site_items/v1/`, the per-group detail in
+`$BASIS_EVAL_DATA_DIR/reports/SITE_ITEMS_2026-11-30.md`); the rule in `process_assets` on a
+seeded study in Postgres through rejections at every gate, reopens, a restore of an older
+revision and removals; the route's refusals; the report's line and captions on a synthetic
+export.
+
+**Not verified:**
+
+* **No live study and no replay through `process_assets` on the client's rows.** The before
+  and after of 119.3 is the rule's own function applied to the recorded rows, not the
+  pipeline rerun on them; the pipeline is tested on a made-up property. No paid call was made.
+* **One property.** Whether a second property's fences and walks are one line or two is not
+  measured; the rule for them rests on the standard and one engineer's schedule.
+* **The physical truth is one reading of the photographs**, not a site visit, and not yet
+  checked by the maintainer.
+* **Nothing in the app.** No screen was changed or looked at: `web/FRONTEND_BACKLOG.md` section
+  27 lists what the API offers (the folded row, the suggestion, merge and split) and what the
+  two existing panels do with it, read from their code.
+* A real report PDF with a folded site row was not rendered; the model and the captions were.
+
+**Found, not fixed:**
+
+* **Counted, priced items seen from two photo groups are counted twice, with dollars** (119.2:
+  two air conditioner rows and two panel rows in every run, windows seen from outside and
+  again from inside). A count cannot be folded by label: the rows are the quantity. The
+  engineer can now link two such rows (`same_item_as`), which is a control, not a fix; the
+  fix is to reconcile counts across the groups that show one elevation, a piece of measured
+  work of its own.
+* **Which row carries the item, among rows holding nothing of the engineer's, follows the
+  rows' order**, which is not fixed between revisions (116.4, in hand as section 118): only
+  under `once`, and a row holding an engineer's value carries it from then on. The line's
+  material is the carrying row's. **Closed by the merge with section 118 (119.9):** the row
+  that carried keeps the carry.
+* **A cross-label link folds into the carrier's line**, and the caption of the linked row's
+  photograph looks for a line of its own label: a parking lot row linked to the driveway is
+  seen in the line's "seen in" and not named in its own photograph's caption.
+* **The decision route accepts a field a correction type does not take** (seen: `own_item` on
+  a `component` correction answers 202; by the code, `apply_corrections` then refuses the
+  rejection's corrections for an unknown field, which was not run). It predates this section.
+* `SITE_ITEMS=` empty in `.env` fails to load like the other 94 empty values of
+  `.env.example` (114.5).
+
+### 119.8 Review before merge: what was wrong, and what changed (2026-12-01)
+
+The session that asked for this work reviewed the pull request before merge and reproduced
+five things. Each is recorded here as it was, with what was done. None reached `main`.
+
+1. **An engineer's unit price was dropped when Basis folded the row, with its dollars.** The
+   rule protected only a typed or traced quantity. Reproduced two ways by the reviewer: a
+   study built under `per_group` whose engineer priced two of three driveway rows as lump
+   sums (a unit price on the count of 1) had both written at $0.00 by its next revision under
+   `once`, the driveway's dollars going from the sum of the two to nothing; and under `once` a
+   unit price put on a folded row was ignored on the next revision with no review reason, the
+   carrier later priced at the cost table's rate. This also made a sentence of this section,
+   of the rule's module and of the review rules false ("these labels have no dollar before the
+   engineer measures them"): corrected in 119.3 and everywhere it stood. **Changed:** a row
+   holding anything an engineer set (a quantity, a unit price, a class or any other standing
+   correction, an age, a removal) is never folded or suggested by Basis; it carries its item,
+   and where two rows of an item hold such values both stand. Only the engineer's own
+   `same_item_as` writes such a row at 0, and its record then says what was set aside. Both
+   reproductions are tests, with a class and an age on a folded row.
+2. **A fold was silent.** Reproduced: the front fence measured, the rear fence a different
+   fence nobody measured; under `once` the rear row was written at 0, $0.00, with no review
+   reason on it or on the carrier, and nothing waited. Before this work that row was unpriced
+   and held the report. 119.3 had counted 14 such folds in seven runs, about two a study, and
+   called them a click. They are a missing measurement at a priced zero, which the project's
+   rule about money forbids, in an app with no screen that shows a folded row and no control
+   that splits one. **Changed:** (a) every fold Basis makes is flagged on both rows, the
+   folded row naming the carrying row's photo group (`site:SAME_ITEM_FOLDED`, BASIS-CHECK-069)
+   and the carrying row the groups folded into it (`site:SAME_ITEM_CARRIER`, BASIS-CHECK-070),
+   so both are in the needs-review list; a reprice decides the flags again. (b) **The default
+   is `suggest`, not `once`**: Basis flags the second row as probably the same item and folds
+   nothing, and an existing study's rows and dollars do not change on its next revision
+   (tested: every row's quantity, unit, unit cost, total and trail kind equal `per_group`'s).
+   `once` stays a setting; the default is the maintainer's to change once the app shows
+   folded rows and has merge and split controls (`web/FRONTEND_BACKLOG.md` 27). Under the
+   default the numbers of 119.3 are the second row of each table: every row still waits, the
+   engineer's actions are as many as removals were (81 by the schedule, 67 by the physical
+   reading), and no photograph loses its line. (c) **A rules-table alias is not in the rule.**
+   Reproduced: a `gate` row folded onto the fence and a `walkway` onto the sidewalk, because
+   the rule read the classification's rule key. Measured on the seven runs: 0 of the 128 site
+   rows, and 0 rows of any label, reach a site label only through an alias (the photographs'
+   vocabulary has no such label; one can only come from an engineer's added row or a label
+   correction). The rule now reads the row's own label: a gate is counted and is not a run of
+   fence, an alias such as `asphalt` for a parking lot is not evidence of one, and with no row
+   to measure there is nothing to justify folding or suggesting them. An engineer who means
+   the walkway to be the sidewalk links the two.
+3. **"Kept through a restore" was not true of every restore.** Reproduced at activity level:
+   restoring revision 2 after revision 3 exists, through the components gate, lost every link
+   and the split-off back fence was folded at $0. The links were read from the latest earlier
+   revision with assets (3), and the restored rows descend from an older one (2), so their
+   lineage found nothing. **Changed:** `item_links` reads each row's record from the nearest
+   revision of its own `carried_from` chain that has assets. The test restores revision 2
+   after revision 3 undid its links, through the components and the assets gates, and fails
+   on the earlier loader. `standing_corrections` has the same rule for the engineer's
+   quantities and classes and is being fixed in its own change; until it lands, a restore of
+   an older revision keeps the links and not the typed quantities.
+4. **Two links were accepted with a 202 and did nothing:** a `same_item_as` naming a row the
+   same decision removes, and A linked to B with B linked to A. **Changed:** both are a 422
+   with nothing written, a circle also when it closes with a link already standing (unless
+   the same decision clears or resets that one).
+5. **Smaller.** The browser's error catalogue had 390 codes against the backend's 392, so
+   the suggestion's flag read as an unknown code: regenerated, now 394 with the two new
+   flags, and its pinned count (399 after the merge with main, 119.9). The decision route's description did not name the two fields:
+   it does. A link between an acquisition row and a renovation project's row was accepted,
+   though the report folds a row only into a line of its own schedule: refused with a 422,
+   and no link if it reaches the assets step (a photograph tagged after the link was set).
+   The report's methodology table counted folded rows ("N the same item as another line"): a
+   count of bookkeeping rows does not belong in a client's report, and they are left out.
+
+**Not rerun for this subsection:** the measurement of 119.2 and 119.3 (the rows and the
+truth are unchanged, and the harness scores the rule on rows holding no engineer's value,
+which is what a first revision is). **Still not verified:** everything listed in 119.7.
+
+### 119.9 Merged with sections 117, 118 and 120: one rule for the row that carries (2026-12-01)
+
+`main` gained three changes while this one was in review: the cost table prices a row by its
+material (117), rows keep one order in every revision and the row that carried a shared
+quantity keeps it (118), and a restore reads the revision restored (120). Each touches what
+this section built, so the merge was not a choice of sides.
+
+**What is one thing now, and which side it came from.**
+
+| Was two | Is one | Why this one |
+|---|---|---|
+| Two records of a row as built (`_Written`): main's whole row, written after the loop; this section's three fields, by component | Main's, with a second index by component id | A cost row is never updated once written, and the row that carries an item is told about rows built after it. One pass after the loop writes every takeoff and cost row |
+| Two tests of "the engineer decided this row": main's `_engineers` (a correction, a unit price, an age or removal, the row's material) and this section's `_engineer_set` (the first three) | `_engineers`; `_engineer_set` is gone | They meant the same thing, a value a fold would set aside, and a fold sets the row's material aside too: the item is priced on the carrying row's. So an engineer's material now keeps a row from being folded or suggested (under `ROW_ORDER=stable`; `id` reads no engineer's material, for a shared quantity either) |
+| Two readings of "the revision these rows come from": `line_annotations.source_revision` (120) and this section's `item_links.ancestors` (119.8) | `source_revision`; `ancestors` is gone | They walk the same chain to the same revision. The restore test of 119.8 (revision 4 restored from 2 after revision 3 undid the links) passes unchanged on main's, and fails when the loader is given the latest revision instead |
+| Two fixes of the reopen at the assets review (119.5 and 118): each repointed `measured_with_asset` | Main's `_measured_with` and `_copied_trail`, plus this section's item records | Main's renames the one row a quantity is carried by wherever it is quoted. The item records name other rows too, and by component (`same_item.components`, `same_item_suggested`, `item_link.same_as_component`): `_repointed` handles those, in the takeoff, the trail's copy, a `same_item` trail's `item` and the pricing an engineer's price replaced |
+| Two orders: main's carry order, and this section's "an engineer's row first" inside the rule | Main's order is built first and the rule reads the rows in it | The rule's own sort is kept because the rule must hold under `ROW_ORDER=id` too, where main applies none: a row the engineer decided something about is never folded by Basis under either |
+
+**How an item several rows show meets a quantity several rows share.** Both end in the same
+record (`measured_with_asset` on a row at 0), and one order picks the row that carries:
+
+1. A row the engineer linked to another (`same_item_as`) never carries. It is built after
+   every other row. Linking the row that carries the roof to the other roof row moves the roof
+   to that row, though the first carried before.
+2. Otherwise the first row in main's carry order carries: a row the engineer decided
+   something about, then the row that carried in the revision these rows descend from, then
+   the stable order. `previous_carriers` reads `measured_with_asset`, which a folded site row
+   writes as a second roof row does, so the row that carried a driveway keeps it with no code
+   of its own. The open point of 119.7 (the carrier followed the ids) is closed.
+3. They differ in one place. Of rows sharing one quantity only one can hold it, so a second
+   row the engineer decided something about is still written at 0. Two rows of a site label
+   may be two items, so Basis leaves such a row standing and only the engineer's link writes
+   it at 0. In both cases an engineer's material that is not the carrying row's is flagged on
+   both rows, each naming the other (`cost:ENGINEER_MATERIAL_NOT_PRICED`, 118.10): main's
+   code does it unchanged, because the folded row carries the same pointer.
+4. A row linked to a row that carries nothing (the second roof row) is folded into the row
+   that carries that quantity. Left naming the row at 0, the report would have printed it as a
+   line of its own at $0.00, the defect of 119.5 by another road. Found while merging: the
+   code before the merge had no such step (read, not run there), and with the step taken
+   out the new test fails (the first mutation below).
+
+A folded row is never asked for a price, so main's "priced by the label when another row
+carries" does not apply to it; the row that carries is priced by its own material.
+
+**Renumbered.** Main took `BASIS-CORRECT-049` for a component's material; the link's refusal
+is `BASIS-CORRECT-050`. The three flags keep 068 to 070. The catalogue has 399 codes (395 on
+main) and the browser's copy and its pinned count follow. `web/FRONTEND_BACKLOG.md`: this
+section's list is section 29 (27 and 28 are main's).
+
+**Measured: live run 8 through the pipeline, main beside the merged code.** New, and the
+first time this section's code ran on the client's rows rather than on a made-up property.
+The row-order replay of 118.4 (the worker's own composition, no provider key, 0 model calls,
+$0, the run's storage read-only) on copies of the run's database, one copy per column;
+exports compared row by row with `evals.row_order`. Scripts, exports and comparisons:
+`$BASIS_EVAL_DATA_DIR/work/site_items/replay_merge/`. Every column read the same cost table:
+the firm's table as it stood before two rows were taken out of it later the same day (all
+replays ended before that change; the table they read is kept beside it as
+`unit_costs_rsmeans_2020.json.bak-20261201-pre-removal`, sha256 `f4f19036d697...c697`).
+
+*From revision 9 (the signed one: one driveway row and one fence row left, both measured by
+the engineer), carried forward as 118.4 did: a reopen at the assets review (10), an assets
+rejection with nothing said (11), a reopen at the components review (12), a reopen at the
+assets review (13).* 299 rows in every revision.
+
+| Compared, in each of revisions 10 to 13 | Rows differing in any field | Quantity or price | Carrying row | Position in the export | Report lines differing |
+|---|---|---|---|---|---|
+| main and merged `per_group`, default settings | 0 | 0 | 0 | 0 | none built (below) |
+| main and merged `per_group`, pricing by label | 0 | 0 | 0 | 0 | 0 of 267, totals equal |
+| merged `per_group` and `suggest`, pricing by label | 0 | 0 | 0 | 0 | 0 of 267, totals equal |
+| merged `per_group` and `once`, pricing by label | 0 | 0 | 0 | 0 | 0 of 267, totals equal |
+
+`suggest` and `once` change nothing there because the engineer had already done the rule's
+work by hand: nothing is left to suggest or fold. With the default settings the report of
+revisions 11 to 13 is withheld on main and on the merged code alike (87 rows need review, 62
+in revision 9): the firm's cost table now prices labels by material (117) and the study has
+rows whose material it lists no row for. `COST_MATERIALS=label` is the pricing before 117
+and builds the report, so the second row is the comparison to the cent.
+
+*From revision 1 (before any correction: 17 site rows, porch 5, driveway 4, fence 3, sidewalk
+2, a pad, a patio, a retaining wall), restored as a new revision and built again.* 388 rows.
+
+| Compared | Rows differing | What differs | Quantity or price | Rows needing review | Rows with no dollars | Sum of the rows' dollars |
+|---|---|---|---|---|---|---|
+| main and merged `per_group` | 0 of 388 | nothing; positions equal too | 0 | 180 and 180 | 99 and 99 | equal |
+| merged `per_group` and `suggest` (the default) | 10 | the flag `site:SAME_ITEM_SUGGESTED` and the row it names: porch 4, driveway 3, fence 2, sidewalk 1 | 0 | 180 and 180 (all ten were flagged already, as unmeasured) | 99 and 99 | equal |
+| merged `per_group` and `once` | 13 | 6 rows folded to quantity 0 and $0.00 (driveway 3, fence 2, sidewalk 1), their 3 carrying rows flagged, 4 porch rows suggested | 6 (the folded rows) | 180 and 180 | 99 and 93 | equal (the six had none) |
+
+So with the rule off the merged code is main, row for row, in order and to the cent, on both
+paths. Under the default nothing but ten flags changes. Under `once` the six folds are the
+ones 119.3 computed from the recorded rows (three driveway, two fence, one sidewalk), and
+three driveway and two fence rows are what the engineer removed by hand.
+
+**The rule's own harness again** (`evals.site_items`, the seven runs, as 119.2 and 119.3): the
+same numbers as the run recorded before the merge, `run_bbf141ff`; the rule's function did
+not change. Run record: `verification/site_items/v1/`, the run of the merge commit.
+
+**Tests.** Six added to `tests/unit/activities/test_site_items_pipeline.py` (45): the row
+that carries a site item through three kinds of revision and an engineer's class taking the
+carry; a link to a row another row carries; the link outranking the carry order, and cleared;
+an engineer's material bringing the carry, and two such rows standing; the material flag on
+a row the engineer folds, on both rows, in the takeoff and the trail, gone when the materials
+agree; `ROW_ORDER=id`. The restore test now compares every site row, the unmeasured driveway
+included (it skipped it while the carrier moved). `tests/unit/activities/
+test_carry_item_records.py` (4, no database): the copied records. One test of main's changed:
+`tests/unit/domain/test_cost_table_materials.py` reads a served trail back and now expects the
+optional `item` member (null). The helper that rejects in this section's pipeline tests stores
+the corrections as the decision route does: an engineer's material is read from them.
+
+**Mutation, third round:** 14 breaks of the merge's code. 13 failed a test at once (the link
+not sent on to the carrying row; the plan reading no engineer's material; linked rows not
+built last; the carrying row's trail or flag not written; a folded row unpriced or asking the
+cost table; the folded row naming the row the engineer named; the copy not repointing the
+takeoff's records, the source row, the trail's records or the replaced pricing; the links
+read from the latest revision). One changed nothing: a filter on the source revision's assets
+that the component ids already imply. It was removed.
+
+**Not verified:** no paid call and no live study, as before; the replays render no PDF (the
+report model's lines were compared); `once` on a study with an engineer's material on a site
+row was run only on the made-up property; nothing in the app.
+
 ## 120. A restore reads the corrections of the revision restored (2026-11-30)
 
 Found by the review of the site-items change (section 119), whose links share the mechanism
@@ -20150,6 +20632,695 @@ answers. The answers carry timestamps, so the test failed whenever one fell on s
 (`...T06:51:38.655600Z` in the failing run: 1 failed, 8,971 passed). Nothing leaked. The test
 photo's latitude is now 77 degrees and the assertion looks for `77.`, which no clock reading
 contains; what the test proves is unchanged.
+
+## 121. One outside item seen in several outside photo groups (2026-11-30 to 12-01)
+
+**Question.** Section 123 counts an opening once across the wall and left the other half
+open (123.9): two outside groups show part of the same wall, so the sum of the outside groups
+is over what the property has (windows 3 to 28 % over the top of the range in the outside
+groups' sum, 121.2, and 6 to 31 % after section 123's rule; outside lights 13 to 31 %), and the
+stored readings that reconcile every outside photograph as one group are under it. Is there a
+way of counting what several outside views show that is inside the range, and what does it
+cost? (This section was written while section 123's work was numbered 120; references to it
+were renumbered when it was.)
+
+**State of this section.** 121.1 to 121.5 were written before any paid call: the research,
+the measurements that need no model, the candidates and the plan. The maintainer approved
+the plan in the session on 2026-12-01 and it was run the same day for $2.62 (121.6). One
+configuration was inside the truth's range on every label in each of its three repeats at
+$0.04 a study: the room step's own prompt, unchanged, with every outside photograph in one
+call on `gpt-6.1-sol`. It was built behind a setting that is off by default,
+`ROOM_OUTSIDE_MODEL` (121.8). The maintainer then approved a replication ($0.62, 121.7): on
+two other per-photo inputs and through the room step itself the same configuration is
+inside on windows in 8 readings of 11 (three are 4 to 12 % under) and on lights in 11 of 11.
+**So it is not inside the range in every repeat**, the bar this work set for building.
+Shown that, the maintainer decided on 2026-12-01 to keep the setting in the change, off
+("Keep it, off"). `COUNTED_ITEMS` is as section 123 left it. Paid in all: $3.24 (121.11).
+
+### 121.1 The standard
+
+* **Counting across overlapping views is a matching problem, and the published answer is
+  identity, not arithmetic.** Liu and others, "Robust Fruit Counting: Combining Deep
+  Learning, Tracking, and Structure from Motion" (IROS 2018, arXiv 1804.00307, abstract read
+  2026-11-30): detect in every image, track the detections between images, then locate them
+  in three dimensions "to reject outliers and double counted fruit tracks". The count is the
+  number of distinct things after each detection has been given to one of them. A sum of
+  per-view counts and the largest per-view count are the two answers that skip the matching;
+  `basis/vision/overlap.py` says the same of rooms (section 16).
+* **The industry tool for a house's outside builds a model first.** Hover's help article
+  "Exterior scans" (read 2026-11-30): "It's as simple as taking 8 photos around the property
+  with the app; capture one of each side and corner", from which it makes "a 3D model of the
+  exterior", and its full exterior report covers "the roof and elevations, openings, gutters,
+  and downspout count". The pages do not say how an opening is identified once, nor whether a
+  person reviews the model. The capture is the point: one photograph per side and one per
+  corner is an elevation set, taken to be matched.
+* **Reconstruction from a handful of unposed photographs exists and was not run.** VGGT
+  (facebookresearch/vggt, README read 2026-11-30) takes "one, a few, or hundreds" of views
+  and returns cameras, depth and point maps in one pass; only the gated checkpoint
+  `VGGT-1B-Commercial` may be used commercially. It is a candidate for a later section (it
+  needs the checkpoint, a GPU path and a detector's boxes to project), not for this one.
+* **Vision language models asked to count across views tend to return one view's count.**
+  Yeh and others, "Seeing from Another Perspective: Evaluating Multi-View Understanding in
+  MLLMs" (arXiv 2504.15280v2, sections 2 to 4 read 2026-11-30), define the task as
+  "Enumerating objects across viewpoints without double-counting or overlooking occluded
+  elements" and find that models "frequently fail in the partial-visibility across multiple
+  views scenario": "GPT-4o occasionally picks the largest per-view count rather than
+  reconciling individuals across views". A prompt that makes the model describe each
+  individual and cross-reference it between views "provides a substantial improvement under
+  partial-visibility conditions" on one model and none on another; the paper's conclusion is
+  that prompting alone is not reliable. Its accuracy table could not be read cleanly and no
+  figure from it is relied on. This is the undercount of 123.3, described before we measured
+  it, and it is why the candidate of 121.3 makes the model list each opening rather than
+  state a count.
+* **The estimator's take-off is one elevation at a time.** Section 123.1's sources stand:
+  openings are counted from the schedule, else from the exterior elevations (IRS Publication
+  5653 chapter 6.F; the VDCI course), and RSMeans' rule is to mark what is taken off "so as
+  not to omit or duplicate" (R011105-05). A drawn elevation shows one wall and no other, so
+  the rule never has to say what to do with a corner; a photograph from a corner shows two
+  walls. A search for a take-off rule for a wall seen from two positions again found none.
+* **What our own code does with a large group, read on 2026-11-30.** The room step sends at
+  most ten photographs in a call; a group with more is split in file order into equal
+  slices, and across slices the merged count of a label is the **largest slice's**
+  (`basis.vision.reconcile.chunks`, `merge_calls`). That is right for one room photographed
+  twelve times (both slices show the same room). For twelve photographs of a building's
+  outside the slices are different walls: here photographs 1 to 6 (the drive, the sign, the
+  front, the left side) and 7 to 12 (the right side, the parking, the rear, the meters).
+
+### 121.2 Measured without a model
+
+`evals.outside_views` (new; no model, no paid call) on the seven recorded runs of 123.2, the
+verified per-photo boxes of section 15 (windows, exterior doors and outside lights were
+boxed on every photograph), and eleven stored runs in which the outside photographs are one
+group. Truth: `labels/counted_items_v1.json`, as in 123.2, **not yet verified by the
+maintainer**. The run record is `verification/outside_views/v1/run_dc1a9a69_20261201T064853`.
+
+**The rules that need no model.** Three ways to turn the outside groups' rows into one
+count. **Sum**: every outside group added (what `COUNTED_ITEMS=once` counts from outside
+today). **Largest group**: the one group that counts most (one view cannot show more than
+the property has, so this is a floor). **Elevation views only**: the groups whose names are
+a side of the building ("Property Front", "Property Left Side", "Property Right Side",
+"Property Rear" here; `evals.outside_views.is_elevation_view`), leaving out the groups named
+for a thing on the site (the meters, the air conditioner, the sign, the address, the
+parking, the drive), whose windows and lights are on walls the elevation views already show.
+
+**How to read this table.** One row per rule and source. **Recorded runs**: the outside rows
+of the seven runs (seven readings of the same photographs by the pipeline's per-photo step).
+**Verified boxes**: the same rule when every photograph is counted exactly (one reading).
+Each cell is the count, then how far it is outside what the property has in percent of the
+bound it passed (0 % is inside; lower is better), then in how many readings it is inside.
+
+| Rule | Source | Window (26 to 36) | Outside light (8 to 16) | Exterior door (3 to 5) | Sign (1 to 3) |
+|---|---|---|---|---|---|
+| Sum of the outside groups (today) | Recorded runs | 37 to 46; +3 to +28 %; 0 of 7 | 18 to 21; +13 to +31 %; 0 of 7 | 3 to 5; 0 %; 7 of 7 | 4 to 5; +33 to +67 %; 0 of 7 |
+| | Verified boxes | 46; +28 % | 23; +44 % | 6; +20 % | not boxed |
+| Largest outside group | Recorded runs | 10 to 15; -62 to -42 %; 0 of 7 | 8 to 11; 0 %; 7 of 7 | 1 to 2; -67 to -33 %; 0 of 7 | 2; 0 %; 7 of 7 |
+| | Verified boxes | 13; -50 % | 11; 0 % | 2; -33 % | not boxed |
+| **Elevation views only** | Recorded runs | **27 to 35; 0 %; 7 of 7** | 15 to 18; 0 to +13 %; 5 of 7 | 2 to 3; -33 to 0 %; 5 of 7 | 0 to 1; -100 to 0 %; 1 of 7 |
+| | Verified boxes | 36; 0 % | 19; +19 % | 3; 0 % | not boxed |
+
+As `COUNTED_ITEMS=once` would price them (an opening on its larger side, with each run's
+inside count; a light on both sides): the elevation views give 27 to 35 windows (7 of 7
+inside the range), 15 to 18 lights (2 of 7: four runs have one more light on a row of an
+inside group) and 2 to 3 exterior doors (5 of 7).
+
+What this says:
+
+* **The overcount is overlap, not miscounting.** Counted exactly, the photographs still sum
+  to 46 windows and 23 lights. No better per-photo model removes it.
+* **Most of the window overcount is the detail photographs.** The photographs of the meters,
+  the air conditioner, the parking and the sign add 10 to 13 windows per run, every one of
+  them on a wall an elevation view shows. Without them the windows are inside the range in
+  seven runs of seven, at no cost. This is the estimator's rule (count from the elevations)
+  applied to the engineer's own file names.
+* **It does not carry the lights, the doors or the sign.** The front porch's lanterns are in
+  the front view and again in the right side's corner view, so the lights stay at the top of
+  the range or over it (15 to 18 against 8 to 16; exactly counted, 19). The ground light and
+  the road sign are only in detail photographs, so the rule drops them (signs 0 to 1 against
+  1 to 3). A rule by group name cannot tell a corner view from a straight one, or a thing
+  that is only in a detail photograph from a wall seen twice.
+* **It rests on one engineer's file names.** A package named `IMG_1234` has no elevation
+  views to find; the rule then counts nothing and would have to stand aside.
+* **The largest group is inside the range on lights by accident**: the front group's 8 to 11
+  (the porch lanterns and the lights in the porch skirt) happens to be near the property's
+  11, without the garage's, the rear's or the side porch's.
+
+**The stored one-group readings, taken apart.** Every stored reading of 123.3 that reconciled
+the outside photographs as one group was two calls of six photographs, and the count kept
+was the larger call's. The stored files hold each call's own answer, so the two can be added
+instead. **As merged**: what the run reported (123.3's numbers). **Slices added**: the first
+call's count plus the second's. Three repeats each; cells as above.
+
+| Stored run (room model, effort, prompt; per-photo input) | Way | Window (26 to 36) | Outside light (8 to 16) | Exterior door (3 to 5) | Cost, 3 repeats, all rooms |
+|---|---|---|---|---|---|
+| `gpt-6-luna`, low, `room_inventory/v3`, temperature 0.0 (the shipped room settings); stored per-photo answers `vision_decomposed_v2_opus55` | As merged | 25 to 26; -4 to 0 %; 2 of 3 | 7; -13 %; 0 of 3 | 3; 0 %; 3 of 3 | $0.43 (with the material second look) |
+| | Slices added | 33 to 38; 0 to +6 %; 1 of 3 | 10 to 11; 0 %; 3 of 3 | 4; 0 %; 3 of 3 | |
+| The same, materials on `gpt-6-luna` | As merged | 23 to 26; -12 to 0 %; 2 of 3 | 5 to 7; -38 to -13 %; 0 of 3 | 3; 0 %; 3 of 3 | $0.04 |
+| | Slices added | 31 to 38; 0 to +6 %; 2 of 3 | 7 to 10; -13 to 0 %; 2 of 3 | 4; 0 %; 3 of 3 | |
+| `claude-sonnet-5-5`, low, v3; per-photo `vision_decomposed_v3_opus55` | As merged | 17; -35 %; 0 of 3 | 4 to 8; -50 to 0 %; 1 of 3 | 1 to 2; -67 to -33 %; 0 of 3 | $0.96 |
+| | Slices added | 26 to 27; 0 %; 3 of 3 | 6 to 10; -25 to 0 %; 2 of 3 | 1 to 2; -67 to -33 %; 0 of 3 | |
+| `claude-sonnet-5-5`, low, v3; per-photo `vision_decomposed_v2b_gpt61sol` | As merged | 23 to 24; -12 to -8 %; 0 of 3 | 7 to 10; -13 to 0 %; 2 of 3 | 5; 0 %; 3 of 3 | $0.57 |
+| | Slices added | 33 to 37; 0 to +3 %; 2 of 3 | 11 to 14; 0 %; 3 of 3 | 5 to 7; 0 to +40 %; 1 of 3 | |
+| `claude-opus-5-5`, low, v3; per-photo `vision_decomposed_v2b_gpt61sol` | As merged | 21 to 22; -19 to -15 %; 0 of 3 | 7 to 12; -13 to 0 %; 2 of 3 | 3 to 6; 0 to +20 %; 2 of 3 | $1.16 |
+| | Slices added | 32 to 33; 0 %; 3 of 3 | 11 to 18; 0 to +13 %; 2 of 3 | 4 to 7; 0 to +40 %; 1 of 3 | |
+
+Tokens and seconds are not in these stored records (they predate the call ledger of section
+40); the outside group's two calls cost $0.003 on `gpt-6-luna` and $0.06 on
+`claude-sonnet-5-5` per repeat (each call's own record).
+
+* **The undercount of 123.3 is in good part the slice rule, not the model.** As merged, no
+  reading is inside the range on windows in every repeat (0 to 2 of 3). With the two calls
+  added, the windows are 26 to 38: inside the range in every repeat on two readings of
+  five, at most 6 % over on the others. The second call (the right side, the rear, the
+  parking, the meters) alone counts 17 to 26 windows and the first (the front, the left
+  side) 6 to 13; the merge kept the larger and discarded the other walls.
+* **Adding the slices is not a method.** It is right here only because the file order put
+  the front and the left side in one half and the right side and the rear in the other; the
+  corner views still put some walls in both halves (38 against a top of 36), and another
+  package's order would split one wall across the slices. What it shows is the design: the
+  outside photographs reconciled **by wall**, the walls added.
+* Section 123.3's sentence that one group "counts LOW" stands as measured, and its cause is
+  now named. It is a defect of the room step for any group of more than ten photographs of
+  different things; it is recorded here and not changed (changing the merge for rooms needs
+  its own replay on the 33 rooms).
+
+**The other stored ways of counting the outside as one group.** Three repeats each, on the
+same twelve photographs plus the shed's.
+
+| Stored run | What it does | Model, effort, prompt | Window (26 to 36) | Outside light (8 to 16) | Exterior door (3 to 5) | Cost, 3 repeats, all rooms |
+|---|---|---|---|---|---|---|
+| One call that sees all twelve photographs, no per-photo answers (section 26.4) | The model states a count per label | `gpt-6.1-sol`, low, `room_photos_inventory/v2` | 24 to 26; -8 to 0 %; 1 of 3 | 7 to 13; -13 to 0 %; 2 of 3 | 2 to 4; -33 to 0 %; 2 of 3 | $1.17 ($0.04 for the outside call) |
+| | | `claude-opus-5-5`, medium, same prompt | 15 to 22; -42 to -15 %; 0 of 3 | 7 to 8; -13 to 0 %; 2 of 3 | 1; -67 %; 0 of 3 | $3.55 ($0.08) |
+| | | `claude-opus-5-5`, high, same prompt | 20 to 24; -23 to -8 %; 0 of 3 | 7 to 9; -13 to 0 %; 1 of 3 | 1; -67 %; 0 of 3 | $4.04 ($0.10) |
+| A judgement per pair of photographs, then inclusion and exclusion (section 16) | 66 calls of two photographs: which objects both show | `gpt-6.1-sol`, low, `photo_overlap/v1` | 24 to 32; -8 to 0 %; 2 of 3 | 16 to 17; 0 to +6 %; 1 of 3 | 6 to 8; +20 to +60 %; 0 of 3 | $1.32 (about $0.39 per repeat for the outside's 66 pairs) |
+| | | `gpt-4.1-mini`, `photo_overlap/v1` | 10; -62 %; 0 of 3 | 9; 0 %; 3 of 3 | 4; 0 %; 3 of 3 | $0.27 |
+
+* **One call over every photograph, asked for a count, is under**, as the benchmark of
+  121.1 describes: 15 to 26 windows, the stronger model lower.
+* **The pairwise judgement is the nearest of the stored model methods** on windows (24 to
+  32) and the most expensive, over on doors (it rarely judges two door sightings the same)
+  and at the top on lights. The smaller model merges nearly everything.
+* **No stored method is inside the range on windows and lights in every repeat.**
+
+### 121.3 The candidates
+
+What each costs per study is for the outside group alone (twelve to thirteen photographs),
+from the stored records of 121.2 where one exists and estimated from those where it does
+not (an estimate says so). The table is as written before the run; the measured costs are
+in 121.6.
+
+| Candidate | What it does | Model calls per study | Cost per study | Engineer's work | Measured |
+|---|---|---|---|---|---|
+| The engineer's count (baseline) | The engineer types the property's count on the row that carries it (123.4) | None | $0 | One number per label, from the photographs | Possible today; not timed |
+| Sum of the outside groups (today, `COUNTED_ITEMS=once`) | Every outside group added, flagged `site:COUNT_SUMMED_OVER_VIEWS` | None | $0 | Corrects the count | 121.2: windows 0 of 7, lights 0 of 7 |
+| Elevation views only | Counts openings from the groups named for a side of the building | None | $0 | None when the names are sides; nothing to apply otherwise | 121.2: windows 7 of 7, lights 5 of 7 outside (2 of 7 priced), doors 5 of 7 |
+| One group, `room_inventory/v3`, as shipped | Two calls of six photographs, the larger count kept | 2 | $0.003 (`gpt-6-luna`) to $0.06 (`claude-sonnet-5-5`) | Merges the outside groups at the rooms review | 121.2: windows 0 to 2 of 3 |
+| One group, `room_inventory/v3`, one call | The same prompt with every outside photograph in one call (`--max-images-per-call 13`): separates the slice rule from the prompt | 1 | The same, estimated | As above | 121.6 |
+| One group, `room_inventory/v4`, one call | A new prompt version: count a union one image at a time, keep an object that cannot be matched, work side by side outdoors | 1 | The same, estimated | As above | 121.6 |
+| Elevation take-off, `outside_elevations/v1` | One call that sees every outside photograph, lists the elevations, then lists each opening once on its elevation with the photographs that show it; a thing on no wall is on the "site". The count is the length of the list, not a stated number | 1 | Estimated $0.005 (`gpt-6-luna`), $0.07 (`gpt-6.1-sol`), $0.08 (`claude-sonnet-5-5`), $0.20 (`claude-opus-5-5`, medium): the stored all-photographs call ($0.04 to $0.10) with about twice the output | None | 121.6 |
+| Pairwise judgement, `photo_overlap/v1`, merged | A call per pair of outside photographs, then inclusion and exclusion | 66 to 78 | $0.39 to $0.50 (`gpt-6.1-sol`); estimated $0.02 (`gpt-6-luna`) | None | 121.2 (stored, `gpt-6.1-sol`): windows 2 of 3, lights 1 of 3, doors 0 of 3; 121.6 on the run's own input |
+
+Considered and not put forward for this run:
+
+* **Marks and identities.** Draw a numbered mark on every window SAM 3 found, show all the
+  marked photographs in one call, and have the model give each mark an identity (elevation,
+  storey, position); the count is the number of identities. It is the closest a language
+  model comes to the detect, match, count of 121.1 and it cannot silently drop a detection.
+  It needs the localizer's boxes on every outside photograph and a marked-image step
+  (`basis/vision/marks.py` has the drawing, section 21); it is the next candidate if the
+  elevation take-off lists well but matches badly.
+* **Reconstruction** (VGGT, 121.1): a gated checkpoint, a GPU and a projection step; not a
+  first measurement.
+* **Adding the slices**: measured in 121.2, right by the accident of file order.
+
+### 121.4 The paid run: the plan and what it was expected to cost
+
+As written before the run (the results are 121.6). On the client property's thirteen
+outside photographs as one group (the labels' aliases plus the shed), three repeats each, scored by `evals.outside_views` against
+`counted_items_v1.json`: the count per label, percent outside the truth's range, cost,
+tokens in and out and seconds from each run's call ledger. The two candidates that read
+per-photo answers take the stored answers of a live study under the shipped per-photo
+settings (`live_e2e_v070_defaults_perphoto`).
+
+| Candidate | Command | Models (effort) | Calls | Expected cost |
+|---|---|---|---|---|
+| Elevation take-off | `evals.predict_multiview --scope outside --prompt v1 --only-rooms x_property_front` | `gpt-6-luna` (low), `gpt-6.1-sol` (low), `claude-sonnet-5-5` (low), `claude-opus-5-5` (medium) | 12 | $1.10 |
+| One group in one call, v3 and v4 | `evals.predict_rooms --room-prompt v3` and `v4`, `--max-images-per-call 13 --only-rooms x_property_front --single-photo-rooms per-photo` | `gpt-6-luna` (low, the shipped room model), `claude-sonnet-5-5` (low), `gpt-6.1-sol` (low) | 18 | $0.70 |
+| Pairwise judgement on the same per-photo answers | `evals.predict_rooms --overlap merge --only-rooms x_property_front` | `gpt-6.1-sol` (low), `gpt-6-luna` (low) | 468 | $1.60 |
+| **All** | | | 498 | **about $3.40**; every command carries `--budget-usd`, the caps adding to $8 |
+
+What it decides: whether any candidate is inside the truth's range on windows and on lights
+in every repeat. If one is, it is built behind a setting (the cheapest such, as the method
+says, except that this is counting, where accuracy decides) and replayed through
+`process_assets`; if none is, the result is recorded and `COUNTED_ITEMS` stays. Either way
+the control (v3 in one call) says how much of the undercount was the slice rule.
+
+What it cannot decide: anything about a second property, or whether the truth's range is
+right (it is one reading of the photographs, 16 lights only if the porch skirt's five
+count).
+
+### 121.5 The air conditioner's disconnect, priced as a panel
+
+Section 123.9 found the disconnect switch beside the condenser labelled `electrical_panel`
+and priced as one in seven runs of seven. Where the label comes from, read on 2026-11-30:
+
+* **The vocabulary has one label for an electrical box and no definition of it.**
+  `photo_countables/v3` lists `electrical_panel` among its labels and says nothing about what
+  is or is not one; the label guide has no entry for it; the localizer's phrases for it are
+  "electrical panel" and "breaker box". There is no label for a disconnect switch or a meter.
+* **The hand labels call it a panel too.** `photo_components_v1.json` labels the box beside
+  the condenser `electrical_panel` and the meter pedestal `electrical_panel`. The model's
+  answer is the labelled answer: the per-photo scores of sections 12 to 15 count it correct.
+* **The price is a service panel's.** The cost table prices `electrical_panel` from one cost
+  book row, a 150 amp panel with 14 branch breakers (RSMeans Residential 26 05 90.10 1150),
+  noted in the table's build script as including the service entrance and the meter socket.
+  A disconnect is a switch in a small enclosure, a different and much cheaper line. In run 8
+  each of the two rows is 0.29 % of the study's cost total, so the disconnect's row
+  overstates the study by about that much, in a 39-year or shorter class depending on the
+  ruling. The meter pedestal's row at the same price is defensible only as the service the
+  table's note describes; the house's own panel is in no photograph.
+
+What a fix would be, in order of size, none made here (a vocabulary change is measured
+before it ships):
+
+1. **A composite rule, no new label.** The next `photo_countables` version says what the
+   other composite rules say ("a garage door includes its opener", "a gas meter includes its
+   piping"): a disconnect switch beside an air conditioner or other unit is part of that
+   unit and is not listed; `electrical_panel` is a service or breaker panel or a meter base.
+   The hand label of the condenser's photograph loses its panel. To measure: the per-photo
+   step on the 52 photographs, three repeats, against the corrected labels (the disconnect
+   gone in every repeat, the meter pedestal kept, the count error of every other label
+   unchanged). That is the per-photo step's cost, about $1.44 for three repeats on
+   `gpt-6.1-sol` ($0.48 a pass, section 12), not run.
+2. **A label and a cost row.** `disconnect_switch` (and perhaps `electric_meter`) in the
+   vocabulary, a cost book row for each, localizer phrases, the takeoff key and a line in
+   the structure model. It prices the switch instead of dropping it, and it touches every
+   stage; the switch's dollars are small against that work.
+
+`outside_elevations/v1` (121.3) carries rule 1 for its own answer, and the paid run shows a
+model follows it: asked that way, `gpt-6.1-sol`, `claude-sonnet-5-5` and `claude-opus-5-5`
+listed one panel (the meter pedestal) in three repeats of three, and `gpt-6-luna` one to
+three (121.6). That is the take-off's call, not the per-photo step's; rule 1 in
+`photo_countables` is still to be measured there. The engineer can correct the label at the assets
+review today, and `COUNTED_ITEMS` puts the two "panel" rows in front of them as a suggestion.
+
+### 121.6 The paid run: results
+
+Run on 2026-12-01 with the maintainer's approval in the session ("Approve the run"), as
+planned in 121.4: twelve runs, 498 calls, **$2.62** against an expected $3.40 and caps adding
+to $8. Every run's `models_reported` is the model asked for (no fallback); no answer was
+unusable, no object was dropped by a check, no room was flagged. A first attempt of eleven
+of the runs failed in the shell before any call and cost nothing. Input: the thirteen
+outside photographs of the client property as one group; for the two candidates that read
+per-photo answers, the stored answers of a live study under the shipped per-photo settings
+(`live_e2e_v070_defaults_perphoto`: `gpt-6.1-sol` with `claude-opus-5-5` fusion; its
+thirteen outside photographs sum to 43 windows, 17 lights and 6 exterior doors). Scored by `evals.outside_views`; the run
+record is `verification/outside_views/v1/run_9986a3a7_20261201T075926_paid`, each run's own
+record is under its prompt in the verification tree, and the runs are
+`$BASIS_EVAL_DATA_DIR/predictions/s121_*`.
+
+**How to read these tables.** One row per model. Every request carries temperature 0.0 and
+the reasoning effort shown. **Window, light, door, sign**: the count in each of the three
+repeats, then in how many repeats it is inside what the property has (bold: all three).
+**Cost per study**: the run's spend divided by its three repeats. **Tokens per call**: input
+/ output, the mean of the three calls (output includes reasoning). **Seconds per call**: the
+provider's latency, mean. The garage door (1) and the air conditioner (1) are right in
+every repeat of every row but one, named below.
+
+**Elevation take-off** (`outside_elevations/v1`): one call that sees the thirteen
+photographs, lists the elevations, then each opening once on its elevation.
+
+| Model (effort) | Window (26 to 36) | Outside light (8 to 16) | Exterior door (3 to 5) | Sign (1 to 3) | Panel (1 to 2) | Cost per study | Tokens per call | Seconds per call |
+|---|---|---|---|---|---|---|---|---|
+| `gpt-6-luna` (low) | 17, 18, 21; 0 of 3 | 9, 9, 5; 2 of 3 | 3, 3, 3; **3** | 1, 1, 1; **3** | 1, 2, 3; 2 of 3 | $0.002 | 9,264 / 1,582 | 11 |
+| `gpt-6.1-sol` (low) | 31, 30, 31; **3** | 15, 17, 19; 1 of 3 | 5, 6, 5; 2 of 3 | 3, 3, 3; **3** | 1, 1, 1; **3** | $0.045 | 9,264 / 2,670 | 46 |
+| `claude-sonnet-5-5` (low) | 22, 11, 17; 0 of 3 | 7, 7, 7; 0 of 3 | 2, 3, 2; 1 of 3 | 1, 1, 2; **3** | 1, 1, 1; **3** | $0.039 | 11,837 / 1,565 | 10 |
+| `claude-opus-5-5` (medium) | 22, 30, 31; 2 of 3 | 9, 9, 8; **3** | 3, 4, 4; **3** | 1, 1, 1; **3** | 1, 1, 1; **3** | $0.131 | 11,837 / 4,174 | 38 |
+
+**The room call in one call** (`evals.predict_rooms --max-images-per-call 13`): the room
+step's own request (the thirteen photographs and the per-photo counts by label) without the
+split into two slices. v3 is the shipped prompt, unchanged (the control); v4 is the new
+version of 121.3.
+
+| Prompt | Model (effort) | Window (26 to 36) | Outside light (8 to 16) | Exterior door (3 to 5) | Sign (1 to 3) | Panel (1 to 2) | Cost per study | Tokens per call | Seconds per call |
+|---|---|---|---|---|---|---|---|---|---|
+| `room_inventory/v3` | `gpt-6-luna` (low; the shipped room model) | 12, 15, 14; 0 of 3 | 4, 4, 4; 0 of 3 | 3, 5, 3; **3** | 2, 2, 1; **3** | 1, 1, 1; **3** | $0.002 | 10,719 / 1,695 | 13 |
+| | `claude-sonnet-5-5` (low) | 14, 14, 14; 0 of 3 | 4, 5, 4; 0 of 3 | 3, 2, 3; 2 of 3 | 1, 1, 1; **3** | 1, 1, 1; **3** | $0.044 | 14,145 / 1,586 | 11 |
+| | **`gpt-6.1-sol` (low)** | **28, 27, 29; 3** | **9, 10, 13; 3** | **5, 5, 5; 3** | **2, 2, 2; 3** | **1, 2, 1; 3** | **$0.044** | 10,719 / 2,213 | 38 |
+| `room_inventory/v4` | `gpt-6-luna` (low) | 6, 17, 14; 0 of 3 | 7, 7, 8; 1 of 3 | 3, 2, 4; 2 of 3 | 2, 2, 2; **3** | 1, 1, 1; **3** | $0.002 | 10,948 / 1,964 | 17 |
+| | `claude-sonnet-5-5` (low) | 14, 18, 18; 0 of 3 | 4, 4, 8; 1 of 3 | 2, 2, 2; 0 of 3 | 1, 2, 1; **3** | 1, 1, 1; **3** | $0.046 | 14,436 / 1,754 | 12 |
+| | `gpt-6.1-sol` (low) | 26, 33, 29; **3** | 9, 10, 10; **3** | 4, 5, 6; 2 of 3 | 2, 2, 2; **3** | 2, 2, 2; **3** | $0.043 | 10,948 / 2,150 | 40 |
+
+**Pairwise judgement** (`photo_overlap/v1`): 78 calls of two photographs per repeat, merged
+by inclusion and exclusion. Tokens and seconds are per repeat (all 78 calls; the calls ran
+four at a time).
+
+| Model (effort) | Window (26 to 36) | Outside light (8 to 16) | Exterior door (3 to 5) | Sign (1 to 3) | Panel (1 to 2) | Cost per study | Tokens per repeat | Seconds of calls per repeat |
+|---|---|---|---|---|---|---|---|---|
+| `gpt-6.1-sol` (low) | 30, 34, 30; **3** | 10, 11, 11; **3** | 4, 3, 4; **3** | 2, 2, 2; **3** | 2, 2, 2; **3** | $0.449 | 169,914 / 10,962 | 502 |
+| `gpt-6-luna` (low) | 26, 24, 18; 1 of 3 | 17, 13, 15; 2 of 3 | 4, 5, 4; **3** | 2, 2, 2; **3** | 2, 2, 2; **3** | $0.026 | 169,914 / 17,083 | 236 |
+
+(The air conditioner is 2, 2, 1 under the pairwise judgement on `gpt-6-luna`; every other
+row has 1 in every repeat.)
+
+As `COUNTED_ITEMS=once` would price them, against each of the seven runs' inside counts (an
+opening on its larger side; 21 pairings per row): the three rows on `gpt-6.1-sol` that are
+inside on windows and lights stay inside on both in 21 of 21 (windows 26 to 34, lights 9 to
+14).
+
+What the numbers say:
+
+* **Three configurations are inside the range on windows and on lights in every repeat, and
+  all three are on `gpt-6.1-sol`**: the shipped prompt in one call, v4 in one call, and the
+  pairwise judgement. Two of them are inside on all seven labels in every repeat: the
+  shipped prompt in one call ($0.044 a study, one call, 38 seconds) and the pairwise
+  judgement ($0.449, 78 calls, more than eight minutes of calls).
+* **The winner is the control.** `room_inventory/v3`, not a word changed, with the thirteen
+  photographs in one call on `gpt-6.1-sol` at low effort: 27 to 29 windows, 9 to 13 lights,
+  5 doors, 2 signs, 1 to 2 panels, 1 air conditioner, 1 garage door. Its answers group the
+  photographs by wall on their own ("front-facing openings across overlapping views", "the
+  four-fixture view governs, not the sum"), which is the take-off of 121.1.
+* **The model decides more than the method.** The same call on the shipped room model,
+  `gpt-6-luna`, counts 12 to 15 windows and 4 lights; on `claude-sonnet-5-5`, 14 and 4 to 5.
+  Raising the image limit alone, on the shipped model, would be worse than the two slices
+  (23 to 26 merged in 121.2). The undercount of 123.3 was the slice rule and the model
+  together.
+* **v4 is not better than v3.** On `gpt-6.1-sol` it is inside on windows and lights and one
+  door over in one repeat; on the two other models it moves the counts up a little and
+  leaves them far under. It is not adopted; it stays released and unused.
+* **The elevation take-off lists well and is not reliable enough.** On `gpt-6.1-sol` its
+  windows are the tightest of any row (31, 30, 31: ten or eleven elevations listed, each
+  window an entry) and its lights are over (15, 17, 19: it lists the porch skirt's and the
+  steps' small lights as separate sets, a different set in each repeat) with a sixth door
+  once. On `claude-opus-5-5` the lights are 8 to 9 in every repeat and one repeat lists seven
+  elevations where the others list eight and nine (22 windows). On the two cheaper models it is under. It is the
+  candidate to return to with a second property, not the one to ship.
+* **The pairwise judgement is right and costs ten times as much.** It is the one method
+  whose every count is near the middle of its range, at 78 calls a study.
+* **It changed with its input.** The stored pairwise run of 121.2, same model and prompt on
+  another per-photo input, was not inside (windows 24 to 32, lights 16 to 17, doors 6 to 8).
+  These three repeats are on one per-photo input; 121.7 runs the winner on two more.
+
+### 121.7 Replication: two other per-photo inputs, and the room step itself
+
+Approved by the maintainer in the session ("Approve $0.86") and run on 2026-12-01 for
+**$0.62**, because three repeats on one input are not enough to call a count stable (121.6,
+last point). Two things: (a) the winning configuration through the same runner on the two
+other stored per-photo inputs, three repeats each; (b) the built path, `evals.replay_rooms`
+with `ROOM_OUTSIDE_MODEL=gpt-6.1-sol` (the worker's room step, 121.8), on 121.6's input,
+two repeats. Two repeats and not three so that the approved amount would hold with the
+budget's reserve: on the second input the third repeat was refused by its $0.15 cap before
+the call was made, and was run on its own afterwards (the first two repeats are read from
+that run's raw record). Every outside call was answered by `gpt-6.1-sol`; nothing was
+dropped or flagged. Run record: `verification/outside_views/v1/run_710700b0_20261201T084227_replication`.
+
+**How to read this table.** One row per input and path. **Per-photo input**: which model
+read each photograph alone, and what its thirteen outside photographs sum to (windows /
+lights / exterior doors), the figures the call reconciles. Counts are per repeat; the last
+column of each label is how many are inside what the property has. Cost, tokens and
+seconds are the outside call's, the mean over the row's repeats.
+
+| Per-photo input (sum outside) | Path | Window (26 to 36) | Outside light (8 to 16) | Exterior door (3 to 5) | Sign (1 to 3) | Panel (1 to 2) | Cost per study | Tokens per call | Seconds per call |
+|---|---|---|---|---|---|---|---|---|---|
+| `gpt-6.1-sol` with `claude-opus-5-5` fusion, a live study's (43 / 17 / 6): 121.6's | `evals.predict_rooms` (121.6) | 28, 27, 29; 3 of 3 | 9, 10, 13; 3 of 3 | 5, 5, 5; 3 of 3 | 2, 2, 2 | 1, 2, 1 | $0.044 | 10,719 / 2,213 | 38 |
+| The same | The room step with `ROOM_OUTSIDE_MODEL` (`evals.replay_rooms`) | 30, 23; 1 of 2 | 15, 13; 2 of 2 | 5, 5; 2 of 2 | 2, 2 | 2, 1 | $0.045 | 10,719 / 2,376 | 48 |
+| `claude-opus-5-5` alone, `vision_decomposed_v2_opus55` (45 / 14 / 6) | `evals.predict_rooms` | 27, 24, 26; 2 of 3 | 9, 13, 10; 3 of 3 | 4, 5, 4; 3 of 3 | 1, 1, 1 | 1, 2, 2 | $0.042 | 10,651 / 2,043 | 40 |
+| `gpt-6.1-sol` alone, `vision_decomposed_v2b_gpt61sol` (45 / 23 / 12) | `evals.predict_rooms` | 27, 25, 27; 2 of 3 | 15, 15, 14; 3 of 3 | 6, 7, 6; 0 of 3 | 2, 2, 2 | 1, 1, 1 | $0.044 | 10,764 / 2,230 | 43 |
+| **All eleven readings** | | **23 to 30; 8 of 11** | **9 to 15; 11 of 11** | **4 to 7; 8 of 11** | 1 to 2; 11 of 11 | 1 to 2; 11 of 11 | | | |
+
+The air conditioner and the garage door are 1 in all eleven. The room step's replay cost
+$0.181 a repeat for the whole room step (67 calls in two repeats: the outside call on
+`gpt-6.1-sol`, seven other multi-photo rooms on `gpt-6-luna`, the material second look on
+`claude-sonnet-5-5`), of which the outside call is $0.045.
+
+* **The winner is not inside the range in every repeat.** Three readings of eleven are
+  under on windows: 23, 24 and 25 against a bottom of 26, one on each input once 121.6's
+  input had been read five times. The three repeats of 121.6 were three of its better ones.
+  By the bar set for this work (inside on windows and lights in every repeat) it does not
+  qualify.
+* **Its error is one-sided and small.** It is never over on windows; the three misses are 4
+  to 12 % under. Under `COUNTED_ITEMS=once` an opening is priced on its larger side, so a
+  low outside reading falls back to the rooms' own count (23 to 26 in the seven runs): the
+  priced windows are 23 to 30.
+* **The lights hold**: 9 to 15, inside in eleven readings of eleven, on three inputs whose
+  per-photo sums run from 14 to 23. Lights have no inside count to fall back on, and they
+  are where the sum of the groups (18 to 21, never inside) and the merged slices (4 to 12,
+  inside in 5 stored readings of 15, 121.2) both failed.
+* **The doors follow the input.** Where the per-photo step listed twelve door sightings
+  (the `gpt-6.1-sol` input) the call keeps six or seven; on the two inputs with six it
+  keeps four or five.
+* **The built path is the measured path.** Through the room step the outside call has the
+  same thirteen images and the same 10,719 input tokens as the runner's, on the same model;
+  its two counts (30 and 23) are the widest pair of the eleven, on a request that does not
+  differ. The spread is the model's own from one answer to the next at temperature 0.0 in
+  the request, not the input's.
+* **Against what joining the outside groups gives today** (121.2, as merged, fifteen stored
+  readings: 17 to 26 windows, 4 to 12 lights, 1 to 6 doors) it is inside on windows in 8 of
+  11 against 4 of 15 and on lights in 11 of 11 against 5 of 15; on doors there is nothing
+  between them (8 of 11 against 11 of 15). Against the bar it falls short on windows.
+
+### 121.8 The winner, behind a setting
+
+`ROOM_OUTSIDE_MODEL` (unset by default; `ROOM_OUTSIDE_REASONING_EFFORT`, default low). When
+it names a model, the room step reconciles every multi-photo room photographed from outside
+(a room whose type is exterior or parking, the two types section 123 calls the outside of
+the wall) on that model, with every photograph in one call: up to twenty, the most an
+answer's image list holds. **A room of twenty-one or more is split into slices of at most
+twenty and the larger slice's count is kept**: the rule the setting exists to replace, on
+the model chosen for one call. The limit is not raised, because no call of more than
+thirteen photographs was measured; instead such a room says so (below). Everything else about the room step is the same: the prompt
+(`ROOM_PROMPT_VERSION`), the one-photo rule, the material second look on its own model, the
+fallback to the largest per-photo count when an answer is unusable, the stored row and
+record (no new field: the model that read a room is where it always was). With the setting
+unset no request changes.
+
+`ROOM_OUTSIDE_MODEL=gpt-6.1-sol` is the measured configuration. It was built after the
+three repeats of 121.6, which met the bar set for building. **On the eleven readings of
+121.7 it does not**: windows inside in 8 of 11 (the misses 4 to 12 % under), lights in 11
+of 11, doors in 8 of 11. It is therefore not the default and is not proposed as one. It
+stays in this change, off, by the maintainer's decision of 2026-12-01 with these numbers in
+front of him: it improves a joined outside group without meeting the bar. Two more things about it are not
+measured: it also moves a two-photo outside room (the client property's "Property Front"
+in the live grouping) from `gpt-6-luna` to `gpt-6.1-sol`, and no live study has run with
+it.
+
+**An outside room read in slices is flagged, with or without the setting.** When a room
+photographed from outside is read in more than one call (more than ten photographs today,
+more than twenty with the setting), the room step writes `outside_slices:<n>` as the room's
+review reason (the room is flagged at the components gate) and `process_assets` puts the
+same reason, with its code `BASIS-CHECK-077`, on every counted row of that room that
+carries a count of its own. A measured row, a row that is another row's item, a room read
+in one call and an inside room read in slices (the same room seen twice, where the larger
+slice is the room's count) say nothing. The count is not changed. This is the one change on
+the default path: a joined outside group of more than ten photographs was the silent
+undercount of 123.3 and now says what it is. The room's stored record also names the model
+that reconciled it (the outside model for an outside room), where it named the room model
+for every room.
+
+**On an opening, the reason goes to the row that carries the count** (found in review before
+merge, 2026-12-01). Under section 123's rule an opening's rows fold into one carrying row,
+chosen by comparing the two sides' sums; when the sliced room's side counted fewer, its row
+folded at 0 and the reason was lost exactly where it mattered: the property's count had been
+decided by a comparison in which one side was known to be a larger slice only. Now the row
+that carries an opening's count carries the reason when any row of that opening came from a
+sliced room (its own, a row folded into it, a row standing apart from it), whichever side
+won, and `takeoff.inputs.outside_slices` names those rows, their photo groups and their sides.
+A row standing apart from a sliced room (one an engineer priced or classed) holds the slice's
+count and carries the reason too.
+
+**An engineer's count answers it.** A quantity the engineer typed on the row, or on the
+carrying row for the property, is no slice's count: the reason goes and the record stays,
+with `answered_by` "engineer". A sliced row whose count the engineer typed no longer weighs
+on its carrying row. A reset of the correction brings the reason back.
+
+**What it acts on.** The outside photographs as **one room**. The file-name grouping makes
+one room per outside view (twelve here), and those stay twelve rooms with the setting on.
+The measured result is reached in a study when the outside groups are joined: by the
+study's `room_aliases` at creation, or by merging them at the rooms review (27.1), which
+rebuilds the merged room's inventory. Before this setting that merge gave the undercount
+(two slices, the larger kept, on `gpt-6-luna`); with it, the merge gives the reading of
+121.7, and `COUNTED_ITEMS=once` then prices an opening on the larger side as it does today.
+
+**Not built: joining the outside groups without the engineer.** It would make the result
+the default path, and it changes what a photo group is for every later step: section 119's
+site rows and the report's captions are per outside group, and one group of thirteen
+photographs is one row per label where the engineer now sees which view showed what. That
+is a decision about the product, not a measurement, and it is left to the maintainer.
+
+Cost when it acts: one call of about 10,700 input and 2,200 output tokens, $0.042 to
+$0.045 on `gpt-6.1-sol` at low effort, 38 to 48 seconds, in place of two calls on
+`gpt-6-luna` ($0.003).
+The worker refuses to start when the model named has no configured provider
+(`basis.worker.main.pipeline_models`), and `GET /v1/ops/health` lists the setting among the
+room step's models when a worker reports it.
+
+### 121.9 What was built, and tests
+
+* `ROOM_OUTSIDE_MODEL` and `ROOM_OUTSIDE_REASONING_EFFORT` (`basis/config.py`,
+  `.env.example`), read by `basis.vision.room_step` (`RoomStepConfig.outside_model`,
+  `reads_outside`) from the activity, the worker's start-up configuration and
+  `evals.replay_rooms` alike.
+* `ReconcileContext.max_images` (default 10, the pipeline's; at most 20).
+* The review reason `outside_slices:<n>` (`BASIS-CHECK-077`, after section 123's 071 to
+  076): written by `basis.vision.room_step` on an outside room read in more than one
+  call, and by `process_assets` on that room's counted rows (`basis.domain.counted_items`
+  `slices_reason`, `slices_in`). `docs/ERROR_CODES.md` and the browser's catalogue are
+  regenerated: 394 codes (the browser's copy had stayed at 390 while the catalogue grew).
+* Two prompts are released that the result did not choose, `room_inventory/v4` and
+  `outside_elevations/v1`. Nothing pins them: the pipeline's room prompt is
+  `ROOM_PROMPT_VERSION` (`v3`), no setting names `outside_elevations`, and both are read
+  only by the evaluation runners with `--room-prompt v4` and `--scope outside`. A released
+  prompt is immutable, so they stay as the record of what was measured.
+* For the measurement, none of it on the pipeline's path: `evals/outside_views.py`;
+  `basis/prompts/outside_elevations/v1.md` and `room_inventory/v4.md`, released for
+  evaluation (`ROOM_PROMPT_VERSION` stays `v3`); the `outside` scope of
+  `basis.vision.multiview`; `evals.predict_rooms --max-images-per-call` and `--only-rooms`;
+  `evals.predict_multiview --scope outside` and `--only-rooms`.
+
+| File | Tests | What |
+|---|---|---|
+| `tests/unit/evals/test_outside_views_eval.py` | 12 (new) | The harness on rows, boxes and run directories worked out by hand: which group names are elevation views; the three rules; pricing under `once`; a run's rows by side; verified boxes by file-name group and only for verified labels; a reading merged and with its slices added, one with a single call, one with a call that kept no answer (not added as zero), one with no raw file and one with a call ledger; the table and its percentages; the command and its record |
+| `tests/unit/vision/test_room_step.py` | 7 more | With `ROOM_OUTSIDE_MODEL`: an exterior and a parking room of thirteen photographs take one call on that model at its effort; every other room type and a room of no type stay on the room model in slices; a one-photo outside room stays its photo's analysis and a two-photo one takes the outside model; over twenty photographs, slices of twenty; the second look stays on its own model; the outside types are section 123's and an effort without a model is not kept. **The regression:** without the setting a thirteen-photo outside room is two calls on the room model, the larger count kept |
+| `tests/unit/activities/test_reconcile_rooms_room_stage.py` | 1 more | `reconcile_rooms` on Postgres: with the setting, the exterior room's call is the outside model's and the kitchen's the room model's, each room's record names the model that reconciled it, a two-photo room is not flagged as read in slices, and no row or record gains a field |
+| `tests/unit/vision/test_room_step.py` (slices) | 7 more | With the setting, 20 photographs are one call and not flagged; 21 are slices of 11 and 10, 40 of 20 and 20, 41 of 14, 14 and 13, each on the outside model with the larger count kept and the room flagged `outside_slices:<n>`; an inside room, a mechanical room and a room of no type read in slices are not flagged; the reason joins a dropped-objects reason; a fallback after an unusable slice (the first or the second) does not carry it; the model a room's record names |
+| `tests/unit/activities/test_outside_slices_pipeline.py` | 9 (new) | `process_assets` on Postgres, a made-up property whose joined outside room was read in two slices. Under `per_group` every counted row of that room carries `outside_slices:2` once, with `BASIS-CHECK-077`, and a record naming the room, group and side; the room's other reason is not copied; a measured row and rows of rooms read in one call say nothing; the count is unchanged. Under `COUNTED_ITEMS=once`: the sliced side losing puts the reason on the inside carrying row; the sliced side winning flags the sliced carrying row, and an unsliced carrying row the sliced row folds into; a unit price or a class on the sliced row stands it apart on the slice's count and both rows say so through two revisions. An engineer's count answers the flag on a row that is no opening, on the sliced window row (which frees the carrying row) and on the carrying row, each until reset |
+| `tests/unit/domain/test_counted_items.py`, `tests/unit/errors/test_catalogue.py` | 1 more, 1 case more | The reason written and found in a room's joined review reason, and nothing else taken for it; `outside_slices:2` maps to its code |
+| `tests/unit/config/test_room_stage_settings.py` | 4 more | Unset by default with effort low; both read from the environment with `ROOM_MODEL` untouched; an effort the model does not take refused only when a model is set; the example file and the settings comment name it |
+| `tests/unit/worker/test_worker_parts.py`, `tests/unit/ops/test_services.py`, `tests/unit/evals/test_replay_rooms.py` | 1 changed, 1 more, 1 more | The worker's configuration carries the outside model and lists it among the models that need a provider, and neither when unset; ops health shows it as a route of the room step when a worker reports it; the replay reads it as the activity does |
+| `tests/unit/vision/test_multiview.py` | 5 more | The outside request; entries counted on their elevation and on the site; every drop with its reason; the take-off's labels equal to section 123's and each defined in the prompt; a long place clipped |
+| `tests/unit/vision/test_reconcile.py` | 4 more | Thirteen photographs in one call with `max_images` 13; the default still splits at ten and keeps the larger slice; a limit outside 1 to 20 refused; `room_inventory/v4` has the union rule, lacks v3's largest-count rule and keeps v3's counting rules word for word |
+| `tests/unit/evals/test_predict_multiview.py` | 3 more | The outside scope calls the named group once per repeat with the take-off's own request and writes its elevations; it needs the group and refuses one that is not there before any call; the room scope limited to named rooms |
+| `tests/unit/evals/test_predict_rooms.py` | 3 more | `--only-rooms` reconciles the named rooms and refuses an unknown one; the image limit's bounds; the limit reaches the call |
+| `tests/unit/llm/test_prompts.py` | changed | The latest `room_inventory` is v4 and v3 still loads; `outside_elevations/v1` exists |
+
+**Regression.** With the setting unset the room step's requests and counts are unchanged
+(an outside room of more than ten photographs gains the review reason, nothing else):
+`test_without_the_setting_an_outside_room_is_split_and_the_larger_slice_kept`,
+`test_the_default_still_splits_at_ten_and_keeps_the_larger_slice`, the room step's golden
+replay (`tests/unit/vision/test_room_step_unchanged.py`) untouched, and the activity's
+existing tests at the defaults (rows and records carry only the fields they had). No
+migration, no workflow patch, no route, no error code.
+
+**Mutation.** 84 deliberate breaks, one at a time, each run against its tests. For the
+reason on an opening's carrying row and the engineer's answer (11): the carrying row
+reading only its own room, the folded rows or the rows apart left out of the opening, a
+typed count on a sliced row not freeing its carrying row, a folded row or a measured row
+given the reason, the reason added though answered, every correction taken as a count, the
+sides left out of the record, an opening answered only when every row is. For the slices
+reason on the room (15): an inside room flagged, a fallback flagged, one call flagged, the other
+reason overwritten, the room not marked for review, the number of slices wrong, the record
+naming the room model, the joined reason not split or matched anywhere in the text, a
+folded row or a measured row given the reason, the room's reason not read or copied whole,
+the signal misspelt. For the setting (20): an outside model applied to every room or to outside rooms with none set,
+the image limit not raised or raised for every room, the room model or its effort used for
+an outside room, an effort kept without a model, the room type not passed down, mechanical
+rooms taken for outside, the effort check skipped, a default model or another default
+effort, the setting or its effort not passed by the activity, the worker or the replay, the
+model left off the worker's list and off ops health. For the measurement (38): in the
+harness (16) a side word matched inside another word, the elevation rule counting every
+group, the smallest group taken for the largest, an opening priced on both sides or a light
+on one, a row with no side counted inside, a label counted on a photograph it was not
+verified on, an inside photograph's boxes counted, an inside room read as outside, a call
+with no answer added as zero, slices claimed for one call per room, the larger slice taken
+for the sum, an inside room's calls added, the ledger's cost ignored, a reading priced
+against one run only, a missing figure printed as 0; in the take-off's check (9) a repeated
+or reserved elevation id kept, an uncounted label kept, an entry on an unlisted elevation or
+with an image outside the request kept, the id's case not folded, the elevation left out of
+the note, the request captioned or given the room call's answer shape; in the room call (4)
+the limit ignored by the split or by the guard, any limit accepted, the default raised; in
+the two runners (9) the room filter not applied, an unknown room accepted, the image limit
+not passed or unbounded, the outside scope run without its group, sent the room call's
+request, or written without its elevations. 80 failed a test as written; one, the carrying
+row's own typed count checked a second way, was redundant and its code removed. Three passed
+until a test was added and fail now: the outside scope sending the room call's request (the runner
+test now asserts the request's answer shape), the worker's configuration dropping the
+outside model (the worker test now builds that configuration), and a fallback flagged as
+read in slices (the room step test now fails the second slice, not only the first).
+
+### 121.10 Verified, and not
+
+**Verified:** the three no-model rules on seven recorded runs and on the verified boxes;
+eleven stored runs read as merged and, where a run kept each call's answer, with the slices
+added; the slice rule read in the code and seen in every stored one-group reading; the
+twelve paid runs of 121.6, three repeats each, each with the model asked for; the winner on
+three per-photo inputs and through the room step with a real model, eleven readings (121.7);
+the setting in the room step, the activity on Postgres, the worker and the replay with
+scripted models. The private tables are `$BASIS_EVAL_DATA_DIR/reports/OUTSIDE_VIEWS_2026-11-30.md`,
+`OUTSIDE_VIEWS_PAID_2026-11-30.md` and `OUTSIDE_VIEWS_REPLICATION_2026-12-01.md`.
+
+**Not verified:**
+
+* **A method that is inside the range in every repeat.** None is: the cheapest candidate
+  that was, on three repeats, is inside on windows in 8 readings of 11. The pairwise
+  judgement on `gpt-6.1-sol` (inside on every label in its three repeats, $0.449 a study)
+  and the elevation take-off were not replicated; the pairwise run of October on another
+  input was not inside.
+* **No live study** with the setting; the room step ran with it through
+  `evals.replay_rooms`, two repeats.
+* **An outside room of more than twenty photographs.** It is read in slices of at most
+  twenty and the larger slice's count is kept, flagged `outside_slices:<n>` and not fixed.
+  One call of more than thirteen photographs was not measured, so the limit of twenty (what
+  an answer's image list holds) is itself untested above thirteen, and nothing measures how
+  low a sliced outside count is on a property of that size.
+* **A two-photo outside room on the outside model**, which the setting also changes.
+* **One property, and a truth that is one reading of thirteen photographs**, a range of ten
+  windows and eight lights wide, not yet checked by the maintainer. Three configurations
+  landed inside it on their three repeats; the range cannot rank them, and 16 lights is the
+  top only if the porch skirt's five count.
+* **Joining the outside groups by default** is not built (121.8), so with the setting on
+  and nothing merged the live pipeline's outside counts are what they were, but for the
+  two-photo front group's model.
+* **The stored runs of 121.2 are on stored per-photo answers of October**; tokens and
+  seconds were not recorded then and are not estimated.
+* **The disconnect switch**: where the label and the price come from is read from the
+  prompt, the labels and the cost table; no fix to the per-photo step was made or measured.
+* **The slice rule's effect on an inside room** of more than ten photographs of different
+  walls is not measured (the client property's largest inside room has three), and the rule
+  is unchanged for every room the setting does not act on.
+* **Found, not fixed:** `.env.example` says `ROOM_MODEL` defaults to `claude-sonnet-5-5`;
+  the default has been `gpt-6-luna` since section 31.
+* **Found here, fixed elsewhere:** the OpenAPI document allowed a whitespace-only `reason` on
+  `POST /v1/studies/{study_id}/assets/reprice` that the API refuses with 422; the
+  property-based contract test generated one (a single vertical tab) in one run of the
+  integration suite here. Section 124 (#222) fixed it on `main`.
+
+### 121.11 What was paid, run by run
+
+Two batches, each approved by the maintainer in this work's session on 2026-12-01 before
+its first call: the plan of 121.4 ("Approve the run"; calls from 07:36 to 07:58 UTC) and the
+replication of 121.7 ("Approve $0.86"; 08:34 to 08:41 UTC). Every figure is the run's own
+call ledger (`llm_calls.jsonl`), which equals its manifest's `calls.cost_usd`. The records
+are under `$BASIS_EVAL_DATA_DIR/predictions/` and linked in the verification tree under the
+component shown.
+
+| Batch | Run record | Verification tree | Model | Calls | Tokens in | Tokens out | Cost |
+|---|---|---|---|---|---|---|---|
+| Plan | `s121_elev_v1_gpt6luna_low` | `outside_elevations/v1` | `gpt-6-luna` | 3 | 27,792 | 4,745 | $0.0052 |
+| Plan | `s121_elev_v1_gpt61sol_low` | `outside_elevations/v1` | `gpt-6.1-sol` | 3 | 27,792 | 8,009 | $0.1357 |
+| Plan | `s121_elev_v1_sonnet55_low` | `outside_elevations/v1` | `claude-sonnet-5-5` | 3 | 35,511 | 4,695 | $0.1180 |
+| Plan | `s121_elev_v1_opus55_med` | `outside_elevations/v1` | `claude-opus-5-5` | 3 | 35,511 | 12,523 | $0.3925 |
+| Plan | `s121_room_v3_onecall_gpt6luna_low` | `room_inventory/v3` | `gpt-6-luna` | 3 | 32,157 | 5,085 | $0.0058 |
+| Plan | `s121_room_v3_onecall_sonnet55_low` | `room_inventory/v3` | `claude-sonnet-5-5` | 3 | 42,435 | 4,758 | $0.1325 |
+| Plan | `s121_room_v3_onecall_gpt61sol_low` | `room_inventory/v3` | `gpt-6.1-sol` | 3 | 32,157 | 6,638 | $0.1307 |
+| Plan | `s121_room_v4_onecall_gpt6luna_low` | `room_inventory/v4` | `gpt-6-luna` | 3 | 32,844 | 5,892 | $0.0062 |
+| Plan | `s121_room_v4_onecall_sonnet55_low` | `room_inventory/v4` | `claude-sonnet-5-5` | 3 | 43,308 | 5,262 | $0.1392 |
+| Plan | `s121_room_v4_onecall_gpt61sol_low` | `room_inventory/v4` | `gpt-6.1-sol` | 3 | 32,844 | 6,451 | $0.1302 |
+| Plan | `s121_pairs_gpt61sol_low` | `room_inventory/overlap_merge_v1` | `gpt-6.1-sol` | 234 | 509,742 | 32,885 | $1.3483 |
+| Plan | `s121_pairs_gpt6luna_low` | `room_inventory/overlap_merge_v1` | `gpt-6-luna` | 234 | 509,742 | 51,248 | $0.0766 |
+| **Plan, 12 runs** | | | | **498** | 1,361,835 | 148,191 | **$2.6209** |
+| Replication | `s121_room_v3_onecall_gpt61sol_low_in_vision_decomposed_v2_opus55` | `room_inventory/v3` | `gpt-6.1-sol` | 3 | 31,953 | 6,130 | $0.1252 |
+| Replication | `s121_room_v3_onecall_gpt61sol_low_in_vision_decomposed_v2b_gpt61sol` (two repeats; the third refused by its cap before the call) | `room_inventory/v3` | `gpt-6.1-sol` | 2 | 21,528 | 4,532 | $0.0884 |
+| Replication | `s121_room_v3_onecall_gpt61sol_low_in_vision_decomposed_v2b_gpt61sol_third` | `room_inventory/v3` | `gpt-6.1-sol` | 1 | 10,764 | 2,157 | $0.0431 |
+| Replication | `s121_replay_room_outside_model_sol` (the whole room step, two repeats) | `room_inventory/v3` | `gpt-6.1-sol`, `gpt-6-luna`, `claude-sonnet-5-5` | 67 | 177,420 | 21,884 | $0.3625 |
+| **Replication, 4 runs** | | | | **73** | 241,665 | 34,703 | **$0.6192** |
+| **All 16 runs** | | | | **571** | 1,603,500 | 182,894 | **$3.2400** |
+
+(The totals are the ledgers' sums; the rows are rounded to four places.)
+
+A seventeenth directory, `..._v2b_gpt61sol_two_repeats_recovered`, holds no call: it is the
+two completed repeats of the capped run copied from its raw record so the harness can read
+them. The first attempt at eleven of the plan's runs failed in the shell before any call.
+Nothing else was paid: the measurements of 121.2 and every test use files and scripted
+models.
 
 ## 122. The other 57 cost labels read against the cost book for material (2026-11-30)
 
@@ -20538,3 +21709,1193 @@ Cost: $0. No model call, no cloud change.
 * **Rows that stand in for a broader label**, seen while reading and not changed: `signage` is
   an exit sign, `sprinkler_system` one sprinkler head, `security_system` one alarm unit,
   `landscaping` sod. Their assumptions say so; a material does not make them better or worse.
+
+## 123. One counted item priced in several photo groups (2026-11-30 to 12-02)
+
+**Question.** Section 119.7 left it open: a counted row is priced on its count, so a thing two
+photo groups show is priced twice. The property's one air conditioner was a row in the group
+that photographs it and a row in the group that photographs the gas meter beside it, each at
+a condenser's full price; its windows were counted from the rooms and again from the facades.
+Section 119 folds a driveway by its label because a driveway has no dollar until measured; a
+count cannot be folded by label, because the rows are the quantity. Can the double count be
+taken out without undercounting a property that really has two?
+
+**Answer, in short.** Yes for an opening seen from both sides of the wall: one row carries
+the property's count and the others fold onto it, each fold said on both rows; a row the
+engineer decided anything about stands apart on its own count. No for equipment: it is only
+suggested. The overlap between outside views stays, flagged. On live run 8 replayed through
+the pipeline the rule changes the schedule's counts and lines and moves no dollar between
+classes (123.6). The first version was reviewed before merge and rebuilt (123.7); two choices
+are Bryan's (123.8).
+
+### 123.1 The standard
+
+* **Each unit once, and checked for duplication.** IRS Publication 5653 (rev. 2-2025),
+  chapter 4 C.8 (p. 39-40) and the examiner's checklist of chapter 5 (p. 47), quoted in
+  119.1: "individual property units are clearly identified", "Have these costs been
+  duplicated?".
+* **For a used property the count comes from the inspection and its photographs.** Chapter 3
+  C.1 (p. 28): "Conduct a site visit to inspect the facility ... identify the specific assets
+  that are contained within the facility and on the facility site", "Photograph specific
+  assets for reference". C.2 (p. 30): where drawings are not available, "which is often the
+  case for used or acquired property, field inspection of the property is a critical step"
+  and "should document ... the assets contained in the building".
+* **Openings are counted from the schedule, else from the elevations, and an elevation is
+  what an exterior photograph is.** The same guide, chapter 6.F (p. 133): "Exterior
+  elevations show the exterior and the exterior finishes and are similar to photographs of
+  the exterior. Architectural schedules on the plans indicate the door types, windows,
+  hardware, plumbing, and light fixtures in each room." An estimating course (VDCI, "Counting
+  Plumbing Fixtures, Doors, and Windows Using Markups and Schedules in Construction Plans",
+  a training provider, read 2026-11-30) counts doors and windows from the schedule and says
+  that without one "the exterior elevations will be a really good place to do the counting
+  of these windows and doors"; the floor plan is "one area to get an idea". Neither source
+  adds the plan's count to the elevations': they are two views of one set of openings.
+* **Nothing published says how to merge counts from overlapping photographs.** RSMeans' rule
+  (R011105-05, quoted in 119.1) is the estimator's: mark what is taken off, "so as not to
+  omit or duplicate". A web search for a take-off rule on photographs of one wall from two
+  positions found vendor pages only (one, on objects double counted across detail views,
+  could not be read and is not relied on).
+* **What the client's engineer did.** The engineer's schedule has one line each for Windows,
+  Doors & Frames, Overhead Doors, Security / Exterior Lighting, Exterior Signage, HVAC and
+  Electrical, each a cost with no quantity printed (`labels/engineer_report_v1.json`): the
+  lines are known, the counts behind them are not.
+
+### 123.2 Measured: what is priced, and what the property has
+
+`evals.counted_items` (new; no model, no paid call) on the seven plain runs of section 119.2
+(revision 1 of the runs of 10-29 twice, 10-31, 11-01 twice, 11-24, and live run 8 from its
+database): seven independent readings of the same 52 photographs. Truth, a new private label
+file (`labels/counted_items_v1.json`): for seven labels, the property's count and the range
+the photographs allow, read from the 13 exterior photographs and the entry's, against the
+hand-labelled room inventory of 10-15 (section 7), with, for a label whose rows are single
+things, which photo groups show which thing. It is this section's reading and is **not yet
+verified by the maintainer**.
+
+**How to read this table.** One row per label. **Rows**: asset rows of the label in a run
+(range over the seven runs). **Priced**: the units those rows are priced at, summed.
+**The property has**: the truth's range. **Over the range**: how far the priced units are
+above the top of that range, in percent of the top (0 % is inside it; lower is better).
+
+| Label | Rows | Of which inside | Priced | The property has | Over the range ↓ | What the rows are |
+|---|---|---|---|---|---|---|
+| Air conditioner | 2 | 0 | 2 | 1 | +100 % | The unit, and the same unit at the edge of the gas meter's photograph. 7 runs of 7 |
+| Electrical panel | 2 | 0 | 2 | 1 to 2 | 0 % | Two different boxes: the air conditioner's disconnect and the meter pedestal. Neither is a duplicate; whether a disconnect is a panel is a labelling question |
+| Garage door | 2 | 1 | 2 | 1 | +100 % | The one door, from the drive and from inside the garage. 7 of 7 |
+| Exterior door | 3 to 5 | 1 | 5 to 7 | 3 to 5 | 0 to +40 % | The entry and its screen door from inside (one row of 2); 3 to 5 outside, in two to four groups |
+| Window | 27 to 29 | 18 to 20 | 61 to 69 | 26 to 36 | +69 to +92 % | 23 to 26 counted in the rooms, 37 to 46 on 7 to 10 rows of the outside groups |
+| Outdoor lighting | 6 to 7 | 0 to 1 | 18 to 21 | 8 to 16 | +13 to +31 % | The porch lanterns appear in four outside groups |
+| Signage | 2 to 3 | 0 to 1 | 4 to 7 | 1 to 3 | +33 to +133 % | The road sign and its address plaque, in two groups that photograph the same sign |
+| All seven | 45 to 48 | | 95 to 107 | | | |
+
+Priced beyond the truth's count, these seven labels are **3.0 to 8.4 % of the study's cost
+total** (3.0 to 3.7 % in the five runs since the building model of section 44, whose total is
+three times the earlier two runs'; 7.3 and 8.4 % in those two). Two kinds of double count are in it: an opening seen from
+both sides of the wall, and a thing seen from two outside positions.
+
+### 123.3 The alternatives, side by side
+
+Each on the same rows. No alternative calls a model on these rows; the last reads counts a
+model already gave.
+
+| Alternative | What it does | Model | Cost per study | Time |
+|---|---|---|---|---|
+| Per group (today, `COUNTED_ITEMS=per_group`) | Every row priced on its own count | None | $0 | none |
+| Suggest (`suggest`) | Names, on each row of an opening's uncounted side and each later row of outside equipment, the row it is probably the item of; the engineer confirms each | None | $0 | under 1 ms |
+| Once (`once`, the default shipped; 123.8) | An opening with rows on both sides is one row carrying the larger side's count; equipment is suggested | None | $0 | under 1 ms |
+| Once, counted inside (not shipped) | As once, always the inside count | None | $0 | under 1 ms |
+| Once, equipment folded (not shipped) | As once, and outside equipment is one item per property by label | None | $0 | under 1 ms |
+| One outside group, then once (not built) | The room step reconciles every outside photograph as one group (what merging the outside groups at the rooms review does) | The room step's: `gpt-6-luna`, reasoning effort low, prompt `room_inventory/v3`, temperature 0.0 in the request (the shipped settings); one variant on `claude-sonnet-5-5`, low | One more room call; not separated in the stored records (the whole room step cost $0.04 to $0.96 per three repeats of the property) | not recorded per call |
+
+The 13 one-outside-group readings (stored `room_inventory.json` files under
+`$BASIS_EVAL_DATA_DIR/predictions/`; in each the outside photographs but the shed's are one
+room, by the labels' aliases or by the grouping of the time):
+
+| Reading | Per-photo answers it reconciled | Room model | Readings |
+|---|---|---|---|
+| `rooms_split_luna_sonnet_prod` | stored, `vision_decomposed_v2_opus55` | `gpt-6-luna`, effort low, `room_inventory/v3`; materials `claude-sonnet-5-5` (the shipped room settings) | 3 |
+| `rooms19_v3_opus55` | stored, `vision_decomposed_v3_opus55` | `claude-sonnet-5-5`, effort low, `room_inventory/v3` | 3 |
+| `rooms_cmp_gpt6luna` | stored, `vision_decomposed_v2_opus55` | `gpt-6-luna`, effort low, `room_inventory/v3`; materials `gpt-6-luna` | 3 |
+| `s25_rooms_replay_defaults` | a live study's (v0.7.0, vision setting `gpt-6.1-sol`) | `claude-sonnet-5-5`, effort low | 1 |
+| `live_e2e_v070`, `live_e2e_v070_defaults`, `s27_live` | live studies of v0.7.0 and section 27, as they ran | as those studies ran; not in the stored files | 1 each |
+
+The first three are called "stored replays" below and the last four "live answers".
+
+**Openings (the two sides of the wall).** **Priced**: units when the assets review opens.
+**Outside the range**: percent over the top (+) or under the bottom (-) of what the property
+has; 0 % is inside. **Rows with a quantity**: rows the engineer reads as lines.
+
+| Label | Alternative | Priced | Outside the range (0 % best) | Rows with a quantity | Suggestions to answer |
+|---|---|---|---|---|---|
+| Window (26 to 36) | Per group | 61 to 69 | +69 to +92 % | 27 to 29 | 0 |
+| | Suggest, all confirmed | 37 to 46 | +3 to +28 % | 7 to 10 | 137 in 7 runs |
+| | **Once** | **38 to 47** | **+6 to +31 %** | **2** | **7** (the furnace room's window, 123.4) |
+| | Once, the furnace room's window confirmed | 37 to 46 | +3 to +28 % | 1 | |
+| | Once, counted inside | 23 to 26 | -12 to 0 % | 1 | 0 |
+| | One outside group, stored replays (9 readings) | 24 to 26 | -8 to 0 % | | |
+| | One outside group, live answers (4 readings) | 23 to 25 | -12 to -4 % | | |
+| Garage door (1) | Per group | 2 | +100 % | 2 | 0 |
+| | **Once**, and every other alternative | **1** | **0 %** | **1** | 0 (7 under suggest) |
+| Exterior door (3 to 5) | Per group | 5 to 7 | 0 to +40 % | 3 to 5 | 0 |
+| | **Once** | **3 to 5** | **0 %** | **1** | 0 |
+| | Once, counted inside | 2 | -33 % | 1 | 0 |
+| | One outside group (13 readings) | 2 to 3 | -33 to 0 % | | |
+
+In the one-outside-group readings the outside count alone is 17 to 26 windows in the stored
+replays and 10 to 21 on live answers, under the 23 to 26 the rooms count; taking the larger
+side is what brings them to 23 to 26.
+
+**Equipment and the outside views.** **Wrong**: suggestions or folds that name a row which
+is another physical thing, over the seven runs.
+
+| Label | Alternative | Priced | Outside the range | Suggestions | Wrong |
+|---|---|---|---|---|---|
+| Air conditioner (1) | Per group | 2 | +100 % | 0 | 0 |
+| | **Once** (suggested; priced 2 until confirmed) | 2, then 1 | +100 %, then 0 % | 7 | 0 |
+| | Once, equipment folded | 1 | 0 % | 0 | 0 |
+| | One outside group (13 readings) | 1 | 0 % | | |
+| Electrical panel (1 to 2) | Per group | 2 | 0 % | 0 | 0 |
+| | **Once** (suggested) | 2 | 0 % | 7 | 7 |
+| | Once, equipment folded | 1 | 0 % | 0 | 7 |
+| | One outside group (13 readings) | 1 to 2 | 0 % | | |
+| Signage (1 to 3) | Per group | 4 to 7 | +33 to +133 % | 0 | 0 |
+| | **Once** (suggested) | 4 to 7, then 2 to 5 | +33 to +133 %, then 0 to +67 % | 8 | 1 |
+| | Once, equipment folded | 2 to 5 | 0 to +67 % | 0 | 1 |
+| | One outside group (13 readings) | 1 to 4 | 0 to +33 % | | |
+| Outdoor lighting (8 to 16) | Per group, and every rule on the rows | 18 to 21 | +13 to +31 % | 0 | 0 |
+| | One outside group (13 readings) | 4 to 8 | -50 to 0 % | | |
+
+**Dollars.** Priced beyond the truth's count, the seven labels together, as a share of the
+study's cost total (0 % best; a minus is under the count). The one-outside-group rows are
+counts priced at the runs' mean unit prices. **What this measures**: the dollars the counted
+rows themselves are priced at beyond the count, the schedule's error in dollars. It is not the
+change in the client's allocation: in a study with the building model those dollars come out
+of the building component the rows are carved from and go back into its residual, and windows
+and doors are the same class as that residual (123.6).
+
+| Alternative | Beyond the count ↓ | Rows with a quantity | Engineer's answers needed, 7 runs | Wrong folds or suggestions |
+|---|---|---|---|---|
+| Per group (before the setting) | +3.0 to +8.4 % | 45 to 48 | 0 | 0 |
+| Suggest, all confirmed | +0.2 to +1.4 % | 20 to 24 | 173 | 8 suggested |
+| **Once**, as the review opens | **+1.0 to +3.2 %** (1.0 to 1.6 % in the five later runs) | **16 to 18** | **29** | **8 suggested, none folded** |
+| Once, equipment answered as the truth says | +0.5 to +2.2 % | 14 to 16 | 29 | 0 folded (8 declined) |
+| Once, counted inside | -0.1 to +0.1 % | 16 to 18 | 0 | 0 |
+| Once, equipment folded | +0.2 to +1.6 % | 13 to 15 | 7 | 8 folded |
+| One outside group, then once (13 readings) | -1.2 to -0.6 % | | | |
+
+Before the review of 123.7 `once` read +0.9 to +3.1 % with 22 suggestions: the furnace room's
+window is now in neither count (its group's type, `ambiguous` or `mechanical`, says nothing of
+the side) and is suggested instead of folded, one more window per run until the engineer
+answers (7 suggestions in 7 runs, each right by the photographs).
+
+Per run, before the setting and under `once` as the assets review opens:
+
+| Run | Rows, before | Units, before | Beyond the count, before | Rows with a quantity, once | Units, once | Beyond the count, once | Suggested |
+|---|---|---|---|---|---|---|---|
+| 10-29 (main) | 48 | 98 | +7.3 % | 17 | 71 | +2.2 % | 4 |
+| 10-29 (3B) | 48 | 104 | +8.4 % | 16 | 77 | +3.2 % | 4 |
+| 10-31 (run 4) | 48 | 105 | +3.4 % | 18 | 79 | +1.3 % | 4 |
+| 11-01 (run 5) | 45 | 95 | +3.0 % | 16 | 69 | +1.0 % | 4 |
+| 11-01 (run 6) | 47 | 106 | +3.6 % | 17 | 81 | +1.6 % | 4 |
+| 11-24 (run 7) | 48 | 107 | +3.7 % | 17 | 79 | +1.5 % | 4 |
+| 11-30 (run 8) | 48 | 105 | +3.6 % | 18 | 79 | +1.5 % | 5 |
+
+What the numbers say:
+
+* **The two sides of a wall are the larger half and need no judgement.** Counting an opening
+  once takes out 56 to 70 % of the dollars beyond the count with no answer from the engineer
+  and no wrong fold in seven runs: the garage door is right 7 times of 7, the exterior doors
+  land inside the range, 27 to 29 window rows become one carrying row and one suggested.
+* **Which side: the larger, said aloud.** The inside count is a floor (no two rooms share a
+  window) and on this property, photographed room by room, it is the nearer number (-12 to
+  0 % against +6 to +31 %). It is not used as the rule because it is a floor by
+  construction: a property with fewer interior photographs is undercounted by every room not
+  walked into, with nothing on the row to say so, and it undercounts this property's exterior
+  doors by a third. The outside sum errs upward and the row says so
+  (`site:COUNT_SUMMED_OVER_VIEWS`) with both counts on it. With one property measured this is
+  a judgement between two errors, not a result.
+* **Equipment cannot be folded by label.** Folding was right for the air conditioner 7 times
+  of 7 and wrong for the "panel" 7 times of 7 (a disconnect and a meter pedestal), and wrong
+  once for a sign: 8 wrong merges in 22, each taking a unit priced in the thousands off the
+  schedule silently. Suggested, the same 8 are questions the engineer declines. The cost is
+  that the air conditioner stays priced twice until its question is answered.
+* **Suggesting every opening is the other default** (123.8): 137 window questions in seven
+  runs, and nothing changes until they are answered.
+* **The overlap between outside views is not removed by any rule on the rows**, and the one
+  measured way to remove it overshoots. Reconciling every outside photograph as one group
+  counts the air conditioner once in 13 readings of 13 and the sign nearly so, but counts 10
+  to 26 windows outside where the photographs show 26 to 36, 4 to 8 lights of 8 to 16 and 2
+  to 3 doors of 3 to 5: under on every label that is several. It is not built: it would trade
+  a flagged overcount for an unflagged undercount, it changes what a photo group is for every
+  step after the rooms review, and nothing verifies it short of a paid study (section 121,
+  not merged, measures a fix).
+
+### 123.4 The rule, and who can change it
+
+`basis/domain/counted_items.py`, applied by `process_assets` after section 119's plan, on the
+rows that plan left alone (docs/api/REVIEW_RULES.md 7.7; docs/api/OVERRIDES.md):
+
+| Label | `once` (default) | `suggest` | Why |
+|---|---|---|---|
+| Window, exterior door, garage door, with a row inside and a row outside | One item per property. The side whose rows count more is counted (outside on a tie); one row carries that count; every other row nobody decided is folded, flagged on both rows | The uncounted side's rows are suggested | The same opening from both sides; 0 wrong folds in 7 runs |
+| The same, seen from one side only | Unchanged | Unchanged | Nothing is counted twice across the wall |
+| The same, in a group whose type does not say its side (`other`, `ambiguous`, `mechanical`) | In neither count; suggested to be the counted opening's | Suggested | A furnace room's window is very likely one of those seen outside; an `other` group may be a facade |
+| Air conditioner, electrical panel, heating or cooling unit, sign, shed, pool, in several outside groups (a condenser, shed, pool or sign also in a `mechanical` group) | Suggested (`site:SAME_ITEM_SUGGESTED`), priced as it stands | Suggested | 8 wrong merges in 22 if folded |
+| Every other counted label (lights, vents, fixtures, interior doors) | Unchanged | Unchanged | No rule on the rows separates one view's lights from another's |
+
+`per_group` is the path before. Left alone by the rule: a renovation project's rows, a row in
+no room, a row with no count, a label the plan sizes for the property, and a row the engineer
+marked `own_item`. Rows are keyed by their own label (a hot tub is not a pool seen twice), as
+section 119 keys them. A `mechanical` group is the vocabulary's furnace room, "including
+outdoor equipment such as a condenser": a place a unit may be seen again only for what stands
+outside only (condenser, shed, pool, sign); a panel or a furnace there is the furnace room's.
+
+**Which row carries.** The row that carried in the revision these rows descend from (its own
+`counted_once` record, read through the revision a restore's rows come from, as section 120
+reads corrections); else the row of the counted side nobody decided anything about with the
+largest count, the first of equals in section 118's carry order; else the first such row of
+the other side. It does not move when another row's count grows, when two rows tie, or when
+the rows come in another order. A row an engineer decided anything about is never elected.
+When the rows apart hold the whole count, the carrying row (if nobody decided anything about
+it) is folded into the row apart with the largest count, like the opening's other rows,
+flagged on both, keeping its `counted_once` record (with `folded_into`), so no line of 0
+prints and it carries again when the engineer's decision is taken off (the garage door with
+the engineer's price on the garage's row, 123.7). A carrying row an engineer decided stands,
+at 0, flagged: folding it would set aside what they set.
+
+**What the engineer decides, by row.** The test of "decided" is `process_assets._engineers`,
+the one the carry order and section 119 read: a quantity, a class or other standing
+correction, a unit price, an age, a removal, the row's material.
+
+* *On the carrying row* it is the whole line's: a count typed there is what the row is priced
+  at (the photographs' two counts stay in `counted_once`; `site:COUNT_BELOW_OTHER_SIDE` when
+  the opening then counts fewer than the side that counts fewer shows); a class, a price, an
+  age, a removal or a material there is the line's.
+* *On any other row* the row stands apart: its own line, its own count (the photographs', or
+  the number typed, exactly), its own price and class. Its count still counts on its side,
+  the larger side still decides the property's count, and the carrying row holds the rest,
+  never below 0. That subtraction assumes the row's openings are among those counted on the
+  other row; it is the rule's premise, so the carrying row's formula says it in words ("10
+  from outside (2 rows) ...; less 2 on the row in "Bed" (unit price, age), which the engineer
+  set and which stands on its own line, taken to be among the 10: this row holds the other
+  8") and both rows are flagged `site:COUNT_ROW_APART`, each naming the other's group. Rows
+  apart that count more than the property's count are left as set and flagged
+  `site:ROWS_COUNT_OVER_PROPERTY`; when every row is decided there is no carrying row, each
+  row stands, and together they count at least the larger side (tested over 4,000 random
+  arrangements: no count lost, nothing below 0, every typed number exactly its row's).
+* *A quantity that is not a count* (square feet, a traced shape, a fraction): the row is
+  priced as measured, is in neither count, and both it and the carrying row are flagged
+  `site:COUNT_NOT_SUBTRACTED`.
+* `own_item: true` takes a row out of the rule and out of the subtraction; `same_item_as` to
+  a row across the wall keeps the row's count on its side (the link says which line it is on,
+  not that its room has no window); `{"reset": true}` on a row apart folds it again.
+
+**Why a decided row stands apart here and takes the carry in sections 118 and 119.** A roof, a
+driveway, a fence is one thing seen twice: a decision about any of its rows is about the
+whole thing, so that row carries and its decision is the line's. A window line is a count of
+many things: a decision about one room's row is about that room's windows, and making that row
+carry would put its price, age or removal on every window of the property, or read its two as
+the property's ten (the reviewer's reproduction, 123.7). Labels under this rule: windows,
+exterior doors, garage doors. Under the carry of a shared quantity: every label measured once
+per property or room (roof, siding, gutters, landscaping, a room's floor). Under section 119:
+its site labels.
+
+**What is written.** The carrying row: the rest of the property's count in place of its own
+(`takeoff.inputs.count`, its own as `own_count`), `quantity_source` `counted_once`, the
+formula above, `counted_once` `{rule, count, counted_on, outside, inside, outside_rows,
+inside_rows}` with `carried`, `apart` (each row's component, count, whose number and what was
+decided), `engineer_count`, `photographs` and `not_subtracted` when they apply. A folded row
+is section 119's folded row (quantity 0, $0.00, cost trail `same_item`, `measured_with_asset`)
+with `rule` `opening_counted_once`, keeping its own `count`. Six new codes after section
+119's: `site:COUNT_SUMMED_OVER_VIEWS` (BASIS-CHECK-071), `site:COUNT_BELOW_OTHER_SIDE` (072),
+`site:ROWS_COUNT_OVER_PROPERTY` (073), `site:COUNT_NOT_SUBTRACTED` (074),
+`site:COUNT_ROW_APART` (075), `site:FOLDED_ROW_DIFFERS` (076: a folded row read as another
+material or class than the carrying row, which the opening is priced and classed on); and
+section 119's `site:SAME_ITEM_FOLDED` (069) and `site:SAME_ITEM_CARRIER` (070), the carrying
+row's ending "(the photographs count N from outside and M from inside)".
+
+**What reads an opening's count reads what it is priced at.** Every reader of a row's count
+was checked: the structure model's itemized rows (one keyed lockset per exterior door found,
+`structure.small_system_inputs`; smoke detectors are counted there the same way) now read the
+count each row is priced at, the carrying row's rest and each row apart's own (they read the
+carrying row's photograph count before: two doors on the schedule, one lockset);
+`evals.structure_replay.itemized_rows` skips a row that is another row's item (it counted a
+folded door again); `evals/takeoff_constants.py` reads only area and perimeter rows; the
+classifier's context count is never priced.
+
+**The report.** No change for a line with no row apart: the folded rows fold into the carrying
+row's "Whole property" line with every group it was seen in, and the caption of every
+photograph names that line. With a row apart, the carrying line reads "Whole property, other
+than line N", the row apart is its own line at its own location, and a photograph taken from
+the side the count was taken on names both lines (the rule's premise: the openings set apart
+are among those it shows).
+
+### 123.5 Tests
+
+| File | Tests | What |
+|---|---|---|
+| `tests/unit/domain/test_counted_items.py` | 61 | The rule, pure: sides (and the three types with none), the larger side, a tie, the carrying row kept from before or elected among rows nobody decided, rows apart on either side, a typed count on a room's row (2 of 2, 1 of 2, 12), on the carrying row, both, below the other side, rows over the property, the carrying row never below 0, every row decided, a row with no photograph count, a quantity that is not a count, the formula's words, a carrying row holding none folded into the largest row apart (and never one an engineer decided), a link across the wall and within one side, equipment (and a `mechanical` group), `per_group`, `suggest`, beside section 119's plan; 4,000 random arrangements for the invariant |
+| `tests/unit/activities/test_counted_items_pipeline.py` | 49 | `process_assets` on Postgres, a made-up property: the folds and both rows' flags with the two counts; the garage door; each of the six decisions on a room's row (the row keeps its count and decision, the opening stays 10) and on the carrying row; a typed count on a room's row through three revisions and reset; both typed; below the other side; every row decided, before and after the rule came on; a study typed row by row under `per_group` rebuilt under `once` (every typed row keeps its quantity and cents); a quantity in square feet; the carrying row removed while a row apart stands; the second reader's five cases (a price on the folded garage row, rows priced under `per_group`, the tie through ten revisions with identical dollars, the locksets, `own_item` and a typed count after a restore); a count overtaking the carrying row's; two equal rows through eight revisions across rejections and reopens; a restore through each gate; groups of no side; a link across the wall; a folded row of another material, and of another class; rejections, reopens, `per_group`, `suggest`, the regression |
+| `tests/unit/report/test_counted_once.py` | 5 | The "Whole property" line and its captions; the quantity source in words; a row set apart is its own line and the carrying line names it; an outside photograph names both lines |
+| `tests/unit/evals/test_counted_items_eval.py` | 13 | The harness on rows worked out by hand; the structure replay counting an opening once |
+| `tests/unit/config/test_counted_items_settings.py` | 11 | The default and the three values |
+
+Changed with the merge: the settings test expects `SITE_ITEMS`'s default `suggest`; the report
+test expects folded rows out of the methodology counts (section 119.8); the web catalogue test
+counts 405 codes.
+
+**Regression.** Under `per_group` every row is as before the setting: the pipeline test of the
+same components under both settings, and live run 8 below. Section 119's pipeline tests,
+section 118's row-order tests and both suites pass with the default on.
+
+**Mutation.** 26 deliberate breaks, one at a time, each run against the five files: the row
+that carried before ignored; a decided row elected; the rest not subtracted; the engineer's
+count on the carrying row ignored; a typed count read as the photographs'; a decided row
+folded; an unknown room type counted inside; a panel in a `mechanical` group suggested; a row
+linked across the wall out of its sum; a row of no side not suggested; below the other side,
+rows over the property and a sum never said; the subtraction not said in words; `per_group`
+acting; the locksets reading the photographs' count; the carrying row's message without the
+two counts; a row apart, a quantity not subtracted and a differing material never flagged; a
+material not a decision's word; the previous carrier not read; a typed count left as the
+photographs' on its row; the replay counting a folded door; the carrying line still "Whole
+property"; a caption without the line set apart. 24 failed a test at once. Two survived and
+showed gaps: the first was a dead branch (the previous carrier was also kept a step earlier;
+the branch is removed and the break moved to the live line), the second had no test reading a
+row apart's recorded count, which the structure replay reads (one added). Run again, both fail
+a test: 26 of 26. For the fold of a carrying row holding none (123.7, item 14), three more: the
+row left at 0, a decided carrying row folded, its record not kept; all three fail a test.
+
+### 123.6 Live run 8 through the pipeline: `main` beside the merged code
+
+Section 119.9's replay: the worker's own composition, no provider key, 0 model calls, $0, the
+run's storage read-only, one copy of the run's database per column (from the same base),
+exports compared row by row with `evals.row_order`, paired by lineage. `main` at 6cb8325a; the
+merged code at c1a94723. Every column read today's cost table (sha256 `bfd54214...a8fe`, after
+the two rows Bryan removed on 12-01). From revision 9 (signed): a reopen at the assets review
+(10), an assets rejection with nothing said (11), a reopen at the components review (12), a
+reopen at the assets review (13); then revision 1 (before any correction) restored as
+revision 14 and built again. Scripts and exports:
+`$BASIS_EVAL_DATA_DIR/work/counted_items/replay_merge/`; the dollars, private, in
+`$BASIS_EVAL_DATA_DIR/reports/COUNTED_ITEMS_RUN8_REPLAY_2026-12-01.md`.
+
+| Compared | Revisions 10 to 13 (299 rows) | Revision 1 restored (388 rows) |
+|---|---|---|
+| `main` and merged `per_group` | 0 rows differing, positions equal | 0 rows differing, positions equal |
+| merged `per_group` and `once` | 10: equal (assets copied); 11 to 13: 40 rows differ, 34 in quantity or price | the same 40 rows |
+| merged `per_group` and `suggest` | 10: equal; 11 to 13: 26 rows gain a suggestion, nothing else | the same 26 |
+
+What `once` does to run 8 (revision 1 restored; revision 11 alike):
+
+| Label | Rows | Units, per group | Units, once | What |
+|---|---|---|---|---|
+| Window | 28 | 69 | 46 | 26 rows folded onto one row of 45 (counted outside on 8 rows; 23 inside on 19 rows), flagged a sum; the furnace room's window (a `mechanical` group) suggested, 1 |
+| Exterior door | 4 | 6 | 4 | 3 rows folded onto one row of 4 (outside, 3 rows; 2 inside) |
+| Garage door | 2 | 2 | 1 | one door, from outside |
+| Air conditioner, panel | 2 each | 2 each | 2 each | one row of each suggested |
+| Signage | 3 | 5 | 5 | two rows suggested |
+| Access control (lockset per exterior door) | 1 | 6 | 4 | follows the doors priced |
+
+* **The allocation by class does not move.** The sum of every row's dollars is the same to
+  the cent under both settings, and so is each class's (5-, 7-, 15- and 39-year). The dollars
+  the rule takes off the windows, doors and locksets (1.9 % of the rows' dollars) go into the
+  exterior walls' residual: the building model's top-down figure for the walls is the same in
+  both, the itemized rows carved from it fall 22.8 % and the concealed residual rises by the
+  same dollars, nothing clamped; the reconciliation reads the same. Windows and doors are
+  39-year property like the walls they are carved from. So on this study the rule corrects the
+  schedule's counts and lines and what the residual holds, and changes no tax figure. It would
+  where an overcounted item is in another class than its residual (the equipment, which only
+  the engineer's answer folds), where itemized rows exceed the component's top-down figure
+  (clamped), or without the building model.
+* **Flags.** 26 more rows need review (182 to 208): 30 folds flagged on the folded rows and 3
+  on the carrying rows, the window sum, 5 suggestions, and 4 rows of a differing material
+  (three outside window rows read vinyl or glass folded onto a carrying row read wood, and that
+  carrying row). Two window rows that had no dollars (a material the table has no row for)
+  are folded and no longer wait.
+* **Under `suggest`** nothing is priced differently; 26 rows carry a question (20 windows, a
+  door, the garage door, the condenser, the panel, two signs).
+* **The report** of revisions 11 to 14 is withheld under every column alike: the table prices
+  by material (117) and the study has rows whose material it has no row for. Revisions 8 to
+  10 build their report, 267 lines each, the same in every column.
+
+**A real report PDF with a row apart** (`$BASIS_EVAL_DATA_DIR/work/counted_items/report_row_apart/`).
+The window rows `process_assets` wrote for the made-up property, with the bedroom's row priced
+by the engineer and given an age (two years, the owner's receipt), placed into the report
+tests' complete export (the made-up study has no appraisal, so no allocation of its own),
+rendered with `render_pdf` and read page by page as text. Page 10, the schedule: line 5
+"Window, engineer's price per EA, Bed (floor 1), 2 EA"; line 6 "Window (vinyl), Whole
+property, other than line 5, seen in Entry, Front, Side, 8 EA" (it read "Whole property"
+before this change, untrue with the bedroom's two on line 5). Page 6, components depreciated
+on their own age: line 5, Window, age 2, life 20, 10.0 %, "engineer inspection: replaced in
+2023, the owner's receipt". Pages 7 and 8, the photographs: the two outside photographs name
+lines 5 and 6, the entry's line 6, the bedroom's line 5 (before this change the outside ones
+named line 6 only). No page carries `counted_once`, a `site:` code or an asset id. The garage
+door with the engineer's price on the garage's row, rendered the same way
+(`.../report_garage_door/`): page 9 has one line, "Garage door, engineer's price per EA,
+Whole property, seen in Front (floor 1), Garage (floor 1), 1 EA", no line of 0, and both
+photographs name it. The age
+entry in the export's summary was written by hand as the result step writes it (its "instead
+of" rate of 0.0 % is that, not an appraisal's), and the photographs are blank images.
+
+### 123.7 Review before merge (2026-12-01): what was wrong, and what changed
+
+The session that asked for this work reviewed the pull request at 243f0fc8, with a second
+reader, and reproduced each of these. None reached `main`.
+
+1. **Built on #216 before its review.** The branch lacked #216's review fixes and #215, #217,
+   #219. Merged `main` (6cb8325a): one test of an engineer-decided row (`_engineers`), one
+   carry order, one reader of what an earlier revision carried (through the revision a
+   restore's rows descend from).
+2. **An engineer's unit price on a room's window row was dropped without a word** (quantity
+   0, no price, $0.00), and so were a class, an age, a removal, a material. Now such a row
+   stands apart with its own count and decision.
+3. **A count typed on one room's row became the whole property's** (ten windows to the
+   bedroom's two, unflagged; a test pinned it). Now it is that room's count, exactly.
+4. **The carrying row moved between revisions** (another row's count overtaking it; a tie).
+   Now it is kept from the revision before.
+5. **The default was argued one way only.** 123.8 puts both to Bryan.
+6. **Section number** 120 was taken on `main`; this is 123.
+7. **The lockset row counted the carrying row's own doors** (two doors, one lockset). Fixed,
+   with the structure replay's same double count.
+8. **An engineer's price on the carrying row of a tie** took effect in alternate revisions
+   only, on the made-up property. Fixed by 4; tested through ten revisions.
+9. **Folds were silent.** Every fold is now flagged on both rows, with the two side counts.
+10. **Code numbers** follow section 119's 069 and 070: 071 to 076.
+11. **`other`, `ambiguous`, `mechanical` were counted inside.** Now no side; a `mechanical`
+    group is an equipment place only for what stands outside only.
+12. **A row linked across the wall was left out of its side's sum.** Now it counts there.
+13. **Smaller:** rows keyed by a rules-table alias (now their own label); no comparison of a
+    folded row's material or class (now flagged, 076); an unreachable guard (removed); the
+    catalogue's text for equipment (corrected).
+
+14. **(Second review, at 0a9c2210.) A carrying row holding none of the count printed a line
+    of 0.** The garage door seen from the drive and from inside, with the engineer's price on
+    the garage's row (the row with the door's details, the one most likely to be priced): the
+    garage's row stood apart at 1 and the outside row carried 0. Now that row is folded into
+    the row apart, record kept; tested through three revisions and the price taken off
+    (`unit_cost: null`), after which the outside row carries the door again; the report
+    rendered and read (123.6). The 4,000-arrangement test holds it everywhere, and caught the
+    first version folding a carrying row an engineer had decided (now never).
+15. **`main` merged again** (2272ba0f, #222): section 124 and its ledger rows kept beside these.
+
+The rule for 2 and 3 is not the one the review first prescribed (the decided row carries the
+property's count and its decision is the line's); the reviewer accepted this one, which Bryan
+can overrule (123.8).
+
+### 123.8 Two choices for Bryan
+
+**A decision on one room's window row: that room's, or the whole line's?**
+
+| | This rule (shipped): the row stands apart | The other: the row takes the carry |
+|---|---|---|
+| A unit price on the bedroom's row (2 of 10 windows) | The bedroom's 2 at that price, the other 8 at the table's | All 10 at that price |
+| A renovation's age on the bedroom's row | The bedroom's 2 windows aged; the 8 not | All 10 aged |
+| Count 2 typed on the bedroom's row | The bedroom 2, the other row 8: 10 in all | 2 for the property, unless what the typed number meant is remembered per row, which brings the same error back when that row later carries |
+| What it costs | An engineer who meant every window corrects it on the carrying row, with the two lines in front of them, both flagged | A decision put on windows the engineer did not look at, silently |
+
+**The default: `once` or `suggest`?**
+
+| | `once` (shipped) | `suggest` |
+|---|---|---|
+| Rows priced beyond the count, as the review opens | +1.0 to +3.2 % of the study | +3.0 to +8.4 % until the engineer answers; +0.2 to +1.4 % if every suggestion is confirmed |
+| Questions to answer, seven runs | 29 (equipment, the furnace room's window) | 173 (137 of them windows) |
+| Wrong folds | 0 in seven runs | none (nothing folds) |
+| Rows at $0.00 that nothing waits for | the folded rows, each flagged on both rows | none |
+| The app today | shows no folded row and offers no merge or split (backlog 29, 30) | the same |
+| Run 8, the allocation by class | unchanged | unchanged |
+
+Section 119 chose `suggest` for site items because 14 of its 48 folds were two different
+things by the photographs; here 0 of the opening folds were. The app cannot yet show a folded
+row, which weighs for `suggest` in both.
+
+### 123.9 Verified, and not
+
+**Verified:** the counts and the alternatives on seven recorded runs and 13 stored readings
+(run record `verification/counted_items/v1/run_6f0985f8_20261202T024502`, whose tables are the ones above); the rule in `process_assets`
+on a seeded study in Postgres through rejections, reopens, restores and removals; live run 8
+replayed through the merged code beside `main` (123.6); a rendered report PDF with a row
+apart, read page by page.
+
+**Not verified:**
+
+* **No live study and no paid call.** The replay reads run 8's recorded answers; no model was
+  called.
+* **One property.** The larger-side rule, the equipment list and every percentage rest on it.
+  A second property decides whether the inside or the outside count is the better default.
+* **The truth is one reading of the photographs**, a range for four of the seven labels, and
+  not yet checked by the maintainer (`labels/counted_items_v1.json`).
+* **The PDF's row apart was placed into a synthetic export** (the made-up study has no
+  appraisal); the run 8 replay built no report for the revisions the rule changes (withheld
+  by the material pricing, every column alike).
+* **The one-outside-group readings are not the pipeline's output today** (123.3); that
+  merging the groups at the rooms review produces the same call is read from the code, not
+  run.
+* **Nothing in the app.** `web/FRONTEND_BACKLOG.md` section 30 lists what the API offers.
+* **`ROW_ORDER=id`** (the order before section 118) was not replayed: the carrying row is
+  still kept by its record, but a tie among rows nobody decided follows the id order there.
+
+**Found, not fixed:**
+
+* **The overlap between outside views stays**: after the rule the windows are 6 to 31 % over
+  the top of the range (3 to 28 % once the furnace room's window is confirmed) and the
+  outside lights 13 to 31 %, flagged on the window row and not on the lights.
+* **An air conditioner's disconnect is read as an electrical panel** in seven runs of seven.
+
+## 124. A reason that must not be blank: the document says what the API enforces (2026-12-01)
+
+**Found by one draw of the contract test.** A full local run on another branch (2026-12-01)
+failed once in `tests/api/test_openapi_contract.py`: Schemathesis generated a reprice
+(`POST /v1/studies/{id}/assets/reprice`) whose `reason` was one vertical tab, valid by the
+document, and the API answered 422. The contract test passed when run again alone. Nothing in
+that branch had touched the route: `RepriceIn.reason` was published as 1 to 4,000 characters
+with no NUL, while the model refuses a reason that is empty after `str.strip()`. Any pull
+request's CI could fail on it.
+
+**Question.** Which characters does the API treat as blank, can a pattern say exactly that to
+every program that reads the document, and which other request fields have the same gap?
+
+**The standard.** JSON Schema's core specification (section 6.4, "Regular Expressions") says a
+pattern should be valid ECMA-262 and that schema authors should keep to literal characters,
+character classes and ranges, complemented classes, quantifiers, the `^` and `$` anchors,
+grouping and alternation; the shorthand classes (`\s`, `\S`, `\d`, `\w`) are not in the list.
+(Read 2026-12-01 at json-schema.org/draft/2020-12/json-schema-core, which served the text of
+draft-bhutton-json-schema-01.) OpenAPI 3.1.0 section 4.4 defines its Schema Object as a
+superset of JSON Schema 2020-12; no statement of its own about the dialect was found (the
+middle of that page was not read word for word). The house rule is in
+`basis/api/schemas/common.py`: "the patterns in the schema are what the server enforces,
+character for character".
+
+**Setup.** Nothing paid, nothing deployed. Python 3.12.15 (Unicode 15.0), pydantic 2.14.3 with
+pydantic-core 2.50.4 (the server's regex engine), Schemathesis 4.33.4 with Hypothesis 6.169.4
+(it generates strings with Python's `re`) and jsonschema-rs 0.61.2 (its validator), Node 23.9.0
+for ECMA-262. The "before" numbers are `main` at 0e965802 in its own checkout, with the new
+test file copied in; local PostgreSQL 18.
+
+### 124.1 `\s` is a different set in every reader
+
+Every code point but the surrogates (1,112,064), one character at a time:
+
+| Reader | Characters `\s` matches | Against the 29 that `str.strip()` removes |
+|---|---|---|
+| Python `str.strip()`, `str.isspace()`, `re` | 29 | the same set |
+| pydantic-core (the server) | 25 | lacks U+001C, U+001D, U+001E, U+001F |
+| jsonschema-rs (the contract test's validator) | 25 | lacks those four and U+0085; adds U+FEFF |
+| ECMA-262 (Node, with no flag, `u` and `v`) | 25 | lacks those four and U+0085; adds U+FEFF |
+
+The 29: U+0009 to U+000D, U+001C to U+0020, U+0085, U+00A0, U+1680, U+2000 to U+200A, U+2028,
+U+2029, U+202F, U+205F, U+3000. So `\S`, the pattern the Not counted reason already carried
+for "not blank", does not mean "has a character `strip()` keeps" to the server, and means
+something else again to a JavaScript client.
+
+### 124.2 What `main` did, by route
+
+Each stripped character alone, all 29 together, and NUL alone and beside text (and the empty
+reason on the two bodies), sent through the API and checked against the committed document
+with jsonschema-rs. A disagreement is a request the document calls valid that the API refuses
+or fails.
+
+| Route | Sent | Disagreements on `main` | What the API answered | After |
+|---|---|---|---|---|
+| `POST .../assets/reprice` | 35 | 30 | 422 to each stripped character and to all together: the flake | 0 |
+| `PATCH .../objects/{id}` (Not counted) | 35 | 10 | 500 to U+001C, U+001D, U+001E, U+001F and to all together (trimmed to nothing after validation), 500 to the four with a NUL (it reached PostgreSQL); 422 to U+0085, which jsonschema-rs calls valid | 0 |
+| `GET /v1/ops/.../content` (operator opens a file) | 34 | 34 | 200 to the 30 blank ones, each recorded on the firm's timeline with an empty reason; 500 to the four with a NUL | 0 |
+
+The contract test has not reported the second and third rows. By its setup (read, not run for
+this): it replaces only the study and firm ids of a generated request, so the object id is
+random and the route answers 404, and its app has no operator, so the ops routes answer 403.
+
+How often the first row bit: the contract test's own setup narrowed to the reprice POST, 40
+examples, no example database, 30 runs each.
+
+| Tree | Runs | Failed |
+|---|---|---|
+| `main` 0e965802 | 30 | 2 |
+| this change | 30 | 0 |
+
+The two failing draws were not kept. `main` was then run until it failed again, which took 33
+more runs: Schemathesis's check ST202, "Schema-valid request rejected", on a reason of one
+space answered with 422. Three failures in 63 runs of the one operation: on this small
+sample, about one run of the contract test in twenty failed for this reason alone.
+
+### 124.3 Built
+
+`NOT_BLANK_PATTERN` (`basis/api/schemas/common.py`): no NUL and at least one character that
+`strip()` keeps, with the 29 characters written as a class of code point ranges
+(`STRIPPED_RANGES`) and no shorthand class, so it is the same rule in every dialect. Its
+leading class and the next share no character, so a match never backtracks (4,000 characters
+of whitespace: under 0.1 ms in Python's `re`). Checked for every code point, alone and beside
+a letter: 0 disagreements with "not NUL and `strip()` keeps it" in Python's `re`,
+pydantic-core, jsonschema-rs, and Node (no flag, `u`, `v`).
+
+| Field | Before | After |
+|---|---|---|
+| `RepriceIn.reason` | published "no NUL"; blank refused by the model's validator | publishes `NOT_BLANK_PATTERN`. What the server runs is unchanged (the no-NUL pattern, then the validator), so every answer is the same as before, the 422 for a blank reason word for word. The two are the same set of strings: every code point as a one-character reason, 23 longer cases and 500 generated ones |
+| `ExcludeIn.reason` | `\S` | `NOT_BLANK_PATTERN`, enforced: a reason of U+001C to U+001F, or with a NUL, is 422 where it was 500 |
+| the operator's `reason` | 3 to 300 characters | `NOT_BLANK_PATTERN` as well: a blank reason, or one with a NUL, is 422 and nothing is recorded, where an empty reason was recorded or the answer was 500 |
+
+For the reprice reason the published pattern is not the one pydantic runs. That was chosen to
+keep the blank reason's 422 as it is (`errors: [{"loc": ["body"], "detail": "Value error,
+reason must not be blank", "type": "value_error"}]`); enforcing the pattern instead would move
+the error to the field and replace the sentence with the pattern's text. The price is two
+statements of one rule, which `tests/unit/api/test_not_blank_pattern.py` holds together.
+
+### 124.4 The other fields checked
+
+| Field | `strip()` or blank check | Result |
+|---|---|---|
+| Firm name (`FirmCreate`, `FirmRename`), study `property_name`, demo request `name` and `company`, cost index `citation` and `derived`, the intake's and the report inputs' text (`TEXT_PATTERN`, the same string as `LINE_PATTERN`), upload `filename` | pattern first, trimmed after | left as they are: these patterns use `\s`, but refuse the control characters first, U+001C to U+001F and U+0085 among them, so the server and Python agree on every code point (0 of 1,112,064 differ) and nothing accepted trims to nothing. jsonschema-rs and ECMA-262 differ on one value: a text of only U+FEFF, which they refuse and the server accepts |
+| Demo request `note`, `page`, `website`; `CountAgainIn.reason`; the study search `q` | trimmed; blank is allowed and means absent | no rule to publish |
+| `CancelIn.reason` | none | blank is accepted, as the document says |
+| A correction's `reason` and the text inside `after` (unit price override, component age, removal, room name, traced image source) | required and not blank for some correction types | the rule depends on the correction's type and on the stage, which the schema does not say; the contract test empties `corrections` for that reason (its header) |
+| The intake's `land.flat_source` | required and not blank for one land method | a rule between two fields; the contract test sends one valid intake |
+| Signer details (`PUT /v1/me/signer`: name, credentials, license number and state) | trimmed **before** validation | a different gap, in the other direction, not changed here: see Open |
+
+### 124.5 Tests
+
+`tests/unit/api/test_not_blank_pattern.py` (110 tests, about 6 s, no database): the ranges are
+exactly what `strip()` removes; the pattern in three engines for every code point; the reprice
+model against the published pattern; the wording of the three 422s; the committed document
+carries the pattern on all three fields; the `\s` patterns agree between the server and
+Python. `tests/api/test_reason_contract.py` (15 tests, real Postgres): the three routes
+against the committed document, for every stripped character and NUL, and the accepted forms
+(text between stripped characters, stored as before). On `main` 3 of its 15 fail, with the
+disagreements of 124.2; the 12 that pass there are the accepted forms and the 422 wording,
+which is how "unchanged" was checked.
+
+Four mutations of the code, each run against the unit file (110 pass unmutated): the ranges
+without U+001C to U+001F fail 10; the pattern written with `\S` fails 35; the reprice reason
+publishing its old pattern fails 3; the reprice validator stripping only the space, tab and
+line breaks, fewer characters than the document lists, fails 6.
+
+### 124.6 Open
+
+- **Invisible is not blank.** U+200B (zero-width space) and U+FEFF are not whitespace to
+  `strip()`, so a reason of one of them is accepted on all three routes, before and after. The
+  rule was made exact, not changed; whether a reason must have a visible character is a
+  product decision.
+- **Signer details are trimmed before they are validated.** On `main`, `PUT /v1/me/signer`
+  answers 200 to a name with a leading tab or U+001C, to 500 characters followed by two
+  spaces, and to a license state of ` NY ` (4 of 6 probes; a name of only U+001C or only a
+  line feed is 422), all invalid by the document. The contract test's negative-data check
+  would report one if it drew it; it has not been seen to. Making it "pattern first, trim
+  after" like the other fields refuses a pasted name with a trailing line break, so it is a
+  decision, not a correction.
+- **The `\s` patterns** could be rewritten with `STRIPPED_RANGES` so that a JavaScript client
+  agrees on U+FEFF too; it changes the published pattern of about a dozen fields and nothing
+  the server does, and was left out of this change.
+- **The operator's minimum** of 3 characters counts the reason as sent: ` a ` passes and is
+  recorded as `a`.
+- **Not verified.** The draw that failed on 2026-12-01 was not replayed (its seed was not
+  kept); its kind is reproduced by sending the character. ECMA-262 was measured once with
+  Node and is not in the suite. The set is Unicode 15.0's: a Python whose `isspace()` differs
+  fails the unit test rather than drifting silently.
+
+## 125. Signer details are validated as sent, and the one-line patterns list their characters (2026-12-01)
+
+**Why.** Section 124 closed one direction of the gap between the OpenAPI document and the API
+(a request the document calls valid, refused) and left one open in the other direction:
+`PUT /v1/me/signer` trimmed its four strings before it validated them, so it accepted
+requests the document calls invalid. Schemathesis's negative-data check reports such an
+answer as "accepted invalid data" when it draws one; it had not been seen to.
+
+**Question.** What exactly does the route accept that the document refuses, which rule should
+it have, and does any reader of the document still disagree with the server afterwards?
+
+**The standard.** JSON Schema validation (read 2026-12-01 at
+json-schema.org/draft/2020-12/json-schema-validation, which served the text of
+draft-bhutton-json-schema-validation-01): 6.3.1, "The length of a string instance is defined
+as the number of its characters as defined by RFC 8259"; 6.3.3, "A string instance is
+considered valid if the regular expression matches the instance successfully. Recall: regular
+expressions are not implicitly anchored." The page has no word about trimming or normalising
+an instance before validating it (searched for "trim", "whitespace", "normaliz"): a schema
+describes the value as it is sent. Schemathesis (schemathesis.readthedocs.io, reference,
+checks, read the same day): `negative_data_rejection` "Verifies the API properly rejects
+invalid input data", `positive_data_acceptance` "Verifies the API accepts valid request data";
+both on by default. The house rule (`RequestModel`, `basis/api/schemas/common.py`): strings
+are not stripped before validation, so the patterns in the document are what the server
+enforces. `SignerDetails` lives in `basis/report/inputs.py`, not under `RequestModel`, and did
+not follow it. The other trimmed fields (firm name, study name, the demo request) validate
+first and trim after.
+
+**Setup.** Nothing paid, nothing deployed. Python 3.12.15 (Unicode 15.0), pydantic 2.14.3 with
+pydantic-core 2.50.4 (the server's regex engine), jsonschema-rs 0.61.2 (the contract test's
+validator), Schemathesis 4.33.4 with Hypothesis 6.169.4, Node 23.9.0 for ECMA-262, local
+PostgreSQL 18.7. "Before" is `main` at ef177ca9 in its own checkout with the new test file
+copied in. The branch is stacked on section 124's branch (`claude/reason-not-blank`, pull
+request 222, not merged when this was written): the second change uses its
+`STRIPPED_RANGES`.
+
+### 125.1 What the web app sends
+
+Read, not assumed: `web/live/firm-model.js` (`signerBody`) trims every field with
+`String.prototype.trim()`, upper-cases the state and refuses one that is not in its list of 55
+codes; `web/live/firm-pages.js` takes the state from a `<select>` of those codes and the three
+texts from single-line inputs, and sends the body with `If-Match`. So the app never sends a
+padded value. The sample API the mock mode runs on (`web/live/sample-api.js`) already
+validates the body as sent and trims after. `trim()` in ECMA-262 does not remove U+001C to
+U+001F or U+0085, which `str.strip()` does: a name pasted with one of those at an end was
+accepted before and is 422 now (not tried in a browser).
+
+### 125.2 What `main` did
+
+`tests/api/test_signer_contract.py` sends 1,480 values, one field at a time over otherwise
+valid details, and compares the API's answer with the committed document read by
+jsonschema-rs. Per text field (`name`, `credentials`, `license_number`), 443 values: each of
+86 characters (the 29 that `str.strip()` removes, the 65 control characters, 10 of them both,
+plus U+200B and U+FEFF) alone, three times, in front of text, behind it and inside it; the
+length limit from both sides with and without padding; an astral character at the limit; two
+ordinary names. For `license_state`, 151: the 55 codes, `NY` with each of the 29 characters in
+front, behind and both, and 9 others (lower case, `AS`, one letter, three, empty).
+
+| Tree | Disagreements of 1,480 | Tests failed of 18 |
+|---|---|---|
+| `main` ef177ca9 | 162 | 16 |
+| the first commit alone (d43216fa) | 6 | 3 |
+| this change | 0 | 0 |
+
+All 162 on `main` are one kind: invalid by the document, answered 200. None was the other
+way.
+
+| Field | Sent | Disagreed on `main` | Which |
+|---|---|---|---|
+| each of the three text fields | 443 | 25 | 20: a control character that `strip()` removes (tab, line feed, U+000B, U+000C, carriage return, U+001C to U+001F, U+0085) in front of the text or behind it. 3: a value over the limit as sent and within it once trimmed. 2: a value of only U+FEFF (one, three), see 125.4 |
+| `license_state` | 151 | 87 | `NY` with any of the 29 characters in front, behind or both |
+
+The other 19 characters `strip()` removes (the space, U+00A0, U+1680 and the rest) at an end
+of a text are valid by the document and accepted, before and after. The contract test has not
+reported any of this. Why not was not investigated; section 124.2 gives the general reason a
+draw is rare.
+
+### 125.3 The decision and the first change
+
+Put to Bryan on 2026-12-01 with the numbers above (as 157 of 1,481; one state value was in
+the list twice, since removed): (a) validate as sent and trim after, like the firm name, or
+(b) keep the leniency and publish it (a pattern that allows the stripped characters at both
+ends, the length restated on the raw string, the state as a pattern or a wider enum). He
+chose (a). Reasons recorded with the recommendation: the web app sends none of these values,
+the document does not change, and it is the rule every other trimmed field has.
+
+Built (`basis/report/inputs.py`): `SignerDetails._trimmed` runs after validation on the three
+text fields; `license_state` is one of the 55 codes or refused. What the pattern accepts has a
+character `strip()` keeps, so a trimmed value is never empty: every code point but the
+surrogates, alone and between two spaces, on each of the three fields
+(`tests/unit/report/test_signer_details.py`).
+
+| Request | Before | After |
+|---|---|---|
+| `"  Alice Licensee "` | 200, saved `Alice Licensee` | the same |
+| a tab, line break or other control character at an end of a text | 200, trimmed | 422 at the field |
+| 500 characters and a space (501 as sent) | 200 | 422 |
+| `" NY "` | 200, saved `NY` | 422 |
+| a control character inside a text, a blank text, `ny`, `AS` | 422 | 422 |
+
+Rows already saved are read through the same model (`SignerDetailsRow.details`): each was
+stored trimmed and passed the same pattern, so each still validates (by reasoning from the
+old code path; the 34 tests of `tests/api/test_signer_details.py` read saved rows back and
+pass). Signing with a typed `engineer` is not touched: `Engineer` never trimmed, and
+`SignerDetails.matches` still compares trimmed.
+
+### 125.4 The byte order mark, and the second change
+
+Six of the 162 are not about trimming. The three text fields carry the one-line pattern,
+whose "a visible character" was written with `\s`:
+
+`^[^\x00-\x1f\x7f-\x9f]*[^\x00-\x1f\x7f-\x9f\s][^\x00-\x1f\x7f-\x9f]*$`
+
+Section 124.1 measured what `\s` means to each reader. Here the control characters are
+refused first, so the server and Python agree; jsonschema-rs and ECMA-262 count U+FEFF as
+`\s`, so to them a value of only byte order marks is invalid, and the server accepts it.
+Section 124.6 left this open for "about a dozen fields". Counted in the committed document it
+is 45 schema locations: 42 with the one-line pattern (`LINE_PATTERN` in
+`basis/api/schemas/common.py` and the intake's `TEXT_PATTERN`, the same string: firm and
+study names, the demo request, cost index citations, the intake, the report inputs, signer
+details, renovations, the pin's address) and 3 with the upload file name's
+(`FILENAME_PATTERN`). Bryan chose to rewrite all of them in this change (asked as "about a
+dozen", the count the earlier section gave; the 45 are the same three patterns).
+
+Built: the class names its characters by code point, `CONTROL_OR_STRIPPED_CHARS`, made by
+`char_class` from the control ranges and section 124's `STRIPPED_RANGES` (overlapping and
+touching ranges written as one). The one-line pattern is now
+
+`^[^\x00-\x1f\x7f-\x9f]*[^\x00-\x20\x7f-\xa0\u1680\u2000-\u200a\u2028-\u2029\u202f\u205f\u3000][^\x00-\x1f\x7f-\x9f]*$`
+
+and the file name's
+
+`^[^\x00-\x1f\x7f-\x9f/\\]*[^\x00-\x20\x7f-\xa0\u1680\u2000-\u200a\u2028-\u2029\u202f\u205f\u3000/\\.][^\x00-\x1f\x7f-\x9f/\\]*$`
+
+**Nothing the server does changes.** Every code point but the surrogates (1,112,064), alone,
+after a letter and before a letter, each pattern released and new:
+
+| Reader | Released against new | New against the rule written without a regex |
+|---|---|---|
+| the server (pydantic-core) | 0 differ | 0 differ |
+| jsonschema-rs | differ on U+FEFF alone, and nothing else: the difference closed | 0 differ |
+| Python `re` | 0 differ | 0 differ but one: `a` followed by a line feed matches, released and new. Python's `$` also matches before a final line feed; Rust's and ECMA-262's do not. It is the anchor, not the class, and is true of every `$` in the document |
+| ECMA-262 (Node; no flag, `u`, `v`) | differ on U+FEFF alone | 0 differ. Under `v` the file name's pattern does not compile, released or new (`/` in a class) |
+
+The suite holds the server's row, the difference on U+FEFF between the server and
+jsonschema-rs under the released patterns, and the right-hand column for the three engines.
+The left-hand column for Python and jsonschema-rs was measured once by script (18 comparisons
+of 1,112,064 texts), and the Node run (16,680,960 tests) once; neither is in the suite. Also
+in the suite: 22 longer strings and 300 generated lists of strings over the characters the dialects disagree
+about, read alike by the three engines and as the released pattern read them on the server.
+
+### 125.5 Tests
+
+`tests/api/test_signer_contract.py` (18 tests, real Postgres, about 12 s): the 1,480 values
+against the committed document, and 12 of the requests `main` accepted, each on its own: 422
+at the field and nothing written. `tests/unit/report/test_signer_details.py` (97 tests; 16
+new, 1 changed: `" NY "` was asserted to become `NY`, and is now among the refused, because
+the document has always published the 55 codes and nothing else).
+`tests/unit/api/test_one_line_patterns.py` (43 tests, about 7 s): the table of 125.4 for the
+three engines, the released patterns kept as literals, the committed document carrying the new
+patterns 42 and 3 times and no `\s` or `\S` anywhere. `tests/api/test_signer_details.py`
+is unchanged and passes (34).
+
+Nine mutations of the code, each run against those files (149 and 153 pass unmutated):
+
+| Mutation | Failed |
+|---|---|
+| the three texts trimmed before validation again | 23 |
+| no trim at all | 6 |
+| the state trimmed before validation again | 5 |
+| the class without U+3000 | 19 |
+| the class with U+FEFF, as ECMA-262 reads `\s` | 17 |
+| the visible character written with `\s` again | 7 |
+| the file name's key character without the dot | 7 |
+| the intake's literal without U+00A0 | 2 |
+| `char_class` not joining touching ranges | 4 |
+
+### 125.6 Open
+
+- **Invisible is not blank**, as in 124.6: U+200B and U+FEFF are text. The rule was made
+  exact, not changed.
+- **One `\d` is left in the document**: the `code` filter of `GET /v1/ops/client-errors`
+  (`^BASIS-[A-Z]+-\d{3}$`). The server's `\d` is every Unicode digit, jsonschema-rs's and
+  ECMA-262's are 0 to 9: a code written with Arabic-Indic digits passes the server's pattern
+  and not the document's (tried once in each). It is an operator's read filter that then
+  matches nothing; not changed here.
+- **The sample API's one-line check** (`web/live/sample-api.js`, `TEXT`) is the released
+  pattern in JavaScript, so the mock refuses a text of only U+FEFF that the API accepts.
+  Recorded in `web/FRONTEND_BACKLOG.md`; the frontend is not changed here.
+- **The file name's pattern under the `v` flag** does not compile (before and after). JSON
+  Schema asks for ECMA-262 and readers use no flag or `u`; escaping the `/` would fix it.
+- **Not verified.** No browser was driven: what the form sends is read from its code. The
+  contract test was never seen to report the signer route, before or after; the proof is the
+  values sent. ECMA-262 was measured once. Saved rows were not scanned in a real database
+  (staging is parked; the argument is in 125.3).
+
+## 126. Looking around: the official street-level viewer on the Property page (2026-12-06)
+
+**Why.** Bryan asked for a browser beside the Property page, like the assistant's own browser
+pane, "so the agent can even take pictures" and "so that the user themselves can see and
+interact with" the street. The capture worker's street picture (section 99) is one still
+frame, off by default, and needs a headed browser. The engineers' notes ask to see the
+property the way they do today, on the map and from the street; a still frame is not that.
+
+**Question.** Can the engineer walk the street around the property inside Basis, keep the
+views that matter, and stay within what the imagery's provider allows?
+
+**The standard.** Read on 2026-12-06:
+
+- Framing the provider's own sites is refused: the 3-D globe and the maps site both answer
+  `X-Frame-Options: SAMEORIGIN` (checked with `curl -I`), so a plain embedded page is not
+  possible. The supported way is the provider's own embed, the Maps JavaScript API's
+  `StreetViewPanorama` with a `Map` bound to it (`MapOptions.streetView`, `setStreetView`,
+  "allowing the map to bind to an external panorama outside of the map").
+- Its reference: `StreetViewService.getPanorama` takes `location`, `radius` (default 50 m),
+  `preference` (`NEAREST` or `BEST`) and `sources` (`source` is deprecated); `GOOGLE` "Limits
+  Street View searches to official Google collections". `imageDate` is "in the form YYYY-MM".
+  Zoom level 0 is a 180-degree field of view.
+- Its service terms, general term A.3, "Google ID Caching": the customer "may cache ...
+  pano_ID, from Street View Static API". The Static API page also says "Panoramas may change
+  ID over time, so don't persist this ID". Several services' terms forbid using their content
+  "in conjunction with a non-Google map".
+- Its price list: Dynamic Street View, 5,000 free a month, then $14.00 per 1,000; Static
+  Street View, 10,000 free, then $7.00 per 1,000; Street View metadata, free. The usage page
+  says "panoramas trigger the Dynamic Street View SKU" but not whether a `getPanorama` lookup
+  or each step along the street is a separate billed event.
+- A browser key is public by design. The provider's security page says to restrict it by
+  HTTP referrer, "the **whole** referrer string, including the protocol scheme, hostname and
+  optional port", wildcards allowed (`https://*.example.com`).
+
+**What was built.** Behind `STREET_VIEW_PANEL` (off) and `STREET_VIEW_BROWSER_KEY` (unset):
+
+- The **Look around** tab on the Property page (`web/live/street-view.js`). The viewer opens at
+  the panorama nearest the pin: official imagery only, 50 m, then 150 m. It turns from the
+  camera's position toward the pin (the great-circle bearing). A satellite map of the same
+  service sits beside it, the pin drawn as a circle; clicking the map stands at the panorama
+  nearest the click. "Save this view" keeps the panorama id, heading, pitch, zoom and an
+  optional one-line note. The saved views list draws each view's small picture live from the
+  Static API (`return_error_code=true`, so a refused or vanished picture says "Picture not
+  available"). Opening a saved view restores it. When its id no longer resolves, the panorama
+  nearest the pin opens, looking the same way, and the engineer is told.
+- The viewer's two boxes are made once per visit and moved into each render's slots: a
+  re-render does not reload the panorama, which is the billed event.
+- `GET /v1/capabilities` gives `street_view` and `street_view_key` only while both settings are
+  set. On without a key is off.
+- Migration `0041`, `saved_street_views`: rows are never updated; removing one deletes it. The
+  routes are `GET`/`POST .../property/street-views` and `DELETE .../{id}`, with 20 views per
+  study (`STREET_VIEW_MAX_SAVED`). The count is held by a transaction-scoped advisory lock per
+  study. Codes `BASIS-CAPTURE-022` (off), `023` (limit) and `024` (a visitor's photo sphere,
+  ids `CIHM0og`/`AF1Qip`, as section 99.1 refuses). The timeline records
+  `property.street_view_saved` and `property.street_view_removed`.
+
+**Choices and why.**
+
+- *Store the viewpoint, not the picture.* The terms name the panorama id as cacheable. They
+  say nothing that allows keeping the imagery, the position or the date, so none of them is
+  stored. The direction, zoom and note are the engineer's own. The stored still picture stays
+  the capture worker's `street-front` (section 99).
+- *A table of its own, not capture views.* A capture view belongs to one capture, and a new
+  capture hides the earlier ones; a saved view belongs to the study.
+- *No provider name in Basis's words.* The text the engineer reads never names it; a node test
+  checks this. The viewer itself shows the provider's logo and terms, which its terms
+  require and Basis cannot remove. **Bryan's decision:** whether that is acceptable for the
+  "no provider names to customers" rule.
+- *Off by default*, as every new behaviour ships (AGENTS.md); it costs money per use.
+
+**What was measured.** Nothing paid. The test database ran on local PostgreSQL 18.
+
+| Check | Result |
+|---|---|
+| `tests/api/test_street_views.py`, 21 tests | 21 passed |
+| The race test, run with the advisory lock taken out | fails: "the second save finished without waiting" (so it proves the lock) |
+| Migration test `0041` (checks, no-update trigger, exact downgrade), metadata, known routes | passed |
+| `alembic check` on a copy of the live run 8 database migrated to `0041` | "No new upgrade operations detected" |
+| `web/tests/street-view.test.cjs` (10 tests) and the full web suite | 639 of 639 passed |
+| Browser, a copy of the live run 8 study, a placeholder key | the page loaded the provider's script and found the panorama nearest the pin. The viewer was ready at 367 ms, turned toward the house; the provider refused the key at 469 ms (`gm_authFailure`), and the panel said "Look around is unavailable ..." |
+| Browser, saved views through the real API | save 201 with the note trimmed; a visitor's id 422 `BASIS-CAPTURE-024`; heading 360 is 422. The list showed "Looking southwest" and "Picture not available" for the refused thumbnail. Remove deleted the row; both timeline events had the note in `after`/`before` |
+| Browser, layout at 768 px (the narrowest the app opens at: a phone is sent to the "not available on phones" page) | the panel and the saved list fit the main column (109 to 733 px of 768) |
+
+Two defects were found in the browser and fixed. The saved list's columns had a 340 px
+minimum, which pushed the panel past a narrow screen's edge; they now shrink to the column.
+The second: once the key is refused, `getPanorama` returns
+`undefined`, not a promise. Before the refusal arrives, a lookup could wait indefinitely, so
+the page could stay on "Opening the street view..." forever. The page now uses the service's
+callback form with a 15-second limit.
+
+**Not verified before the key.** The panorama and map with a valid key, walking, the map
+click, saving from the page, reopening, the date line and the billed events were open until
+a real key existed. 126.1 records them.
+
+**The key.** At Bryan's request (2026-12-06), it was created with `gcloud` in the staging
+project `basis-staging-512000`, not a personal one:
+
+- The **Maps JavaScript API** (`maps-backend.googleapis.com`) and the **Street View Static
+  API** (`street-view-image-backend.googleapis.com`) are enabled.
+- The key is restricted to those two APIs and to websites `http://127.0.0.1:3790/*` and
+  `http://localhost:3790/*`.
+- It lives only in the git-ignored `backEnd/.env`.
+
+Before the panel is turned on for a firm, the app's https origin must be added to the key's
+website list; otherwise the viewer refuses the key there. A daily quota on each API is
+optional and not yet set.
+
+### 126.1 With the real key (2026-12-06)
+
+Measured in the in-app browser, against a copy of the live run 8 study, the API on 8790 and
+the web on 3790. Nothing was billed beyond the free monthly allowances.
+
+| Check | Result |
+|---|---|
+| Opening Look around | panorama and satellite map drawn; the viewer turned to the house; "Taken (month year) · looking south". Ready at 3.4 s on the first load of the provider's script, 0.25 to 0.4 s once it was cached |
+| Turning (dragging) | the direction line follows the turn without a re-render (south, west, southwest) |
+| Walking (the arrows), and clicking the map | the panorama moved to the next or nearest one; the map followed the camera |
+| A saved id that does not resolve (a well-formed made-up id saved through the API, heading 45) | at 0.16 s the panorama nearest the pin, "looking northeast", and the notice "... no longer offered; the nearest one to the pin is shown, looking the same way."; walking on cleared the notice |
+| Saving from the page with a note | "View saved."; the list showed it with its live small picture (the provider's own still picture), "2 of 20", the direction and time |
+| Reopening a saved view | the panorama, direction and month restored |
+| A saved id far from the house | opened, and the line said "about (thousands of) miles from the house" (see the defect below) |
+| The refused-key path (the viewer's own refusal hook, called by hand) | "The street-level viewer is not set up for this site. Tell Basis support.", no retry button |
+| Billed calls, the project's request metrics for the test (read at the end; they lag by minutes) | Maps JavaScript map loads 12, Static still pictures 2 (the browser caches them across reloads). Panorama loads did not appear as a separate method by then; read again before the panel is turned on |
+
+Four defects were found with the real key and fixed:
+
+1. **A saved id is not tied to the house.** The API accepts any well-formed panorama id. A
+   test row saved through the API with the provider's documentation sample id opened a
+   street on another continent, and nothing on the page said so. Now the line beside the date
+   names the distance whenever the panorama stands farther from the pin than the viewer's own
+   search reaches (150 m): "about 500 ft" or "about 3.1 miles from the house" (haversine, mean
+   Earth radius, in `property-model.js`). Saving is not refused, because an engineer may want
+   a view from down the street. The server cannot check the distance without a paid lookup.
+2. **A failed start had no retry.** One load ended on "Look around is unavailable", consistent
+   with a lookup that did not answer within the 15-second limit; repeated loads did not
+   reproduce it. The panel told the engineer to reload the whole page. It now has a
+   **Try again** button that starts a fresh viewer. A refused key gets its own message and no
+   button, since trying again cannot fix it. A node test fails a first lookup, presses Try
+   again and reaches the ready viewer. With the action emptied, that test fails.
+3. **The direction went stale while turning.** Nothing listened for turns, so "looking south"
+   stayed until the next render. A `pov_changed` listener now repaints the line, once per
+   animation frame for a burst of turns. A node test checks the single repaint and the new
+   direction.
+4. **The fallback notice outlived the panorama it was about.** After walking on, it still said
+   "the nearest one to the pin is shown". It now clears when the engineer reaches another
+   panorama. The first version of this fix cleared it at once in the real viewer: 0.05 s after
+   the replacement is set, the viewer reports the dead id one more time, then the replacement
+   again. That id no longer counts as walking on. Both behaviours have node tests; removing
+   either guard fails its test.
+
+`web/tests/street-view.test.cjs` is now 13 tests; the web suite is 642 of 642.
+
+Still not verified: the billed panorama count per visit, and the panel with a live viewer at
+tablet width.
+
+## 127. Checking an outside row from the street, and one tab for the street (2026-12-06)
+
+**Why.** Section 126 put the street-level viewer on the Property page, where it is a tab the
+engineer has to think of opening. Asked whether it was worth having as built, the honest answer
+was that it was not tied to the work: the engineer decides about outside rows (the fence, the
+siding, the driveway) at the assets review, on another page, and the Property page had two
+tabs for the street ("Street level", the capture's one stored picture, and "Look around").
+Bryan asked for the hook at the assets review.
+
+**Question.** Can the engineer look at an outside row from the street where the row is
+reviewed, keep the view with that row, and find it there again at a later revision?
+
+**The standard.** Read on 2026-12-06:
+
+- The IRS Cost Segregation Audit Techniques Guide, chapter 4 (the principal elements of a
+  quality study), lists a site visit and photographs of the property among what a quality
+  study rests on. The guide is audit guidance, not a rule: nothing found in it or in the Code
+  requires the visit to be in person.
+- Firms that sell studies without a visit say they read exterior and site improvements from
+  aerial and street-level imagery. That is their own description of their practice, not IRS
+  text, and it is recorded here as such.
+- For the dialog itself, the WAI-ARIA dialog pattern: a labelled modal dialog, focus moved
+  into it, Escape closes it, focus returns to the control that opened it. The measure dialog
+  already does this on these two pages and is the house pattern copied here.
+
+So the hook is a reading aid kept with the row, as a photograph would be. It measures nothing
+and changes no quantity or dollar.
+
+**What was built.**
+
+- **The rows offered.** A row whose component is outside the building: its room is an
+  exterior or parking room, or it has none, and it has a component label. This is the same
+  reading of "outside" as the measure tool's (`needsMeasurement`). A row of the structure
+  model has no label and is not offered; nothing of it shows from the street.
+- **Check from the street.** On the asset page, beside Measure while the assets review is
+  open. It opens the viewer of section 126 in a dialog over the page, at the pin, with the
+  row's name and Basis's quantity in the heading. After the review has closed the button sits
+  with the row's saved views instead, since looking and saving change nothing that is
+  reviewed.
+- **A view saved there carries the row's component label** (`label` on `POST
+  .../property/street-views`, stored on `saved_street_views`, migration `0042`). The asset
+  page lists the row's views beside its photo evidence; each opens the dialog at that view.
+  The Assets list marks a row that has one with a "Street view" tag, which opens the dialog.
+  The Property page's list of every saved view says which component each is for.
+- **One tab.** "Street level" on the Property page now holds the live viewer and, under it,
+  "The picture kept with the study" (the capture's stored picture, the only street picture
+  Basis keeps). With the viewer off the tab is what it was. "Look around" as a second tab is
+  gone.
+
+**Choices, and what each costs.**
+
+- **The label, not the row's id.** Rows are rebuilt at every revision, so a row id does not
+  survive a reopen. Standing corrections follow the component's lineage and the renovation
+  dates key an outside component by its label; the label is the simpler of the two and is
+  what the engineer reads. The cost: every outside row with that label shows the view. On the
+  copy of the live run 8 study, 63 of the 299 rows are offered, under 16 labels, and 10 of
+  those labels are on more than one row (windows and siding on each side of the house). The
+  dialog therefore names the component, not "this row", and says how many outside rows share
+  it. A view saved for a label that a later revision no longer has stays in the Property
+  page's list and is shown with no row.
+- **The API checks the label once, at saving**: some component of the study must carry it,
+  else 422 `BASIS-CAPTURE-025`. It does not check that the component is outside; the page
+  offers only outside rows, and a view tied to an inside label is harmless.
+- **Nothing in the cost trail, nothing in the report.** A saved view changes no quantity,
+  class or dollar, so the row's cost trail is untouched and the client report does not print
+  it. The record that an engineer looked is the timeline event (`after.label`).
+- **One viewer for the visit.** The dialog and the Property tab move the same viewer between
+  them, so opening the dialog after the tab makes no new panorama.
+- **No third button on the Assets list.** The list's action cell already holds Measure, Edit
+  and Details. The list carries only the tag; the button is one click away on the asset page.
+  This is a layout call and is Bryan's to change.
+
+**Measured live** (the in-app browser, the real key, the copy of the live run 8 study; the
+API on 8790 with migration `0042` applied, the web on 3790):
+
+| Check | Result |
+|---|---|
+| The Property page's tabs | one "Street level" tab; the viewer, its map and the save form, then "The picture kept with the study" |
+| Rows offered | 63 of 299, all in exterior rooms, 16 labels; an inside row and a structure row show no button, no saved views and no tag |
+| Opening the dialog from an outside row | the row's name and quantity in the heading; ready 0.34 s after the click (the provider's script already loaded); the map's satellite tiles took a few seconds more |
+| Saving from the dialog with a note | "View saved for fence."; the database row has `label` = `fence`; the timeline event's `after` has `label` |
+| Turning, then saving a second view | "looking southeast"; the dialog lists two views for the component and "5 of 20 in the study" |
+| Escape with the focus inside the provider's viewer | the dialog closed and focus returned to the button that opened it |
+| A saved view opened from the asset page after a page reload | the dialog opened and the line read "looking southeast" at 0.30 s, not the default "looking south" |
+| The Assets list | one "Street view" tag, on the fence row; the tag opens the dialog on the list |
+| A component on several rows | "This study has 8 outside rows of window; a view saved here is shown with each of them." |
+| The Property page's list | the two views say "For fence"; the three saved before say nothing |
+| Leaving for the Property page with the dialog open | the dialog was gone and the viewer carried over, still looking the way it was left |
+| Tablet width (768 by 1024), the dialog and the Property tab, with the live viewer | viewer and map side by side, the form and the list below, no sideways scroll. This closes section 126.1's open tablet check |
+| A short window (1024 by 560) | the dialog's body scrolls; the map stays inside its box |
+
+**Defects found while testing, and fixed.**
+
+1. **"Saved for this row" overstated it.** The first wording said a view stays with "this
+   row". The real study showed that a label is often on several outside rows. The dialog, the
+   button, the tag and the message now name the component ("Save for fence"), and the dialog
+   says how many outside rows share it when more than one does.
+2. **The map lay over the note and the save button** at a narrow size. The dialog's body is a
+   grid of fixed height, and an automatic row may shrink to an item's own `min-height`; the
+   viewer's box had one. The rows now keep their full height (`grid-auto-rows: max-content`)
+   and the body scrolls. Checked at 1024 by 560 and at tablet width. This is a style rule with
+   no node test.
+3. **The dialog stayed open over another row's page** (the browser's Back to a different
+   asset). Found by the node test of the pages. It now closes when the page is another row's.
+4. **A small picture that does not load was asked for again at every re-render.** The saved
+   view with the made-up id of section 126.1 answers 404, which the browser does not cache.
+   Measured on the Property page: five re-renders made five requests. A failed picture is now
+   remembered for the visit: one request, then "Picture not available" without asking. Whether
+   the provider bills a 404 was not established.
+
+**Phones.** The app turns phones away at sign-in ("isn't available on phones"), so there is no
+phone layout to check; the narrow rules are for a narrow window.
+
+**Billed calls.** The project's request metrics for the 30 hours to the end of the test show
+two methods only: 30 map loads and 13 still-picture requests (at least 7 of them the 404 of
+defect 4). Panorama loads do not appear as a method of their own in either request metric,
+more than an hour after the first one. The billed panorama count per visit can therefore only
+be read from the billing report, by its line for the dynamic street-level product, and is
+still not verified. Nothing was paid: all within the free monthly allowances.
+
+**The kept picture, checked afterwards (2026-12-06).** The first live check could not show
+the kept picture's own image: the test stack had no copy of the study's stored pictures
+(every one answered 404), so the section showed its caption and "Picture unavailable". The
+test API was then restarted reading the live run 8 stored pictures (read only), and the merged
+tab was captured in a headless browser at 1440 by 900 on this branch and on `main`. On this
+branch the picture under "The picture kept with the study" loaded (natural width 1,440 px)
+below the live viewer and the saved views, and four of the five small pictures loaded (320 px
+wide; the fifth is the made-up id of defect 4). On `main` the tab shows the same stored
+picture alone. The capture started the viewer twice (the tab and the dialog); those loads are
+not in the billed-call counts above, which were not read again.
+
+**Tests.**
+
+- `backEnd/tests/api/test_street_views.py` (30 tests with its parametrised cases): a view
+  saved with a label keeps it in the answer, the list, the row and the event; seven labels no
+  component carries, or malformed, are 422 and write nothing; the label check does not
+  outrank the off switch or the visitor-photo refusal. With the check disabled, three fail.
+- Migration `0042` (head, the label's length check, an exact downgrade proved against
+  `information_schema` and `pg_constraint`), the model metadata, the one-line pattern count
+  (44).
+- `web/tests/street-view.test.cjs`, now 23 tests: the rows offered; the body with and
+  without a label; the sample routes' label and its refusal; the merged tab with the viewer,
+  with the viewer and a kept picture, and without the viewer (unchanged); the dialog (heading,
+  slots, the form's label, saving through the page's own submit handler, only the
+  component's views); opening from a saved view; Close, Escape, Escape in full screen, and
+  leaving for another page, study or row; the viewer starting on the Assets pages only while
+  the dialog is open; no pin; the viewer role; the Assets list and the asset page rendered
+  with the module, and identical to the pages without it when the viewer is off; a failed
+  small picture not asked for again.
+- Mutation check: 23 rules removed one at a time, each fails at least one of those tests.
+- Web suite: 652 of 652. Backend, provider keys unset: unit suite 7,344 passed; integration
+  and slow suite 2,315 passed (the event docstring and two style rules changed after that run).
+
+**Not verified.**
+
+- The button beside Measure with the assets review open, live: the study copy is signed, so
+  the live check used the closed-review placement. The open-review placement is covered by
+  the node test of the asset page.
+- Focus is moved into the dialog and returned, but Tab is not held inside it, as in the
+  measure dialog.
+- The billed panorama count per visit (above).

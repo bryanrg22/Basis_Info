@@ -531,3 +531,72 @@ async def test_the_reconciler_and_the_second_look_can_run_on_different_models(
     assert wainscot.raw["model"] == "claude-sonnet-5-5+gpt-6-luna"
     assert [look["model"] for look in wainscot.raw["second_look"]] == [LOOK_MODEL]
     assert set(wainscot.raw) - {"second_look"} == RAW_BEFORE  # no new row fields
+
+
+# --------------------------------------------------------------------------- outside model
+
+
+async def test_the_outside_model_reconciles_the_outside_room_and_no_other(
+    deps: Deps, sessionmaker: Any, storage: Any, activity_env: Env
+) -> None:
+    """EVAL_REPORT 121: with ROOM_OUTSIDE_MODEL set the exterior room's call is that
+    model's and the kitchen's is the room model's (the fixture provider answers under its
+    own model name, so the requests are what is asserted), with no new field on a row."""
+    from lifecycletest_support import seed_run, seed_study
+
+    seeded = await seed_study(
+        sessionmaker,
+        storage=storage,
+        photos=[
+            "21_1st Floor Kitchen photo 1.jpg",
+            "22_1st Floor Kitchen photo 2.jpg",
+            "05_Exterior photo 1.jpg",
+            "06_Exterior photo 2.jpg",
+        ],
+    )
+    await seed_run(sessionmaker, seeded.study_id)
+    for photo in seeded.photo_ids:
+        await activity_env.run(
+            AnalyzePhoto(deps).run,
+            AnalyzePhotoInput(
+                study_id=str(seeded.study_id),
+                document_id=str(photo),
+                revision=1,
+                idempotency_key=f"k-p-{photo}",
+                budget_remaining_usd=1.0,
+            ),
+        )
+    fixture = FixtureVisionProvider()
+    step = stage_deps(
+        deps,
+        fixture,
+        room_materials="none",
+        room_model="gpt-6-luna",
+        room_outside_model="gpt-6.1-sol",
+        room_outside_reasoning_effort="low",
+    )
+    await activity_env.run(ReconcileRooms(step).run, reconcile(seeded))
+    calls = sorted(
+        (r.model, r.prompt_version, r.reasoning_effort, sum(len(m.images) for m in r.messages))
+        for r in fixture.requests
+    )
+    assert calls == [
+        ("gpt-6-luna", "room_inventory/v3", "low", 2),
+        ("gpt-6.1-sol", "room_inventory/v3", "low", 2),
+    ]
+    rooms = await rooms_by_name(step, seeded.study_id)
+    by_room = {
+        next(n for n, r in rooms.items() if r.id == c.room_id): c.raw
+        for c in await inventory(step, seeded.study_id)
+    }
+    assert by_room["Exterior"]["step"] == "model"
+    # No new field on a row or a record: the model is where it always was.
+    assert set(by_room["Exterior"]) - {"second_look"} == RAW_BEFORE
+    exterior = await record_of(step, seeded, "Exterior")
+    kitchen = await record_of(step, seeded, "Kitchen")
+    assert set(exterior) == RECORD_BEFORE
+    # The record names the model that reconciled the room, not the room model for every room.
+    assert (exterior["model"], exterior["reasoning_effort"]) == ("gpt-6.1-sol", "low")
+    assert (kitchen["model"], kitchen["reasoning_effort"]) == ("gpt-6-luna", "low")
+    # Two photographs are one call: the room is not flagged as read in slices.
+    assert by_room["Exterior"]["room_review_reason"] is None

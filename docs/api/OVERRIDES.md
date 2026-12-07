@@ -46,7 +46,8 @@ revision, once the photo is localized: the same gate as `POST` and `DELETE` on t
 {"counted": true, "reason": "It is a second window after all"}
 ```
 
-* `counted: false` with a `reason` (1 to 500 characters, not blank; stored trimmed) marks a
+* `counted: false` with a `reason` (1 to 500 characters, no NUL, not blank as
+  [REPRICE.md](REPRICE.md) section 4 defines it; stored trimmed) marks a
   **counted** instance Not counted, a model detection or an engineer's own object alike. The
   row stays (a model detection is the photo's evidence): it gets `excluded_at`,
   `excluded_by`, `exclusion_reason` and `counted: false` (migration 0033).
@@ -79,7 +80,7 @@ same place. There is no relabel endpoint: the model's detection stays as it was 
 
 | Status | `type` ends with | Code | When |
 |---|---|---|---|
-| 422 | `validation` | `BASIS-API-013` | `counted` is not a JSON boolean (`errors[].loc` `["body"]`); a missing, blank or over-500-character reason to exclude (`["body", "not_counted", "reason"]`); a reason over 500 to count again (`["body", "counted", "reason"]`); an unknown member |
+| 422 | `validation` | `BASIS-API-013` | `counted` is not a JSON boolean (`errors[].loc` `["body"]`); a missing, blank or over-500-character reason to exclude, or one with a NUL (`["body", "not_counted", "reason"]`); a reason over 500 to count again (`["body", "counted", "reason"]`); an unknown member |
 | 403 | `forbidden` | | a viewer |
 | 404 | `not-found` | `BASIS-OBJECT-005` | no such photo in the study (or a study the caller cannot see) |
 | 404 | `not-found` | `BASIS-OBJECT-004` | no such object on this photo at the current revision (another photo's, a deleted one, one of an older revision) |
@@ -513,4 +514,48 @@ The engineer's control at the assets gate, beside the price (section 3) and the 
 The app: the Assets page's panel of unpriced rows and the Correct dialog's Remove from the study
 (`web/live/row-removal.js`); Reset to Basis AI in the Correct dialog on a row whose correction
 stands (`web/live/live-review.js` `Live.standingCorrection`). The sample API follows all three.
+
+## 9. Two rows that are one item, and a row that is its own (EVAL_REPORT 119)
+
+One driveway seen in four photo groups was four rows. By default (`SITE_ITEMS=suggest`) Basis
+flags the second and later rows of a site label as probably the same item and folds nothing;
+the engineer merges and splits with two fields of an `asset` correction. Under `SITE_ITEMS=once`
+Basis folds the paving, the walks and the fencing itself and flags every fold. The rules, with
+what a folded row looks like on `GET /v1/studies/{id}/assets`, are docs/api/REVIEW_RULES.md
+7.6; in short:
+
+| What | Correction (`asset`) | Notes |
+|---|---|---|
+| This row is that row's item | `after` `{"same_item_as": "<asset id of the other row>"}` | any two rows of the photographs on one schedule, any labels, whatever `SITE_ITEMS` is; the row holds no quantity and no dollars and the report folds it into the other's line; a quantity or a unit price standing on it is set aside while the link stands; never with a quantity or a measurement in the same correction (422) |
+| This row is its own item | `after` `{"own_item": true}` | Basis no longer folds or suggests it; it waits for its own measurement |
+| Undo either | `{"same_item_as": null}`, `{"own_item": false}`, or `{"reset": true}` | the row is Basis's again |
+
+Both stand in every later revision, as a row's age does, and a restore of an older revision
+brings back that revision's. Either may ride with a class or a price in the same correction.
+A row holding anything an engineer set is never folded or suggested by Basis; only the
+engineer's own `same_item_as` writes such a row at 0. Refused with a 422 (`correction_value`,
+or `correction_target` for a row that cannot be named, is removed in the same decision, is on
+another schedule or closes a circle of links): the cases listed in REVIEW_RULES 7.6.
+
+```json
+{"entity_type": "asset", "entity_id": "<the Side row's asset id>",
+ "after": {"same_item_as": "<the Front row's asset id>"},
+ "reason": "The same driveway as the Front row; measured there"}
+```
+
+**Counted items (EVAL_REPORT 123, REVIEW_RULES 7.7).** The same two fields settle a counted,
+priced row. A second air conditioner, panel or sign row in another outside photo group is
+suggested as the same item and priced as it stands until the engineer sends `same_item_as`
+(one unit seen twice) or `own_item: true` (two units). A window, an exterior door or a garage
+door seen inside and outside is folded by Basis onto one row that carries the property's
+count (`COUNTED_ITEMS`, default `once`). What an engineer sets differs by row:
+
+| What | Correction (`asset`, or `component` for a material) | What happens |
+|---|---|---|
+| The property's count | `quantity`, `quantity_unit` `EA`, `quantity_source` on the row that carries the count | that row is priced at it; the photographs' two counts stay in `counted_once`; flagged `site:COUNT_BELOW_OTHER_SIDE` if the opening then counts fewer than the side that counts fewer shows |
+| One room's count, price, class, age, removal or material | the field on that room's row | the row stands apart on its own line with its own count, exactly as typed (or the photographs' count), and its own price and class; the carrying row holds the rest of the property's count; both rows flagged `site:COUNT_ROW_APART` |
+| Every window's price, class, age or material | the field on the row that carries the count | it is the line's: the carrying row keeps the count and every folded row |
+| A quantity that is not a count | square feet, a traced shape, a fraction on any row | the row is priced as measured and is in neither count; it and the carrying row are flagged `site:COUNT_NOT_SUBTRACTED` |
+| Count this group apart, not among the others | `{"own_item": true}` on a folded row | the row is priced on its own count beside the property's (a detached building's windows) and is not taken out of it |
+| Back to Basis | `{"reset": true}` on a row apart | it folds again and the carrying row takes its count back |
 

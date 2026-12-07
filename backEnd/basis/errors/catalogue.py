@@ -2329,6 +2329,23 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         temporal_type="ValidationError",
     ),
     _e(
+        E.CORRECT_ITEM_LINK,
+        "error",
+        "corrections",
+        "basis.activities.corrections",
+        "The link on an `asset` correction is invalid (EVAL_REPORT 119, "
+        "docs/api/REVIEW_RULES.md section 7.6): `same_item_as` is the asset id of another row "
+        "of the decided revision (a component row, not a row of the building model, not the "
+        "row itself) or `null`; `own_item` is `true`, `false` or `null`; the two are not sent "
+        "together as a link and a split; and a row linked to another states no quantity or "
+        "measurement in the same correction. The decision route refuses the same with a 422.",
+        "`ValidationError: ... [BASIS-CORRECT-050]`; the rejection's corrections are refused.",
+        "Name another row of the same revision, or send `own_item` alone; state the quantity "
+        "on the row that carries the item.",
+        "no",
+        temporal_type="ValidationError",
+    ),
+    _e(
         E.CORRECT_UNIT_COST_CONCEALED,
         "error",
         "corrections",
@@ -3463,6 +3480,190 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         "after fix",
         signal="renovation:ROOM_MIXED",
     ),
+    _e(
+        E.CHECK_SAME_ITEM_SUGGESTED,
+        "flag",
+        "process_assets",
+        "basis.domain.site_items",
+        "Another row of the study has the same site label (a driveway, a parking lot, a "
+        "sidewalk, a fence, a patio, a pad, a deck, a porch, a retaining wall): the two may be "
+        "one item seen in two photograph groups. Basis does not fold them (`SITE_ITEMS=suggest`, "
+        "the default; under `once` the first four are folded and flagged instead); "
+        "`takeoff.inputs.same_item_suggested` names the row it would fold this one onto "
+        "(EVAL_REPORT 119). Also, under `COUNTED_ITEMS` (EVAL_REPORT 123): the same piece of "
+        "outside equipment in another outside photograph group (an air conditioner, an "
+        "electrical panel, a sign, a shed, a pool), priced as it stands until the engineer "
+        "says; a window or door in a group whose type does not say which side of the wall it "
+        "was taken from, beside an opening counted once; and with `COUNTED_ITEMS=suggest`, a "
+        "window or door seen from the other side of the wall. A row holding anything an "
+        "engineer set is never suggested.",
+        "`site:SAME_ITEM_SUGGESTED` on the second and later rows of the label.",
+        "At the assets review, send `same_item_as` (the two are one item) or `own_item: true` "
+        "(they are two) on the row; a quantity or a price stated on the row also settles it.",
+        "after fix",
+        signal="site:SAME_ITEM_SUGGESTED",
+    ),
+    _e(
+        E.CHECK_SAME_ITEM_FOLDED,
+        "flag",
+        "process_assets",
+        "basis.domain.site_items",
+        "Basis folded this row onto another row of the same label (`SITE_ITEMS=once`: a "
+        "driveway, parking lot, sidewalk or fence is one item per property; "
+        "`COUNTED_ITEMS=once`: a window, an exterior door or a garage door seen from both "
+        "sides of the wall is counted once, EVAL_REPORT 123): it is written at quantity 0 and "
+        "$0.00, and nothing waits for it. If it is a second item (a back fence nobody "
+        "measured, a room's windows no outside photograph shows), its measurement or count is "
+        "missing from the schedule until the engineer splits it (EVAL_REPORT 119.8).",
+        "`site:SAME_ITEM_FOLDED:<the carrying row's photo group>` on the folded row; "
+        '`takeoff.inputs.same_item` `{role: "with", by: "basis"}`.',
+        "Look at the photograph: leave it (the same item), or send `own_item: true` on the row "
+        "(its own item, to be measured).",
+        "after fix",
+        signal="site:SAME_ITEM_FOLDED",
+    ),
+    _e(
+        E.CHECK_SAME_ITEM_CARRIER,
+        "flag",
+        "process_assets",
+        "basis.domain.site_items",
+        "Basis folded other rows of the same label onto this row (`SITE_ITEMS=once`, or "
+        "`COUNTED_ITEMS=once` for an opening seen from both sides of the wall): its "
+        "quantity is the whole item's, for every photo group named (EVAL_REPORT 119.8). For "
+        "an opening the message also gives what the photographs count from outside and from "
+        "inside, and `takeoff.inputs.counted_once` has both and the rows of each (EVAL_REPORT "
+        "123).",
+        "`site:SAME_ITEM_CARRIER:<the photo groups folded into it>` on the carrying row; "
+        '`takeoff.inputs.same_item` `{role: "carrier"}`.',
+        "Measure the whole item on this row, or split a folded row off with `own_item: true`.",
+        "after fix",
+        signal="site:SAME_ITEM_CARRIER",
+    ),
+    _e(
+        E.CHECK_COUNT_SUMMED_OVER_VIEWS,
+        "flag",
+        "process_assets",
+        "basis.domain.counted_items",
+        "A window, an exterior door or a garage door is counted once for the property "
+        "(`COUNTED_ITEMS=once`, EVAL_REPORT 123), and the count on this row is the sum of "
+        "several photograph groups of the side that was counted. Two views of one wall, or of "
+        "a corner, show some of the same openings, so the sum can be over the property's "
+        "count; the rows cannot say by how much. `takeoff.inputs.counted_once` has the count "
+        "from outside, the count from inside and the number of rows of each.",
+        "`site:COUNT_SUMMED_OVER_VIEWS` on the row that carries the label's count.",
+        "At the assets review, confirm the count or type the right number on this row "
+        "(`quantity`, `quantity_unit` `EA`, `quantity_source`): what is typed there is what "
+        "the row is priced at.",
+        "after fix",
+        signal="site:COUNT_SUMMED_OVER_VIEWS",
+    ),
+    _e(
+        E.CHECK_COUNT_BELOW_OTHER_SIDE,
+        "flag",
+        "process_assets",
+        "basis.domain.counted_items",
+        "An engineer's count on the row that carries an opening's count leaves the opening (this "
+        "row and the rows standing apart) with fewer than the photographs of the side that "
+        "counts fewer show by themselves (`COUNTED_ITEMS`, EVAL_REPORT 123). The side that "
+        "counts fewer is the floor: no two rooms share a window.",
+        "`site:COUNT_BELOW_OTHER_SIDE` on the carrying row; `takeoff.inputs.counted_once` has "
+        "the engineer's count and the photographs' count from each side.",
+        "Check the count against the photographs of both sides and correct it, or leave it "
+        "(the photographs counted something twice).",
+        "after fix",
+        signal="site:COUNT_BELOW_OTHER_SIDE",
+    ),
+    _e(
+        E.CHECK_ROWS_COUNT_OVER_PROPERTY,
+        "flag",
+        "process_assets",
+        "basis.domain.counted_items",
+        "Rows of one opening that an engineer decided something about (a quantity, a class, a "
+        "unit price, an age, a removal, a material) stand on their own counts, and together "
+        "they count more than the property's count for the label (`COUNTED_ITEMS`, "
+        "EVAL_REPORT 123): some may show the same windows or doors from the two sides of the "
+        "wall. Nothing the engineer set is changed; the carrying row, if any, holds none.",
+        "`site:ROWS_COUNT_OVER_PROPERTY` on each such row and on the carrying row.",
+        "Link the rows that show the same openings (`same_item_as`), or correct their counts.",
+        "after fix",
+        signal="site:ROWS_COUNT_OVER_PROPERTY",
+    ),
+    _e(
+        E.CHECK_COUNT_NOT_SUBTRACTED,
+        "flag",
+        "process_assets",
+        "basis.domain.counted_items",
+        "A row of a window, exterior door or garage door holds an engineer's quantity that is "
+        "not a count (square feet, a traced shape, a fraction of a unit), so nothing could be "
+        "taken out of the property's count for it (`COUNTED_ITEMS`, EVAL_REPORT 123): the "
+        "openings it measures may be counted again on the row that carries the count.",
+        "`site:COUNT_NOT_SUBTRACTED` on that row and on the carrying row; the carrying row's "
+        "`takeoff.inputs.counted_once.not_subtracted` lists it.",
+        "Correct the carrying row's count, or state the row's quantity as a count (`EA`).",
+        "after fix",
+        signal="site:COUNT_NOT_SUBTRACTED",
+    ),
+    _e(
+        E.CHECK_COUNT_ROW_APART,
+        "flag",
+        "process_assets",
+        "basis.domain.counted_items",
+        "A window, exterior door or garage door row that an engineer decided something about "
+        "(a quantity, a class, a unit price, an age, a removal, a material) stands on its own "
+        "line with its own count, and the row that carries the property's count holds the rest "
+        "(`COUNTED_ITEMS`, EVAL_REPORT 123). That rest assumes the row's openings are among "
+        "those counted from the side the property is counted on; the carrying row's formula "
+        "says so in words.",
+        "`site:COUNT_ROW_APART:<the other row's photo group(s)>` on the row standing apart "
+        "(naming the carrying row's group) and on the carrying row (naming the rows apart); "
+        "`takeoff.inputs.counted_once.apart` on the carrying row lists each with its count and "
+        "what the engineer decided.",
+        "Leave it, or send `same_item_as` on the row standing apart if its decision is meant "
+        "for every opening (put the decision on the carrying row instead), or `own_item: true` "
+        "if its openings are not among the property's count.",
+        "after fix",
+        signal="site:COUNT_ROW_APART",
+    ),
+    _e(
+        E.CHECK_FOLDED_ROW_DIFFERS,
+        "flag",
+        "process_assets",
+        "basis.domain.counted_items",
+        "A window, exterior door or garage door row Basis folded onto the row that carries the "
+        "property's count reads another material or another class than that row "
+        "(`COUNTED_ITEMS=once`, EVAL_REPORT 123): the opening is priced and classed as the "
+        "carrying row reads it. The same window is often read as wood from inside and vinyl "
+        "from outside; a row that is really other windows is priced wrong.",
+        "`site:FOLDED_ROW_DIFFERS:<the other row's photo group(s)>` on the folded row and on "
+        "the carrying row; `takeoff.inputs.folded_row_differs` on the folded row has each "
+        "reading.",
+        "Leave it (the same openings), correct the carrying row's material or class, or send "
+        "`own_item: true` on the folded row (other openings, counted and priced on their own).",
+        "after fix",
+        signal="site:FOLDED_ROW_DIFFERS",
+    ),
+    _e(
+        E.CHECK_OUTSIDE_ROOM_IN_SLICES,
+        "flag",
+        "reconcile_rooms; process_assets",
+        "basis.vision.room_step; basis.domain.counted_items",
+        "A room photographed from outside had more photographs than one call takes (ten; "
+        "twenty with `ROOM_OUTSIDE_MODEL`), so the room step read it in `<n>` slices and kept, "
+        "for each label, the largest slice's count. Outside, the slices are different walls "
+        "of the building, so a count can be low by a whole wall's windows, doors or lights "
+        "(EVAL_REPORT 121). The count is not changed.",
+        "room `review_reason` `outside_slices:<n>`; at the assets review the same reason on "
+        "every counted row of that room that holds a count of its own, and on the row that "
+        "carries the count of a window, exterior door or garage door any of whose rows came "
+        "from such a room, whichever side was counted (`takeoff.inputs.outside_slices` names "
+        "the rows, groups and sides).",
+        "Count the label against the room's photographs and type the count on the row "
+        "(`quantity`) at the assets review: an engineer's count answers the flag (the record "
+        "stays, the reason goes; a reset brings it back). Or correct the room's inventory at "
+        "the rooms review.",
+        "no",
+        signal="outside_slices:",
+    ),
     # ------------------------------------------------------------------ COST
     _e(
         E.COST_YEAR_INDEX_MISSING,
@@ -4351,6 +4552,58 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         "Install tesseract on the capture worker or set `CAPTURE_TESSERACT`; if it is "
         "installed, read the stored status strip (`<label>.status.png`) beside the view.",
         "after fix",
+    ),
+    _e(
+        E.STREET_VIEW_OFF,
+        "refusal",
+        "`POST .../property/street-views`",
+        "basis.api.routes.property_capture",
+        "The street-level viewer on the Property page is turned off on this deployment "
+        "(`STREET_VIEW_PANEL=false` or no `STREET_VIEW_BROWSER_KEY`; `GET /v1/capabilities` "
+        "says `street_view: false`). Views saved earlier can still be read and removed.",
+        "409 `street-view-off`.",
+        "An operator sets the key and turns the setting on; until then the app does not offer it.",
+        "no",
+        problem="street-view-off",
+    ),
+    _e(
+        E.STREET_VIEW_LIMIT,
+        "refusal",
+        "`POST .../property/street-views`",
+        "basis.api.routes.property_capture",
+        "The study already has `STREET_VIEW_MAX_SAVED` saved street views; nothing was saved.",
+        "409 `street-view-limit`.",
+        "Remove a saved view you no longer need, then save again.",
+        "no",
+        problem="street-view-limit",
+    ),
+    _e(
+        E.STREET_VIEW_VISITOR_PHOTO,
+        "refusal",
+        "`POST .../property/street-views`",
+        "basis.api.routes.property_capture",
+        "The panorama is a visitor's own photo sphere (its id starts `CIHM0og` or `AF1Qip`), "
+        "not the street-level service's own imagery: its date and position are the visitor's "
+        "and it is not saved as evidence (the capture worker refuses the same ids, "
+        "EVAL_REPORT 99.1).",
+        "422 `street-view-visitor-photo`.",
+        "Step to a panorama taken from the street (the viewer offers only those) and save "
+        "that one.",
+        "no",
+        problem="street-view-visitor-photo",
+    ),
+    _e(
+        E.STREET_VIEW_LABEL_UNKNOWN,
+        "refusal",
+        "`POST .../property/street-views`",
+        "basis.api.routes.property_capture",
+        "The view was saved for a component `label` that no component of the study carries, "
+        "in any revision, so it could never show on a row (EVAL_REPORT 127). Nothing was saved.",
+        "422 `street-view-label-unknown`.",
+        'Save the view from the row it is for ("Check from the street" at the assets '
+        "review sends that row's label), or without a label from the Property page.",
+        "no",
+        problem="street-view-label-unknown",
     ),
     _e(
         E.GEO_OFF,

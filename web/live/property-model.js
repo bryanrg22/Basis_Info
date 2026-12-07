@@ -1038,14 +1038,78 @@
  /* ---------- capabilities ---------- */
  // GET /v1/capabilities: anything but true is false, so today's API (404, or a body without these
  // members) shows exactly what it shows now.
- function caps(body){const b=body&&typeof body==='object'?body:{};return {propertyCapture:b.property_capture===true,publicGeo:b.public_geo===true,tracedMeasurement:b.traced_measurement===true,siteDrafts:b.site_drafts===true,facadeMeasure:b.facade_measure===true}}
- const anyProperty=c=>!!(c&&(c.propertyCapture||c.publicGeo));
+ function caps(body){const b=body&&typeof body==='object'?body:{};const key=typeof b.street_view_key==='string'&&KEY_RE.test(b.street_view_key)?b.street_view_key:null;
+  return {propertyCapture:b.property_capture===true,publicGeo:b.public_geo===true,tracedMeasurement:b.traced_measurement===true,siteDrafts:b.site_drafts===true,facadeMeasure:b.facade_measure===true,streetView:b.street_view===true&&!!key,streetViewKey:b.street_view===true?key:null}}
+ const anyProperty=c=>!!(c&&(c.propertyCapture||c.publicGeo||c.streetView));
+
+ /* ---------- the street-level viewer (docs/api/PROPERTY_CAPTURE.md "Looking around") ---------- */
+ // The key goes into a script address: only the characters such keys are made of (the server
+ // checks the same, config.py).
+ const KEY_RE=/^[A-Za-z0-9_-]{20,200}$/;
+ // A visitor's own photo sphere, not imagery taken from the street (EVAL_REPORT 99.1; the
+ // server refuses these ids too, BASIS-CAPTURE-024).
+ const VISITOR_PANO=['CIHM0og','AF1Qip'];
+ const isVisitorPano=id=>typeof id==='string'&&VISITOR_PANO.some(p=>id.startsWith(p));
+ // A heading in [0, 360): the viewer reports any angle after the engineer turns past north.
+ function normHeading(h){const n=Number(h);if(!Number.isFinite(n))return 0;const r=Math.round((((n%360)+360)%360)*100)/100;return r>=360?0:r}
+ const clampTo=(x,lo,hi)=>Math.min(hi,Math.max(lo,Number.isFinite(Number(x))?Number(x):lo));
+ // The initial great-circle bearing from one point to another, degrees clockwise from north:
+ // where the camera turns to look at the house.
+ function bearingDeg(fromLat,fromLon,toLat,toLon){
+  const r=Math.PI/180,f1=fromLat*r,f2=toLat*r,dl=(toLon-fromLon)*r;
+  const y=Math.sin(dl)*Math.cos(f2),x=Math.cos(f1)*Math.sin(f2)-Math.sin(f1)*Math.cos(f2)*Math.cos(dl);
+  return normHeading(Math.atan2(y,x)/r);
+ }
+ // The great-circle distance in metres (haversine on the mean Earth radius, 6,371,008.8 m):
+ // how far the panorama on screen stands from the pin.
+ function distanceM(lat1,lon1,lat2,lon2){
+  const r=Math.PI/180,dp=(lat2-lat1)*r,dl=(lon2-lon1)*r;
+  const a=Math.sin(dp/2)**2+Math.cos(lat1*r)*Math.cos(lat2*r)*Math.sin(dl/2)**2;
+  return 2*6371008.8*Math.asin(Math.min(1,Math.sqrt(a)));
+ }
+ // Said beside the date when the panorama stands farther from the pin than the viewer's own
+ // search ever reaches (150 m): the engineer walked away, or a saved id points elsewhere.
+ const FAR_M=150;
+ function awayText(m){
+  if(!Number.isFinite(m)||m<=FAR_M)return '';
+  const ft=m/0.3048,mi=ft/5280;
+  const n=mi<1?`${(Math.round(ft/50)*50).toLocaleString('en-US')} ft`:`${(mi<10?Math.round(mi*10)/10:Math.round(mi)).toLocaleString('en-US')} ${mi<1.05?'mile':'miles'}`;
+  return `about ${n} from the house`;
+ }
+ // The body of POST .../property/street-views from what the viewer reports; null when there is
+ // nothing that may be saved (no panorama, or a visitor's photo sphere).
+ // `label` (EVAL_REPORT 127): the component label of the row the view is saved for, sent only
+ // when the view is saved from a row ("Check from the street").
+ function streetViewBody(pano,pov,zoom,note,label){
+  if(typeof pano!=='string'||!/^[A-Za-z0-9_-]{1,200}$/.test(pano)||isVisitorPano(pano))return null;
+  const n=typeof note==='string'?note.replace(/\s+/g,' ').trim():'';
+  return {pano_id:pano,heading_deg:normHeading(pov?.heading),pitch_deg:Math.round(clampTo(pov?.pitch,-90,90)*100)/100,zoom:Math.round(clampTo(zoom,0,5)*100)/100,note:n?n.slice(0,300):null,...(typeof label==='string'&&label?{label}:{})};
+ }
+ // A row that can be checked from the street: a component outside the building (an exterior or
+ // parking room, or no room), as needsMeasurement reads "outside". A row of the structure
+ // model has no label and is not offered: nothing of it shows from the street.
+ const streetOffer=a=>!!a?.label&&(!a.room||a.room.room_type==='exterior'||a.room.room_type==='parking');
+ // The saved views that are for a row: the ones saved with its label.
+ const streetViewsFor=(items,a)=>a?.label?(items||[]).filter(v=>v.label===a.label):[];
+ // The viewer's zoom as a horizontal field of view: zoom 0 is 180 degrees and each step halves
+ // it (the viewer's reference says level 0 is 180 degrees); the still-picture service takes 10
+ // to 120.
+ const fovOfZoom=z=>Math.round(clampTo(180/Math.pow(2,clampTo(z,0,5)),10,120));
+ // A saved view's small picture, drawn live by the same service (nothing is stored).
+ function streetThumbUrl(key,v,{w=320,h=200}={}){
+  if(!key||!KEY_RE.test(key)||!v?.pano_id)return null;
+  const q=new URLSearchParams({size:`${w}x${h}`,pano:v.pano_id,heading:String(normHeading(v.heading_deg)),pitch:String(clampTo(v.pitch_deg,-90,90)),fov:String(fovOfZoom(v.zoom)),return_error_code:'true',key});
+  return 'https://maps.googleapis.com/maps/api/streetview?'+q.toString();
+ }
+ // The panorama's month ("2019-05") in words.
+ const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
+ function monthText(ym){const m=/^(\d{4})-(\d{2})$/.exec(String(ym||''));if(!m||+m[2]<1||+m[2]>12)return null;return `${MONTHS[+m[2]-1]} ${m[1]}`}
 
  const api={FT_PER_M,radii,round2,measure,problems,formula,reviewFlags,expectedErrorPct,MeasurementError,georef,measurable,toMercator,fromMercator,
   frameOf,scaleFeetPerPx,segmentFt,viewCentre,scrollToCentre,boxMeetsCircle,boxesMeet,boxMeetsPolygon,segmentMeetsBox,segmentsCross,leaderFor,furnitureObstacles,placeName,placeEdgeLabel,turnedBox,clearOfPin,pointsBox,buildingOnView,scaleBar,measuredOnView,diagramModel,DIAGRAM_COLOURS,DIAGRAM_GROUND,angleAt,isSquare,RIGHT_TOL_DEG,edgeLengths,ftIn,ftInWords,parseLength,areaText,lfText,edgeLabels,labelPoint,shapeSummary,movePoint,insertPoint,removePoint,minPoints,setEdgeLength,snapPoint,nearestOnSegment,ringSegments,onPicture,
   remember,undoTrace,redoTrace,snapshotOf,bodyOfRecord,pixelShapes,drawnByText,withProvenance,sameShapes,viewRef,imageBody,KNOWN_LENGTHS,edgeComparison,lonlatPathFt,shoelace,insideOrOn,
   needsMeasurement,measureOffer,measureUnit,captureStatus,gatherStatus,noteText,clock,viewsOf,historyStrip,defaultMeasureView,leafText,dateText,yearOnly,dateOf,SIDE_TEXT,LOOKING,compass,
-  publicSeries,creditLine,measurementBody,imageOf,parcelRings,siteCheckText,lidarFacts,bracket,withBracket,caps,anyProperty,ringProblem,CAPTURE_FAILED,CAPTURE_PART,
+  publicSeries,creditLine,measurementBody,imageOf,parcelRings,siteCheckText,lidarFacts,bracket,withBracket,caps,anyProperty,isVisitorPano,normHeading,bearingDeg,distanceM,awayText,streetViewBody,streetOffer,streetViewsFor,fovOfZoom,streetThumbUrl,monthText,ringProblem,CAPTURE_FAILED,CAPTURE_PART,
   facadeMeasure,hfovFrom35,orderQuad,squareToQuad,toWall,isConvex,FACADE_TEXT,FACADE_ERR,FC};
  if(typeof module==='object'&&module.exports)module.exports=api;else scope.BasisPropertyModel=api;
 })(typeof globalThis==='object'?globalThis:this);

@@ -43,7 +43,11 @@ def test_the_prompts_this_stage_uses_exist() -> None:
     assert latest("appraisal_field_fallback").version_id == "appraisal_field_fallback/v1"
     # room_inventory/v2-v3, photo_overlap/v1 and surface_material/v1-v3 are released for
     # evaluation (EVAL_REPORT section 16); evals.predict_rooms pins --room-prompt v1 by default.
-    assert latest("room_inventory").version_id == "room_inventory/v3"
+    # room_inventory/v4 and outside_elevations/v1 are released for the outside-count
+    # evaluation (EVAL_REPORT 121); the pipeline stays pinned to ROOM_PROMPT_VERSION v3.
+    assert latest("room_inventory").version_id == "room_inventory/v4"
+    assert load("room_inventory", "v3").version_id == "room_inventory/v3"
+    assert latest("outside_elevations").version_id == "outside_elevations/v1"
     assert load("room_inventory", "v1").version_id == "room_inventory/v1"
     assert latest("photo_overlap").version_id == "photo_overlap/v1"
     assert latest("surface_material").version_id == "surface_material/v3"

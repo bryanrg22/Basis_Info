@@ -244,3 +244,17 @@ async def test_the_crop_scorer_reads_a_replay_run(
         "wall_lower": {"wallpaper"},
         "ceiling": {"painted_drywall"},
     }
+
+
+def test_the_replay_reads_the_outside_model_as_the_activity_does() -> None:
+    """EVAL_REPORT 121: flipping ROOM_OUTSIDE_MODEL here is flipping it in the worker."""
+    from basis.config import load_settings
+
+    base = load_settings()
+    assert replay_rooms.step_config(base).outside_model is None
+    on = base.model_copy(
+        update={"room_outside_model": "gpt-6.1-sol", "room_outside_reasoning_effort": "medium"}
+    )
+    config = replay_rooms.step_config(on)
+    assert (config.outside_model, config.outside_reasoning_effort) == ("gpt-6.1-sol", "medium")
+    assert config.reads_outside("exterior") and not config.reads_outside("kitchen")

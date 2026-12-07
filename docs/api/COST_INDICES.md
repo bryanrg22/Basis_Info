@@ -160,6 +160,12 @@ The rules for a reader:
   `kind` `unit_price`, `base.unit_cost x (1 + base.markup.rate) x year.factor x
   location.factor` rounded half up to the cent is `unit_cost` (no markup: factor 1), and
   `unit_cost x quantity.value` so rounded is `total`.
+* `kind` `same_item` (EVAL_REPORT 119, docs/api/REVIEW_RULES.md 7.6): the row is another
+  row's item seen in another photograph. `total` is `"0.00"`, `unit_cost` and `base` are null,
+  the quantity is 0, and `item` names the row that carries the item (`asset`, `component`),
+  who said so (`by`: `basis` or `engineer`) and the `rule` (`once_per_property`,
+  `opening_counted_once` for a window or door counted once for the property, EVAL_REPORT 123,
+  or `same_item_as`). The cost table was not asked: there is nothing to recompute.
 * `base.basis` is the cost basis (STRUCTURE_MODEL.md section 9.3): `bare`, or `installed`
   with `base.basis_how` saying how (`Total Incl O&P`, or the square-foot section's markups on
   material, labor and equipment); `base.markup` is the square-foot model's general

@@ -130,11 +130,17 @@ def compose(jpeg: bytes, objects: Sequence[PhotoObjectView]) -> bytes:
 def line_index(
     report: StudyReport, room_of: Mapping[str, str | None]
 ) -> dict[tuple[str | None, str], list[int]]:
-    """``(room id, category key) -> report lines``; ``room_of`` maps asset id to room id."""
+    """``(room id, category key) -> report lines``; ``room_of`` maps asset id to room id. A
+    photograph of an opening counted once, taken from the side the property's count was
+    taken on, also names the lines an engineer set apart from that count: those openings are
+    taken to be among the ones it shows (EVAL_REPORT 123)."""
     index: dict[tuple[str | None, str], list[int]] = defaultdict(list)
     for item in report.items:
         for aid in item.asset_ids:
             index[(room_of.get(aid), item.category_key)].append(item.line)
+        for aid in item.shows_apart:
+            for line, key in item.apart:
+                index[(room_of.get(aid), key)].append(line)
     return {k: sorted(set(v)) for k, v in index.items()}
 
 

@@ -176,6 +176,9 @@ SPEC_TABLES = {
     "breaker_code breaker_reason trips last_success_at last_navigation_at worker_seen_at "
     "updated_at",
     "capture_navigations": "id kind capture_id",
+    # Saved street-level views (0041_saved_street_views, EVAL_REPORT 126; label 0042, 127).
+    "saved_street_views": "id study_id pano_id heading_deg pitch_deg zoom note label saved_by "
+    "created_at",
     "capture_incidents": "code occurrences first_seen_at last_seen_at last_study_id "
     "last_capture_id last_url last_http_status last_detail last_evidence updated_at",
     # Public geographic sources (migration 0038_public_geo, docs/api/PUBLIC_GEO.md).
@@ -315,6 +318,8 @@ SPEC_SIMPLE_FKS = {
     ("property_captures", "study_id", "studies"),
     ("property_captures", "requested_by", "users"),
     ("capture_views", "study_id", "studies"),
+    ("saved_street_views", "study_id", "studies"),
+    ("saved_street_views", "saved_by", "users"),
     ("capture_navigations", "capture_id", "property_captures"),
     ("capture_incidents", "last_study_id", "studies"),
     ("capture_incidents", "last_capture_id", "property_captures"),
@@ -390,6 +395,10 @@ SPEC_CHECKS = {
     "ck_capture_state_single_row",
     "ck_capture_navigations_kind_valid",
     "ck_capture_incidents_occurrences_positive",
+    # Saved street-level views (0041).
+    "ck_saved_street_views_heading_range",
+    "ck_saved_street_views_pitch_range",
+    "ck_saved_street_views_zoom_range",
     # Public geographic sources (0038).
     "ck_geo_gathers_status_valid",
     "ck_geo_views_kind_valid",

@@ -68,7 +68,7 @@ a council over six rounds (two models from different providers from round four).
 
 Open, not changed: the two error figures on Draft it (FRONTEND_BACKLOG section 25, the
 maintainer's decision); edge labels of a small cut-out sit close to the outer edge's labels; the
-rest is in FRONTEND_BACKLOG section 31.
+rest is in FRONTEND_BACKLOG section 32.
 
 ## November 2026: Measure tool
 
