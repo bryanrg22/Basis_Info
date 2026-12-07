@@ -18,6 +18,13 @@
  *   basis.domain.traced        measure:IMAGE_UNDATED, measure:IMAGE_AFTER_SERVICE,
  *                              measure:ERROR_UNKNOWN, measure:COARSE (a traced measurement)
  *   basis.domain.measure_drafts measure:DRAFT_UNVERIFIED (a row priced on Basis's draft)
+ *   basis.domain.site_items,   site:SAME_ITEM_SUGGESTED, site:SAME_ITEM_FOLDED:<group>,
+ *   basis.domain.counted_items site:SAME_ITEM_CARRIER:<groups>[ (the photographs count N from
+ *                              outside and M from inside)], site:COUNT_SUMMED_OVER_VIEWS,
+ *                              site:COUNT_BELOW_OTHER_SIDE, site:ROWS_COUNT_OVER_PROPERTY,
+ *                              site:COUNT_NOT_SUBTRACTED, site:COUNT_ROW_APART:<group>,
+ *                              site:FOLDED_ROW_DIFFERS:<group> (one item in several photo groups)
+ *   basis.activities.process_assets cost:ENGINEER_MATERIAL_NOT_PRICED
  * Info-severity codes are never written; they are listed so a change there still reads well.
  */
 (function(scope){
@@ -30,6 +37,7 @@
  const FALLBACK='The asset was put in the building class, with no accelerated depreciation, until you classify it.';
  const fallback=what=>`The classification model ${what}. ${FALLBACK}`;
  const PLAIN={
+  'cost:ENGINEER_MATERIAL_NOT_PRICED':'The material you set on a row of this item is not the one priced: another row carries the item’s quantity, and the item is priced and printed as that row’s material.',
   citation_unverified:'Some of its citations, or all of them, could not be found in the reference documents. Check the classification against the guidance.',
   missing_evidence:'The classification model answered without searching the reference documents, so nothing in them backs its answer.',
   classifier_unavailable:`The classification model was not available. ${FALLBACK}`,
@@ -71,6 +79,18 @@
   UNIT_BUCKET_MISMATCH:'Its takeoff unit is unusual for its recovery class.',
   '39_YEAR_EA_UNIT':'It is 39-year property counted in each (EA); building components are usually measured in SF or LF.',
  };
+ // One item seen in several photo groups (REVIEW_RULES 7.6, 7.7): the group names follow the code.
+ const SITE={
+  SAME_ITEM_SUGGESTED:()=>'Another row may be the same item, seen in another photo group. Both rows stand as they are until you say whether they are one item.',
+  SAME_ITEM_FOLDED:g=>`Basis counted it as the same item as the row in ${g}: it holds no quantity or dollars of its own; that row carries them.`,
+  SAME_ITEM_CARRIER:g=>{const m=/^(.*?) \(the photographs count (\d+) from outside and (\d+) from inside\)$/.exec(g);return m?`It carries the item for the whole property: Basis counted the rows in ${m[1]} as the same item. The photographs count ${m[2]} from outside and ${m[3]} from inside.`:`It carries the item for the whole property: Basis counted the rows in ${g} as the same item.`},
+  COUNT_SUMMED_OVER_VIEWS:()=>'Its count adds up several photo groups taken from the same side. Views that overlap can show the same windows or doors twice, so it may be high.',
+  COUNT_BELOW_OTHER_SIDE:()=>'The count you set is below what the photographs from one side show by themselves.',
+  ROWS_COUNT_OVER_PROPERTY:()=>'The rows you decided count more, together, than the property’s count: some may show the same windows or doors from both sides of the wall.',
+  COUNT_NOT_SUBTRACTED:()=>'A row of this item holds a quantity that is not a count (an area or a length), so it could not be taken out of the property’s count: those openings may be counted twice.',
+  COUNT_ROW_APART:g=>`This row and the row in ${g} share the property’s count: the row you decided stands on its own line with its own count, and the whole-property row holds the rest, taking that row’s openings to be among those it counts.`,
+  FOLDED_ROW_DIFFERS:g=>`It reads another class or material than the row in ${g} it is counted on. The item is priced and classed as that row reads it.`,
+ };
  const MODEL_MAX=300;// router: f"model:{reason}"[:300]
  // One code -> {code, kind, text}. kind "model" carries the model's own words in text.
  function explain(code){
@@ -81,6 +101,7 @@
   }
   let text;
   if(PLAIN[raw])text=PLAIN[raw];
+  else if(prefix==='site'&&SITE[rest.split(':')[0]]){const k=rest.split(':')[0],g=rest.slice(k.length+1);text=SITE[k](g||'another photo group')}
   else if((prefix==='validation'||prefix==='cross')&&CHECKS[rest])text=CHECKS[rest];
   else if(prefix==='rule_contested')text=`Basis classified it by its rule for “${words(rest)}”, but the reference documents do not settle that treatment. Confirm the classification.`;
   else if(prefix==='provider_error')text=fallback(`call failed${rest?` (${rest})`:''}`);

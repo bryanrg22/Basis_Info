@@ -1,0 +1,64 @@
+/* One item seen in several photo groups (live/same-items.js; docs/api/REVIEW_RULES.md 7.6, 7.7).
+   Built from the Assets page's own parts: the schedule's rows, its tags and statuses, the panels
+   above the schedule (held drafts, rows with no price) and the asset page's sections. */
+
+/* The schedule: a folded row under the row that carries it, joined by a branch line. */
+.nd-schedule tr.si-child td{background:var(--nd-soft,#f4f8f5);border-top-color:transparent}
+.nd-schedule tr.si-child td.nd-asset{padding-left:34px;position:relative}
+.si-seen{display:inline-flex;align-items:center;gap:6px}
+.si-branch{position:absolute;left:16px;top:0;width:12px;height:22px;border-left:1.5px solid #9fb6a8;border-bottom:1.5px solid #9fb6a8;border-bottom-left-radius:6px}
+.nd-schedule tr.si-child .nd-asset a{font-weight:500}
+.nd-schedule tr.si-child td.num{color:var(--nd-muted,#4f6258)}
+.si-muted{color:var(--nd-muted,#4f6258);font-size:12.5px}
+.nd-schedule tr.si-carrier td.nd-asset a{font-weight:650}
+.nd-asset small.si-line{white-space:normal;overflow:visible;color:#34473d}
+.nd-tag.si-tag-ask{background:#fdf1de;color:#7a4300;box-shadow:inset 0 0 0 1px #ecc98f;margin:4px 0 0;white-space:normal;display:inline-block;line-height:1.35;padding:2px 8px;border-radius:8px}
+.nd-schedule tr.si-child .nd-status{white-space:normal}
+.nd-tag.si-tag-own{background:#eef2ef;color:#34473d;box-shadow:inset 0 0 0 1px #c9d6cd;margin:4px 0 0}
+.nd-status.si-status-sent{color:#245d8f}
+
+/* The questions above the schedule: one per row, grouped by label, with Yes and No. */
+.si-panel{margin-bottom:16px}
+#app .si-panel h2{margin:0;font-size:17px;color:var(--nd-ink,#1d3328)}
+.si-panel>p{margin:6px 0 4px;font-size:13.5px;line-height:1.5;color:var(--nd-ink,#1d3328)}
+.si-q-group{margin-top:12px}
+.si-q-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13.5px;color:var(--nd-ink,#1d3328)}
+.si-q-head span{color:var(--nd-muted,#4f6258);font-size:12.5px}
+.si-q-head .button{margin-left:auto}
+.si-q-group ul{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
+.si-q{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 12px;border-radius:10px;background:#fff;border:1px solid var(--nd-line,#d5dfd8)}
+.si-q.is-answered{background:var(--nd-soft,#f4f8f5)}
+.si-q-text a{font-size:12.5px;font-weight:600;color:var(--nd-green,#2f6b4a)}
+.si-q-text p{margin:2px 0 0;font-size:14px;font-weight:600;color:var(--nd-ink,#1d3328)}
+.si-q-money{display:block;margin-top:3px;font-size:12.5px;color:var(--nd-muted,#4f6258);font-variant-numeric:tabular-nums}
+.si-q-act{display:flex;gap:6px;align-items:center;justify-content:flex-end;flex-wrap:wrap}
+@media (max-width:900px){.si-q{grid-template-columns:1fr}.si-q-act{justify-content:flex-start}}
+
+/* The asset page: where the row stands among the rows of its item. */
+.si-section{margin-top:14px;padding:14px 16px;border:1px solid var(--nd-line,#d5dfd8);border-radius:12px;background:#fff}
+.si-section.is-ask{background:#fdf6ea;border-color:#e9c98f}
+#app .si-section h3{margin:0 0 4px;font-size:15px}
+.si-section p{margin:0;font-size:13.5px;line-height:1.5}
+.si-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.si-actions:empty{display:none}
+.si-groups{width:100%;border-collapse:collapse;margin-top:10px;font-size:13.5px}
+.si-groups th,.si-groups td{text-align:left;padding:7px 8px;border-top:1px solid var(--nd-line,#d5dfd8);vertical-align:middle}
+.si-groups thead th{border-top:0;font-size:12px;font-weight:600;color:var(--nd-muted,#4f6258)}
+.si-groups .num{text-align:right;font-variant-numeric:tabular-nums}
+#app .si-groups th[scope="row"]{font-weight:600;font-size:13.5px;background:none;color:var(--nd-ink,#1d3328);text-transform:none;letter-spacing:0}
+#app .si-groups thead th{background:none}
+.si-groups td.si-act{text-align:right;white-space:nowrap}
+
+/* The Correct dialog and the flags: what a change on this row means, before it is saved. */
+.modal p.si-scope,.modal p.si-material{margin:10px 0;padding:10px 12px;border-radius:10px;font-size:13.5px;line-height:1.5;background:#eef4f9;border:1px solid #c9dbea;color:#1f3f5c}
+.modal p.si-scope-room,.modal p.si-scope-folded,.modal p.si-scope-linked,.modal p.si-scope-measured{background:#fdf6ea;border-color:#e9c98f;color:#5d3a00}
+.modal .si-pick-line{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0 4px;font-size:13px;color:var(--nd-muted,#4f6258)}
+p.si-material{margin:10px 0 0;font-size:13.5px;line-height:1.5}
+.si-aside-note{margin-top:12px;padding:10px 12px;border-radius:10px;background:#fdf6ea;border:1px solid #e9c98f;color:#5d3a00;font-size:13.5px}
+.si-aside-note p{margin:4px 0 0}
+ul.si-aside{margin:6px 0;padding-left:18px;display:grid;gap:4px;font-size:13.5px}
+/* Narrow cells wrap rather than push the table past its card (834 px). */
+#app .si-groups th,#app .si-groups td{white-space:normal}
+#app .si-groups td.si-act{white-space:nowrap;width:1%}
+.nd-schedule tr.si-child td.num{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.3}
+#app .asset-facts.si-facts dd{font-size:14px;font-weight:600;line-height:1.35;white-space:normal}
