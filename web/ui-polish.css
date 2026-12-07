@@ -216,8 +216,6 @@
 #app .placement-thumb,#app .placement-thumb .room-summary-thumb{width:120px;height:90px}
 /* The asset dialog's limits, after the form. */
 .live-asset-limits{margin:12px 0 0;font-size:12.5px;color:#475a50}
-/* Review pages leave room above the decision footer for their last rows. */
-#app .workspace:not([data-screen="appraisal"]) .content:has(.review-decision){padding-bottom:120px}
 /* Inventory beside the photos: the count column holds its "Use N" suggestion. */
 #app .workspace:not([data-screen="viewer"]) .component-room-card .live-inventory th:nth-child(2){width:26%}
 #app .component-room-card .live-suggest-count{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
@@ -414,8 +412,6 @@ body:has(.workspace:not([data-screen="viewer"]) .review-decision) #toast{bottom:
 @keyframes decision-flash{0%{box-shadow:0 0 0 0 rgba(148,98,30,.55)}100%{box-shadow:0 0 0 10px rgba(148,98,30,0)}}
 #app .review-decision.is-flash{animation:decision-flash .9s ease-out 1}
 @media (prefers-reduced-motion:reduce){#app .review-decision.is-flash{animation:none;outline:2px solid #94621e}}
-/* Rows clear the sticky decision bar at the end of the page. */
-#app .workspace:not([data-screen="appraisal"]):has(.review-decision) .content{padding-bottom:140px}
 /* r23: each correction to send: what, then one change per line, then the reason. */
 .live-send-list li{display:grid;justify-content:stretch;gap:2px}
 .live-send-list li strong{font-size:13.5px;color:#213b30}
@@ -517,3 +513,27 @@ body:has(.workspace:not([data-screen="viewer"]) .review-decision) #toast{bottom:
 @media (min-width:851px){#app .hub-progress ol{grid-template-columns:repeat(var(--hub-step-count),auto)}}
 /* The breadcrumb's last item is the page itself. */
 #app .breadcrumbs .crumb-page{margin-left:7px;color:var(--ui-ink,#1d3328);font-weight:600}
+
+/* The decision bar has its own band (UI polish, round 7). It was a card floating 16 px above the
+   window's foot over the rows, which showed around and under it. It is now docked: an opaque band
+   across the content column, flush with the window's foot while the page scrolls (as the sticky
+   schedule header is at the top), with a rule and a soft shadow above it; at the end of the page it
+   is the column's own foot, after the last row, so no row is ever under it and no blank space is
+   left below it. */
+#app .workspace:not([data-screen="appraisal"]):not([data-screen="viewer"]) .content:has(>.review-decision){padding-bottom:0}
+#app .workspace:not([data-screen="appraisal"]):not([data-screen="viewer"]) .content>.review-decision{position:sticky;bottom:0;margin:28px -32px 0;border:0!important;border-top:1px solid #d3dfd6!important;border-radius:0;background:#fff;box-shadow:0 -8px 20px -12px #213b3026;padding:14px 32px!important;z-index:8}
+@media(max-width:999px){
+ #app .workspace:not([data-screen="appraisal"]):not([data-screen="viewer"]) .content>.review-decision{margin:24px -24px 0;padding:14px 24px!important}
+}
+/* Below 950 px the photo evidence lies across the page and each photo is drawn at most 220 px wide;
+   its frame now takes the photo's width, not the panel's (it was a 640 px box, mostly blank). */
+@container study-workspace (max-width:950px){#app .main .reference-panel .live-evidence-photo{max-width:228px}}
+/* Checkboxes and radios in the brand green, not the browser's blue (Pin, Parcel, Snap, Verified). */
+#app input:is([type="checkbox"],[type="radio"]){accent-color:var(--ui-accent)}
+/* Text fields of the Property area and the measure tool have the dialogs' corners. */
+#app :is(.pa-card,.pa-side,.mt-dialog,.pa-look,.pa-measure) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),select,textarea){border-radius:12px}
+/* A confirm that removes or cancels is the dialog's one filled button, so it never reads like Cancel. */
+#app .modal .actions .button.danger:not(.quiet){color:#fff;background:#934938;border-color:#934938}
+#app .modal .actions .button.danger:not(.quiet):hover{background:#7d3b2d;border-color:#7d3b2d}
+/* A public image's mark keeps to one line in its card. */
+#app .pa-mark{white-space:nowrap}

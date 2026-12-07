@@ -42,7 +42,7 @@ test('the panel: the count, what holds the report, each kind’s need and action
  assert.deepEqual([...html.matchAll(/data-live="rows-remove" data-value="(\w+)"/g)].map(m=>m[1]),['furniture','countertop','driveway','fence','other']);
  // two of the three furniture rows queued, then all three
  const some=new Map([RR.removalCorrection(ITEMS[0],'x'),RR.removalCorrection(ITEMS[1],'x')].map(c=>[c.key,c]));
- assert.match(text(RR.panelHtml(ITEMS,{open:true,corrections:some,blockers})),/2 rows are set to be removed; 5 rows are left\. Furniture 3 rows · 2 removed .* Show Remove it/);
+ assert.match(text(RR.panelHtml(ITEMS,{open:true,corrections:some,blockers})),/^5 of 7 rows still have no price .*2 rows are set to be removed; 5 rows are left\. Furniture 3 rows · 2 removed .* Show Remove it/);
  const all=new Map(ITEMS.slice(0,3).map(a=>RR.removalCorrection(a,'x')).map(c=>[c.key,c]));
  const done=RR.panelHtml(ITEMS,{open:true,corrections:all,blockers});
  assert.match(done,/class="rr-kind is-removed"><div><strong>Furniture<\/strong>/);assert.match(done,/data-live="rows-remove-undo" data-value="furniture">Undo</);
@@ -56,7 +56,7 @@ test('the panel: the count, what holds the report, each kind’s need and action
  assert.match(at,/Countertop 1 row A quantity the takeoff could not work out: enter it\. Show Remove it/,'a price alone leaves the countertop unanswered');
  assert.equal(RR.pendingFix(ITEMS[6],answered),false);assert.equal(RR.pendingFix(ITEMS[3],answered),true);
  const every=new Map([...answered,[ITEMS[6].id,{after:{quantity:14,quantity_unit:'SF',quantity_source:'photos'}}]]);
- assert.match(text(RR.panelHtml(ITEMS,{open:true,corrections:every,blockers})),/none are left: send them with Review & send\./);
+ assert.match(text(RR.panelHtml(ITEMS,{open:true,corrections:every,blockers})),/^Every row without a price is answered .*none are left: send them with Review & send\./);
  // a closed review: the list, no actions; nothing unpriced: nothing shown; no blocker: no "withheld"
  assert.doesNotMatch(RR.panelHtml(ITEMS,{open:false,corrections:new Map(),blockers}),/data-live=/);
  assert.equal(RR.panelHtml([ITEMS[7],ITEMS[8]],{open:true}),'');

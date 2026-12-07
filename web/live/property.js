@@ -881,11 +881,11 @@ ${table}</div></div>
   return `<nav class="mt-views" aria-label="Pictures to measure on">${aerial.length?`<div class="mt-aerials">${aerial.map(x=>`<button class="pa-chip" data-live="mt-view" data-value="${esc(x.key)}" aria-pressed="${x.key===pick.key}">${esc(x.label)}</button>`).join('')}</div>`:''}${photos.length?`<div class="mt-photo-row"><span class="mt-views-label">Photos</span>${own.map(thumb).join('')}${all}</div>`:''}</nav>`;
  }
  // A Measure button for an asset (the Assets list, the asset page).
- Live.measureButton=(s,a,{primary=false,label=null}={})=>{
+ Live.measureButton=(s,a,{primary=false,label=null,small=true}={})=>{
   if(!caps().tracedMeasurement||!Live.gateOpen('assets_review'))return '';
   const off=PM.measureOffer(a);if(!off.any)return '';
   const pending=!!Live.pendingCorrection?.('assets_review',a.id)?.after?.measurement;
-  return `<button class="button small ${primary&&!pending?'primary':''}" data-live="mt-open" data-value="${esc(a.id)}" title="Measure it on ${off.aerial?'a top-down picture or ':''}a photo">${icon('ruler',14)}${esc(label||(off.stored||pending?'Edit measurement':'Measure'))}</button>`;
+  return `<button class="button${small?' small':''}${primary&&!pending?' primary':''}" data-live="mt-open" data-value="${esc(a.id)}" title="Measure it on ${off.aerial?'a top-down picture or ':''}a photo">${icon('ruler',14)}${esc(label||(off.stored||pending?'Edit measurement':'Measure'))}</button>`;
  };
 
  /* ---------- Photo | Diagram (EVAL_REPORT 104.1) ----------
