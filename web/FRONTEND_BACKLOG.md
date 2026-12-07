@@ -943,12 +943,14 @@ Nothing to build; two facts for whoever next touches the forms or the sample API
   review" chip (one keeps it, the other wants a text link and a wider gauge), Home's columns at
   834 px, and the order of the measure panel (the reviewer who asked for the result first in
   round four asked for it last in round six). Named by one reviewer only: the sticky decision bar
-  overlays schedule rows while scrolling (a spacer under the last row is there; a reserved
-  footer area would be a layout change); the Correct dialog's footer on one row with Remove from
+  overlays schedule rows while scrolling (since done: the bar is docked and the page reserves its
+  height, the maintainer having approved the layout change); the Correct dialog's footer on one row with Remove from
   the study apart from Reset; "Details" as a bordered button like Edit; a small cut-out's edge
   lengths close to the outer edge's. The two error figures on Draft it stay as section 25 leaves
   them.
-* **Found by the final screen check (three passes, one per window size), not changed:** the "rows
+* **Found by the final screen check (three passes, one per window size); all done since except the
+  scale box and the edge-tag rounding, which are left as they are (the scale box moves with the
+  pan, and the tags round so they fit on the picture while the table keeps the inches):** the "rows
   have no price" panel's heading still counts a row set to be removed ("3 rows have no price yet",
   then "1 row is set to be removed; 2 rows are left"); the checkboxes (Pin, Parcel, Snap,
   Verified) are the browser's blue, not the green; a few inputs (the Property address, Known
@@ -958,6 +960,16 @@ Nothing to build; two facts for whoever next touches the forms or the sample API
   classification"; a diagram's scale box can sit over a dimension at some pans; a public image's
   "For seeing, not measuring" mark wraps in its card; edge tags round to whole feet where the
   Edges table shows inches (36' and 35'-10"). Each is small; they are listed for the maintainer.
+* **Round seven (the last; the street-level screens added), scores flat with rounds four to six:**
+  the two reviewers named no fix in common, so nothing was changed. Both keep the tablet assets
+  table and measure layouts as they are. They disagree on the Remove button (one keeps its
+  separate treatment, the other wants it a red text button on one footer row). Named by one
+  only: the two "expected error" labels on Draft it (section 25's decision), a draft quantity
+  beside a green "OK", matching edge names on a cut-out's drawing and table, a grip on the
+  before-and-after divider, the asset name shown as a link at tablet width (Sol); empty space in
+  the measure panel at 1280, a single scrolling row of picture chips, the Property header's three
+  equal buttons with Gather again in the amber notice, and the filled green Measure buttons in
+  the schedule competing with Approve assets (Opus).
 * **The sample's &costrow=material** gives the primary bedroom's windows a material the cost table
   has no row for (`cost:MATERIAL_ROW_MISSING`, blocker `cost_material`), to see section 27's
   sentence in the "rows have no price" panel. It fits at 834 px.

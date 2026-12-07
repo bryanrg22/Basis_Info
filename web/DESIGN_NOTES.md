@@ -5,7 +5,9 @@
 The app's smallest supported screen is a tablet (834 px); phones get the sign-in notice (PR #186).
 Every screen was captured at 1440 x 900, 1280 x 800 and 834 x 1112 on the sample, with automated
 checks for clipped text, sideways page scroll, console errors and serious axe issues, and scored by
-a council over six rounds (two models from different providers from round four). What changed, each the maintainer's to redirect:
+a council over seven rounds (two models from different providers from round four; round seven
+added the street-level screens and was the last, the scores having been flat since round four).
+What changed, each the maintainer's to redirect:
 
 * **Home's study rows share one set of columns** (CSS subgrid), each as wide as its widest entry:
   a status is never cut ("Failed at Appraisal · retry") and the columns line up from row to row.
@@ -54,6 +56,19 @@ a council over six rounds (two models from different providers from round four).
   layer over the rows passing under it; at tablet width the status column fits "Needs review".
 * **Messages** sit on the review's decision bar (its own chrome), not over the table's last rows;
   at tablet width, where the bar has no free middle, they show at the top under the app bar.
+* **The decision bar has its own space.** It is docked as a band across the foot of the
+  workspace and the page reserves its height, so the last rows scroll clear of it instead of
+  passing under it.
+* **The street-level screens** (the Street level tab, Check from the street, the Street view tag on
+  a row) use the same parts as the rest: the notice that a saved view is no longer offered sits
+  above the picture, the limit of twenty views is said where Save would be, dates are whole
+  ("August 2024"), and a label keeps its abbreviations ("AC condenser"). The sample shows them
+  with a drawn stand-in for the viewer (`&street=`, `live/sample-street-view.js`): no real
+  imagery, no key and no request to the provider in mock mode.
+* **Small things from the final check:** the "rows have no price" heading counts only the rows
+  still without a price; the confirm button of a removal is filled (red); Edit measurement is
+  the size of Correct classification; checkboxes and inputs take the app's green and corners;
+  "Needs signature" has its dot; a public picture's mark stays on one line.
 * **Lengths on the picture never meet.** A cut-out's lengths go inside the hole when they fit there
   (as a drawing dimensions a hole), outside when not, and one that would land on the outer
   shape's lengths is left to the panel; a line's total is a tag like every other length and
@@ -67,8 +82,10 @@ a council over six rounds (two models from different providers from round four).
   since they hold focusable corners.
 
 Open, not changed: the two error figures on Draft it (FRONTEND_BACKLOG section 25, the
-maintainer's decision); edge labels of a small cut-out sit close to the outer edge's labels; the
-rest is in FRONTEND_BACKLOG section 32.
+maintainer's decision); edge labels of a small cut-out sit close to the outer edge's labels; a
+diagram's scale box can sit over a dimension at some pans; edge tags round to whole feet where
+the Edges table shows inches. Round seven's two reviewers named no fix in common; what each
+asked for alone is in FRONTEND_BACKLOG section 32.
 
 ## November 2026: Measure tool
 
