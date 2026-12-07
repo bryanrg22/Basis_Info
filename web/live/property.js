@@ -173,11 +173,12 @@
  // The live street-level viewer (live/street-view.js) is offered on this server.
  const liveStreet=()=>!!(caps().streetView&&Live.lookPanel);
  // The Street level tab: the live viewer, then the one picture the capture stored (the picture
- // that stays with the study; the viewer stores none). Without the viewer, the picture alone.
+ // that stays with the study; the viewer stores none). Without the viewer, the picture alone. With
+ // the viewer, the capture's reason for having no picture is left out: it read as the viewer failing.
  function streetTab(s,cap,prop){
   if(!liveStreet())return streetCard(s,cap);
   const kept=PM.viewsOf(cap).street,note=(cap?.notes||[]).find(n=>n.part==='street');
-  return `${Live.lookPanel(s,prop)}${kept?`<section class="pa-kept" aria-labelledby="pa-kept-h"><h3 id="pa-kept-h">The picture kept with the study</h3>${streetCard(s,cap)}</section>`:caps().propertyCapture&&note?`<p class="pa-note">No street-level picture is kept with the study: ${esc(PM.noteText(note))}</p>`:''}`;
+  return `${Live.lookPanel(s,prop)}${kept?`<section class="pa-kept" aria-labelledby="pa-kept-h"><h3 id="pa-kept-h">The picture kept with the study</h3>${streetCard(s,cap)}</section>`:caps().propertyCapture&&note?`<p class="pa-note">The property pictures include no street-level picture, so none is kept with the study.</p>`:''}`;
  }
  function streetCard(s,cap){
   const v=PM.viewsOf(cap).street;

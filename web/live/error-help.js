@@ -36,7 +36,7 @@
    return {text,fix:code?fixFor({fix:fixText(code)}):'',code};
   });
   for(const c of known)if(!used.has(c))rows.push({text:catalogue[c].what,fix:fixFor({fix:fixText(c)}),code:c});
-  return rows.map(r=>`<li class="flag-row"><p>${esc(r.text)}</p>${r.fix?`<p class="flag-fix">${esc(r.fix)}</p>`:''}${r.code?`<code>${esc(r.code)}</code>`:''}</li>`).join('');
+  return rows.map(r=>`<li class="flag-row"><p>${esc(r.text)}</p>${r.fix?`<p class="flag-fix">${esc(r.fix)}</p>`:''}${r.code?`<p class="flag-code">For support: <code>${esc(r.code)}</code></p>`:''}</li>`).join('');
  }
  function failureState(study,progress={},memberships=[]){
   const terminal=['completed','archived'].includes(study.status),failed=!terminal&&(study.status==='failed'||!!progress.failed_stage),stalled=!terminal&&(study.status==='stalled'||!!progress.stalled);
