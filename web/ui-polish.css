@@ -256,6 +256,7 @@
 #app .workspace .content .flag-row .flag-fix{font-size:13.5px;color:#34473d}
 #app .flag-row .flag-fix::before{content:"Fix: ";font-weight:600}
 #app .flag-row code{justify-self:start;font-size:12px;color:#475a50;background:#f1f5f2;border-radius:4px;padding:1px 6px}
+#app .workspace .content .flag-row .flag-code{font-size:12.5px;color:#5b6b62}
 /* Appraisal: the selected field carries its Correct action under its value. */
 #app .appraisal-organized .field-cell{display:grid;grid-template-columns:minmax(0,1fr);min-width:0}
 #app .appraisal-organized .field-cell>*{grid-column:1!important}

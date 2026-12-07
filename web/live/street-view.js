@@ -205,7 +205,7 @@
  Live.streetTag=(s,a)=>{
   if(!offered(a))return '';
   const n=PM.streetViewsFor(listEntry(s).data?.items,a).length;
-  return n?`<button class="nd-tag sv-tag" type="button" data-live="sv-check" data-value="${esc(a.id)}" title="${n===1?'One view':n+' views'} saved from the street for ${esc(what(a))}">Street view</button>`:'';
+  return n?`<button class="nd-tag sv-tag" type="button" data-live="sv-check" data-value="${esc(a.id)}" title="${n===1?'One view':n+' views'} saved from the street for ${esc(what(a))}">From the street</button>`:'';
  };
  // On the asset page, beside the photo evidence: the views saved for the row. `button` adds the
  // opener here when the page's own action row is not shown.

@@ -105,7 +105,7 @@
 .pa-street{background:var(--pa-canvas);border-radius:14px;padding:12px}
 .pa-empty-view{background:var(--pa-card);border:1px dashed var(--pa-line);border-radius:14px;padding:32px 24px;text-align:center}
 #app .workspace .content .pa-empty-view h3{margin:0 0 6px;font-size:16px}
-.pa-empty-view p{margin:0;color:var(--pa-muted);font-size:14px}
+.pa-empty-view p{margin:0 auto;color:var(--pa-muted);font-size:14px}
 
 /* The dated strips */
 .pa-history{margin:20px 0 0;display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
@@ -334,7 +334,9 @@
    which let the picture spill over the controls). */
 @media (max-width:1000px){
  .mt-dialog-body{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;gap:12px}
- .mt-stage .pa-zoom{min-height:300px}
+ /* No floor on the picture's frame: a floor taller than the space left (the hint grows a line
+    after the first click) made the frame overflow its row and the picture shrink to nothing. */
+ .mt-stage .pa-zoom{min-height:0}
  .mt-dialog-side{max-height:min(500px,46vh);padding-top:10px;border-top:1px solid var(--pa-line)}
  /* the side is as wide as the dialog: the controls on the left, the result and its edges beside them */
  .mt-dialog-side>.mt-side-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 20px;align-items:start}
@@ -537,7 +539,7 @@
    above its words. */
 .sv-nw{white-space:nowrap}
 .pa-look-full{margin:0;max-width:44ch;font-size:13px;color:var(--pa-ink)}
-.pa-look>.pa-note[data-sv-notice]{margin:0}
+.pa-look>.pa-note[data-sv-notice]{margin:0;max-width:none}
 @media (min-width:1201px){
  .sv-ref-list li{grid-template-columns:minmax(0,1fr)}
  .sv-ref .pa-look-thumb{width:100%;height:auto;aspect-ratio:8/5}

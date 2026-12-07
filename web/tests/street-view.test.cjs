@@ -113,7 +113,7 @@ test('the Street level tab: one tab for the street, the viewer’s slots, the sa
  look(x);const html=await x.page(),t=text(html);
  assert.match(html,/aria-pressed="true" >Street level/);
  // The sample capture took no street picture: the viewer, and why no picture is kept.
- assert.doesNotMatch(html,/pa-kept|Street level: not available/);assert.match(t,/No street-level picture is kept with the study: /);
+ assert.doesNotMatch(html,/pa-kept|Street level: not available/);assert.match(t,/The property pictures include no street-level picture, so none is kept with the study\./);assert.doesNotMatch(t,/not available yet/);
  // With one, the live viewer comes first, then the one picture the capture stored.
  const cap=x.cache.get('property:'+x.study.id).data.capture;
  cap.views.push({...cap.views[0],id:'5a3f0011-0000-4000-8000-0000000000ff',kind:'street',label:'street-front',heading_deg:200});cap.notes=[];
@@ -301,7 +301,7 @@ test('the dialog: the row’s name and quantity, the viewer, a form that saves f
  const ref=await shown(x,()=>x.Live.streetRef(x.study,fence));
  assert.match(text(ref),/From the street/);assert.equal((ref.match(/data-live="sv-check"[^>]*data-view="/g)||[]).length,2);assert.doesNotMatch(ref,/Check from the street/);
  assert.match(x.Live.streetRef(x.study,fence,{button:true}),/Check from the street/);
- assert.match(x.Live.streetTag(x.study,fence),/title="2 views saved from the street for fence">Street view</);
+ assert.match(x.Live.streetTag(x.study,fence),/title="2 views saved from the street for fence">From the street</);
  assert.equal(x.Live.streetTag(x.study,items.find(a=>a.label==='patio')),'','no view saved for the patio');
  assert.match(text(x.Live.streetRef(x.study,items.find(a=>a.label==='patio'))),/No view saved for patio yet/);
  look(x);const prop=text(await x.page());assert.match(prop,/Saved views 4 of 20/);assert.equal((prop.match(/For fence/g)||[]).length,2);assert.match(prop,/For pool/);
@@ -375,7 +375,7 @@ test('the Assets list: a row with a saved street view carries the tag, which ope
  const x=await bootAssets({views:[view(1,'fence'),view(2,'fence'),view(3,null)]}),fence=x.items.find(a=>a.label==='fence');
  let html=x.list();
  assert.equal((html.match(/class="nd-tag sv-tag"/g)||[]).length,1,'only the fence has views saved for it');
- assert.match(rowOf(html,'Fence'),new RegExp(`<button class="nd-tag sv-tag" type="button" data-live="sv-check" data-value="${fence.id}" title="2 views saved from the street for fence">Street view</button>`));
+ assert.match(rowOf(html,'Fence'),new RegExp(`<button class="nd-tag sv-tag" type="button" data-live="sv-check" data-value="${fence.id}" title="2 views saved from the street for fence">From the street</button>`));
  assert.doesNotMatch(html,/sv-dialog/);
  x.Live.actions['sv-check']({dataset:{}},fence.id);html=x.list();
  assert.match(html,/<section class="mt-dialog sv-dialog" role="dialog"/);assert.match(text(html),/Check fence from the street/);assert.match(html,/data-sv-slot="pano"/);
