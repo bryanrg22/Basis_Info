@@ -1,5 +1,51 @@
 # Basis visual design review
 
+## December 2026: one item seen in several photo groups (Assets review)
+
+The screens for docs/api/REVIEW_RULES.md 7.6 and 7.7 (`live/same-items.js`,
+`live/same-items.css`; FRONTEND_BACKLOG section 33), seen on the sample's `&same=` rows only and
+scored by the same two-model council over three rounds against the polish branch fed the same
+rows. What it does, each the maintainer's to redirect:
+
+* **One line per item in the schedule.** The row that carries the item reads as the item
+  ("Windows, whole property", "Driveway, whole property") with the property's count under its
+  name ("12 counted outside in 3 groups; 4 seen again from inside in 3 groups"). The rows
+  counted on it sit under it on a tinted band joined by a branch line, as a file's changes sit
+  under its header in a code review: "Seen in Street", with "4 of the 12 windows" for a group in
+  the count, "1 window seen again from inside, not added" for the other side's groups, no
+  quantity of their own ("—") and "In the 12", "Not added" or "Included above" where the dollars
+  would be. Their status is a settled grey-green ("Counted once", "Linked by you"), not the
+  review amber, and they carry no amber bar: settling them is Keep separate or nothing. A row
+  whose carrying row a filter hides stands alone and says which row carries it. The side of a
+  group is the API's (`exterior` and `parking` outside; `other`, `ambiguous` and `mechanical`
+  none; every other room type inside).
+* **Questions above the schedule.** Each suggestion is a question ("The same driveway as the
+  Street row?") with Yes and No, grouped by label with "Yes to all", and, when both rows are
+  priced, the dollars Yes takes off the schedule. An answer waits in Review & send with Undo;
+  nothing changes before it is sent.
+* **The asset page.** A carrying row shows a table of its groups (side, what each saw, whether it
+  is in the line's count) and a sum line ("On this line: 12 = Front yard 5 + Street 4 + Side
+  yard 3; 4 seen again from inside, not added"). A row counted on another shows no 0 or $0.00:
+  its facts and cost card say the dollars are on the carrying row, which is a link. Same item
+  as... opens a picker of the other rows (same label first, each with its room and price) that
+  says what leaves the schedule and what a link sets aside, and waits for a row to be chosen.
+* **The Correct dialog** says whose change it is before saving: the whole line's on the
+  carrying row, that room's on a row counted on it (which then stands apart), a folded or
+  linked row's, or a row measured with another. A folded row's quantity field is empty, says
+  "On another row" and shows what its photographs saw. The note that the count cannot change
+  at Assets is left out on these rows, where it can.
+* **Words.** Every new flag reads as a plain sentence with a plain fix (the catalogue's own
+  texts name settings and documents); the API's sentence for an engineer's material that is not
+  priced is shown as sent; Review & send titles each row with its room and says what the answer
+  does to the dollars. A dialog with more below its buttons shades their top edge.
+
+Open, not changed (the reviewers disagreed or only one asked): the photographs of both groups
+beside a question (Sol, every round); blue on the answered states and the whole-line note
+(Opus, every round); one amber card instead of the "Counted on another row" card and the flags
+card on a folded row's page; the carrying row's Room cell ("Front yard" for the whole
+property); the in-table question tag wrapping to two lines; the scope in the dialog's title;
+the source and receiving rows side by side in the picker and Review & send.
+
 ## November 2026: tablet widths and one app (UI polish after the Property area)
 
 The app's smallest supported screen is a tablet (834 px); phones get the sign-in notice (PR #186).

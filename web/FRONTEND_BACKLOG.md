@@ -1007,8 +1007,18 @@ row's, a row measured with another); words for every `site:` flag of sections 29
 the queued `same_item_as` and `own_item` in Review & send. The sample's one-line text check is
 now the published pattern (section 31).
 
+**Council, three rounds (Sol and Opus, the polish branch fed the same sample rows as the
+other build):** the branch scored 7.7 and 7.3 overall in round one, 7.4 and 7.3 in round two,
+7.3 and 7.6 in round three; the other build 6.6 to 6.9 and 6.1 to 6.5. What both named was
+changed each round (DESIGN_NOTES, December 2026); what one named or they disagreed on is listed
+there as open.
+
 What the app still does not do, and what the API would need:
 
+* **The evidence photo's caption counts the instances on that photograph** ("none counted" under
+  the front yard picture of the row carrying 12 windows, because the sample's evidence has no
+  window instances on it). Both reviewers read it as contradicting the group's count. It is
+  the API's evidence, shown as it comes; the sample's photographs carry no window outlines.
 * **The catalogue's texts for BASIS-CHECK-068 to 076, BASIS-COST-010 and BASIS-CORRECT-050
   name settings, fields and EVAL_REPORT sections** (section 32's finding, again). The app
   shows its own plain sentences for these codes (`live/error-help.js`, `WHAT` and `FIX`).
