@@ -84,6 +84,15 @@ test('an uncaught error becomes an event with every field: ids, times, user, fir
  assert.equal(ev.breadcrumbs.length,2);assert.equal(ev.breadcrumbs[0].kind,'navigation');assert.equal(ev.breadcrumbs[1].message,'approve rooms_review');
  assert.equal(ev.repeats,1);assert.equal(ev.dropped,0);assert.equal(ev.capture_version,E.VERSION);assert.equal(ev.http,null);assert.equal(ev.context,null);
 });
+test('mock mode (the sample API in the page) asks no /health: the static server has none',async()=>{
+ for(const [sample,asks] of [[{fetch(){}},0],[{active:false},1],[undefined,1]]){
+  globalThis.BasisSampleApi=sample;
+  try{const b=fakeBrowser();b.cap.report('a thumbnail did not load');await b.tick(0);
+   assert.equal(b.calls.filter(c=>c.url.endsWith('/health')).length,asks,JSON.stringify(sample));
+   assert.equal(b.cap.queue[0].build.api_git_sha,asks?'test-sha':null)}
+  finally{delete globalThis.BasisSampleApi}
+ }
+});
 test('the API build is read once from /health and fills events that were queued before it answered',async()=>{
  const b=fakeBrowser({health:{git_sha:'abc1234'}});
  b.fire('window','unhandledrejection',{reason:new Error('later')});

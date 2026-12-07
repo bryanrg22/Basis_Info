@@ -129,6 +129,8 @@
   function apiBuild(){
    if(S.apiSha||S.apiShaPromise)return S.apiShaPromise;
    const base=config()?.apiBase;if(!base||config()?.mode!=='live'||!d.fetch)return null;
+   // Mock mode (the sample API answers in the page): there is no API build to ask for.
+   const sample=scope.BasisSampleApi;if(sample&&sample.active!==false)return null;
    S.apiShaPromise=Promise.resolve().then(()=>d.fetch(base.replace(/\/+$/,'')+'/health',{cache:'no-store'})).then(r=>r.json()).then(h=>{S.apiSha=h?.git_sha||null;for(const e of S.queue)if(e.build&&!e.build.api_git_sha)e.build.api_git_sha=S.apiSha}).catch(()=>{S.apiShaPromise=null});
    return S.apiShaPromise;
   }
