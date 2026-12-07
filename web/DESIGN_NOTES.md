@@ -87,6 +87,20 @@ diagram's scale box can sit over a dimension at some pans; edge tags round to wh
 the Edges table shows inches. Round seven's two reviewers named no fix in common; what each
 asked for alone is in FRONTEND_BACKLOG section 32.
 
+**Final check (one read-only reviewer per window size, over every screen).** One finding blocked
+work: at 834 px the facade photo shrank to nothing after the first corner click (the picture's
+frame had a 300 px floor taller than the space left once the hint grew a line; the floor is gone,
+and the photo keeps its size). Also changed: the street-level note no longer reads as the viewer
+failing; the saved-view notice spans the viewer (the page's 75ch paragraph limit cut it short);
+the row tag reads "From the street", not a product's name; the viewer's error text is centred;
+support codes under a flag read "For support:". Still open, from before these rounds or the
+sample's figures: the two error figures on Draft it (above); the reconciliation banner's "building
+basis" not on the Results screen; "3 assets are unpriced" beside "Sign the report"; the
+renovation evidence naming the pool where the patio changed; the pin note beside "found by the
+address search"; "Basis AI:" in field hints; "lidar shell" in the facade help; lower-case "pm"
+in the paused banner; "Result JSON" and "Allocation CSV" naming formats; the Live badge beside
+"Sample data". Not checked: an 834 px window shorter than 1112 px.
+
 ## November 2026: Measure tool
 
 A length on every edge of a traced shape, as Fusion 360 and EagleView show them, editing after
