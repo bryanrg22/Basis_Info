@@ -132,13 +132,15 @@
  }
 
  /* ---------- the queued fields in words (Review & send) ---------- */
- function linkLines(after,{find=()=>null}={}){
+ // With the row, each line says what it does to the schedule's dollars.
+ const priced=a=>a?.cost?.total!=null&&a.cost.total!==''&&Number(a.cost.total)>0;
+ function linkLines(after,{find=()=>null,row=null}={}){
   const out=[];
   if(after&&'same_item_as' in after){
-   if(after.same_item_as==null)out.push('Its own row again: no longer the same item as another row');
-   else{const t=find(after.same_item_as);out.push(`The same item as ${t?`the ${human(t.label)} row in ${group(t)}`:'another row'}: it holds no quantity or dollars of its own`)}
+   if(after.same_item_as==null)out.push(`Its own row again: no longer the same item as another row${row?'; it then needs its own quantity and price':''}`);
+   else{const t=find(after.same_item_as);out.push(`The same item as ${t?`the ${human(t.label)} row in ${group(t)}`:'another row'}: it holds no quantity or dollars of its own${row&&!isFolded(row)?(priced(row)?`, so its ${money(row.cost.total)} leave the schedule`:', and it had no price'):''}`)}
   }
-  if(after&&'own_item' in after)out.push(after.own_item===true?'Kept as its own item: Basis no longer counts it with another row or asks about it':'Back to Basis: it may be counted with another row again');
+  if(after&&'own_item' in after)out.push(after.own_item===true?`Kept as its own item: Basis no longer counts it with another row or asks about it${row?(isFolded(row)?'; it then needs its own quantity and price':priced(row)?`; it stays on the schedule at ${money(row.cost.total)}`:'; it still needs its own quantity and price'):''}`:'Back to Basis: it may be counted with another row again');
   return out;
  }
 
@@ -176,7 +178,7 @@
   for(const k of ['same_item_as','own_item',...drop])delete after[k];
   Object.assign(after,change);
   const lines=linkLines(after,{find});
-  Live.addCorrection(STAGE,{key:a.id,entity_type:'asset',entity_id:a.id,before:cur?.before||{},after,reason:reason||cur?.reason||null,title:titleOf(a),summary:lines.join(' · ')});
+  Live.addCorrection(STAGE,{key:a.id,entity_type:'asset',entity_id:a.id,before:cur?.before||{},after,reason:reason||cur?.reason||null,title:`${titleOf(a)} · ${group(a)}`,summary:lines.join(' · ')});
  }
  function unqueue(a){
   const cur=pendingOf(a.id);if(!cur)return false;
@@ -210,10 +212,11 @@
  Live.actions['si-pick']=(el,id)=>{const a=find(id);if(!a)return;const items=itemsNow(),byId=new Map(items.map(x=>[x.id,x]));
   const removing=x=>!!Live.rowRemoval?.(x);
   const others=items.filter(x=>x.id!==a.id&&x.component_id&&!removing(x));
-  const opt=x=>{const h=isFolded(x)?hostOf(x,byId):null;return `<option value="${esc(x.id)}">${esc(titleOf(x))} · ${esc(group(x))}${h?` (counted on the ${esc(group(h))} row)`:''}</option>`};
+  const opt=x=>{const h=isFolded(x)?hostOf(x,byId):null;return `<option value="${esc(x.id)}">${esc(titleOf(x))} · ${esc(group(x))} · ${h?`counted on the ${esc(group(h))} row`:priced(x)?esc(money(x.cost.total)):'no price yet'}</option>`};
+  const q=a.takeoff?.quantity!=null&&Number(a.takeoff.quantity)>0?`${Number(a.takeoff.quantity).toLocaleString('en-US',{maximumFractionDigits:2})} ${a.takeoff.unit||''}`.trim():null;
   const same=others.filter(x=>x.label===a.label),rest=others.filter(x=>x.label!==a.label);
   const aside=setAside(a,{standing:Live.standingCorrection?.(a),pending:pendingOf(a.id)?.after});
-  const m=modal(`Same item as another row`,`<p>This ${esc(lower(a.label))} in ${esc(group(a))} then holds no quantity or dollars of its own: the row you choose carries them, and this row’s photograph stays with that line of the report.</p><div class="field"><label for="si-target">Same item as</label><select id="si-target"><option value="">Choose a row…</option>${same.length?`<optgroup label="${esc(pluralWord(human(a.label)))}">${same.map(opt).join('')}</optgroup>`:''}${rest.length?`<optgroup label="Other rows">${rest.map(opt).join('')}</optgroup>`:''}</select></div>${aside.length?`<div class="si-aside-note" role="note"><strong>While it stands</strong><ul class="si-aside">${aside.map(x=>`<li>${esc(x.text)}</li>`).join('')}</ul><p>Undo the link to bring ${aside.length===1?'it':'them'} back.</p></div>`:''}<div class="field" style="margin-top:12px"><label for="si-reason">Reason <small>(optional; kept with the study’s record)</small></label><input id="si-reason" maxlength="500" placeholder="e.g. the same ${esc(lower(a.label))}, seen from the street"></div>`,`<button class="button" data-close>Cancel</button><button class="button primary" id="si-go">Mark as the same item</button>`);
+  const m=modal(`Same item as another row`,`<p>This ${esc(lower(a.label))} in ${esc(group(a))} then holds no quantity or dollars of its own${q||priced(a)?`: its ${[q,priced(a)?money(a.cost.total):null].filter(Boolean).map(esc).join(' and ')} leave the schedule`:''}. The row you choose keeps its own quantity and dollars for the item, and this row’s photograph stays with that line of the report.</p><div class="field"><label for="si-target">Same item as</label><select id="si-target"><option value="">Choose a row…</option>${same.length?`<optgroup label="${esc(pluralWord(human(a.label)))}">${same.map(opt).join('')}</optgroup>`:''}${rest.length?`<optgroup label="Other rows">${rest.map(opt).join('')}</optgroup>`:''}</select></div>${aside.length?`<div class="si-aside-note" role="note"><strong>While it stands</strong><ul class="si-aside">${aside.map(x=>`<li>${esc(x.text)}</li>`).join('')}</ul><p>Undo the link to bring ${aside.length===1?'it':'them'} back.</p></div>`:''}<div class="field" style="margin-top:12px"><label for="si-reason">Reason <small>(optional; kept with the study’s record)</small></label><input id="si-reason" maxlength="500" placeholder="e.g. the same ${esc(lower(a.label))}, seen from the street"></div>`,`<button class="button" data-close>Cancel</button><button class="button primary" id="si-go">Mark as the same item</button>`);
   m.querySelector('#si-go').onclick=()=>{const t=byId.get(m.querySelector('#si-target').value);if(!t){Live.toast?Live.toast('Choose the row it is the same item as.'):toast('Choose the row it is the same item as.');return}
    m.remove();queue(a,{same_item_as:t.id},m.querySelector('#si-reason').value.trim()||null,{drop:['quantity','quantity_unit','quantity_source','measurement']})};
  };
@@ -250,6 +253,6 @@
  if(base)Live.correctionLines=c=>{
   if(c.entity_type!=='asset'||!c.after||!('same_item_as' in c.after||'own_item' in c.after))return base(c);
   const rest={...c.after};delete rest.same_item_as;delete rest.own_item;
-  return [...linkLines(c.after,{find}),...(Object.keys(rest).length?base({...c,after:rest}):[])];
+  return [...linkLines(c.after,{find,row:find(c.entity_id)}),...(Object.keys(rest).length?base({...c,after:rest}):[])];
  };
 })(typeof globalThis==='object'?globalThis:this);

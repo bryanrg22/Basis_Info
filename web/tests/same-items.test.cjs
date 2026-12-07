@@ -147,3 +147,19 @@ test('the cost card of a folded row: no equation at 0 and $0.00, and no asset id
  // The asset page's facts name the row that carries it instead of 0 and $0.00.
  assert.match(read('live/live-review.js'),/if\(host\)return `<dl class="asset-facts si-facts"><div><dt>Quantity<\/dt><dd>On the \$\{esc\(SI\.group\(host\)\)\} row<\/dd>/);
 });
+
+test('Review & send says what each answer does to the dollars, given the row',()=>{
+ const t={id:'t',label:'fence',room:{name:'Exterior & pool'}};
+ const priced={id:'a',label:'fence',room:{name:'Street'},cost:{total:'4210.50'},takeoff:{inputs:{}}},unpriced={...priced,cost:{total:null}};
+ const folded={id:'f',label:'fence',room:{name:'Side yard'},cost:{total:'0.00'},takeoff:{inputs:{same_item:{role:'with',asset:'t'}}}};
+ const find=id=>id==='t'?t:null;
+ assert.deepEqual(SI.linkLines({same_item_as:'t'},{find,row:priced}),['The same item as the Fence row in Exterior & pool: it holds no quantity or dollars of its own, so its $4,211 leave the schedule']);
+ assert.deepEqual(SI.linkLines({same_item_as:'t'},{find,row:unpriced}),['The same item as the Fence row in Exterior & pool: it holds no quantity or dollars of its own, and it had no price']);
+ assert.deepEqual(SI.linkLines({own_item:true},{row:priced}),['Kept as its own item: Basis no longer counts it with another row or asks about it; it stays on the schedule at $4,211']);
+ assert.deepEqual(SI.linkLines({own_item:true},{row:folded}),['Kept as its own item: Basis no longer counts it with another row or asks about it; it then needs its own quantity and price']);
+ assert.deepEqual(SI.linkLines({own_item:true},{row:unpriced}),['Kept as its own item: Basis no longer counts it with another row or asks about it; it still needs its own quantity and price']);
+ // Each entry is titled with its room, so two rows of one label read apart.
+ assert.match(read('live/same-items.js'),/title:`\$\{titleOf\(a\)\} · \$\{group\(a\)\}`/);
+ // A folded row's Correct dialog: no 0 in its quantity field, and where its quantity is.
+ assert.match(read('live/live-review.js'),/value="\$\{esc\(cur\.quantity\?\?\(folded\?'':/);
+});
