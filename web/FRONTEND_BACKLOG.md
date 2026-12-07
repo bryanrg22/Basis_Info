@@ -1017,8 +1017,11 @@ What the app still does not do, and what the API would need:
 
 * **The evidence photo's caption counts the instances on that photograph** ("none counted" under
   the front yard picture of the row carrying 12 windows, because the sample's evidence has no
-  window instances on it). Both reviewers read it as contradicting the group's count. It is
-  the API's evidence, shown as it comes; the sample's photographs carry no window outlines.
+  window instances on it). Both reviewers read it as contradicting the group's count, and so
+  did all three final read-only checks (one per window size). It is the API's evidence, shown
+  as it comes; the sample's photographs carry no window outlines. A caption that says what the
+  group counted (`counted_once.outside_rows`) rather than what is outlined on the photograph
+  may need the evidence to say which group a photograph belongs to (not checked against the API).
 * **The catalogue's texts for BASIS-CHECK-068 to 076, BASIS-COST-010 and BASIS-CORRECT-050
   name settings, fields and EVAL_REPORT sections** (section 32's finding, again). The app
   shows its own plain sentences for these codes (`live/error-help.js`, `WHAT` and `FIX`).

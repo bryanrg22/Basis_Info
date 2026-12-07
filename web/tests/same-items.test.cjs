@@ -129,7 +129,7 @@ test('the engineer’s material that is not priced: the API’s sentence, shown 
  const items=await rows({same:'linked'});
  const with_=items.filter(a=>SI.materialNotPriced(a));assert.ok(with_.length>=1);
  for(const a of with_)assert.match(SI.materialNotPriced(a),/^An engineer set this (row's|item's) material to /);
- assert.match(read('live/live-review.js'),/SI\?\.materialNotPriced\(a\)\?`<p class="si-material">\$\{esc\(SI\.materialNotPriced\(a\)\)\}<\/p>`/);
+ assert.match(read('live/live-review.js'),/SI\?\.materialNotPriced\(a\)\?`<li class="flag-row si-material-row"><p>\$\{esc\(SI\.materialNotPriced\(a\)\)\}<\/p><\/li>`/);
 });
 
 test('the page’s pieces carry no setting or document name',()=>{

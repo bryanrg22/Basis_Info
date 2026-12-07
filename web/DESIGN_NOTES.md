@@ -46,6 +46,19 @@ card on a folded row's page; the carrying row's Room cell ("Front yard" for the 
 property); the in-table question tag wrapping to two lines; the scope in the dialog's title;
 the source and receiving rows side by side in the picker and Review & send.
 
+**Final check (one read-only reviewer per window size, over all 72 screens of both branches).**
+None found a same-item screen that blocks work. Changed after it: the fix under a suggestion
+no longer sends the engineer to the Assets page from the asset page that asks the question
+("Answer the question about this row"); a folded row's Correct dialog says its unit price is
+"On another row" instead of "Unpriced"; "Its own item" fits its words; the API's material
+sentence sits in the review list with the flags instead of under it; a disabled button in a
+dialog looks disabled (Mark as the same item looked ready before a row was chosen; dialogs sit
+outside the workspace, whose disabled style did not reach them); support codes read "For
+support:" as the Property screens' do. Still open: the photo caption "none counted" on a group
+that counted the item (FRONTEND_BACKLOG 33, the API's evidence); the Cost calculation's "="
+hanging at 834 px (a layout from before these screens); "Basis AI:" in the Correct dialog's
+hints (as on main).
+
 ## November 2026: tablet widths and one app (UI polish after the Property area)
 
 The app's smallest supported screen is a tablet (834 px); phones get the sign-in notice (PR #186).

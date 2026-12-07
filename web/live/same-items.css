@@ -14,7 +14,7 @@
 .nd-asset small.si-line{white-space:normal;overflow:visible;color:#34473d}
 .nd-tag.si-tag-ask{background:#fdf1de;color:#7a4300;box-shadow:inset 0 0 0 1px #ecc98f;margin:4px 0 0;white-space:normal;display:inline-block;line-height:1.35;padding:2px 8px;border-radius:8px}
 .nd-schedule tr.si-child .nd-status{white-space:normal}
-.nd-tag.si-tag-own{background:#eef2ef;color:#34473d;box-shadow:inset 0 0 0 1px #c9d6cd;margin:4px 0 0}
+.nd-tag.si-tag-own{background:#eef2ef;color:#34473d;box-shadow:inset 0 0 0 1px #c9d6cd;margin:4px 0 0;width:fit-content;max-width:100%;justify-self:start;align-self:flex-start}
 .nd-status.si-status-sent{color:#245d8f}
 
 /* The questions above the schedule: one per row, grouped by label, with Yes and No. */

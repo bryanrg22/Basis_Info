@@ -24,7 +24,7 @@
  };
  FIX['BASIS-CORRECT-050']='Choose another row with Same item as…, or undo the link on that row, and send again.';
  Object.assign(FIX,{
-  'BASIS-CHECK-068':'Answer the question on the Assets page: Yes if it is the same item, No if it is its own.',
+  'BASIS-CHECK-068':'Answer the question about this row: Yes if it is the same item, No if it is its own.',
   'BASIS-CHECK-069':'Look at the photograph. Leave it if it is the same item; choose Keep separate if it is its own item, to be measured or counted on its own.',
   'BASIS-CHECK-070':'Measure or count the whole item on this row. To take a row out of it, choose Keep separate on that row.',
   'BASIS-CHECK-071':'Confirm the count, or type the right number on this row: what you type is what it is priced at.',
