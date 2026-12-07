@@ -22858,6 +22858,17 @@ more than an hour after the first one. The billed panorama count per visit can t
 be read from the billing report, by its line for the dynamic street-level product, and is
 still not verified. Nothing was paid: all within the free monthly allowances.
 
+**The kept picture, checked afterwards (2026-12-06).** The first live check could not show
+the kept picture's own image: the test stack had no copy of the study's stored pictures
+(every one answered 404), so the section showed its caption and "Picture unavailable". The
+test API was then restarted reading the live run 8 stored pictures (read only), and the merged
+tab was captured in a headless browser at 1440 by 900 on this branch and on `main`. On this
+branch the picture under "The picture kept with the study" loaded (natural width 1,440 px)
+below the live viewer and the saved views, and four of the five small pictures loaded (320 px
+wide; the fifth is the made-up id of defect 4). On `main` the tab shows the same stored
+picture alone. The capture started the viewer twice (the tab and the dialog); those loads are
+not in the billed-call counts above, which were not read again.
+
 **Tests.**
 
 - `backEnd/tests/api/test_street_views.py` (30 tests with its parametrised cases): a view
@@ -22885,9 +22896,6 @@ still not verified. Nothing was paid: all within the free monthly allowances.
 - The button beside Measure with the assets review open, live: the study copy is signed, so
   the live check used the closed-review placement. The open-review placement is covered by
   the node test of the asset page.
-- The kept picture's own image on the merged tab, live: the test stack has no copy of the
-  study's stored pictures (every stored picture answers 404 there), so the section showed its
-  caption and "Picture unavailable". The markup is covered by a node test.
 - Focus is moved into the dialog and returned, but Tab is not held inside it, as in the
   measure dialog.
 - The billed panorama count per visit (above).
