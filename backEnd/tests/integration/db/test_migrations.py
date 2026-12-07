@@ -113,6 +113,10 @@
 * ``0040_document_camera`` adds a photo's camera fields (``focal_length_mm`` in (0, 2000],
   ``focal_length_35mm`` in (0, 5000], ``camera_model`` 1 to 100 characters, each NULL by
   default and nothing backfilled); it downgrades back to ``0039`` exactly;
+* ``0041_saved_street_views`` creates the saved street-level views (panorama id 1 to 200
+  characters, heading in [0, 360), pitch in [-90, 90], zoom in [0, 5], a note of 1 to 300
+  characters or NULL), never updated, deleted to remove; it downgrades back to ``0040``
+  exactly;
 * upgrading at head is a no-op; offline (``--sql``) rendering works.
 
 Each test that changes the schema gets its own throwaway database in the shared
@@ -156,8 +160,8 @@ pytestmark = pytest.mark.integration
 # 0025_invitation_email lands after 0022 (user activity), 0023 (rate-limit hits) and 0024
 # (review drafts); 0026 (retention and alerts) revises 0025, and 0027_signature_input_versions
 # revises 0026 (it was 0024, then 0026, until the branches before it landed).
-HEAD = "0040"
-HISTORY = [f"{n:04d}" for n in range(40, 0, -1)]  # "0040" .. "0001"
+HEAD = "0041"
+HISTORY = [f"{n:04d}" for n in range(41, 0, -1)]  # "0041" .. "0001"
 EXPECTED_TRIGGERS = (
     {(f"{table}_set_updated_at", table) for table in UPDATED_AT_TABLES}
     | {(f"{table}_append_only", table) for table in APPEND_ONLY_TABLES}
@@ -2278,3 +2282,56 @@ async def test_0040_document_camera_checks_and_an_exact_downgrade(
         await connection.close()
     await downgrade(url, "0039")
     assert await snapshot(url) == at_0039
+
+
+async def test_0041_saved_street_views_checks_and_an_exact_downgrade(
+    empty_database_url: str,
+) -> None:
+    url = empty_database_url
+    await upgrade(url, "0040")
+    at_0040 = await snapshot(url)
+    await upgrade(url, "0041")
+    connection = await asyncpg.connect(plain_dsn(url))
+    try:
+        await connection.execute(
+            "INSERT INTO orgs (name) VALUES ('Acme'); "
+            "INSERT INTO users (firebase_uid, email) VALUES ('u1', 'u1@example.test')"
+        )
+        org = await connection.fetchval("SELECT id FROM orgs LIMIT 1")
+        user = await connection.fetchval("SELECT id FROM users LIMIT 1")
+        study = await connection.fetchval(
+            "INSERT INTO studies (org_id, created_by, property_name) VALUES ($1, $2, 'x') "
+            "RETURNING id",
+            org,
+            user,
+        )
+        insert = (
+            "INSERT INTO saved_street_views (study_id, pano_id, heading_deg, pitch_deg, zoom, "
+            "note, saved_by) VALUES ($1, {pano}, {heading}, {pitch}, {zoom}, {note}, $2)"
+        )
+        good = {"pano": "'p'", "heading": "0", "pitch": "-90", "zoom": "0", "note": "NULL"}
+        await connection.execute(insert.format(**good), study, user)
+        edge = {"pano": "repeat('p', 200)", "heading": "359.99", "pitch": "90", "zoom": "5"}
+        await connection.execute(insert.format(**{**good, **edge, "note": "'n'"}), study, user)
+        for field, bad, check in (
+            ("pano", "''", "pano_id_length"),
+            ("pano", "repeat('p', 201)", "pano_id_length"),
+            ("heading", "360", "heading_range"),
+            ("heading", "-0.01", "heading_range"),
+            ("pitch", "90.01", "pitch_range"),
+            ("zoom", "-1", "zoom_range"),
+            ("zoom", "5.01", "zoom_range"),
+            ("note", "''", "note_length"),
+            ("note", "repeat('n', 301)", "note_length"),
+        ):
+            with pytest.raises(asyncpg.CheckViolationError, match=check):
+                await connection.execute(insert.format(**{**good, field: bad}), study, user)
+        with pytest.raises(asyncpg.exceptions.RestrictViolationError):
+            await connection.execute("UPDATE saved_street_views SET zoom = 1")
+        await connection.execute("DELETE FROM saved_street_views")  # removal is a delete
+        for table in ("studies", "users", "orgs"):
+            await connection.execute(f"DELETE FROM {table}")
+    finally:
+        await connection.close()
+    await downgrade(url, "0040")
+    assert await snapshot(url) == at_0040

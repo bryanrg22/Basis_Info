@@ -136,6 +136,10 @@ def test_only_known_routes_exist(app: FastAPI) -> None:
         "GET /v1/studies/{study_id}/property/captures/{capture_id}",
         "GET /v1/studies/{study_id}/property/views/{view_id}/image",
         "GET /v1/ops/capture-incidents",
+        # saved street-level views (tests/api/test_street_views.py, EVAL_REPORT 126)
+        "GET /v1/studies/{study_id}/property/street-views",
+        "POST /v1/studies/{study_id}/property/street-views",
+        "DELETE /v1/studies/{study_id}/property/street-views/{view_id}",
         # public geographic sources (tests/api/test_public_geo.py, docs/api/PUBLIC_GEO.md)
         "GET /v1/studies/{study_id}/property/public",
         "POST /v1/studies/{study_id}/property/public",

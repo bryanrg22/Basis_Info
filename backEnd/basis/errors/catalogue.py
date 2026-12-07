@@ -4554,6 +4554,45 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         "after fix",
     ),
     _e(
+        E.STREET_VIEW_OFF,
+        "refusal",
+        "`POST .../property/street-views`",
+        "basis.api.routes.property_capture",
+        "The street-level viewer on the Property page is turned off on this deployment "
+        "(`STREET_VIEW_PANEL=false` or no `STREET_VIEW_BROWSER_KEY`; `GET /v1/capabilities` "
+        "says `street_view: false`). Views saved earlier can still be read and removed.",
+        "409 `street-view-off`.",
+        "An operator sets the key and turns the setting on; until then the app does not offer it.",
+        "no",
+        problem="street-view-off",
+    ),
+    _e(
+        E.STREET_VIEW_LIMIT,
+        "refusal",
+        "`POST .../property/street-views`",
+        "basis.api.routes.property_capture",
+        "The study already has `STREET_VIEW_MAX_SAVED` saved street views; nothing was saved.",
+        "409 `street-view-limit`.",
+        "Remove a saved view you no longer need, then save again.",
+        "no",
+        problem="street-view-limit",
+    ),
+    _e(
+        E.STREET_VIEW_VISITOR_PHOTO,
+        "refusal",
+        "`POST .../property/street-views`",
+        "basis.api.routes.property_capture",
+        "The panorama is a visitor's own photo sphere (its id starts `CIHM0og` or `AF1Qip`), "
+        "not the street-level service's own imagery: its date and position are the visitor's "
+        "and it is not saved as evidence (the capture worker refuses the same ids, "
+        "EVAL_REPORT 99.1).",
+        "422 `street-view-visitor-photo`.",
+        "Step to a panorama taken from the street (the viewer offers only those) and save "
+        "that one.",
+        "no",
+        problem="street-view-visitor-photo",
+    ),
+    _e(
         E.GEO_OFF,
         "refusal",
         "`POST .../property/public`",

@@ -48,6 +48,18 @@ class CapabilitiesOut(ResponseModel):
         "its openings clicked on a photo, scaled by the wall's length (settings `GEO_FACADE` "
         "and `TRACED_MEASUREMENT`; docs/api/OVERRIDES.md section 4.1).",
     )
+    street_view: bool = Field(
+        default=False,
+        description="The Property page offers the street-level viewer and `POST "
+        ".../property/street-views` saves a view (setting `STREET_VIEW_PANEL` with "
+        "`STREET_VIEW_BROWSER_KEY`; docs/api/PROPERTY_CAPTURE.md, Looking around).",
+    )
+    street_view_key: str | None = Field(
+        default=None,
+        description="The browser key the page loads the street-level viewer with, while "
+        "`street_view` is true (else null). A browser key is public by design; the "
+        "deployment restricts it to the app's origins by HTTP referrer.",
+    )
     room_create: bool = Field(
         description="The rooms review accepts a `room_create` correction. Always false: "
         "the API has no such correction yet (web/FRONTEND_BACKLOG.md section 14)."

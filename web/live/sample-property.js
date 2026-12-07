@@ -10,6 +10,7 @@
  *   POST /v1/studies/{id}/property/public
  *   GET  /v1/studies/{id}/property/public/views/{view}/image
  *   GET  /v1/studies/{id}/renovations, PUT with If-Match   the aerial brackets (projects kept as sent)
+ *   GET/POST /v1/studies/{id}/property/street-views, DELETE .../street-views/{view}   saved views
  *
  * Shapes as docs/api/PROPERTY_CAPTURE.md, PUBLIC_GEO.md and RENOVATIONS.md say (on the open
  * PRs #180 and #181, the public geo sources branch, PR #183).
@@ -282,6 +283,34 @@
   }));
   // Renovations (docs/api/RENOVATIONS.md): the document as sent, If-Match on its version; the
   // sample checks the members the Property area writes (the brackets) and keeps the rest.
+  // Saved street-level views (docs/api/PROPERTY_CAPTURE.md "Looking around"). The sample's
+  // capabilities say street_view false (it has no key for the viewer), so the page does not
+  // offer the viewer in mock mode; these routes answer as the real API does for the tests.
+  const SV_LIMIT=20,SV_PANO=/^[A-Za-z0-9_-]{1,200}$/,svList=(S,ctx)=>{const P=prop(S,ctx);return P.streetViews||=[]};
+  const svOut=(S,ctx)=>({items:svList(S,ctx).map(v=>({...v})),limit:SV_LIMIT,enabled:false});
+  route('GET','/v1/studies/{study_id}/property/street-views',withStudy((S,ctx)=>json(200,svOut(S,ctx))));
+  route('POST','/v1/studies/{study_id}/property/street-views',withStudy((S,ctx)=>{
+   const denied=engineerOnly(ctx);if(denied)return denied;
+   const b=ctx.body,errs=[];
+   if(!b||typeof b!=='object'||Array.isArray(b))return invalid([fieldErr(['body'],'Input should be a valid dictionary','dict_type')]);
+   for(const k of Object.keys(b))if(!['pano_id','heading_deg','pitch_deg','zoom','note'].includes(k))errs.push(fieldErr(['body',k],'Extra inputs are not permitted','extra_forbidden'));
+   if(typeof b.pano_id!=='string'||!SV_PANO.test(b.pano_id))errs.push(fieldErr(['body','pano_id'],'String should match pattern','string_pattern_mismatch'));
+   const num=(k,lo,hi,openHi)=>{const v=b[k];if(typeof v!=='number'||!Number.isFinite(v)||v<lo||(openHi?v>=hi:v>hi))errs.push(fieldErr(['body',k],`Input should be between ${lo} and ${hi}`,'less_than_equal'))};
+   num('heading_deg',0,360,true);num('pitch_deg',-90,90);num('zoom',0,5);
+   if(b.note!=null&&!TEXT(b.note))errs.push(fieldErr(['body','note'],'String should have 1 to 300 characters','string_too_long'));
+   if(errs.length)return invalid(errs);
+   if(['CIHM0og','AF1Qip'].some(x=>b.pano_id.startsWith(x)))return new Problem(422,'street-view-visitor-photo','Unprocessable','This panorama is a visitor’s own photo, not street-level imagery; step to a panorama taken from the street and save that one.','BASIS-CAPTURE-024');
+   const list=svList(S,ctx);if(list.length>=SV_LIMIT)return conflict('street-view-limit',`This study already has ${SV_LIMIT} saved street views; remove one you no longer need, then save again.`,'BASIS-CAPTURE-023');
+   const v={id:`sv-${list.length+1}-${Date.now().toString(36)}`,pano_id:b.pano_id,heading_deg:b.heading_deg,pitch_deg:b.pitch_deg,zoom:b.zoom,note:b.note==null?null:b.note.trim(),saved_by:ctx.i.me?.id||'00000000-0000-4000-8000-000000000001',saved_at:iso(ctx.i.now())};
+   list.push(v);event(S,'property.street_view_saved',{actor:'engineer',entity_type:'saved_street_view',entity_id:v.id});
+   return json(201,{...v});
+  }));
+  route('DELETE','/v1/studies/{study_id}/property/street-views/{view_id}',withStudy((S,ctx)=>{
+   const denied=engineerOnly(ctx);if(denied)return denied;
+   const list=svList(S,ctx),i=list.findIndex(v=>v.id===ctx.p.view_id);if(i<0)return notFound('No such saved street view of this study.');
+   const [gone]=list.splice(i,1);event(S,'property.street_view_removed',{actor:'engineer',entity_type:'saved_street_view',entity_id:gone.id});
+   return json(200,svOut(S,ctx));
+  }));
   route('GET','/v1/studies/{study_id}/renovations',withStudy((S,ctx)=>{const P=prop(S,ctx);return json(200,{study_id:S.id,renovations:P.renovations?JSON.parse(JSON.stringify(P.renovations)):null,renovations_version:P.renovationsVersion},{etag:`"${P.renovationsVersion}"`})}));
   route('PUT','/v1/studies/{study_id}/renovations',withStudy((S,ctx)=>{
    const P=prop(S,ctx),b=ctx.body,errs=[];

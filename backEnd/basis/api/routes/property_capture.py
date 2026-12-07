@@ -14,6 +14,10 @@
   503. A pause (breaker, caps) is not a refusal: the capture is accepted and waits.
 * ``GET .../property/captures`` and ``.../captures/{capture_id}`` (viewer).
 * ``GET .../property/views/{view_id}/image`` (viewer): the PNG, ``ETag`` its sha256.
+* ``GET/POST .../property/street-views`` (viewer/engineer) and ``DELETE
+  .../property/street-views/{view_id}`` (engineer): the views the engineer saved from the
+  street-level viewer on the Property page (EVAL_REPORT 126). Only the panorama's id and the
+  engineer's direction and note are kept; the page shows the view live.
 * ``GET /v1/ops/capture-incidents`` (operators): the grouped failures, newest first.
 """
 
@@ -47,6 +51,9 @@ from basis.api.schemas.property import (
     PinIn,
     PinOut,
     PropertyOut,
+    StreetViewIn,
+    StreetViewListOut,
+    StreetViewOut,
     ViewOut,
 )
 from basis.api.users import (
@@ -59,12 +66,19 @@ from basis.api.users import (
 from basis.capture import messages
 from basis.capture.leaf import Dated, measure_on
 from basis.capture.starter import CaptureStarter, CaptureStartError
+from basis.capture.street import CONTRIBUTED_PREFIXES
 from basis.config import Settings
 from basis.db.enums import OrgRole
 from basis.db.errors import PreconditionFailedError
-from basis.db.models import CaptureView, PropertyCapture, PropertyPin
+from basis.db.models import CaptureView, PropertyCapture, PropertyPin, SavedStreetView
 from basis.db.repositories import VisibleStudy
-from basis.db.repositories.property import CaptureActiveError, PinDocument, PropertyRepository
+from basis.db.repositories.property import (
+    CaptureActiveError,
+    PinDocument,
+    PropertyRepository,
+    StreetViewDocument,
+    StreetViewLimitError,
+)
 from basis.db.session import SessionDep, session_scope
 from basis.errors.catalogue import BY_CODE
 from basis.errors.codes import E
@@ -80,6 +94,7 @@ ViewerStudy = Annotated[VisibleStudy, Depends(study_access(OrgRole.VIEWER))]
 EngineerStudy = Annotated[VisibleStudy, Depends(study_access(OrgRole.ENGINEER))]
 CaptureIdPath = Annotated[uuid.UUID, Path(description="Capture id.")]
 ViewIdPath = Annotated[uuid.UUID, Path(description="View id.")]
+StreetViewIdPath = Annotated[uuid.UUID, Path(description="Saved street view id.")]
 PNG: Final = "image/png"
 
 
@@ -374,6 +389,127 @@ async def get_view_image(
             "The view's image is no longer stored (the study's files were purged)."
         ) from exc
     return Response(content=data, media_type=PNG, headers=headers)
+
+
+def street_view_on(settings: Settings) -> bool:
+    """New views can be saved: the setting is on and the page has a key to load the viewer."""
+    return settings.street_view_panel and settings.street_view_browser_key is not None
+
+
+def _street_view_out(row: SavedStreetView) -> StreetViewOut:
+    return StreetViewOut(
+        id=row.id,
+        pano_id=row.pano_id,
+        heading_deg=row.heading_deg,
+        pitch_deg=row.pitch_deg,
+        zoom=row.zoom,
+        note=row.note,
+        saved_by=row.saved_by,
+        saved_at=row.created_at,
+    )
+
+
+async def _street_views_out(
+    repo: PropertyRepository, study_id: uuid.UUID, settings: Settings
+) -> StreetViewListOut:
+    return StreetViewListOut(
+        items=[_street_view_out(r) for r in await repo.street_views(study_id)],
+        limit=settings.street_view_max_saved,
+        enabled=street_view_on(settings),
+    )
+
+
+@reads.get(
+    "/studies/{study_id}/property/street-views",
+    summary="The street-level views saved for the property, oldest first",
+    description="Each is a panorama's id with the engineer's direction and note; the page "
+    "shows it live in the street-level viewer. Readable while the viewer is off.",
+    responses=problems(404),
+)
+async def list_street_views(
+    access: ViewerStudy, session: SessionDep, request: Request
+) -> StreetViewListOut:
+    return await _street_views_out(
+        PropertyRepository(session), access.study.id, request.app.state.settings
+    )
+
+
+@writes.post(
+    "/studies/{study_id}/property/street-views",
+    status_code=status.HTTP_201_CREATED,
+    summary="Save the street-level view the engineer is looking at",
+    description="201 with the saved view. "
+    f"409 `street-view-off` ({E.STREET_VIEW_OFF}) while the viewer is off; "
+    f"409 `street-view-limit` ({E.STREET_VIEW_LIMIT}) at `STREET_VIEW_MAX_SAVED` views; "
+    f"422 `street-view-visitor-photo` ({E.STREET_VIEW_VISITOR_PHOTO}) for a visitor's photo "
+    "sphere. Records `property.street_view_saved` on the timeline.",
+    responses=problems(403, 404, 409, 422),
+)
+async def save_street_view(
+    body: StreetViewIn,
+    access: EngineerStudy,
+    user: CurrentUserDep,
+    session: SessionDep,
+    request: Request,
+) -> StreetViewOut:
+    settings: Settings = request.app.state.settings
+    if not street_view_on(settings):
+        raise Conflict(
+            "The street-level viewer is turned off on this deployment.",
+            type_suffix="street-view-off",
+            code=E.STREET_VIEW_OFF,
+        )
+    if body.pano_id.startswith(CONTRIBUTED_PREFIXES):
+        raise Unprocessable(
+            "This panorama is a visitor's own photo, not street-level imagery; step to a "
+            "panorama taken from the street and save that one.",
+            type_suffix="street-view-visitor-photo",
+            code=E.STREET_VIEW_VISITOR_PHOTO,
+        )
+    note = body.note.strip() if body.note is not None else None
+    try:
+        row = await PropertyRepository(session).save_street_view(
+            access.study.id,
+            StreetViewDocument(body.pano_id, body.heading_deg, body.pitch_deg, body.zoom, note),
+            user_id=user.id,
+            limit=settings.street_view_max_saved,
+        )
+    except StreetViewLimitError as exc:
+        raise Conflict(
+            f"This study already has {exc.limit} saved street views; remove one you no longer "
+            "need, then save again.",
+            type_suffix="street-view-limit",
+            code=E.STREET_VIEW_LIMIT,
+        ) from exc
+    logger.info(
+        "street view saved",
+        extra={"study_id": str(access.study.id), "street_view_id": str(row.id)},
+    )
+    return _street_view_out(row)
+
+
+@writes.delete(
+    "/studies/{study_id}/property/street-views/{view_id}",
+    summary="Remove a saved street-level view",
+    description="Answers the views that remain. Allowed while the viewer is off. Records "
+    "`property.street_view_removed` on the timeline (`before` the removed view).",
+    responses=problems(403, 404),
+)
+async def remove_street_view(
+    access: EngineerStudy,
+    view_id: StreetViewIdPath,
+    user: CurrentUserDep,
+    session: SessionDep,
+    request: Request,
+) -> StreetViewListOut:
+    repo = PropertyRepository(session)
+    if not await repo.remove_street_view(access.study.id, view_id, user_id=user.id):
+        raise NotFound("No such saved street view of this study.")
+    logger.info(
+        "street view removed",
+        extra={"study_id": str(access.study.id), "street_view_id": str(view_id)},
+    )
+    return await _street_views_out(repo, access.study.id, request.app.state.settings)
 
 
 @ops_reads.get(
