@@ -4593,6 +4593,19 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         problem="street-view-visitor-photo",
     ),
     _e(
+        E.STREET_VIEW_LABEL_UNKNOWN,
+        "refusal",
+        "`POST .../property/street-views`",
+        "basis.api.routes.property_capture",
+        "The view was saved for a component `label` that no component of the study carries, "
+        "in any revision, so it could never show on a row (EVAL_REPORT 127). Nothing was saved.",
+        "422 `street-view-label-unknown`.",
+        'Save the view from the row it is for ("Check from the street" at the assets '
+        "review sends that row's label), or without a label from the Property page.",
+        "no",
+        problem="street-view-label-unknown",
+    ),
+    _e(
         E.GEO_OFF,
         "refusal",
         "`POST .../property/public`",

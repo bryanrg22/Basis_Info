@@ -176,8 +176,9 @@ SPEC_TABLES = {
     "breaker_code breaker_reason trips last_success_at last_navigation_at worker_seen_at "
     "updated_at",
     "capture_navigations": "id kind capture_id",
-    # Saved street-level views (0041_saved_street_views, EVAL_REPORT 126).
-    "saved_street_views": "id study_id pano_id heading_deg pitch_deg zoom note saved_by created_at",
+    # Saved street-level views (0041_saved_street_views, EVAL_REPORT 126; label 0042, 127).
+    "saved_street_views": "id study_id pano_id heading_deg pitch_deg zoom note label saved_by "
+    "created_at",
     "capture_incidents": "code occurrences first_seen_at last_seen_at last_study_id "
     "last_capture_id last_url last_http_status last_detail last_evidence updated_at",
     # Public geographic sources (migration 0038_public_geo, docs/api/PUBLIC_GEO.md).

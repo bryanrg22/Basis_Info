@@ -293,15 +293,18 @@
    const denied=engineerOnly(ctx);if(denied)return denied;
    const b=ctx.body,errs=[];
    if(!b||typeof b!=='object'||Array.isArray(b))return invalid([fieldErr(['body'],'Input should be a valid dictionary','dict_type')]);
-   for(const k of Object.keys(b))if(!['pano_id','heading_deg','pitch_deg','zoom','note'].includes(k))errs.push(fieldErr(['body',k],'Extra inputs are not permitted','extra_forbidden'));
+   for(const k of Object.keys(b))if(!['pano_id','heading_deg','pitch_deg','zoom','note','label'].includes(k))errs.push(fieldErr(['body',k],'Extra inputs are not permitted','extra_forbidden'));
    if(typeof b.pano_id!=='string'||!SV_PANO.test(b.pano_id))errs.push(fieldErr(['body','pano_id'],'String should match pattern','string_pattern_mismatch'));
    const num=(k,lo,hi,openHi)=>{const v=b[k];if(typeof v!=='number'||!Number.isFinite(v)||v<lo||(openHi?v>=hi:v>hi))errs.push(fieldErr(['body',k],`Input should be between ${lo} and ${hi}`,'less_than_equal'))};
    num('heading_deg',0,360,true);num('pitch_deg',-90,90);num('zoom',0,5);
    if(b.note!=null&&!TEXT(b.note))errs.push(fieldErr(['body','note'],'String should have 1 to 300 characters','string_too_long'));
+   if(b.label!=null&&!(TEXT(b.label)&&b.label.length<=200&&!/[\u0000-\u001f]/.test(b.label)))errs.push(fieldErr(['body','label'],'String should have 1 to 200 characters','string_too_long'));
    if(errs.length)return invalid(errs);
    if(['CIHM0og','AF1Qip'].some(x=>b.pano_id.startsWith(x)))return new Problem(422,'street-view-visitor-photo','Unprocessable','This panorama is a visitor’s own photo, not street-level imagery; step to a panorama taken from the street and save that one.','BASIS-CAPTURE-024');
+   // A label no component of the study carries is refused (BASIS-CAPTURE-025), as the API does.
+   if(b.label!=null&&!(S.rooms||[]).some(r=>(r.inventory||[]).some(it=>it.label===b.label)))return new Problem(422,'street-view-label-unknown','Unprocessable','No component of this study has that label; save the view for a row of the study, or without a label.','BASIS-CAPTURE-025');
    const list=svList(S,ctx);if(list.length>=SV_LIMIT)return conflict('street-view-limit',`This study already has ${SV_LIMIT} saved street views; remove one you no longer need, then save again.`,'BASIS-CAPTURE-023');
-   const v={id:`sv-${list.length+1}-${Date.now().toString(36)}`,pano_id:b.pano_id,heading_deg:b.heading_deg,pitch_deg:b.pitch_deg,zoom:b.zoom,note:b.note==null?null:b.note.trim(),saved_by:ctx.i.me?.id||'00000000-0000-4000-8000-000000000001',saved_at:iso(ctx.i.now())};
+   const v={id:`sv-${list.length+1}-${Date.now().toString(36)}`,pano_id:b.pano_id,heading_deg:b.heading_deg,pitch_deg:b.pitch_deg,zoom:b.zoom,note:b.note==null?null:b.note.trim(),label:b.label??null,saved_by:ctx.i.me?.id||'00000000-0000-4000-8000-000000000001',saved_at:iso(ctx.i.now())};
    list.push(v);event(S,'property.street_view_saved',{actor:'engineer',entity_type:'saved_street_view',entity_id:v.id});
    return json(201,{...v});
   }));

@@ -29,6 +29,7 @@ from basis.db.models import (
     CAPTURE_ACTIVE_STATUSES,
     CaptureIncident,
     CaptureView,
+    Component,
     PropertyCapture,
     PropertyPin,
     SavedStreetView,
@@ -54,6 +55,7 @@ class StreetViewDocument:
     pitch_deg: float
     zoom: float
     note: str | None
+    label: str | None = None
 
 
 def _street_view_json(row: SavedStreetView) -> dict[str, Any]:
@@ -63,6 +65,7 @@ def _street_view_json(row: SavedStreetView) -> dict[str, Any]:
         "pitch_deg": row.pitch_deg,
         "zoom": row.zoom,
         "note": row.note,
+        "label": row.label,
     }
 
 
@@ -301,6 +304,16 @@ class PropertyRepository:
         row = await self._session.get(SavedStreetView, view_id)
         return row if row is not None and row.study_id == study_id else None
 
+    async def has_component_label(self, study_id: uuid.UUID, label: str) -> bool:
+        """Whether any component of the study, in any revision, carries ``label``: the rows a
+        saved view can be for."""
+        found = await self._session.scalar(
+            select(Component.id)
+            .where(Component.study_id == study_id, Component.label == label)
+            .limit(1)
+        )
+        return found is not None
+
     async def save_street_view(
         self, study_id: uuid.UUID, doc: StreetViewDocument, *, user_id: uuid.UUID, limit: int
     ) -> SavedStreetView:
@@ -325,6 +338,7 @@ class PropertyRepository:
             pitch_deg=doc.pitch_deg,
             zoom=doc.zoom,
             note=doc.note,
+            label=doc.label,
             saved_by=user_id,
         )
         self._session.add(row)

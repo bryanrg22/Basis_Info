@@ -1055,11 +1055,19 @@
  }
  // The body of POST .../property/street-views from what the viewer reports; null when there is
  // nothing that may be saved (no panorama, or a visitor's photo sphere).
- function streetViewBody(pano,pov,zoom,note){
+ // `label` (EVAL_REPORT 127): the component label of the row the view is saved for, sent only
+ // when the view is saved from a row ("Check from the street").
+ function streetViewBody(pano,pov,zoom,note,label){
   if(typeof pano!=='string'||!/^[A-Za-z0-9_-]{1,200}$/.test(pano)||isVisitorPano(pano))return null;
   const n=typeof note==='string'?note.replace(/\s+/g,' ').trim():'';
-  return {pano_id:pano,heading_deg:normHeading(pov?.heading),pitch_deg:Math.round(clampTo(pov?.pitch,-90,90)*100)/100,zoom:Math.round(clampTo(zoom,0,5)*100)/100,note:n?n.slice(0,300):null};
+  return {pano_id:pano,heading_deg:normHeading(pov?.heading),pitch_deg:Math.round(clampTo(pov?.pitch,-90,90)*100)/100,zoom:Math.round(clampTo(zoom,0,5)*100)/100,note:n?n.slice(0,300):null,...(typeof label==='string'&&label?{label}:{})};
  }
+ // A row that can be checked from the street: a component outside the building (an exterior or
+ // parking room, or no room), as needsMeasurement reads "outside". A row of the structure
+ // model has no label and is not offered: nothing of it shows from the street.
+ const streetOffer=a=>!!a?.label&&(!a.room||a.room.room_type==='exterior'||a.room.room_type==='parking');
+ // The saved views that are for a row: the ones saved with its label.
+ const streetViewsFor=(items,a)=>a?.label?(items||[]).filter(v=>v.label===a.label):[];
  // The viewer's zoom as a horizontal field of view: zoom 0 is 180 degrees and each step halves
  // it (the viewer's reference says level 0 is 180 degrees); the still-picture service takes 10
  // to 120.
@@ -1078,7 +1086,7 @@
   frameOf,scaleFeetPerPx,segmentFt,viewCentre,scrollToCentre,boxMeetsCircle,boxesMeet,boxMeetsPolygon,segmentMeetsBox,segmentsCross,leaderFor,furnitureObstacles,placeName,placeEdgeLabel,turnedBox,clearOfPin,pointsBox,buildingOnView,scaleBar,measuredOnView,diagramModel,DIAGRAM_COLOURS,DIAGRAM_GROUND,angleAt,isSquare,RIGHT_TOL_DEG,edgeLengths,ftIn,ftInWords,parseLength,areaText,lfText,edgeLabels,labelPoint,shapeSummary,movePoint,insertPoint,removePoint,minPoints,setEdgeLength,snapPoint,nearestOnSegment,ringSegments,onPicture,
   remember,undoTrace,redoTrace,snapshotOf,bodyOfRecord,pixelShapes,drawnByText,withProvenance,sameShapes,viewRef,imageBody,KNOWN_LENGTHS,edgeComparison,lonlatPathFt,shoelace,insideOrOn,
   needsMeasurement,measureOffer,measureUnit,captureStatus,gatherStatus,noteText,clock,viewsOf,historyStrip,defaultMeasureView,leafText,dateText,yearOnly,dateOf,SIDE_TEXT,LOOKING,compass,
-  publicSeries,creditLine,measurementBody,imageOf,parcelRings,siteCheckText,lidarFacts,bracket,withBracket,caps,anyProperty,isVisitorPano,normHeading,bearingDeg,distanceM,awayText,streetViewBody,fovOfZoom,streetThumbUrl,monthText,ringProblem,CAPTURE_FAILED,CAPTURE_PART,
+  publicSeries,creditLine,measurementBody,imageOf,parcelRings,siteCheckText,lidarFacts,bracket,withBracket,caps,anyProperty,isVisitorPano,normHeading,bearingDeg,distanceM,awayText,streetViewBody,streetOffer,streetViewsFor,fovOfZoom,streetThumbUrl,monthText,ringProblem,CAPTURE_FAILED,CAPTURE_PART,
   facadeMeasure,hfovFrom35,orderQuad,squareToQuad,toWall,isConvex,FACADE_TEXT,FACADE_ERR,FC};
  if(typeof module==='object'&&module.exports)module.exports=api;else scope.BasisPropertyModel=api;
 })(typeof globalThis==='object'?globalThis:this);

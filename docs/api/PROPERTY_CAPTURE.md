@@ -184,9 +184,9 @@ The worker needs Postgres, Temporal and storage like the study worker, and a bro
 render WebGL. Verified on macOS with Metal (EVAL_REPORT 98); a Linux container's software
 rendering reports WebGL2 but has not rendered the imagery yet.
 
-## 8. Looking around: saved street-level views (EVAL_REPORT 126)
+## 8. Looking around: saved street-level views (EVAL_REPORT 126, 127)
 
-The Property page's **Look around** tab embeds the official street-level viewer, with a linked
+The Property page's **Street level** tab embeds the official street-level viewer, with a linked
 satellite map of the same service beside it (its terms allow its imagery only with its own
 map). The viewer opens at the panorama nearest the pin (within 50 m, then 150 m; the service's
 own imagery only, never a visitor's photo sphere), turned toward the house. The engineer drags
@@ -198,7 +198,15 @@ Caching"); its static-image page warns that ids may change, so a saved view whos
 no longer offered opens the one nearest the pin, looking the same way, and the engineer is
 told. Viewing is in the browser: every panorama opened is a billed load past the provider's
 free monthly allowance (EVAL_REPORT 126 has the numbers). This is separate from the capture's
-stored `street-front` view (section 6), which stays the stored evidence.
+stored `street-front` view (section 6), which stays the stored evidence and is shown under the
+viewer on the same tab as "The picture kept with the study".
+
+**Checking a row from the street** (EVAL_REPORT 127). At the assets review, a row whose
+component is outside the building (an exterior or parking room, or no room) offers **Check from
+the street**: the same viewer in a dialog over the page. A view saved there carries the row's
+component `label`, and the page shows it with every outside row of that component, at this
+revision and later ones (rows are rebuilt at each revision; the label is what stays). A saved
+view changes no quantity, class or dollar and is not printed in the report.
 
 Off by default: `STREET_VIEW_PANEL=false`. It also needs `STREET_VIEW_BROWSER_KEY`, the browser
 key the page loads the viewer with; `GET /v1/capabilities` says `street_view: true` and gives
@@ -209,16 +217,18 @@ uses (EVAL_REPORT 126 has the steps).
 | Route | Who | Answer |
 |---|---|---|
 | `GET .../property/street-views` | viewer | `items` (oldest first), `limit` (`STREET_VIEW_MAX_SAVED`, 20), `enabled` (new views can be saved). Readable while the viewer is off. |
-| `POST .../property/street-views` | engineer | 201 with the saved view. Body: `pano_id` (letters, digits, `-`, `_`; 1 to 200), `heading_deg` in [0, 360), `pitch_deg` in [-90, 90], `zoom` in [0, 5], optional `note` (one line, 1 to 300 characters, trimmed). |
+| `POST .../property/street-views` | engineer | 201 with the saved view. Body: `pano_id` (letters, digits, `-`, `_`; 1 to 200), `heading_deg` in [0, 360), `pitch_deg` in [-90, 90], `zoom` in [0, 5], optional `note` (one line, 1 to 300 characters, trimmed), optional `label` (one line, 1 to 200 characters: the component label of the row the view is saved for). |
 | `DELETE .../property/street-views/{view_id}` | engineer | 200 with the views that remain; 404 when the study has no such view. Allowed while the viewer is off. |
 
 A saved view (`StreetViewOut`): `id`, `pano_id`, `heading_deg`, `pitch_deg`, `zoom`, `note`,
-`saved_by`, `saved_at`. Rows are never updated; removing one deletes it.
+`label` (null for a view saved for the property as a whole), `saved_by`, `saved_at`. Rows are never updated; removing one deletes it.
 
 Refusals: 409 `street-view-off` (BASIS-CAPTURE-022) while the viewer is off; 409
 `street-view-limit` (BASIS-CAPTURE-023) at `STREET_VIEW_MAX_SAVED` views; 422
 `street-view-visitor-photo` (BASIS-CAPTURE-024) for a panorama id starting `CIHM0og` or `AF1Qip`
-(a visitor's photo sphere, as the capture refuses in section 6); 422 for anything out of range.
+(a visitor's photo sphere, as the capture refuses in section 6); 422 `street-view-label-unknown`
+(BASIS-CAPTURE-025) for a `label` that no component of the study carries (checked once, at
+saving; the API does not check that the component is outside); 422 for anything out of range.
 Two saves racing for the last place take turns on a lock, so the limit holds.
 
 The API does not check that a panorama id is near the property: that would need a paid lookup
@@ -227,4 +237,4 @@ panorama stands from the pin whenever it is farther than the viewer's own 150 m 
 (EVAL_REPORT 126.1).
 
 Timeline: `property.street_view_saved` (engineer; `entity_id` the view, `after` its panorama id,
-direction, zoom and note) and `property.street_view_removed` (`before` the removed view).
+direction, zoom, note and label) and `property.street_view_removed` (`before` the removed view).

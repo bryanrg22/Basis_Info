@@ -22737,3 +22737,157 @@ Four defects were found with the real key and fixed:
 
 Still not verified: the billed panorama count per visit, and the panel with a live viewer at
 tablet width.
+
+## 127. Checking an outside row from the street, and one tab for the street (2026-12-06)
+
+**Why.** Section 126 put the street-level viewer on the Property page, where it is a tab the
+engineer has to think of opening. Asked whether it was worth having as built, the honest answer
+was that it was not tied to the work: the engineer decides about outside rows (the fence, the
+siding, the driveway) at the assets review, on another page, and the Property page had two
+tabs for the street ("Street level", the capture's one stored picture, and "Look around").
+Bryan asked for the hook at the assets review.
+
+**Question.** Can the engineer look at an outside row from the street where the row is
+reviewed, keep the view with that row, and find it there again at a later revision?
+
+**The standard.** Read on 2026-12-06:
+
+- The IRS Cost Segregation Audit Techniques Guide, chapter 4 (the principal elements of a
+  quality study), lists a site visit and photographs of the property among what a quality
+  study rests on. The guide is audit guidance, not a rule: nothing found in it or in the Code
+  requires the visit to be in person.
+- Firms that sell studies without a visit say they read exterior and site improvements from
+  aerial and street-level imagery. That is their own description of their practice, not IRS
+  text, and it is recorded here as such.
+- For the dialog itself, the WAI-ARIA dialog pattern: a labelled modal dialog, focus moved
+  into it, Escape closes it, focus returns to the control that opened it. The measure dialog
+  already does this on these two pages and is the house pattern copied here.
+
+So the hook is a reading aid kept with the row, as a photograph would be. It measures nothing
+and changes no quantity or dollar.
+
+**What was built.**
+
+- **The rows offered.** A row whose component is outside the building: its room is an
+  exterior or parking room, or it has none, and it has a component label. This is the same
+  reading of "outside" as the measure tool's (`needsMeasurement`). A row of the structure
+  model has no label and is not offered; nothing of it shows from the street.
+- **Check from the street.** On the asset page, beside Measure while the assets review is
+  open. It opens the viewer of section 126 in a dialog over the page, at the pin, with the
+  row's name and Basis's quantity in the heading. After the review has closed the button sits
+  with the row's saved views instead, since looking and saving change nothing that is
+  reviewed.
+- **A view saved there carries the row's component label** (`label` on `POST
+  .../property/street-views`, stored on `saved_street_views`, migration `0042`). The asset
+  page lists the row's views beside its photo evidence; each opens the dialog at that view.
+  The Assets list marks a row that has one with a "Street view" tag, which opens the dialog.
+  The Property page's list of every saved view says which component each is for.
+- **One tab.** "Street level" on the Property page now holds the live viewer and, under it,
+  "The picture kept with the study" (the capture's stored picture, the only street picture
+  Basis keeps). With the viewer off the tab is what it was. "Look around" as a second tab is
+  gone.
+
+**Choices, and what each costs.**
+
+- **The label, not the row's id.** Rows are rebuilt at every revision, so a row id does not
+  survive a reopen. Standing corrections follow the component's lineage and the renovation
+  dates key an outside component by its label; the label is the simpler of the two and is
+  what the engineer reads. The cost: every outside row with that label shows the view. On the
+  copy of the live run 8 study, 63 of the 299 rows are offered, under 16 labels, and 10 of
+  those labels are on more than one row (windows and siding on each side of the house). The
+  dialog therefore names the component, not "this row", and says how many outside rows share
+  it. A view saved for a label that a later revision no longer has stays in the Property
+  page's list and is shown with no row.
+- **The API checks the label once, at saving**: some component of the study must carry it,
+  else 422 `BASIS-CAPTURE-025`. It does not check that the component is outside; the page
+  offers only outside rows, and a view tied to an inside label is harmless.
+- **Nothing in the cost trail, nothing in the report.** A saved view changes no quantity,
+  class or dollar, so the row's cost trail is untouched and the client report does not print
+  it. The record that an engineer looked is the timeline event (`after.label`).
+- **One viewer for the visit.** The dialog and the Property tab move the same viewer between
+  them, so opening the dialog after the tab makes no new panorama.
+- **No third button on the Assets list.** The list's action cell already holds Measure, Edit
+  and Details. The list carries only the tag; the button is one click away on the asset page.
+  This is a layout call and is Bryan's to change.
+
+**Measured live** (the in-app browser, the real key, the copy of the live run 8 study; the
+API on 8790 with migration `0042` applied, the web on 3790):
+
+| Check | Result |
+|---|---|
+| The Property page's tabs | one "Street level" tab; the viewer, its map and the save form, then "The picture kept with the study" |
+| Rows offered | 63 of 299, all in exterior rooms, 16 labels; an inside row and a structure row show no button, no saved views and no tag |
+| Opening the dialog from an outside row | the row's name and quantity in the heading; ready 0.34 s after the click (the provider's script already loaded); the map's satellite tiles took a few seconds more |
+| Saving from the dialog with a note | "View saved for fence."; the database row has `label` = `fence`; the timeline event's `after` has `label` |
+| Turning, then saving a second view | "looking southeast"; the dialog lists two views for the component and "5 of 20 in the study" |
+| Escape with the focus inside the provider's viewer | the dialog closed and focus returned to the button that opened it |
+| A saved view opened from the asset page after a page reload | the dialog opened and the line read "looking southeast" at 0.30 s, not the default "looking south" |
+| The Assets list | one "Street view" tag, on the fence row; the tag opens the dialog on the list |
+| A component on several rows | "This study has 8 outside rows of window; a view saved here is shown with each of them." |
+| The Property page's list | the two views say "For fence"; the three saved before say nothing |
+| Leaving for the Property page with the dialog open | the dialog was gone and the viewer carried over, still looking the way it was left |
+| Tablet width (768 by 1024), the dialog and the Property tab, with the live viewer | viewer and map side by side, the form and the list below, no sideways scroll. This closes section 126.1's open tablet check |
+| A short window (1024 by 560) | the dialog's body scrolls; the map stays inside its box |
+
+**Defects found while testing, and fixed.**
+
+1. **"Saved for this row" overstated it.** The first wording said a view stays with "this
+   row". The real study showed that a label is often on several outside rows. The dialog, the
+   button, the tag and the message now name the component ("Save for fence"), and the dialog
+   says how many outside rows share it when more than one does.
+2. **The map lay over the note and the save button** at a narrow size. The dialog's body is a
+   grid of fixed height, and an automatic row may shrink to an item's own `min-height`; the
+   viewer's box had one. The rows now keep their full height (`grid-auto-rows: max-content`)
+   and the body scrolls. Checked at 1024 by 560 and at tablet width. This is a style rule with
+   no node test.
+3. **The dialog stayed open over another row's page** (the browser's Back to a different
+   asset). Found by the node test of the pages. It now closes when the page is another row's.
+4. **A small picture that does not load was asked for again at every re-render.** The saved
+   view with the made-up id of section 126.1 answers 404, which the browser does not cache.
+   Measured on the Property page: five re-renders made five requests. A failed picture is now
+   remembered for the visit: one request, then "Picture not available" without asking. Whether
+   the provider bills a 404 was not established.
+
+**Phones.** The app turns phones away at sign-in ("isn't available on phones"), so there is no
+phone layout to check; the narrow rules are for a narrow window.
+
+**Billed calls.** The project's request metrics for the 30 hours to the end of the test show
+two methods only: 30 map loads and 13 still-picture requests (at least 7 of them the 404 of
+defect 4). Panorama loads do not appear as a method of their own in either request metric,
+more than an hour after the first one. The billed panorama count per visit can therefore only
+be read from the billing report, by its line for the dynamic street-level product, and is
+still not verified. Nothing was paid: all within the free monthly allowances.
+
+**Tests.**
+
+- `backEnd/tests/api/test_street_views.py` (30 tests with its parametrised cases): a view
+  saved with a label keeps it in the answer, the list, the row and the event; seven labels no
+  component carries, or malformed, are 422 and write nothing; the label check does not
+  outrank the off switch or the visitor-photo refusal. With the check disabled, three fail.
+- Migration `0042` (head, the label's length check, an exact downgrade proved against
+  `information_schema` and `pg_constraint`), the model metadata, the one-line pattern count
+  (44).
+- `web/tests/street-view.test.cjs`, now 23 tests: the rows offered; the body with and
+  without a label; the sample routes' label and its refusal; the merged tab with the viewer,
+  with the viewer and a kept picture, and without the viewer (unchanged); the dialog (heading,
+  slots, the form's label, saving through the page's own submit handler, only the
+  component's views); opening from a saved view; Close, Escape, Escape in full screen, and
+  leaving for another page, study or row; the viewer starting on the Assets pages only while
+  the dialog is open; no pin; the viewer role; the Assets list and the asset page rendered
+  with the module, and identical to the pages without it when the viewer is off; a failed
+  small picture not asked for again.
+- Mutation check: 23 rules removed one at a time, each fails at least one of those tests.
+- Web suite: 652 of 652. Backend, provider keys unset: unit suite 7,344 passed; integration
+  and slow suite 2,315 passed (the event docstring and two style rules changed after that run).
+
+**Not verified.**
+
+- The button beside Measure with the assets review open, live: the study copy is signed, so
+  the live check used the closed-review placement. The open-review placement is covered by
+  the node test of the asset page.
+- The kept picture's own image on the merged tab, live: the test stack has no copy of the
+  study's stored pictures (every stored picture answers 404 there), so the section showed its
+  caption and "Picture unavailable". The markup is covered by a node test.
+- Focus is moved into the dialog and returned, but Tab is not held inside it, as in the
+  measure dialog.
+- The billed panorama count per visit (above).

@@ -2049,6 +2049,12 @@ class SavedStreetView(Base):
     360 clockwise from north, ``pitch_deg`` -90 to 90, ``zoom`` 0 to 5), with an optional
     ``note``. No image, date or position from the provider is stored; the page shows the view
     live. Never updated (``forbid_mutation()`` on UPDATE); removing a view deletes its row.
+
+    ``label`` (migration ``0042``, EVAL_REPORT 127): the component label the view was saved
+    for at the assets review ("Check from the street" on an outside row), NULL for a view
+    saved from the Property page. A label, not an asset id: an asset row is rebuilt on every
+    revision and the label is what stays (as renovations key an exterior component's dated
+    views, ``exterior_brackets``).
     """
 
     __tablename__ = "saved_street_views"
@@ -2058,6 +2064,9 @@ class SavedStreetView(Base):
         CheckConstraint("pitch_deg >= -90 AND pitch_deg <= 90", name="pitch_range"),
         CheckConstraint("zoom >= 0 AND zoom <= 5", name="zoom_range"),
         CheckConstraint("note IS NULL OR char_length(note) BETWEEN 1 AND 300", name="note_length"),
+        CheckConstraint(
+            "label IS NULL OR char_length(label) BETWEEN 1 AND 200", name="label_length"
+        ),
         Index(None, "study_id", "created_at"),
     )
 
@@ -2068,6 +2077,7 @@ class SavedStreetView(Base):
     pitch_deg: Mapped[float] = mapped_column(Double)
     zoom: Mapped[float] = mapped_column(Double)
     note: Mapped[str | None]
+    label: Mapped[str | None]
     saved_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = _created_at()
 
