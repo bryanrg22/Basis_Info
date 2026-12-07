@@ -98,3 +98,9 @@ test('the page’s small pictures come from the stand-in when it is there, and f
  // The stand-in is loaded in the app (after the sample API, which it leans on) and is inert outside mock mode.
  const html=read('index.html');assert.ok(html.indexOf('live/sample-street-view.js')>html.indexOf('live/sample-property.js'));
 });
+test('a label in words keeps its abbreviations (AC, HVAC), as a sentence does when it lower-cases the rest',()=>{
+ const line=read('live/live-app.js').match(/Live\.labelName=(l=>[^;]+);/)[1],labelName=eval(line);
+ assert.deepEqual(['ac_condenser','hvac_vent','hvac_unit','window','exterior_door','back_fence','',null].map(labelName),['AC condenser','HVAC vent','HVAC unit','Window','Exterior door','Back fence','','']);
+ // Inside the street dialog's sentences.
+ assert.match(read('live/street-view.js'),/const lower=l=>\{const w=Live\.labelName\(l\);return \/\^\[A-Z\]\{2,\}\\b\/\.test\(w\)\?w:w\.charAt\(0\)\.toLowerCase\(\)\+w\.slice\(1\)\};/);
+});

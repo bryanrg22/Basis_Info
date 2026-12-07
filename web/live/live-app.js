@@ -66,7 +66,8 @@
  // carry it); each answer re-renders the page, which starts the next.
  Live.loadDeliveries=list=>{const todo=list.filter(s=>s.status==='completed'),key=s=>'report-state:'+s.id+':'+s.revision;let busy=todo.filter(s=>L.cache.get(key(s))&&!L.cache.get(key(s)).done).length;for(const s of todo){if(busy>=6)break;if(!L.cache.has(key(s))){Live.reportStateEntry?.(s);busy++}}};
  Live.STAGE=STAGE;Live.STATUS=STATUS;Live.GATE_SCREEN=GATE_SCREEN;Live.gates=G;
- Live.labelName=l=>String(l||'').replace(/_/g,' ').replace(/^./,c=>c.toUpperCase());
+ // A component label in words: "ac_condenser" reads "AC condenser", "hvac_vent" "HVAC vent".
+ Live.labelName=l=>String(l||'').replace(/_/g,' ').replace(/\b(ac|hvac|ev|led|gfci)\b/gi,w=>w.toUpperCase()).replace(/^./,c=>c.toUpperCase());
  Live.when=v=>v?new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}).format(new Date(v)):'—';
  Live.route=(screen,studyId=L.studyId,docId,origin)=>`#${screen}${studyId?'/'+encodeURIComponent(studyId):''}${docId?'/'+encodeURIComponent(docId):''}${screen==='viewer'&&['rooms','components'].includes(origin)?'/'+origin:''}`;
  Live.go=(screen,studyId=L.studyId,docId,origin)=>{const hash=Live.route(screen,studyId,docId,origin);if(location.hash===hash)render();else location.hash=hash};

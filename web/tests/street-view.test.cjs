@@ -231,7 +231,8 @@ test('a saved panorama no longer offered: the nearest opens looking the same way
  x.Live.actions['sv-open'](null,gone.id);assert.equal(p.getPano(),'GONE');
  p.on.status_changed();await settle();p.on.pano_changed();
  assert.equal(p.getPano(),'P1','the nearest panorama to the pin');assert.equal(p.getPov().heading,45,'looking the way the view was saved');
- assert.match(text(await x.page()),/no longer offered; the nearest one to the pin is shown, looking the same way/);
+ const noticed=await x.page();assert.match(text(noticed),/no longer offered; the nearest one to the pin is shown, looking the same way/);
+ assert.ok(noticed.indexOf('data-sv-notice')<noticed.indexOf('data-sv-slot="pano"'),'the notice above the picture, where the engineer is looking');
  // The viewer reports the dead id once more after the replacement (seen with the real viewer).
  p.setPano('GONE');p.on.pano_changed();p.setPano('P1');p.on.pano_changed();
  assert.match(text(await x.page()),/no longer offered/,'the dead id again is not walking on');
@@ -288,7 +289,7 @@ test('the dialog: the row’s name and quantity, the viewer, a form that saves f
  // Ready: the form names the row's label, and the submit sends it.
  const f=fakeViewer(x,[]);await after(x);
  html=await shown(x,()=>x.Live.streetDialog());
- assert.match(html,/<form class="pa-look-save" data-sv-form data-sv-label="fence">/);assert.match(html,/>Save for fence</);assert.match(html,/placeholder="What this view shows about the fence \(optional\)"/);
+ assert.match(html,/<form class="pa-look-save" data-sv-form data-sv-label="fence">/);assert.match(html,/>Save for fence</);assert.match(html,/Note \(optional\) <input [^>]*placeholder="What it shows of the fence"/);
  const form={dataset:{svLabel:'fence'},elements:{note:{value:' gate  latch '}},closest:sel=>sel==='form[data-sv-form]'?form:null};
  let prevented=false;for(const fn of x.listeners.submit)fn({target:form,preventDefault(){prevented=true}});await settle();
  assert.equal(prevented,true);assert.deepEqual(x.toasts,['View saved for fence.']);
@@ -419,4 +420,13 @@ test('names: the viewer’s two boxes are labelled groups; a small picture’s b
  assert.match(html,/<div class="pa-look-slot is-map" data-sv-slot="map" role="group" aria-label="Map: /);
  assert.match(html,/<button class="pa-look-thumb" data-live="sv-open"[^>]*><span class="sr-only">Open this view: Front porch<\/span><img /);
  assert.doesNotMatch(html,/pa-look-thumb[^>]*aria-label=/,'no aria-label to hide the visible words');
+});
+test('at the study’s limit of saved views the form says so where Save would be; one fewer and Save is back',async()=>{
+ const x=await boot(),sid=x.study.id,P=`/v1/studies/${sid}/property/street-views`;
+ for(let i=0;i<20;i++)assert.equal((await x.sample.call('POST',P,{body:good})).status,201);
+ look(x);await x.page();fakeViewer(x,[]);await after(x);
+ let html=await x.page();
+ assert.doesNotMatch(html,/data-sv-form/);assert.match(text(html),/This study has 20 of 20 saved views\. Remove one you no longer need to save this one\./);
+ const first=x.cache.get('street-views:'+sid).data.items[0].id;await x.Live.actions['sv-remove'](null,first);
+ html=await x.page();assert.match(html,/data-sv-form/);assert.doesNotMatch(text(html),/20 of 20 saved views/);
 });

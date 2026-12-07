@@ -532,3 +532,15 @@
  .pa-look-save,.pa-look-save label,.pa-look-save input{width:100%;min-width:0}
  .pa-look-saved li{grid-template-columns:120px minmax(0,1fr)}.pa-look-thumb{width:120px;height:75px}
 }
+/* UI polish (street level): a saved view's direction and date each stay whole; the limit is said
+   where Save would be; beside the photo evidence (a narrow column) a saved view's picture sits
+   above its words. */
+.sv-nw{white-space:nowrap}
+.pa-look-full{margin:0;max-width:44ch;font-size:13px;color:var(--pa-ink)}
+.pa-look>.pa-note[data-sv-notice]{margin:0}
+@media (min-width:1201px){
+ .sv-ref-list li{grid-template-columns:minmax(0,1fr)}
+ .sv-ref .pa-look-thumb{width:100%;height:auto;aspect-ratio:8/5}
+}
+/* A saved view that opened another panorama is said as the page's other notices are (amber). */
+.pa-look>.pa-note[data-sv-notice]:not([hidden]),.sv-dialog .pa-note[data-sv-notice]:not([hidden]){border:1px solid #e9c98f;background:#fdf8ee;border-radius:12px;padding:10px 14px;font-size:13.5px;color:var(--pa-ink)}

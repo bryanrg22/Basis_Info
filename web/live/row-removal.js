@@ -18,7 +18,7 @@
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const KEY='component_remove:';
  const keyOf=a=>a?.component_id?KEY+a.component_id:null;
- const human=l=>String(l||'').replace(/_/g,' ').replace(/^./,c=>c.toUpperCase());
+ const human=l=>globalThis.BasisLive?.labelName?globalThis.BasisLive.labelName(l):String(l||'').replace(/_/g,' ').replace(/^./,c=>c.toUpperCase());
  const plural=(n,one,many)=>`${n} ${n===1?one:(many||one+'s')}`;
 
  /* ---------- which rows, and why ---------- */
