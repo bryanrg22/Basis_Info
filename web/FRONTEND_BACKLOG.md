@@ -809,7 +809,7 @@ to quantity 0 and $0.00 (on seven runs of the client property, 69 such rows beco
 not the default because a folded row waits for nothing, a wrong fold is a missing measurement
 at $0.00, and the app has no screen that shows a folded row and no control that splits one.
 **The default is yours to change to `once` once the two items marked (needed for `once`) below
-exist.**
+exist.** (Both exist in the app since section 33, seen on the sample only.)
 
 What the app gets today under the default, read from the code and not seen running:
 
@@ -923,7 +923,7 @@ Nothing to build; two facts for whoever next touches the forms or the sample API
   written before, with `\s`: in JavaScript that refuses a text of only U+FEFF, which the API
   accepts. The pattern the API now publishes lists its characters and reads the same in
   JavaScript (docs/api/openapi.json, any one-line field); copying it would make the sample
-  agree.
+  agree. (Copied in section 33.)
 
 ## 32. Found in the UI polish at tablet widths (November 2026)
 
@@ -961,6 +961,51 @@ Nothing to build; two facts for whoever next touches the forms or the sample API
 * **The sample's &costrow=material** gives the primary bedroom's windows a material the cost table
   has no row for (`cost:MATERIAL_ROW_MISSING`, blocker `cost_material`), to see section 27's
   sentence in the "rows have no price" panel. It fits at 834 px.
+
+## 33. One item seen in several photo groups: what the app now shows (December 2026)
+
+Sections 29 and 30 built in `web/` on the sample only (`live/same-items.js`, its styles in
+`live/same-items.css`; the sample switches `&same=suggest|once|linked` in
+`live/sample-same-items.js` write the API's shapes, read from docs/api/REVIEW_RULES.md 7.6
+and 7.7, docs/api/OVERRIDES.md 9, docs/api/REVISIONS.md 8 and docs/api/openapi.json). Nothing
+was run against a live API; every screen below was seen on the sample at 1440 x 900,
+1280 x 800 and 834 x 1112.
+
+**The two items section 29 marks (needed for `once`) now exist in the app:**
+
+* **A folded row shown as what it is**: under the row that carries it, as "Seen in Street"
+  with its own count ("4 windows seen here") and "In the line above" for its dollars; alone
+  (a filter that hides the carrying row) it says "Counted on the X row". The asset page and
+  its cost card name the row that carries the quantity and dollars instead of 0 and $0.00.
+* **Keep separate** on a folded row (`{"own_item": true}`), with Undo.
+
+The `SITE_ITEMS` default is unchanged (`suggest`); changing it is the maintainer's decision.
+Not verified: the screens against a live API, and a study with folded rows in an earlier
+revision's links beyond the one the sample seeds.
+
+Also built: the suggestion as a question with Yes and No and "Yes to all" per label (the
+row's and the named row's dollars beside it when both are priced); Same item as... on the asset
+page with a picker (same label first, rows set to be removed left out) that says what is set
+aside before the engineer confirms; Undo of a queued answer or of a link standing from an
+earlier revision; the carrying row as "Windows, whole property: 12 counted outside in 3
+groups; 4 seen again from inside in 3 groups" with a table of each group's count; the Correct
+dialog's note on whose change it is (the whole line's, that room's, a folded row's, a linked
+row's, a row measured with another); words for every `site:` flag of sections 29 and 30 and for
+`cost:ENGINEER_MATERIAL_NOT_PRICED`, whose sentence from the API is shown as sent; words for
+the queued `same_item_as` and `own_item` in Review & send. The sample's one-line text check is
+now the published pattern (section 31).
+
+What the app still does not do, and what the API would need:
+
+* **The catalogue's texts for BASIS-CHECK-068 to 076, BASIS-COST-010 and BASIS-CORRECT-050
+  name settings, fields and EVAL_REPORT sections** (section 32's finding, again). The app
+  shows its own plain sentences for these codes (`live/error-help.js`, `WHAT` and `FIX`).
+* **`takeoff.formula` and `cost.source_row` name the carrying row by its asset id** ("see asset
+  <id>"). The app prints "another row" in their place; a group name in the API's text would
+  let it say which.
+* **A 422 for a link (`correction_value` or `correction_target`) has no code of its own per
+  cause.** The app says the five causes together (BASIS-CORRECT-050).
+* **Merging outside photo groups** (section 30) is still not related to the count flags.
 
 ## 17. The traced measurement: what the API offers and the app does not use (EVAL_REPORT 97)
 
