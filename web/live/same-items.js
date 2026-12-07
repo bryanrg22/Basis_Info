@@ -84,7 +84,7 @@
  function foldedLine(f){
   const n=Number(inputs(f).count);
   if(isOpening(f)&&Number.isFinite(n))return `${count(n,f.label)} seen here`;
-  return item(f)?.by==='engineer'?'the same item, as you said':`the same ${lower(f.label)}`;
+  return `the same ${lower(f.label)}${item(f)?.by==='engineer'?', as you said':''}`;
  }
 
  /* ---------- suggestions: a question with Yes and No ---------- */
