@@ -537,3 +537,6 @@ body:has(.workspace:not([data-screen="viewer"]) .review-decision) #toast{bottom:
 #app .modal .actions .button.danger:not(.quiet):hover{background:#7d3b2d;border-color:#7d3b2d}
 /* A public image's mark keeps to one line in its card. */
 #app .pa-mark{white-space:nowrap}
+
+/* A dialog with more below its sticky buttons shades their top edge (app.js, modal). */
+#app .modal-backdrop .modal.has-more:not(.pdf-modal)>.actions{box-shadow:0 -12px 16px -12px rgba(29,51,40,.28)}

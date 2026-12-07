@@ -145,7 +145,8 @@ test('the cost card of a folded row: no equation at 0 and $0.00, and no asset id
  const html=V.costTrail(f);assert.doesNotMatch(html,/\$0\.00|cost-equation/);assert.match(html,/holds no quantity or dollars of its own/);
  for(const a of items){const h=V.costTrail(a);assert.doesNotMatch(h,/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/,a.label)}
  // The asset page's facts name the row that carries it instead of 0 and $0.00.
- assert.match(read('live/live-review.js'),/if\(host\)return `<dl class="asset-facts si-facts"><div><dt>Quantity<\/dt><dd>On the \$\{esc\(SI\.group\(host\)\)\} row<\/dd>/);
+ assert.match(read('live/live-review.js'),/<dl class="asset-facts si-facts"><div><dt>Quantity<\/dt><dd>—\$\{on\}<\/dd>/);
+ assert.match(read('live/live-review.js'),/const on=`<small><a href="\$\{Live\.route\('asset-detail',s\.id,host\.id\)\}">on the \$\{esc\(SI\.group\(host\)\)\} row<\/a><\/small>`/);
 });
 
 test('Review & send says what each answer does to the dollars, given the row',()=>{
@@ -162,4 +163,15 @@ test('Review & send says what each answer does to the dollars, given the row',()
  assert.match(read('live/same-items.js'),/title:`\$\{titleOf\(a\)\} · \$\{group\(a\)\}`/);
  // A folded row's Correct dialog: no 0 in its quantity field, and where its quantity is.
  assert.match(read('live/live-review.js'),/value="\$\{esc\(cur\.quantity\?\?\(folded\?'':/);
+});
+
+test('a settled row reads as settled, the picker waits for a row, and the line’s count adds up',()=>{
+ const f={label:'window',takeoff:{inputs:{same_item:{role:'with',asset:'c',by:'basis'}}}};
+ assert.match(SI.statusOf(f,null),/si-status-counted">Counted once</);assert.doesNotMatch(SI.statusOf(f,null),/nd-status-review/);
+ const src=read('live/same-items.js');
+ assert.match(src,/id="si-go" disabled>Mark as the same item<\/button>/);
+ assert.match(src,/m\.querySelector\('#si-go'\)\.disabled=!e\.target\.value/);
+ // The foot is shown only when the groups on the counted side sum to the line's count.
+ assert.match(src,/reduce\(\(k,\[,v\]\)=>k\+v,0\)===Number\(c\.count\)\?`<tfoot><tr><td colspan="4">On this line: /);
+ assert.doesNotMatch(read('live/new-design.js'),/si-child\$\{f\.needs_review/,'no amber bar on a row counted on another');
 });
