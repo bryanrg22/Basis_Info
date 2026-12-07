@@ -404,6 +404,7 @@ def _street_view_out(row: SavedStreetView) -> StreetViewOut:
         pitch_deg=row.pitch_deg,
         zoom=row.zoom,
         note=row.note,
+        label=row.label,
         saved_by=row.saved_by,
         saved_at=row.created_at,
     )
@@ -442,7 +443,8 @@ async def list_street_views(
     f"409 `street-view-off` ({E.STREET_VIEW_OFF}) while the viewer is off; "
     f"409 `street-view-limit` ({E.STREET_VIEW_LIMIT}) at `STREET_VIEW_MAX_SAVED` views; "
     f"422 `street-view-visitor-photo` ({E.STREET_VIEW_VISITOR_PHOTO}) for a visitor's photo "
-    "sphere. Records `property.street_view_saved` on the timeline.",
+    f"sphere; 422 `street-view-label-unknown` ({E.STREET_VIEW_LABEL_UNKNOWN}) for a `label` "
+    "no component of the study carries. Records `property.street_view_saved` on the timeline.",
     responses=problems(403, 404, 409, 422),
 )
 async def save_street_view(
@@ -467,10 +469,20 @@ async def save_street_view(
             code=E.STREET_VIEW_VISITOR_PHOTO,
         )
     note = body.note.strip() if body.note is not None else None
+    repo = PropertyRepository(session)
+    if body.label is not None and not await repo.has_component_label(access.study.id, body.label):
+        raise Unprocessable(
+            "No component of this study has that label; save the view for a row of the study, "
+            "or without a label.",
+            type_suffix="street-view-label-unknown",
+            code=E.STREET_VIEW_LABEL_UNKNOWN,
+        )
     try:
-        row = await PropertyRepository(session).save_street_view(
+        row = await repo.save_street_view(
             access.study.id,
-            StreetViewDocument(body.pano_id, body.heading_deg, body.pitch_deg, body.zoom, note),
+            StreetViewDocument(
+                body.pano_id, body.heading_deg, body.pitch_deg, body.zoom, note, body.label
+            ),
             user_id=user.id,
             limit=settings.street_view_max_saved,
         )

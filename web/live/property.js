@@ -161,14 +161,23 @@
   if(V.close)chips.push(chip(V.close.id,'Close aerial',current?.id===V.close.id));
   if(V.wide)chips.push(chip(V.wide.id,'Wide aerial',current?.id===V.wide.id));
   if(V.sides.length)chips.push(chip('sides','Four sides',u.view==='sides'));
-  if(caps().propertyCapture)chips.push(chip('street','Street level',u.view==='street'));
-  if(caps().streetView&&Live.lookPanel)chips.push(chip('look','Look around',u.view==='look'));
+  // One tab for the street: the live viewer where it is on, and the picture kept with the study.
+  if(caps().propertyCapture||liveStreet())chips.push(chip('street','Street level',u.view==='street'));
   if(pub?.current)chips.push(chip(pub.current.id,'Public image',current?.id===pub.current.id));
   return `<nav class="pa-chips" aria-label="Views">${chips.join('')}</nav>`;
  }
  function sidesGrid(s,cap){
   const V=PM.viewsOf(cap);
   return `<div class="pa-sides">${V.sides.map(v=>`<figure>${img(s,v,PM.SIDE_TEXT[v.label]||v.label,'pa-photo')}<figcaption><strong>${esc(PM.SIDE_TEXT[v.label]||name(v.label))}</strong> <span class="pa-muted">${esc(PM.LOOKING[v.label]||'')} · ${esc(PM.dateText(PM.dateOf(v)))} · not for measuring</span><span class="pa-credit">${esc(v.source||'')}</span></figcaption></figure>`).join('')}</div>`;
+ }
+ // The live street-level viewer (live/street-view.js) is offered on this server.
+ const liveStreet=()=>!!(caps().streetView&&Live.lookPanel);
+ // The Street level tab: the live viewer, then the one picture the capture stored (the picture
+ // that stays with the study; the viewer stores none). Without the viewer, the picture alone.
+ function streetTab(s,cap,prop){
+  if(!liveStreet())return streetCard(s,cap);
+  const kept=PM.viewsOf(cap).street,note=(cap?.notes||[]).find(n=>n.part==='street');
+  return `${Live.lookPanel(s,prop)}${kept?`<section class="pa-kept" aria-labelledby="pa-kept-h"><h3 id="pa-kept-h">The picture kept with the study</h3>${streetCard(s,cap)}</section>`:caps().propertyCapture&&note?`<p class="pa-note">No street-level picture is kept with the study: ${esc(PM.noteText(note))}</p>`:''}`;
  }
  function streetCard(s,cap){
   const v=PM.viewsOf(cap).street;
@@ -967,7 +976,7 @@ ${table}
  function pickView(s,cap,pub,u,prop){
   const all=[...(cap?.views||[]),...(pub?PM.publicSeries(pub).map(x=>x.view):[])],by=id=>all.find(v=>v.id===id);
   if(u.view&&by(u.view))return by(u.view);
-  if(u.view==='sides'||u.view==='street'||u.view==='look')return null;
+  if(u.view==='sides'||u.view==='street')return null;
   // Measuring opens on the suggested view; otherwise the wide aerial while the pin is unconfirmed
   // (the house in its setting), the close one after.
   const V=PM.viewsOf(cap);
@@ -991,10 +1000,10 @@ ${table}
   if(u.trace&&v&&u.trace.viewId!==v.id)carryTrace(u,v);
   if(L.docId&&v&&u.mode!=='pin')u.mode='measure';else if(!L.docId&&u.mode==='measure')u.mode=null;
   const fromAppraisal=!prop.pin?appraisalAddress(s):'',address=prop.pin?.address||(fromAppraisal?`${fromAppraisal} (from the appraisal)`:'No address yet');
-  const looking=u.view==='look'&&caps().streetView&&Live.lookPanel;
-  const main=looking?Live.lookPanel(s,prop):u.view==='sides'&&cap?sidesGrid(s,cap):u.view==='street'?streetCard(s,cap):stage(s,v,prop,pub,u);
+  const looking=u.view==='street'&&liveStreet();
+  const main=u.view==='sides'&&cap?sidesGrid(s,cap):u.view==='street'?streetTab(s,cap,prop):stage(s,v,prop,pub,u);
   // No pictures yet: the street-level viewer (live, nothing stored) is still offered.
-  const noViews=!cap?.views?.length&&!pub?.current,noPicker=noViews&&!(caps().streetView&&Live.lookPanel);
+  const noViews=!cap?.views?.length&&!pub?.current,noPicker=noViews&&!liveStreet();
   const earlier=cap&&prop.capture&&cap.id!==prop.capture.id?`<p class="pa-note pa-earlier">Showing the pictures taken ${esc(Live.when(cap.finished_at||cap.requested_at))} until the new ones are ready.</p>`:'';
   return `<div class="pa">
 <header class="pa-head"><div><p class="pa-crumb"><a href="${Live.route('processing',s.id)}">${esc(s.property_name)}</a></p><h1>Property</h1><p>${esc(address)}</p></div><div class="row wrap pa-head-actions">${actionButtons(s,prop,st,gs,u)}${back}</div></header>
@@ -1333,6 +1342,8 @@ ${noViews?'':`<section class="pa-history" aria-label="Dated views">${strips(s,ca
  Live.afterRender.push(hydrate);
  // The pin the street-level viewer opens at (live/street-view.js).
  Live.propertyPin=s=>propEntry(s).data?.pin||null;
+ // For the street dialog on the Assets pages: whether the property has loaded, and its pin.
+ Live.propertyState=s=>{const e=propEntry(s);return {done:!!e.done,error:e.error||null,pin:e.data?.pin||null}};
  // Study tools: a link beside History, Study inputs, Results.
  const tools=Live.studyTools;
  if(tools)Live.studyTools=s=>{const html=tools(s);return shows()?html.replace('</section>',`<a class="button" href="${Live.route('property',s.id)}">Property</a></section>`):html};

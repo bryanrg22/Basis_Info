@@ -1,8 +1,9 @@
-// "Look around", the street-level viewer on the Property page (web/live/street-view.js,
-// docs/api/PROPERTY_CAPTURE.md "Looking around", EVAL_REPORT 126): its rules
-// (web/live/property-model.js), the sample API's saved-view routes, and the panel as rendered in
-// a VM. The viewer itself (the provider's script, the panorama, the map) runs only in a browser
-// and is checked live with a real key (EVAL_REPORT 126).
+// The street-level viewer (web/live/street-view.js, docs/api/PROPERTY_CAPTURE.md "Looking
+// around", EVAL_REPORT 126 and 127): its rules (web/live/property-model.js), the sample API's
+// saved-view routes, the Property page's Street level tab and the "Check from the street"
+// dialog of an outside row, as rendered in a VM. The viewer itself (the provider's script, the
+// panorama, the map) runs only in a browser and is checked live with a real key (EVAL_REPORT
+// 126.1 and 127).
 const {test}=require('node:test');const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const WEB=path.join(__dirname,'..'),read=f=>fs.readFileSync(path.join(WEB,f),'utf8');
@@ -103,18 +104,35 @@ async function boot({caps={property_capture:true,street_view:true,street_view_ke
  return {Live,g,sample,study,cache,toasts,page,listeners};
 }
 const text=html=>html.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ');
-const look=x=>x.Live.actions['pa-view'](null,'look');
+const look=x=>x.Live.actions['pa-view'](null,'street');
 
-test('the Look around tab: offered with the capability, the viewer’s slots, the saved views, no provider in Basis’s words',async()=>{
+test('the Street level tab: one tab for the street, the viewer’s slots, the saved views, the picture kept with the study, no provider in Basis’s words',async()=>{
  const x=await boot();
- assert.match(text(await x.page()),/Look around/);
+ const first=await x.page();
+ assert.equal((first.match(/data-value="street"/g)||[]).length,1,'one tab for the street');assert.doesNotMatch(first,/Look around|data-value="look"/);
  look(x);const html=await x.page(),t=text(html);
+ assert.match(html,/aria-pressed="true" >Street level/);
+ // The sample capture took no street picture: the viewer, and why no picture is kept.
+ assert.doesNotMatch(html,/pa-kept|Street level: not available/);assert.match(t,/No street-level picture is kept with the study: /);
+ // With one, the live viewer comes first, then the one picture the capture stored.
+ const cap=x.cache.get('property:'+x.study.id).data.capture;
+ cap.views.push({...cap.views[0],id:'5a3f0011-0000-4000-8000-0000000000ff',kind:'street',label:'street-front',heading_deg:200});cap.notes=[];
+ const kept=await x.page();
+ assert.ok(kept.indexOf('data-sv-slot="pano"')>0&&kept.indexOf('data-sv-slot="pano"')<kept.indexOf('The picture kept with the study'),'the viewer, then the kept picture');
+ assert.match(kept,/<section class="pa-kept"[^>]*>.*<figure class="pa-street">/s);assert.doesNotMatch(text(kept),/No street-level picture is kept/);
  assert.match(html,/data-sv-slot="pano"/);assert.match(html,/data-sv-slot="map"/);
  assert.match(t,/Opening the street view/);assert.match(t,/Saved views 0 of 20/);
  assert.match(t,/Turn to what matters/);assert.match(t,/never for measuring/);
  assert.doesNotMatch(t,/google|earth\b|bing/i,'no provider named in what the engineer reads');
  // The other views are still there.
  for(const chip of ['Close aerial','Four sides','Street level'])assert.match(t,new RegExp(chip));
+});
+test('the Street level tab without the viewer is what it was: the stored picture, or why there is none',async()=>{
+ const x=await boot({caps:{property_capture:true}});look(x);let html=await x.page();
+ assert.match(text(html),/Street level: not available/);assert.doesNotMatch(html,/data-sv-slot|pa-kept|Saved views|No street-level picture is kept/);
+ const cap=x.cache.get('property:'+x.study.id).data.capture;
+ cap.views.push({...cap.views[0],id:'5a3f0011-0000-4000-8000-0000000000ff',kind:'street',label:'street-front',heading_deg:200});
+ html=await x.page();assert.match(html,/<figure class="pa-street">/);assert.match(text(html),/The front looking south/);assert.doesNotMatch(html,/data-sv-slot|pa-kept/);
 });
 test('saved views list with their live pictures, open and remove; a viewer gets neither save nor remove',async()=>{
  const x=await boot();
@@ -131,6 +149,19 @@ test('saved views list with their live pictures, open and remove; a viewer gets 
  look(v);const vh=await v.page();
  assert.doesNotMatch(vh,/sv-remove|data-sv-form/);assert.match(text(vh),/Saved views 1 of 20/);
 });
+test('a small picture that did not load is not asked for again this visit',async()=>{
+ const x=await boot(),sid=x.study.id,post=b=>x.sample.call('POST',`/v1/studies/${sid}/property/street-views`,{body:b});
+ const gone=(await post({...good,pano_id:'GONE',note:'gone'})).body,fine=(await post({...good,note:'fine'})).body;
+ look(x);let html=await x.page();
+ assert.match(html,new RegExp(`<img data-sv-thumb="${gone.id}" src="[^"]*pano=GONE`));assert.equal((html.match(/<img data-sv-thumb=/g)||[]).length,2);
+ // The browser reports the picture's failure: the page's own handler runs.
+ const handlers=[],img={dataset:{svThumb:gone.id},addEventListener:(n,fn)=>handlers.push(fn),closest:()=>null,remove(){}};
+ x.g.document.querySelectorAll=sel=>sel==='img[data-sv-thumb]'?[img]:[];for(const f of x.Live.afterRender)f();
+ assert.equal(handlers.length,1);handlers[0]();x.g.document.querySelectorAll=()=>[];
+ html=await x.page();
+ assert.doesNotMatch(html,/pano=GONE/,'not requested again');assert.match(html,/<span class="pa-look-gone">Picture not available<\/span>/);
+ assert.match(html,new RegExp(`<img data-sv-thumb="${fine.id}"`),'the other picture is still drawn');
+});
 test('removing a view asks the API and refreshes the list',async()=>{
  const x=await boot(),sid=x.study.id;
  const saved=(await x.sample.call('POST',`/v1/studies/${sid}/property/street-views`,{body:good})).body;
@@ -141,10 +172,10 @@ test('removing a view asks the API and refreshes the list',async()=>{
 });
 test('without the capability, or without a key, there is no tab; with no pin the panel says to place it',async()=>{
  for(const caps of [{property_capture:true},{property_capture:true,street_view:true},{property_capture:true,street_view:false,street_view_key:KEY}]){
-  const x=await boot({caps});assert.doesNotMatch(text(await x.page()),/Look around/,JSON.stringify(caps));
+  const x=await boot({caps});look(x);assert.doesNotMatch(await x.page(),/data-sv-slot|Saved views/,JSON.stringify(caps));
  }
  const only=await boot({caps:{street_view:true,street_view_key:KEY},variant:'nopin'});
- const t=text(await only.page());assert.match(t,/Look around/,'the viewer alone opens the Property area');
+ const t=text(await only.page());assert.match(t,/Street level/,'the viewer alone opens the Property area, with its tab');
  look(only);assert.match(text(await only.page()),/Place the pin on the house first/);
 });
 
@@ -172,7 +203,7 @@ test('a start that fails offers Try again, which starts a fresh viewer; the date
  const x=await boot();look(x);await x.page();
  const f=fakeViewer(x,['fail']);await after(x);
  let html=await x.page(),t=text(html);
- assert.match(t,/Look around is unavailable/);assert.match(t,/Try again; if it keeps failing/);
+ assert.match(t,/The street-level viewer is unavailable/);assert.match(t,/Try again; if it keeps failing/);
  assert.match(html,/data-live="sv-retry"/);assert.doesNotMatch(html,/data-sv-form/);
  x.Live.actions['sv-retry']();await after(x);
  html=await x.page();t=text(html);
@@ -206,4 +237,177 @@ test('a saved panorama no longer offered: the nearest opens looking the same way
  assert.match(text(await x.page()),/no longer offered/,'the dead id again is not walking on');
  p.setPano('P2');p.on.pano_changed();
  assert.doesNotMatch(text(await x.page()),/no longer offered/,'walking on clears it');
+});
+
+/* ---------- checking a row from the street (EVAL_REPORT 127) ---------- */
+test('the rows offered: a component outside the building; the body carries the row’s label only when given',()=>{
+ const room=t=>({room_type:t,name:t});
+ assert.deepEqual([{label:'fence',room:room('exterior')},{label:'driveway',room:room('parking')},{label:'retaining_wall',room:null},{label:'sink',room:room('kitchen')},{label:null,room:null},{label:'',room:room('exterior')},null,undefined].map(PM.streetOffer),[true,true,true,false,false,false,false,false]);
+ const pov={heading:10,pitch:0};
+ assert.deepEqual(PM.streetViewBody('p',pov,1,'n','fence'),{pano_id:'p',heading_deg:10,pitch_deg:0,zoom:1,note:'n',label:'fence'});
+ for(const none of [undefined,null,'',7])assert.equal('label' in PM.streetViewBody('p',pov,1,'n',none),false,String(none));
+ const items=[{id:1,label:'fence'},{id:2,label:null},{id:3,label:'pool'},{id:4,label:'fence'},{id:5}];
+ assert.deepEqual(PM.streetViewsFor(items,{label:'fence'}).map(v=>v.id),[1,4]);
+ assert.deepEqual([PM.streetViewsFor(items,{label:null}),PM.streetViewsFor(null,{label:'fence'}),PM.streetViewsFor(items,null)],[[],[],[]],'a row without a label has no views; never the unlabelled ones');
+});
+test('sample routes: a view saved for a row keeps its label; a label no component carries is refused and nothing is written',async()=>{
+ const x=instance();
+ const plain=await x.post(good);assert.equal(plain.body.label,null);
+ const row=await x.post({...good,label:'fence'});assert.equal(row.status,201);assert.equal(row.body.label,'fence');
+ const unknown=await x.post({...good,label:'moat'});assert.equal(unknown.status,422);assert.equal(unknown.body.code,'BASIS-CAPTURE-025');
+ for(const bad of ['',' ','x'.repeat(201),'two\nlines',7,{}])assert.equal((await x.post({...good,label:bad})).status,422,JSON.stringify(bad));
+ assert.deepEqual((await x.get()).body.items.map(v=>v.label),[null,'fence']);
+});
+// Renders one of the module's pieces once everything it loads has arrived.
+async function shown(x,fn){let html='';for(let i=0;i<8;i++){html=fn();const open=[...x.cache.values()].filter(e=>!e.done);if(!open.length)break;await Promise.all(open.map(e=>e.promise))}return fn()}
+// The study's rows, loaded as the Assets pages load them (the same cache entry).
+const rows=async x=>{const e=x.Live.load(`assets:${x.study.id}:${x.study.revision}`,()=>x.Live.api.assets(x.study.id,x.study.revision));await e.promise;return e.data.items};
+const check=(x,a,view)=>x.Live.actions['sv-check'](view?{dataset:{view}}:{dataset:{}},a.id);
+test('Check from the street: offered on outside rows only, and only with the viewer on',async()=>{
+ const x=await boot(),items=await rows(x),fence=items.find(a=>a.label==='fence'),sink=items.find(a=>a.label==='sink'),structure=items.find(a=>!a.label);
+ assert.match(x.Live.streetButton(x.study,fence),/data-live="sv-check" data-value="[^"]+">Check from the street/);
+ for(const a of [sink,structure]){assert.equal(x.Live.streetButton(x.study,a),'');assert.equal(x.Live.streetRef(x.study,a),'');assert.equal(x.Live.streetTag(x.study,a),'')}
+ // Asking for the dialog on a row that is not offered opens nothing.
+ for(const a of [sink,structure]){check(x,a);assert.equal(x.Live.state.svDialog??null,null);assert.equal(await shown(x,()=>x.Live.streetDialog()),'')}
+ const off=await boot({caps:{property_capture:true}}),f2=(await rows(off)).find(a=>a.label==='fence');
+ assert.equal(off.Live.streetButton(off.study,f2),'');assert.equal(off.Live.streetRef(off.study,f2),'');assert.equal(off.Live.streetTag(off.study,f2),'');
+ check(off,f2);assert.equal(off.Live.state.svDialog??null,null);assert.equal(off.Live.streetDialog(),'');
+});
+test('the dialog: the row’s name and quantity, the viewer, a form that saves for the row, and only the row’s saved views',async()=>{
+ const x=await boot(),sid=x.study.id,items=await rows(x),fence=items.find(a=>a.label==='fence');
+ const post=b=>x.sample.call('POST',`/v1/studies/${sid}/property/street-views`,{body:b});
+ await post({...good,note:'The front'});await post({...good,heading_deg:90,note:'Fence along the east side',label:'fence'});await post({...good,note:'Pool gate',label:'pool'});
+ check(x,fence);
+ let html=await shown(x,()=>x.Live.streetDialog()),t=text(html);
+ assert.match(html,/role="dialog" aria-modal="true" aria-labelledby="sv-dialog-title"/);
+ assert.match(t,/Check fence from the street/);assert.match(t,/Exterior &amp; pool · Basis’s quantity 1 EA/);
+ assert.match(html,/data-sv-slot="pano"/);assert.match(html,/data-sv-slot="map"/);assert.match(html,/data-live="sv-close"/);
+ assert.match(t,/Saved for fence 1 here · 3 of 20 in the study/);assert.doesNotMatch(t,/outside rows of fence/,'one fence row: nothing shared');
+ assert.match(t,/Fence along the east side/);assert.doesNotMatch(t,/The front|Pool gate/,'another row’s views, and the study’s unlabelled ones, are not this row’s');
+ assert.doesNotMatch(t,/google|earth\b|bing/i);
+ // Ready: the form names the row's label, and the submit sends it.
+ const f=fakeViewer(x,[]);await after(x);
+ html=await shown(x,()=>x.Live.streetDialog());
+ assert.match(html,/<form class="pa-look-save" data-sv-form data-sv-label="fence">/);assert.match(html,/>Save for fence</);assert.match(html,/placeholder="What this view shows about the fence \(optional\)"/);
+ const form={dataset:{svLabel:'fence'},elements:{note:{value:' gate  latch '}},closest:sel=>sel==='form[data-sv-form]'?form:null};
+ let prevented=false;for(const fn of x.listeners.submit)fn({target:form,preventDefault(){prevented=true}});await settle();
+ assert.equal(prevented,true);assert.deepEqual(x.toasts,['View saved for fence.']);
+ const all=(await x.sample.call('GET',`/v1/studies/${sid}/property/street-views`)).body.items,last=all.at(-1);
+ assert.deepEqual([last.label,last.note,last.pano_id],['fence','gate latch','P1']);
+ assert.match(text(await shown(x,()=>x.Live.streetDialog())),/Saved for fence 2 here · 4 of 20 in the study/);
+ // The same views on the asset page (each opens the dialog at that view), the tag on the list,
+ // and "For fence" in the Property page's list of every saved view.
+ const ref=await shown(x,()=>x.Live.streetRef(x.study,fence));
+ assert.match(text(ref),/From the street/);assert.equal((ref.match(/data-live="sv-check"[^>]*data-view="/g)||[]).length,2);assert.doesNotMatch(ref,/Check from the street/);
+ assert.match(x.Live.streetRef(x.study,fence,{button:true}),/Check from the street/);
+ assert.match(x.Live.streetTag(x.study,fence),/title="2 views saved from the street for fence">Street view</);
+ assert.equal(x.Live.streetTag(x.study,items.find(a=>a.label==='patio')),'','no view saved for the patio');
+ assert.match(text(x.Live.streetRef(x.study,items.find(a=>a.label==='patio'))),/No view saved for patio yet/);
+ look(x);const prop=text(await x.page());assert.match(prop,/Saved views 4 of 20/);assert.equal((prop.match(/For fence/g)||[]).length,2);assert.match(prop,/For pool/);
+ // The plain form on the Property page still saves without a label.
+ const plain={dataset:{},elements:{note:{value:''}},closest:sel=>sel==='form[data-sv-form]'?plain:null};
+ for(const fn of x.listeners.submit)fn({target:plain,preventDefault(){}});await settle();
+ assert.equal((await x.sample.call('GET',`/v1/studies/${sid}/property/street-views`)).body.items.at(-1).label,null);assert.equal(x.toasts.at(-1),'View saved.');
+});
+test('the dialog opened from a saved view shows that view once the viewer is ready; closing, Escape and leaving the Assets pages close it',async()=>{
+ const x=await boot(),sid=x.study.id,fence=(await rows(x)).find(a=>a.label==='fence');
+ const saved=(await x.sample.call('POST',`/v1/studies/${sid}/property/street-views`,{body:{...good,pano_id:'SAVED1',heading_deg:123,label:'fence'}})).body;
+ x.Live.screen=()=>'asset-detail';
+ check(x,fence,saved.id);assert.equal(x.Live.state.svDialog.openView,saved.id);
+ assert.match(x.Live.state.svDialog.opener,new RegExp(`\\[data-view="${saved.id}"\\]$`));
+ await shown(x,()=>x.Live.streetDialog());const f=fakeViewer(x,[]);await after(x);
+ // The start is asynchronous: the render after it is ready applies the saved view.
+ await shown(x,()=>x.Live.streetDialog());await after(x);const p=f.panos.at(-1);
+ assert.equal(p.getPano(),'SAVED1');assert.equal(p.getPov().heading,123);assert.equal(x.Live.state.svDialog.openView,null,'once');
+ x.Live.actions['sv-close']();assert.equal(x.Live.state.svDialog,null);assert.equal(x.Live.streetDialog(),'');
+ // The button's own opener is the one without a view.
+ check(x,fence);assert.match(x.Live.state.svDialog.opener,/:not\(\[data-view\]\)$/);
+ let stopped=false;const key=(k,pd=()=>{})=>{for(const fn of x.listeners.keydown)fn({key:k,target:{closest:()=>null},preventDefault:pd,stopPropagation(){}})};key('a');assert.ok(x.Live.state.svDialog,'another key leaves it open');
+ x.g.document.fullscreenElement={};key('Escape');assert.ok(x.Live.state.svDialog,'Escape in full screen only leaves full screen');
+ x.g.document.fullscreenElement=null;key('Escape',()=>{stopped=true});assert.equal(x.Live.state.svDialog,null);assert.equal(stopped,true);
+ // Leaving for another page, or another study, drops it before the next render.
+ for(const [hash,stays] of [[`#asset-detail/${sid}/${fence.id}`,true],[`#asset-detail/${sid}`,true],[`#assets/${sid}`,true],[`#asset-detail/${sid}/another-row`,false],[`#property/${sid}`,false],['#assets/another-study',false],['',false]]){
+  check(x,fence);x.g.location={hash};for(const fn of x.Live.beforeRender)fn();assert.equal(!!x.Live.state.svDialog,stays,hash);x.Live.state.svDialog=null;
+ }
+});
+test('the viewer starts on the Assets pages only while the dialog is open; with no pin the dialog says where to place it; a viewer cannot save',async()=>{
+ const x=await boot(),fence=(await rows(x)).find(a=>a.label==='fence');
+ x.Live.screen=()=>'asset-detail';await x.page();
+ const f=fakeViewer(x,[]);await after(x);assert.equal(f.panos.length,0,'no dialog, no viewer (a panorama is billed)');
+ check(x,fence);await shown(x,()=>x.Live.streetDialog());await after(x);assert.equal(f.panos.length,1);
+ const n=await boot({variant:'nopin'}),nf=(await rows(n)).find(a=>a.label==='fence');
+ check(n,nf);const html=await shown(n,()=>n.Live.streetDialog());
+ assert.match(text(html),/this study has no pin yet\. Place the pin on the Property page/);assert.match(html,new RegExp(`href="#property/${n.study.id}"`));assert.doesNotMatch(html,/data-sv-slot/);
+ const v=await boot({role:'viewer'}),vf=(await rows(v)).find(a=>a.label==='fence');
+ await v.sample.call('POST',`/v1/studies/${v.study.id}/property/street-views`,{body:{...good,label:'fence'}});
+ check(v,vf);await shown(v,()=>v.Live.streetDialog());fakeViewer(v,[]);await after(v);
+ const vh=await shown(v,()=>v.Live.streetDialog());assert.match(vh,/data-sv-slot="pano"/);assert.doesNotMatch(vh,/data-sv-form|sv-remove/);assert.match(text(vh),/Saved for fence 1 here/);
+});
+
+/* ---------- the Assets pages with the viewer module loaded ---------- */
+// The Assets list (live/new-design.js) and the asset page (live/live-review.js) in a VM, with the
+// measure tool and the viewer module beside them, as index.html loads them. `views` are the
+// study's saved street views, already loaded.
+async function bootAssets({state='assets',caps={property_capture:true,traced_measurement:true,street_view:true,street_view_key:KEY},views=[],module=true}={}){
+ const sample=A.create({state,now:()=>NOW,fetchAsset:p=>fs.readFileSync(path.join(WEB,p))});
+ const api=require('../live/api-client.js').createClient({baseUrl:sample.base,fetchImpl:(u,i)=>sample.fetch(u,i),getToken:async()=>'t'});
+ const study=await api.getStudy(sample.mainStudyId()),assets=await api.assets(study.id,study.revision),prop=await api.request('GET',`/v1/studies/${study.id}/property`);
+ const cache=new Map([[`assets:${study.id}:${study.revision}`,{done:true,data:assets}],['street-views:'+study.id,{done:true,data:{items:views,limit:20,enabled:true}}],['property:'+study.id,{done:true,data:prop}]]);
+ const Live={api,caps:PM.caps(caps),gates:require('../live/gates.js'),STAGE:{},state:{cache,studyId:study.id,study,docId:null,corrections:{}},screens:{},actions:{},afterRender:[],beforeRender:[],
+  load:(k,fn)=>cache.get(k)||(cache.set(k,{done:false,promise:new Promise(()=>{})}),cache.get(k)),invalidate(){},withStudy:fn=>fn(study),steps:()=>'',me:()=>({memberships:[]}),route:(s,id,doc)=>`#${s}/${id}${doc?'/'+doc:''}`,
+  render(){},screen:()=>'assets',labelName:l=>String(l||'').replace(/_/g,' ').replace(/^./,c=>c.toUpperCase()),gateOpen:st=>study.current_stage===st&&study.status==='waiting_review',loading:()=>'',failed:()=>'',when:v=>String(v||''),
+  pendingCorrection:()=>null,decisionBar:()=>'',photo:()=>'',ensureAssetsDraft(){},errorText:e=>e?.message||''};
+ const g={BASIS_CONFIG:{mode:'live'},BasisLive:Live,BasisPropertyModel:PM,BasisReviewOrganization:require('../review-organization.js'),BasisResultView:require('../live/result-view.js'),BasisReport:require('../live/report.js'),BasisGates:require('../live/gates.js'),
+  BasisAppraisalSource:require('../live/appraisal-source.js'),BasisApi:{newKey:()=>'k'},BasisManualAdd:require('../live/manual-add.js'),BasisVision:require('../vision-model.js'),RoomPresentation:require('../room-model.js'),BasisCitations:{list:()=>''},BasisReasons:require('../live/review-reasons.js'),
+  Intl,URL,URLSearchParams,Date,Promise,Map,Set,JSON,Math,Number,String,Array,Object,Boolean,RegExp,Error,encodeURIComponent,decodeURIComponent,console,setTimeout:()=>0,clearTimeout(){},matchMedia:()=>({matches:false}),
+  icon:()=>'',heading:t=>t,toast(){},modal(){},closeBtn:'',render(){},location:{hash:'#assets'},esc:s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),
+  root:{addEventListener(){},querySelector:()=>null,querySelectorAll:()=>[]},state:{screen:'assets'},document:{addEventListener(){},querySelector:()=>null,querySelectorAll:()=>[],getElementById:()=>null,documentElement:{classList:{toggle(){}}}},
+  viewer(){},appraisal(){},rooms(){},assets(){},assetDetail(){},complete(){}};
+ g.globalThis=g;vm.createContext(g);
+ for(const f of ['live/live-review.js','live/new-design.js','live/property.js',...(module?['live/street-view.js']:[])])vm.runInContext(read(f),g);
+ const detail=id=>{Live.state.docId=id;g.state.screen='asset-detail';return g.assetDetail()};
+ return {g,Live,study,items:assets.items,list:()=>g.assets(),detail};
+}
+const rowOf=(html,label)=>html.split('<tr').find(r=>new RegExp(`>${label}</a>`).test(r))||'';
+const view=(n,label)=>({id:`5a3f00ff-0000-4000-8000-00000000000${n}`,pano_id:'tu510ie_z4ptBZYo2BGEJg',heading_deg:90,pitch_deg:0,zoom:1,note:`view ${n}`,label,saved_by:'u',saved_at:'2026-12-06T10:00:00Z'});
+test('the Assets list: a row with a saved street view carries the tag, which opens the dialog on the list; without the viewer the list is what it was',async()=>{
+ const x=await bootAssets({views:[view(1,'fence'),view(2,'fence'),view(3,null)]}),fence=x.items.find(a=>a.label==='fence');
+ let html=x.list();
+ assert.equal((html.match(/class="nd-tag sv-tag"/g)||[]).length,1,'only the fence has views saved for it');
+ assert.match(rowOf(html,'Fence'),new RegExp(`<button class="nd-tag sv-tag" type="button" data-live="sv-check" data-value="${fence.id}" title="2 views saved from the street for fence">Street view</button>`));
+ assert.doesNotMatch(html,/sv-dialog/);
+ x.Live.actions['sv-check']({dataset:{}},fence.id);html=x.list();
+ assert.match(html,/<section class="mt-dialog sv-dialog" role="dialog"/);assert.match(text(html),/Check fence from the street/);assert.match(html,/data-sv-slot="pano"/);
+ assert.equal((html.match(/data-live="sv-open"/g)||[]).length,2,'the row’s two views in the dialog');
+ assert.doesNotMatch(html,/outside rows of fence/);
+ x.Live.actions['sv-close']();assert.doesNotMatch(x.list(),/sv-dialog/);
+ // Two outside rows of one component share its views: the tag on both, and the dialog says so.
+ const twin={...fence,id:'5a3f00ff-0000-4000-8000-0000000000aa',room:{...fence.room,name:'Back yard'}},inside={...fence,id:'5a3f00ff-0000-4000-8000-0000000000ab',room:{id:'r',name:'Garage',room_type:'garage'}};
+ x.items.push(twin,inside);html=x.list();
+ assert.equal((html.match(/class="nd-tag sv-tag"/g)||[]).length,2,'both outside fence rows, not the one indoors');
+ x.Live.actions['sv-check']({dataset:{}},twin.id);html=x.list();
+ assert.match(text(html),/This study has 2 outside rows of fence; a view saved here is shown with each of them\./);assert.match(text(html),/Back yard/);
+ x.Live.actions['sv-close']();
+ // The viewer off, and the module not loaded at all, give the same list.
+ const off=await bootAssets({caps:{property_capture:true,traced_measurement:true},views:[view(1,'fence')]}),none=await bootAssets({caps:{property_capture:true,traced_measurement:true},module:false});
+ assert.equal(off.list(),none.list());assert.doesNotMatch(off.list(),/sv-tag|sv-check/);
+});
+test('the asset page: Check from the street beside Measure on an outside row, the row’s saved views beside the photo evidence, the dialog over the page',async()=>{
+ const x=await bootAssets({views:[view(1,'fence'),view(3,null),view(4,'pool')]}),fence=x.items.find(a=>a.label==='fence'),sink=x.items.find(a=>a.label==='sink');
+ let html=x.detail(fence.id);
+ assert.equal((html.match(/data-live="sv-check"[^>]*>Check from the street/g)||[]).length,1,'one opener: the action row’s');
+ assert.ok(html.indexOf('data-live="mt-open"')<html.indexOf('>Check from the street'),'after Measure');
+ const ref=/<aside class="reference-panel">[\s\S]*<\/aside>/.exec(html)[0];
+ assert.match(text(ref),/Photo evidence.*From the street view 1/);assert.equal((ref.match(/data-view="/g)||[]).length,1);assert.doesNotMatch(ref,/view 3|view 4/);
+ x.Live.actions['sv-check']({dataset:{view:view(1).id}},fence.id);html=x.detail(fence.id);
+ assert.match(html,/<section class="mt-dialog sv-dialog" role="dialog"/);
+ // An inside row has neither, with the viewer on.
+ x.Live.actions['sv-close']();const inside=x.detail(sink.id);assert.doesNotMatch(inside,/sv-check|From the street|sv-dialog/);
+ // After the review closed: no action row, so the opener sits with the saved views.
+ const closed=await bootAssets({state:'unsigned',views:[view(1,'fence')]}),cf=closed.items.find(a=>a.label==='fence'),ch=closed.detail(cf.id);
+ assert.doesNotMatch(ch,/data-live="edit-asset"/);assert.equal((ch.match(/data-live="sv-check"[^>]*>Check from the street/g)||[]).length,1);
+ assert.match(/<aside class="reference-panel">[\s\S]*<\/aside>/.exec(ch)[0],/Check from the street/);
+ // The viewer off: the page is what it was without the module.
+ const off=await bootAssets({caps:{property_capture:true,traced_measurement:true}}),none=await bootAssets({caps:{property_capture:true,traced_measurement:true},module:false});
+ assert.equal(off.detail(off.items.find(a=>a.label==='fence').id),none.detail(none.items.find(a=>a.label==='fence').id));
 });

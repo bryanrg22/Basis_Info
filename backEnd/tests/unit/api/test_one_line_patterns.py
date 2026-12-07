@@ -290,8 +290,8 @@ def published_patterns(node: Any) -> list[str]:
 def test_the_committed_document_publishes_the_listed_characters_and_no_whitespace_class() -> None:
     document = json.loads(Path(OPENAPI_PATH).read_text(encoding="utf-8"))
     patterns = published_patterns(document)
-    # 43 since EVAL_REPORT 126: a saved street view's `note`.
-    assert patterns.count(LINE_PATTERN) == 43
+    # 43 since EVAL_REPORT 126: a saved street view's `note`; 44 since 127: its `label`.
+    assert patterns.count(LINE_PATTERN) == 44
     assert patterns.count(FILENAME_PATTERN) == 3
     assert not [pattern for pattern in patterns if re.search(r"\\[sS]", pattern)]
     assert not [pattern for pattern in patterns if pattern in RELEASED.values()]

@@ -230,6 +230,16 @@ class StreetViewIn(RequestModel):
         pattern=LINE_PATTERN,
         description="What the view shows, in the engineer's words (one line).",
     )
+    label: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=200,
+        pattern=LINE_PATTERN,
+        description="The component label the view is for (`driveway`, `fence`): set by "
+        '"Check from the street" on an outside row at the assets review, so the view shows '
+        "on that label's rows in every revision. It must be a label of the study's "
+        "components. Omitted for a view of the property as a whole.",
+    )
 
 
 class StreetViewOut(ResponseModel):
@@ -239,6 +249,7 @@ class StreetViewOut(ResponseModel):
     pitch_deg: float
     zoom: float
     note: str | None
+    label: str | None = Field(description="The component label the view was saved for, or null.")
     saved_by: uuid.UUID
     saved_at: datetime
 

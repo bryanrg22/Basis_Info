@@ -93,8 +93,9 @@ Event vocabulary (``event_type``; the actor in brackets):
   ``detail`` the versions); ``property.pin_placed`` [system]: the capture's search put the
   found point on a pin that had only an address (docs/api/PROPERTY_CAPTURE.md);
 * ``property.street_view_saved`` / ``property.street_view_removed`` [engineer]: a street-level
-  view saved or removed on the Property page (``entity_id`` the view, ``after``/``before`` its
-  panorama id, direction, zoom and note; migration ``0041``, EVAL_REPORT 126);
+  view saved or removed, on the Property page or for an outside row at the assets review
+  (``entity_id`` the view, ``after``/``before`` its panorama id, direction, zoom, note and the
+  row's component ``label`` or null; migrations ``0041`` and ``0042``, EVAL_REPORT 126, 127);
 * ``capture.requested`` [engineer], ``capture.started`` / ``capture.completed`` [system]: a
   capture of the property (``entity_id`` the capture; ``code`` ``E.CAPTURE_COMPLETED`` on
   completion); ``capture.paused`` / ``capture.failed`` [system]: ``code`` the

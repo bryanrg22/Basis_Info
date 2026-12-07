@@ -117,6 +117,9 @@
   characters, heading in [0, 360), pitch in [-90, 90], zoom in [0, 5], a note of 1 to 300
   characters or NULL), never updated, deleted to remove; it downgrades back to ``0040``
   exactly;
+* ``0042_street_view_label`` adds ``saved_street_views.label`` (1 to 200 characters or NULL,
+  NULL for every view saved before it), with the no-update trigger still in force; it
+  downgrades back to ``0041`` exactly;
 * upgrading at head is a no-op; offline (``--sql``) rendering works.
 
 Each test that changes the schema gets its own throwaway database in the shared
@@ -160,8 +163,8 @@ pytestmark = pytest.mark.integration
 # 0025_invitation_email lands after 0022 (user activity), 0023 (rate-limit hits) and 0024
 # (review drafts); 0026 (retention and alerts) revises 0025, and 0027_signature_input_versions
 # revises 0026 (it was 0024, then 0026, until the branches before it landed).
-HEAD = "0041"
-HISTORY = [f"{n:04d}" for n in range(41, 0, -1)]  # "0041" .. "0001"
+HEAD = "0042"
+HISTORY = [f"{n:04d}" for n in range(42, 0, -1)]  # "0042" .. "0001"
 EXPECTED_TRIGGERS = (
     {(f"{table}_set_updated_at", table) for table in UPDATED_AT_TABLES}
     | {(f"{table}_append_only", table) for table in APPEND_ONLY_TABLES}
@@ -2335,3 +2338,74 @@ async def test_0041_saved_street_views_checks_and_an_exact_downgrade(
         await connection.close()
     await downgrade(url, "0040")
     assert await snapshot(url) == at_0040
+
+
+async def test_0042_street_view_label_check_and_an_exact_downgrade(
+    empty_database_url: str,
+) -> None:
+    url = empty_database_url
+    await upgrade(url, "0041")
+    connection = await asyncpg.connect(plain_dsn(url))
+    try:
+        await connection.execute(
+            "INSERT INTO orgs (name) VALUES ('Acme'); "
+            "INSERT INTO users (firebase_uid, email) VALUES ('u1', 'u1@example.test')"
+        )
+        org = await connection.fetchval("SELECT id FROM orgs LIMIT 1")
+        user = await connection.fetchval("SELECT id FROM users LIMIT 1")
+        study = await connection.fetchval(
+            "INSERT INTO studies (org_id, created_by, property_name) VALUES ($1, $2, 'x') "
+            "RETURNING id",
+            org,
+            user,
+        )
+        # A view saved before the migration.
+        await connection.execute(
+            "INSERT INTO saved_street_views (study_id, pano_id, heading_deg, pitch_deg, zoom, "
+            "saved_by) VALUES ($1, 'p', 0, 0, 1, $2)",
+            study,
+            user,
+        )
+    finally:
+        await connection.close()
+    at_0041 = await snapshot(url)
+    await upgrade(url, "0042")
+    connection = await asyncpg.connect(plain_dsn(url))
+    try:
+        # Nothing is backfilled: the earlier view has no label.
+        assert await connection.fetchval("SELECT label FROM saved_street_views") is None
+        insert = (
+            "INSERT INTO saved_street_views (study_id, pano_id, heading_deg, pitch_deg, zoom, "
+            "label, saved_by) VALUES ($1, 'p', 0, 0, 1, {label}, $2)"
+        )
+        for good in ("NULL", "'driveway'", "repeat('l', 200)"):
+            await connection.execute(insert.format(label=good), study, user)
+        for bad in ("''", "repeat('l', 201)"):
+            with pytest.raises(asyncpg.CheckViolationError, match="label_length"):
+                await connection.execute(insert.format(label=bad), study, user)
+        # A label is set when the view is saved and never changed.
+        with pytest.raises(asyncpg.exceptions.RestrictViolationError):
+            await connection.execute("UPDATE saved_street_views SET label = 'fence'")
+        await connection.execute("DELETE FROM saved_street_views WHERE label IS NOT NULL")
+        await connection.execute(
+            "DELETE FROM saved_street_views WHERE id NOT IN "
+            "(SELECT id FROM saved_street_views ORDER BY created_at LIMIT 1)"
+        )
+    finally:
+        await connection.close()
+    await downgrade(url, "0041")
+    assert await snapshot(url) == at_0041
+    # The snapshot does not list columns or checks: look for both.
+    connection = await asyncpg.connect(plain_dsn(url))
+    try:
+        assert not await connection.fetchval(
+            "SELECT count(*) FROM information_schema.columns "
+            "WHERE table_name = 'saved_street_views' AND column_name = 'label'"
+        )
+        assert not await connection.fetchval(
+            "SELECT count(*) FROM pg_constraint WHERE conname = $1",
+            "ck_saved_street_views_label_length",
+        )
+        assert await connection.fetchval("SELECT count(*) FROM saved_street_views") == 1
+    finally:
+        await connection.close()

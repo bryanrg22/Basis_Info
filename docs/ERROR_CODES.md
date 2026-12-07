@@ -22,7 +22,7 @@ Numbers are never reused. Source of truth: `backEnd/basis/errors/catalogue.py` (
 rendered from it: `uv run python -m basis.errors.catalogue --write`; a test fails while it is
 stale).
 
-409 codes in 28 areas.
+410 codes in 28 areas.
 
 ## API: API: request plumbing (authentication, idempotency, limits, dependencies)
 
@@ -511,6 +511,7 @@ stale).
 | `BASIS-CAPTURE-022` | refusal | `POST .../property/street-views`; `basis.api.routes.property_capture` | The street-level viewer on the Property page is turned off on this deployment (`STREET_VIEW_PANEL=false` or no `STREET_VIEW_BROWSER_KEY`; `GET /v1/capabilities` says `street_view: false`). Views saved earlier can still be read and removed. | 409 `street-view-off`. (type `street-view-off`) | An operator sets the key and turns the setting on; until then the app does not offer it. | no |
 | `BASIS-CAPTURE-023` | refusal | `POST .../property/street-views`; `basis.api.routes.property_capture` | The study already has `STREET_VIEW_MAX_SAVED` saved street views; nothing was saved. | 409 `street-view-limit`. (type `street-view-limit`) | Remove a saved view you no longer need, then save again. | no |
 | `BASIS-CAPTURE-024` | refusal | `POST .../property/street-views`; `basis.api.routes.property_capture` | The panorama is a visitor's own photo sphere (its id starts `CIHM0og` or `AF1Qip`), not the street-level service's own imagery: its date and position are the visitor's and it is not saved as evidence (the capture worker refuses the same ids, EVAL_REPORT 99.1). | 422 `street-view-visitor-photo`. (type `street-view-visitor-photo`) | Step to a panorama taken from the street (the viewer offers only those) and save that one. | no |
+| `BASIS-CAPTURE-025` | refusal | `POST .../property/street-views`; `basis.api.routes.property_capture` | The view was saved for a component `label` that no component of the study carries, in any revision, so it could never show on a row (EVAL_REPORT 127). Nothing was saved. | 422 `street-view-label-unknown`. (type `street-view-label-unknown`) | Save the view from the row it is for ("Check from the street" at the assets review sends that row's label), or without a label from the Property page. | no |
 
 ## GEO: Public geographic sources: the geo worker and `/v1/studies/{id}/property/public` (docs/api/PUBLIC_GEO.md)
 

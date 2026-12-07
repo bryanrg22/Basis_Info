@@ -12,7 +12,12 @@ EVAL_REPORT 126), on the real app and database:
   ``pg_locks``, not timing);
 * ``DELETE`` removes one, answers the rest, records ``property.street_view_removed`` with the
   removed view as ``before``; another study's view is 404;
-* a viewer reads but cannot save or remove; the row is never updated (trigger).
+* a viewer reads but cannot save or remove; the row is never updated (trigger);
+* a view saved for a row (EVAL_REPORT 127) carries the component ``label``: any label of the
+  study's components, in any revision, is saved, listed and recorded; a label no component of
+  this study carries (another study's included) is 422 ``street-view-label-unknown``
+  (BASIS-CAPTURE-025), a malformed one is 422, and nothing is written; a view without a label
+  is ``label: null`` as before.
 """
 
 from __future__ import annotations
@@ -31,7 +36,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from basis.db.enums import OrgRole
-from basis.db.models import SavedStreetView, StudyEvent
+from basis.db.models import Component, SavedStreetView, StudyEvent
 from basis.db.repositories.property import (
     PropertyRepository,
     StreetViewDocument,
@@ -282,3 +287,88 @@ async def test_two_saves_for_the_last_place_take_turns(
             ).all()
         )
     assert count == 3
+
+
+# ---------------------------------------------------------------- a view saved for a row
+
+
+async def add_component(
+    sessionmaker: async_sessionmaker[AsyncSession], sid: str, label: str, revision: int = 1
+) -> None:
+    async with session_scope(sessionmaker) as session:
+        session.add(Component(study_id=uuid.UUID(sid), revision=revision, label=label))
+
+
+async def test_a_view_saved_for_a_row_carries_its_label(
+    on: Api, seed: Seed, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    sid = (await on.create_study("alice"))["id"]
+    other = (await on.create_study("alice"))["id"]
+    # The label of an earlier revision's component counts: the row keeps its label.
+    await add_component(sessionmaker, sid, "driveway", revision=1)
+    await add_component(sessionmaker, sid, "fence", revision=2)
+    await add_component(sessionmaker, other, "shed")
+    plain = (await on.post("alice", path(sid), view())).json()
+    assert plain["label"] is None  # the Property page's save, unchanged
+    saved = await on.post("alice", path(sid), view(label="driveway", note="Concrete, two cars"))
+    assert saved.status_code == 201, saved.text
+    assert saved.json()["label"] == "driveway"
+    assert (await on.post("alice", path(sid), view(label="fence"))).status_code == 201
+    listed = (await on.get("alice", path(sid))).json()["items"]
+    assert [v["label"] for v in listed] == [None, "driveway", "fence"]
+    recorded = await events(sessionmaker, sid)
+    assert [e.after["label"] for e in recorded if e.after] == [None, "driveway", "fence"]
+    removed = await on.delete("alice", path(sid, saved.json()["id"]))
+    assert removed.status_code == 200
+    last = (await events(sessionmaker, sid))[-1]
+    assert last.before is not None and last.before["label"] == "driveway"
+
+
+@pytest.mark.parametrize(
+    ("label", "code"),
+    [
+        ("shed", E.STREET_VIEW_LABEL_UNKNOWN),  # another study's label
+        ("Driveway", E.STREET_VIEW_LABEL_UNKNOWN),  # labels are exact
+        ("driveway ", E.STREET_VIEW_LABEL_UNKNOWN),  # nothing is trimmed into a match
+        ("", None),
+        ("   ", None),
+        ("two\nlines", None),
+        ("x" * 201, None),
+    ],
+)
+async def test_a_label_no_component_carries_is_422_and_writes_nothing(
+    on: Api,
+    seed: Seed,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    label: str,
+    code: str | None,
+) -> None:
+    sid = (await on.create_study("alice"))["id"]
+    other = (await on.create_study("alice"))["id"]
+    await add_component(sessionmaker, sid, "driveway")
+    await add_component(sessionmaker, other, "shed")
+    response = await on.post("alice", path(sid), view(label=label))
+    assert response.status_code == 422, response.text
+    if code is not None:
+        assert response.json()["code"] == code
+    assert (await on.get("alice", path(sid))).json()["items"] == []
+    assert await events(sessionmaker, sid) == []
+
+
+async def test_the_label_check_does_not_outrank_the_off_switch_or_the_visitor_photo(
+    on: Api, api: Api, seed: Seed, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    sid = (await on.create_study("alice"))["id"]
+    # Off: 409 whatever the label (the app does not offer the viewer).
+    off = await api.post("alice", path(sid), view(label="nothing"))
+    assert off.status_code == 409 and off.json()["code"] == E.STREET_VIEW_OFF
+    visitor = await on.post("alice", path(sid), view(pano_id="AF1QipXYZ", label="nothing"))
+    assert visitor.status_code == 422
+    assert visitor.json()["code"] == E.STREET_VIEW_VISITOR_PHOTO
+    # The limit counts labelled and plain views together (3 in this app).
+    await add_component(sessionmaker, sid, "driveway")
+    for label in (None, "driveway", "driveway"):
+        body = view() if label is None else view(label=label)
+        assert (await on.post("alice", path(sid), body)).status_code == 201
+    full = await on.post("alice", path(sid), view(label="driveway"))
+    assert full.status_code == 409 and full.json()["code"] == E.STREET_VIEW_LIMIT

@@ -220,7 +220,7 @@
  * typed-length box, the edge table, the dialog over the Assets and asset pages, the read-only card.
  * Sizes on the picture come from the script (font and handle radius times picture pixels per
  * screen pixel), so they read the same at every zoom; strokes do not scale. */
-.mt-dialog-backdrop,.mt-card{--pa-ink:#1d3328;--pa-muted:#4f6258;--pa-line:#d5dfd8;--pa-soft:#f4f8f5;--pa-card:#fff;--pa-green:#2f6b4a;--pa-canvas:#24382f;--pa-amber:#8a4a00;--pa-red:#a33a2b;--pa-blue:#245d8f}
+.mt-dialog-backdrop,.mt-card,.sv-ref{--pa-ink:#1d3328;--pa-muted:#4f6258;--pa-line:#d5dfd8;--pa-soft:#f4f8f5;--pa-card:#fff;--pa-green:#2f6b4a;--pa-canvas:#24382f;--pa-amber:#8a4a00;--pa-red:#a33a2b;--pa-blue:#245d8f}
 .mt-overlay{touch-action:none}
 .pa-stage:not(.is-measure) .mt-overlay{touch-action:auto}
 .mt-shape{cursor:default}
@@ -419,7 +419,7 @@
 .rr-kind.is-removed strong{text-decoration:line-through}
 .rr-need{display:block;font-size:12.5px;color:var(--nd-muted,#4f6258);margin-top:2px}
 @media (max-width:640px){.rr-kind{grid-template-columns:1fr auto}.rr-kind>div{grid-column:1/-1}}
-/* Look around: the street-level viewer beside its map (live/street-view.js, EVAL_REPORT 126). */
+/* The street-level viewer beside its map (live/street-view.js, EVAL_REPORT 126). */
 .pa-look{display:grid;gap:12px;min-width:0}
 .pa-look-views{position:relative;display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:8px;background:var(--pa-canvas);border-radius:14px;padding:8px;min-height:420px}
 .pa-look-slot{position:relative;min-height:404px;border-radius:9px;overflow:hidden;background:#1c2b24}
@@ -436,7 +436,7 @@
 .pa-look-saved{background:var(--pa-card);border:1px solid var(--pa-line);border-radius:14px;padding:14px 16px}
 .pa-look-saved header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:8px}
 #app .workspace .content .pa-look-saved h3{margin:0;font-size:15px}
-.pa-look-saved>p{margin:0}
+.pa-look-saved>p{margin:0}.pa-look-saved>.pa-look-shared{margin:0 0 8px}
 .pa-look-saved ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(340px,100%),1fr));gap:12px}
 .pa-look-saved li{display:grid;grid-template-columns:160px minmax(0,1fr);gap:10px;align-items:start}
 .pa-look-saved li>div{display:grid;gap:3px;justify-items:start;font-size:13.5px;min-width:0}
@@ -446,7 +446,33 @@
 .pa-look-thumb:disabled{cursor:default;opacity:.7}
 .pa-look-thumb img{width:100%;height:100%;object-fit:cover;display:block}
 .pa-look-gone{color:#b7c7bd;font-size:12px;padding:6px;text-align:center}
+.pa-look-for{font-size:12.5px;font-weight:600;color:var(--pa-green)}
+/* The Street level tab: the picture the capture stored, under the live viewer. */
+.pa-kept{display:grid;gap:8px;margin-top:4px}
+#app .workspace .content .pa-kept h3{margin:0;font-size:15px}
+/* Checking a row from the street (EVAL_REPORT 127): the viewer in a dialog over the Assets pages,
+   the row's saved views beside its photo evidence, and the tag on the Assets list. */
+.mt-dialog.sv-dialog{width:min(1180px,100%);height:auto;max-height:calc(100vh - 32px)}
+/* Rows keep their full height and the body scrolls: in a grid of fixed height an auto row may
+   shrink to an item's own min-height, which let the map lie over the save form on a phone. */
+.sv-dialog-body{min-height:0;overflow:auto;align-content:start;grid-auto-rows:max-content;padding-right:2px}
+.sv-dialog .pa-look-views{min-height:min(420px,52vh)}
+.sv-dialog .pa-look-slot{min-height:min(404px,50vh)}
+.sv-dialog .pa-empty-view{margin:0}
+/* Stacked under the photo evidence in the side column; beside it once the panel lies across the
+   foot of the page (the app's own 1200px breakpoint), where the row's gap does the spacing. */
+.sv-ref{margin-top:18px;color:var(--pa-ink)}
+@media (max-width:1200px){.sv-ref{margin-top:0}}
+.sv-ref h3{margin:0 0 8px}
+.sv-ref-list{list-style:none;margin:0 0 10px;padding:0;display:grid;gap:10px}
+.sv-ref-list li{display:grid;grid-template-columns:120px minmax(0,1fr);gap:10px;align-items:start}
+.sv-ref-list li>div{display:grid;gap:3px;font-size:13.5px;min-width:0}
+.sv-ref-list strong{overflow-wrap:anywhere}
+.sv-ref .pa-look-thumb{width:120px;height:75px}
+.nd-tag.sv-tag{border:0;font:inherit;font-size:11.5px;font-weight:600;background:#e6f0ea;color:#2f6b4a;cursor:pointer}
+.nd-tag.sv-tag:hover,.nd-tag.sv-tag:focus-visible{background:#d5e6dc}
 @media (max-width:767px){
+ .sv-dialog .pa-look-views{min-height:0}.sv-dialog .pa-look-slot.is-pano{min-height:46vh}.sv-dialog .pa-look-slot.is-map{min-height:200px}
  .pa-look-views{grid-template-columns:minmax(0,1fr);min-height:0}
  .pa-look-slot.is-pano{min-height:62vh}.pa-look-slot.is-map{min-height:200px}
  .pa-look-save,.pa-look-save label,.pa-look-save input{width:100%;min-width:0}
