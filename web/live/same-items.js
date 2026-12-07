@@ -163,7 +163,7 @@
   return `<section class="nd-panel si-panel" aria-labelledby="si-title"><header><h2 id="si-title">${left?`${left} ${left===1?'row':'rows'} may be the same item as another row`:`Every same-item question is answered`}</h2></header><p>Each was seen in another photo group. Yes counts it once, on the row named; No keeps it as its own item. Nothing changes until you send it with Review &amp; send.</p>${qs.map(q=>`<div class="si-q-group"><div class="si-q-head"><strong>${esc(human(q.label))}</strong><span>${q.rows.length} ${q.rows.length===1?'row':'rows'}</span>${all(q)}</div><ul>${rowsOf(q)}</ul></div>`).join('')}</section>`;
  }
 
- const api={inputs,item,isFolded,isCarrier,suggestion,counted,linkOf,measuredWith,materialNotPriced,hostOf,nest,title,carrierLine,foldedLine,question,questions,dollars,scope:scope_,setAside,linkLines,statusOf,questionsHtml,noun,lower,group};
+ const api={sideOf,inputs,item,isFolded,isCarrier,suggestion,counted,linkOf,measuredWith,materialNotPriced,hostOf,nest,title,carrierLine,foldedLine,question,questions,dollars,scope:scope_,setAside,linkLines,statusOf,questionsHtml,noun,lower,group};
  if(typeof module==='object'&&module.exports){module.exports=api;return}
  scope.BasisSameItems=api;
 

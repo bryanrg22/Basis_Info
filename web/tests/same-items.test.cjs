@@ -175,3 +175,18 @@ test('a settled row reads as settled, the picker waits for a row, and the lineâ€
  assert.match(src,/reduce\(\(k,\[,v\]\)=>k\+v,0\)===Number\(c\.count\)\?`<tfoot><tr><td colspan="4">On this line: /);
  assert.doesNotMatch(read('live/new-design.js'),/si-child\$\{f\.needs_review/,'no amber bar on a row counted on another');
 });
+
+test('the schedule tells a group in the count from a repeat sighting, by the APIâ€™s sides',async()=>{
+ assert.equal(SI.sideOf({room:{room_type:'exterior'}}),'outside');assert.equal(SI.sideOf({room:{room_type:'parking'}}),'outside');
+ assert.equal(SI.sideOf({room:{room_type:'kitchen'}}),'inside');
+ for(const t of ['other','ambiguous','mechanical',undefined])assert.equal(SI.sideOf({room:{room_type:t}}),null,String(t));
+ const items=await rows({same:'once'}),c=items.find(a=>a.label==='window'&&SI.isCarrier(a)),k=SI.counted(c);
+ const folded=items.filter(a=>a.label==='window'&&SI.isFolded(a));
+ const inCount=folded.filter(f=>SI.sideOf(f)===k.counted_on),again=folded.filter(f=>SI.sideOf(f)&&SI.sideOf(f)!==k.counted_on);
+ // The carrier's own group and the groups on its side add up to the line's count; the others are the other side's total.
+ assert.equal(Number(SI.inputs(c).own_count)+inCount.reduce((n,f)=>n+Number(SI.inputs(f).count),0),k.count);
+ assert.equal(again.reduce((n,f)=>n+Number(SI.inputs(f).count),0),k.counted_on==='outside'?k.inside:k.outside);
+ const src=read('live/new-design.js');assert.match(src,/inCount===false\?'Not added':inCount\?`In the \$\{esc\(total\)\}`:'Included above'/);
+ // The Correct dialog leaves out the note that the count cannot change here when the row is one of an item's rows.
+ assert.match(read('live/live-review.js'),/\$\{a\.room\?\.name&&!scope\?`<p class="live-asset-route">Count wrong\?/);
+});
