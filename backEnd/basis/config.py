@@ -877,6 +877,20 @@ class Settings(BaseSettings):
     capture_viewer_origin: str = Field(
         default="https://earth.google.com", pattern=r"^https?://[^/\s]+$"
     )
+    # The street-level viewer on the Property page (docs/api/PROPERTY_CAPTURE.md section
+    # "Looking around", EVAL_REPORT section 126): the engineer walks the street in the official
+    # street-level viewer embedded in the page, beside a linked satellite map, and saves the
+    # views that matter. Nothing is downloaded or stored but the panorama's id and the
+    # engineer's direction and note (the provider's terms allow caching the id; section 126).
+    # STREET_VIEW_PANEL (false): offer it (`GET /v1/capabilities` says `street_view`); it also
+    # needs STREET_VIEW_BROWSER_KEY, the browser key the page loads the viewer with. A browser
+    # key is public by design (it is in every page that uses it): restrict it to the app's
+    # origins by HTTP referrer and to the two APIs it needs (section 126 has the steps).
+    # Every panorama the engineer opens is a billed load beyond the provider's free monthly
+    # allowance (section 126). STREET_VIEW_MAX_SAVED (20): saved views per study.
+    street_view_panel: bool = False
+    street_view_browser_key: SecretStr | None = None
+    street_view_max_saved: int = Field(default=20, ge=1, le=200)
     # Public geographic sources (docs/api/PUBLIC_GEO.md, PROPERTY_CAPTURE.md section 10,
     # EVAL_REPORT section 101): a worker of its own (`python -m basis.geo`) gathers government
     # imagery (the best current view and one per year), the state's open parcel layer and the
@@ -1042,6 +1056,23 @@ class Settings(BaseSettings):
         if isinstance(value, str) and not value.strip():
             field = cls.model_fields[str(info.field_name)]
             return field.default
+        return value
+
+    @field_validator("street_view_browser_key", mode="before")
+    @classmethod
+    def _street_view_key(cls, value: object) -> object:
+        # Empty is unset (.env.example ships it empty). The page puts the key in a script
+        # address, so only the characters such keys are made of are accepted.
+        raw = value.get_secret_value() if isinstance(value, SecretStr) else value
+        if isinstance(raw, str):
+            raw = raw.strip()
+            if not raw:
+                return None
+            if not re.fullmatch(r"[A-Za-z0-9_-]{20,200}", raw):
+                raise ConfigError(
+                    "STREET_VIEW_BROWSER_KEY must be 20 to 200 letters, digits, '-' or '_'"
+                )
+            return raw
         return value
 
     @model_validator(mode="after")

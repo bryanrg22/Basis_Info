@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Final
 
-from sqlalchemy import select
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -31,11 +31,39 @@ from basis.db.models import (
     CaptureView,
     PropertyCapture,
     PropertyPin,
+    SavedStreetView,
 )
 from basis.db.repositories.study_event import StudyEventRepository
 
 MAX_CAPTURE_PAGE: Final = 50
 _ONE_ACTIVE: Final = "uq_property_captures_one_active"
+
+
+class StreetViewLimitError(ConflictError):
+    """The study already has the most saved street views it may keep."""
+
+    def __init__(self, limit: int) -> None:
+        super().__init__(f"the study already has {limit} saved street views")
+        self.limit = limit
+
+
+@dataclass(frozen=True, slots=True)
+class StreetViewDocument:
+    pano_id: str
+    heading_deg: float
+    pitch_deg: float
+    zoom: float
+    note: str | None
+
+
+def _street_view_json(row: SavedStreetView) -> dict[str, Any]:
+    return {
+        "pano_id": row.pano_id,
+        "heading_deg": row.heading_deg,
+        "pitch_deg": row.pitch_deg,
+        "zoom": row.zoom,
+        "note": row.note,
+    }
 
 
 class CaptureActiveError(ConflictError):
@@ -259,6 +287,79 @@ class PropertyRepository:
     async def view(self, study_id: uuid.UUID, view_id: uuid.UUID) -> CaptureView | None:
         row = await self._session.get(CaptureView, view_id)
         return row if row is not None and row.study_id == study_id else None
+
+    # ------------------------------------------------------------------ saved street views
+    async def street_views(self, study_id: uuid.UUID) -> list[SavedStreetView]:
+        rows = await self._session.scalars(
+            select(SavedStreetView)
+            .where(SavedStreetView.study_id == study_id)
+            .order_by(SavedStreetView.created_at, SavedStreetView.id)
+        )
+        return list(rows.all())
+
+    async def street_view(self, study_id: uuid.UUID, view_id: uuid.UUID) -> SavedStreetView | None:
+        row = await self._session.get(SavedStreetView, view_id)
+        return row if row is not None and row.study_id == study_id else None
+
+    async def save_street_view(
+        self, study_id: uuid.UUID, doc: StreetViewDocument, *, user_id: uuid.UUID, limit: int
+    ) -> SavedStreetView:
+        """Save one view, refusing past ``limit`` per study. Two saves of the same study take
+        turns on a transaction-scoped advisory lock, so the count each one reads is final
+        until it commits (a race test proves it)."""
+        await self._session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"saved_street_views:{study_id}"},
+        )
+        count = await self._session.scalar(
+            select(func.count())
+            .select_from(SavedStreetView)
+            .where(SavedStreetView.study_id == study_id)
+        )
+        if (count or 0) >= limit:
+            raise StreetViewLimitError(limit)
+        row = SavedStreetView(
+            study_id=study_id,
+            pano_id=doc.pano_id,
+            heading_deg=doc.heading_deg,
+            pitch_deg=doc.pitch_deg,
+            zoom=doc.zoom,
+            note=doc.note,
+            saved_by=user_id,
+        )
+        self._session.add(row)
+        await self._session.flush()
+        await StudyEventRepository(self._session).record(
+            study_id,
+            "property.street_view_saved",
+            actor="engineer",
+            actor_id=user_id,
+            entity_type="saved_street_view",
+            entity_id=row.id,
+            after=_street_view_json(row),
+        )
+        await self._session.refresh(row)
+        return row
+
+    async def remove_street_view(
+        self, study_id: uuid.UUID, view_id: uuid.UUID, *, user_id: uuid.UUID
+    ) -> bool:
+        row = await self.street_view(study_id, view_id)
+        if row is None:
+            return False
+        before = _street_view_json(row)
+        await self._session.delete(row)
+        await self._session.flush()
+        await StudyEventRepository(self._session).record(
+            study_id,
+            "property.street_view_removed",
+            actor="engineer",
+            actor_id=user_id,
+            entity_type="saved_street_view",
+            entity_id=view_id,
+            before=before,
+        )
+        return True
 
     # ------------------------------------------------------------------ operators
     async def incidents(self, *, limit: int = 100) -> list[CaptureIncident]:

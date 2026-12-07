@@ -6,6 +6,7 @@
  *   GET  .../property/views/{id}/image                 docs/api/PROPERTY_CAPTURE.md
  *   GET/POST .../property/public, .../public/views/{id}/image   docs/api/PUBLIC_GEO.md
  *   GET/PUT  .../renovations (If-Match)                 docs/api/RENOVATIONS.md (the aerial brackets)
+ *   GET/POST .../property/street-views, DELETE .../{id}  docs/api/PROPERTY_CAPTURE.md 8 (live/street-view.js)
  *   an `asset` correction's `measurement`, sent with the assets review's corrections
  *                                                      docs/api/OVERRIDES.md section 4
  * Each part appears only when GET /v1/capabilities says so (property_capture, public_geo,
@@ -161,6 +162,7 @@
   if(V.wide)chips.push(chip(V.wide.id,'Wide aerial',current?.id===V.wide.id));
   if(V.sides.length)chips.push(chip('sides','Four sides',u.view==='sides'));
   if(caps().propertyCapture)chips.push(chip('street','Street level',u.view==='street'));
+  if(caps().streetView&&Live.lookPanel)chips.push(chip('look','Look around',u.view==='look'));
   if(pub?.current)chips.push(chip(pub.current.id,'Public image',current?.id===pub.current.id));
   return `<nav class="pa-chips" aria-label="Views">${chips.join('')}</nav>`;
  }
@@ -965,7 +967,7 @@ ${table}
  function pickView(s,cap,pub,u,prop){
   const all=[...(cap?.views||[]),...(pub?PM.publicSeries(pub).map(x=>x.view):[])],by=id=>all.find(v=>v.id===id);
   if(u.view&&by(u.view))return by(u.view);
-  if(u.view==='sides'||u.view==='street')return null;
+  if(u.view==='sides'||u.view==='street'||u.view==='look')return null;
   // Measuring opens on the suggested view; otherwise the wide aerial while the pin is unconfirmed
   // (the house in its setting), the close one after.
   const V=PM.viewsOf(cap);
@@ -989,13 +991,15 @@ ${table}
   if(u.trace&&v&&u.trace.viewId!==v.id)carryTrace(u,v);
   if(L.docId&&v&&u.mode!=='pin')u.mode='measure';else if(!L.docId&&u.mode==='measure')u.mode=null;
   const fromAppraisal=!prop.pin?appraisalAddress(s):'',address=prop.pin?.address||(fromAppraisal?`${fromAppraisal} (from the appraisal)`:'No address yet');
-  const main=u.view==='sides'&&cap?sidesGrid(s,cap):u.view==='street'?streetCard(s,cap):stage(s,v,prop,pub,u);
-  const noViews=!cap?.views?.length&&!pub?.current;
+  const looking=u.view==='look'&&caps().streetView&&Live.lookPanel;
+  const main=looking?Live.lookPanel(s,prop):u.view==='sides'&&cap?sidesGrid(s,cap):u.view==='street'?streetCard(s,cap):stage(s,v,prop,pub,u);
+  // No pictures yet: the street-level viewer (live, nothing stored) is still offered.
+  const noViews=!cap?.views?.length&&!pub?.current,noPicker=noViews&&!(caps().streetView&&Live.lookPanel);
   const earlier=cap&&prop.capture&&cap.id!==prop.capture.id?`<p class="pa-note pa-earlier">Showing the pictures taken ${esc(Live.when(cap.finished_at||cap.requested_at))} until the new ones are ready.</p>`:'';
   return `<div class="pa">
 <header class="pa-head"><div><p class="pa-crumb"><a href="${Live.route('processing',s.id)}">${esc(s.property_name)}</a></p><h1>Property</h1><p>${esc(address)}</p></div><div class="row wrap pa-head-actions">${actionButtons(s,prop,st,gs,u)}${back}</div></header>
 ${statusBlock(st,gs)}${earlier}
-<div class="pa-layout"><section class="pa-main" aria-label="Pictures">${noViews?'':picker(cap,pub,u,v)}${noViews?`<div class="pa-stage is-empty"><p>${st?.polling?'The pictures appear here as soon as they are taken.':'No pictures yet.'}</p></div>`:main}</section>
+<div class="pa-layout"><section class="pa-main" aria-label="Pictures">${noPicker?'':picker(cap,pub,u,v)}${noViews&&!looking?`<div class="pa-stage is-empty"><p>${st?.polling?'The pictures appear here as soon as they are taken.':'No pictures yet.'}</p></div>`:main}</section>
 <aside class="pa-side">${L.docId?measurePanel(s,prop,v,u):''}${pinCard(s,prop,u,v)}${facts(s,pub)}${L.docId?'':measurePanel(s,prop,v,u)}${(cap?.notes||[]).filter(n=>n.part!=='street'&&n.part!=='history').map(n=>`<p class="pa-note">${esc(PM.noteText(n))}</p>`).join('')}</aside></div>
 ${noViews?'':`<section class="pa-history" aria-label="Dated views">${strips(s,cap,pub,u,v)}</section>${compare(s,cap,pub,u)}`}
 </div>`;
@@ -1327,6 +1331,8 @@ ${noViews?'':`<section class="pa-history" aria-label="Dated views">${strips(s,ca
  },true);
 
  Live.afterRender.push(hydrate);
+ // The pin the street-level viewer opens at (live/street-view.js).
+ Live.propertyPin=s=>propEntry(s).data?.pin||null;
  // Study tools: a link beside History, Study inputs, Results.
  const tools=Live.studyTools;
  if(tools)Live.studyTools=s=>{const html=tools(s);return shows()?html.replace('</section>',`<a class="button" href="${Live.route('property',s.id)}">Property</a></section>`):html};

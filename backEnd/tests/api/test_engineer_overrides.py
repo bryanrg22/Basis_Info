@@ -108,6 +108,8 @@ async def test_capabilities_follow_the_settings(api: Api, off_api: Api) -> None:
         "public_geo": False,
         "site_drafts": False,  # SITE_DRAFTS and GEO_FACADE are off by default (EVAL_REPORT 111)
         "facade_measure": False,
+        "street_view": False,  # STREET_VIEW_PANEL is off and has no key (EVAL_REPORT 126)
+        "street_view_key": None,
     }
     off = await off_api.get("alice", "/v1/capabilities")
     assert off.json() == {
@@ -119,6 +121,8 @@ async def test_capabilities_follow_the_settings(api: Api, off_api: Api) -> None:
         "public_geo": False,
         "site_drafts": False,  # SITE_DRAFTS and GEO_FACADE are off by default (EVAL_REPORT 111)
         "facade_measure": False,
+        "street_view": False,  # STREET_VIEW_PANEL is off and has no key (EVAL_REPORT 126)
+        "street_view_key": None,
     }
 
 

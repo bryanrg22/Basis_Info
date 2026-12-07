@@ -447,6 +447,9 @@ class E:
     CAPTURE_STREET_NO_COVERAGE = "BASIS-CAPTURE-019"
     CAPTURE_STREET_REFUSED = "BASIS-CAPTURE-020"
     CAPTURE_DATE_UNREAD = "BASIS-CAPTURE-021"
+    STREET_VIEW_OFF = "BASIS-CAPTURE-022"
+    STREET_VIEW_LIMIT = "BASIS-CAPTURE-023"
+    STREET_VIEW_VISITOR_PHOTO = "BASIS-CAPTURE-024"
 
     # ---------------------------------------------------------------- public geographic sources
     GEO_OFF = "BASIS-GEO-001"

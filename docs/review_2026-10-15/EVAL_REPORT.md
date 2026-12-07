@@ -22582,3 +22582,158 @@ Nine mutations of the code, each run against those files (149 and 153 pass unmut
   contract test was never seen to report the signer route, before or after; the proof is the
   values sent. ECMA-262 was measured once. Saved rows were not scanned in a real database
   (staging is parked; the argument is in 125.3).
+
+## 126. Looking around: the official street-level viewer on the Property page (2026-12-06)
+
+**Why.** Bryan asked for a browser beside the Property page, like the assistant's own browser
+pane, "so the agent can even take pictures" and "so that the user themselves can see and
+interact with" the street. The capture worker's street picture (section 99) is one still
+frame, off by default, and needs a headed browser. The engineers' notes ask to see the
+property the way they do today, on the map and from the street; a still frame is not that.
+
+**Question.** Can the engineer walk the street around the property inside Basis, keep the
+views that matter, and stay within what the imagery's provider allows?
+
+**The standard.** Read on 2026-12-06:
+
+- Framing the provider's own sites is refused: the 3-D globe and the maps site both answer
+  `X-Frame-Options: SAMEORIGIN` (checked with `curl -I`), so a plain embedded page is not
+  possible. The supported way is the provider's own embed, the Maps JavaScript API's
+  `StreetViewPanorama` with a `Map` bound to it (`MapOptions.streetView`, `setStreetView`,
+  "allowing the map to bind to an external panorama outside of the map").
+- Its reference: `StreetViewService.getPanorama` takes `location`, `radius` (default 50 m),
+  `preference` (`NEAREST` or `BEST`) and `sources` (`source` is deprecated); `GOOGLE` "Limits
+  Street View searches to official Google collections". `imageDate` is "in the form YYYY-MM".
+  Zoom level 0 is a 180-degree field of view.
+- Its service terms, general term A.3, "Google ID Caching": the customer "may cache ...
+  pano_ID, from Street View Static API". The Static API page also says "Panoramas may change
+  ID over time, so don't persist this ID". Several services' terms forbid using their content
+  "in conjunction with a non-Google map".
+- Its price list: Dynamic Street View, 5,000 free a month, then $14.00 per 1,000; Static
+  Street View, 10,000 free, then $7.00 per 1,000; Street View metadata, free. The usage page
+  says "panoramas trigger the Dynamic Street View SKU" but not whether a `getPanorama` lookup
+  or each step along the street is a separate billed event.
+- A browser key is public by design. The provider's security page says to restrict it by
+  HTTP referrer, "the **whole** referrer string, including the protocol scheme, hostname and
+  optional port", wildcards allowed (`https://*.example.com`).
+
+**What was built.** Behind `STREET_VIEW_PANEL` (off) and `STREET_VIEW_BROWSER_KEY` (unset):
+
+- The **Look around** tab on the Property page (`web/live/street-view.js`). The viewer opens at
+  the panorama nearest the pin: official imagery only, 50 m, then 150 m. It turns from the
+  camera's position toward the pin (the great-circle bearing). A satellite map of the same
+  service sits beside it, the pin drawn as a circle; clicking the map stands at the panorama
+  nearest the click. "Save this view" keeps the panorama id, heading, pitch, zoom and an
+  optional one-line note. The saved views list draws each view's small picture live from the
+  Static API (`return_error_code=true`, so a refused or vanished picture says "Picture not
+  available"). Opening a saved view restores it. When its id no longer resolves, the panorama
+  nearest the pin opens, looking the same way, and the engineer is told.
+- The viewer's two boxes are made once per visit and moved into each render's slots: a
+  re-render does not reload the panorama, which is the billed event.
+- `GET /v1/capabilities` gives `street_view` and `street_view_key` only while both settings are
+  set. On without a key is off.
+- Migration `0041`, `saved_street_views`: rows are never updated; removing one deletes it. The
+  routes are `GET`/`POST .../property/street-views` and `DELETE .../{id}`, with 20 views per
+  study (`STREET_VIEW_MAX_SAVED`). The count is held by a transaction-scoped advisory lock per
+  study. Codes `BASIS-CAPTURE-022` (off), `023` (limit) and `024` (a visitor's photo sphere,
+  ids `CIHM0og`/`AF1Qip`, as section 99.1 refuses). The timeline records
+  `property.street_view_saved` and `property.street_view_removed`.
+
+**Choices and why.**
+
+- *Store the viewpoint, not the picture.* The terms name the panorama id as cacheable. They
+  say nothing that allows keeping the imagery, the position or the date, so none of them is
+  stored. The direction, zoom and note are the engineer's own. The stored still picture stays
+  the capture worker's `street-front` (section 99).
+- *A table of its own, not capture views.* A capture view belongs to one capture, and a new
+  capture hides the earlier ones; a saved view belongs to the study.
+- *No provider name in Basis's words.* The text the engineer reads never names it; a node test
+  checks this. The viewer itself shows the provider's logo and terms, which its terms
+  require and Basis cannot remove. **Bryan's decision:** whether that is acceptable for the
+  "no provider names to customers" rule.
+- *Off by default*, as every new behaviour ships (AGENTS.md); it costs money per use.
+
+**What was measured.** Nothing paid. The test database ran on local PostgreSQL 18.
+
+| Check | Result |
+|---|---|
+| `tests/api/test_street_views.py`, 21 tests | 21 passed |
+| The race test, run with the advisory lock taken out | fails: "the second save finished without waiting" (so it proves the lock) |
+| Migration test `0041` (checks, no-update trigger, exact downgrade), metadata, known routes | passed |
+| `alembic check` on a copy of the live run 8 database migrated to `0041` | "No new upgrade operations detected" |
+| `web/tests/street-view.test.cjs` (10 tests) and the full web suite | 639 of 639 passed |
+| Browser, a copy of the live run 8 study, a placeholder key | the page loaded the provider's script and found the panorama nearest the pin. The viewer was ready at 367 ms, turned toward the house; the provider refused the key at 469 ms (`gm_authFailure`), and the panel said "Look around is unavailable ..." |
+| Browser, saved views through the real API | save 201 with the note trimmed; a visitor's id 422 `BASIS-CAPTURE-024`; heading 360 is 422. The list showed "Looking southwest" and "Picture not available" for the refused thumbnail. Remove deleted the row; both timeline events had the note in `after`/`before` |
+| Browser, layout at 768 px (the narrowest the app opens at: a phone is sent to the "not available on phones" page) | the panel and the saved list fit the main column (109 to 733 px of 768) |
+
+Two defects were found in the browser and fixed. The saved list's columns had a 340 px
+minimum, which pushed the panel past a narrow screen's edge; they now shrink to the column.
+The second: once the key is refused, `getPanorama` returns
+`undefined`, not a promise. Before the refusal arrives, a lookup could wait indefinitely, so
+the page could stay on "Opening the street view..." forever. The page now uses the service's
+callback form with a 15-second limit.
+
+**Not verified before the key.** The panorama and map with a valid key, walking, the map
+click, saving from the page, reopening, the date line and the billed events were open until
+a real key existed. 126.1 records them.
+
+**The key.** At Bryan's request (2026-12-06), it was created with `gcloud` in the staging
+project `basis-staging-512000`, not a personal one:
+
+- The **Maps JavaScript API** (`maps-backend.googleapis.com`) and the **Street View Static
+  API** (`street-view-image-backend.googleapis.com`) are enabled.
+- The key is restricted to those two APIs and to websites `http://127.0.0.1:3790/*` and
+  `http://localhost:3790/*`.
+- It lives only in the git-ignored `backEnd/.env`.
+
+Before the panel is turned on for a firm, the app's https origin must be added to the key's
+website list; otherwise the viewer refuses the key there. A daily quota on each API is
+optional and not yet set.
+
+### 126.1 With the real key (2026-12-06)
+
+Measured in the in-app browser, against a copy of the live run 8 study, the API on 8790 and
+the web on 3790. Nothing was billed beyond the free monthly allowances.
+
+| Check | Result |
+|---|---|
+| Opening Look around | panorama and satellite map drawn; the viewer turned to the house; "Taken (month year) · looking south". Ready at 3.4 s on the first load of the provider's script, 0.25 to 0.4 s once it was cached |
+| Turning (dragging) | the direction line follows the turn without a re-render (south, west, southwest) |
+| Walking (the arrows), and clicking the map | the panorama moved to the next or nearest one; the map followed the camera |
+| A saved id that does not resolve (a well-formed made-up id saved through the API, heading 45) | at 0.16 s the panorama nearest the pin, "looking northeast", and the notice "... no longer offered; the nearest one to the pin is shown, looking the same way."; walking on cleared the notice |
+| Saving from the page with a note | "View saved."; the list showed it with its live small picture (the provider's own still picture), "2 of 20", the direction and time |
+| Reopening a saved view | the panorama, direction and month restored |
+| A saved id far from the house | opened, and the line said "about (thousands of) miles from the house" (see the defect below) |
+| The refused-key path (the viewer's own refusal hook, called by hand) | "The street-level viewer is not set up for this site. Tell Basis support.", no retry button |
+| Billed calls, the project's request metrics for the test (read at the end; they lag by minutes) | Maps JavaScript map loads 12, Static still pictures 2 (the browser caches them across reloads). Panorama loads did not appear as a separate method by then; read again before the panel is turned on |
+
+Four defects were found with the real key and fixed:
+
+1. **A saved id is not tied to the house.** The API accepts any well-formed panorama id. A
+   test row saved through the API with the provider's documentation sample id opened a
+   street on another continent, and nothing on the page said so. Now the line beside the date
+   names the distance whenever the panorama stands farther from the pin than the viewer's own
+   search reaches (150 m): "about 500 ft" or "about 3.1 miles from the house" (haversine, mean
+   Earth radius, in `property-model.js`). Saving is not refused, because an engineer may want
+   a view from down the street. The server cannot check the distance without a paid lookup.
+2. **A failed start had no retry.** One load ended on "Look around is unavailable", consistent
+   with a lookup that did not answer within the 15-second limit; repeated loads did not
+   reproduce it. The panel told the engineer to reload the whole page. It now has a
+   **Try again** button that starts a fresh viewer. A refused key gets its own message and no
+   button, since trying again cannot fix it. A node test fails a first lookup, presses Try
+   again and reaches the ready viewer. With the action emptied, that test fails.
+3. **The direction went stale while turning.** Nothing listened for turns, so "looking south"
+   stayed until the next render. A `pov_changed` listener now repaints the line, once per
+   animation frame for a burst of turns. A node test checks the single repaint and the new
+   direction.
+4. **The fallback notice outlived the panorama it was about.** After walking on, it still said
+   "the nearest one to the pin is shown". It now clears when the engineer reaches another
+   panorama. The first version of this fix cleared it at once in the real viewer: 0.05 s after
+   the replacement is set, the viewer reports the dead id one more time, then the replacement
+   again. That id no longer counts as walking on. Both behaviours have node tests; removing
+   either guard fails its test.
+
+`web/tests/street-view.test.cjs` is now 13 tests; the web suite is 642 of 642.
+
+Still not verified: the billed panorama count per visit, and the panel with a live viewer at
+tablet width.
