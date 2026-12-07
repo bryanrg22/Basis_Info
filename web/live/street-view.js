@@ -160,7 +160,9 @@
  // panorama is no longer offered) is not asked for again this visit: the answer is not cached
  // by the browser, and every re-render would ask once more (EVAL_REPORT 127).
  const deadThumbs=new Set();
- const thumb=(v,w,h)=>{if(deadThumbs.has(v.id))return '<span class="pa-look-gone">Picture not available</span>';const key=caps().streetViewKey,url=key?PM.streetThumbUrl(key,v):null;return url?`<img data-sv-thumb="${esc(v.id)}" src="${esc(url)}" alt="" width="${w}" height="${h}" loading="lazy" decoding="async">`:''};
+ // The sample's stand-in (live/sample-street-view.js, mock mode only) draws its own small pictures.
+ const thumbUrl=(key,v)=>globalThis.BasisStreetStandIn?.thumbUrl?globalThis.BasisStreetStandIn.thumbUrl(v):PM.streetThumbUrl(key,v);
+ const thumb=(v,w,h)=>{if(deadThumbs.has(v.id))return '<span class="pa-look-gone">Picture not available</span>';const key=caps().streetViewKey,url=key?thumbUrl(key,v):null;return url?`<img data-sv-thumb="${esc(v.id)}" src="${esc(url)}" alt="" width="${w}" height="${h}" loading="lazy" decoding="async">`:''};
  // The saved views: all of the study's on the Property page, or only a row's in its dialog.
  function savedList(s,sv,engineer,a){
   const e=listEntry(s);

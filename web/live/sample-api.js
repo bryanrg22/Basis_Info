@@ -112,6 +112,8 @@
  // P12 (&facade=exif or nolens, or create({facade})): a photo of the house's west wall
  // (live/sample-property.js FACADE, a synthetic SVG) with its camera from the EXIF (or none) and a
  // siding row on the exterior, for the measure tool's facade mode (EVAL_REPORT 111).
+ // &outside=groups: the outside groups' photos (the sample's exterior photo stands in for each).
+ const OUTSIDE_DOCS=[['street','street.webp'],['front-yard','front-yard.webp'],['side-yard','side-yard.webp']].map(([key,filename])=>({key,kind:'photo',filename,content_type:'image/webp',bytes:167240,sha256:'1b042095d3e3e5f0c77bf48b36e97dd85670d60b10fd125ad8093f16a059e396',path:'assets/exterior.webp'}));
  const FACADE_DOC={key:'front',kind:'photo',filename:'west-wall.jpg',content_type:'image/svg+xml',bytes:24000,sha256:'f00dfacade0000000000000000000000000000000000000000000000000000a1',svg:'facade'};
  // &drafts=on (or create({measureDrafts:true})): the main study's rows carry the drafted
  // measurements of EVAL_REPORT 110 as the real API writes them (docs/api/MEASURE_DRAFTS.md; the
@@ -123,6 +125,14 @@
  // docs/api/COST_MATERIALS.md), as the real API writes it.
  const costMaterialMode=inst=>{const v=inst.costMaterial??(scope.location?new URLSearchParams(scope.location.search||'').get('costrow'):null);return v===true||v==='material'};
  const facadeMode=inst=>{const v=inst.facade??(scope.location?new URLSearchParams(scope.location.search||'').get('facade'):null);return v==='exif'||v==='nolens'?v:null};
+ // &street=on|several|full|gone|fail (or create({street})): the street-level viewer on, with the
+ // saved views each variant starts with (live/sample-street-view.js, live/sample-property.js).
+ const STREET_MODES=['on','several','full','gone','fail'],STREET_STAND_IN_KEY='sample-stand-in-placeholder-0';
+ const streetMode=inst=>{const v=inst.street??(scope.location?new URLSearchParams(scope.location.search||'').get('street'):null);return STREET_MODES.includes(v)?v:null};
+ // &outside=groups (or create({outside:'groups'})): three more outside photo groups (Street,
+ // Front yard, Side yard), as a live study has, so a label is seen in several groups: the
+ // driveway in three, the fence in two (and the pool's), windows and an air conditioner.
+ const outsideMode=inst=>(inst.outside??(scope.location?new URLSearchParams(scope.location.search||'').get('outside'):null))==='groups';
  const REPORT_PATH='assets/sample-report.pdf';
  const PHOTO_PATHS=new Set(DOCS.filter(d=>d.kind==='photo').map(d=>d.path)),STAND_IN_PHOTO='assets/sample-photo.webp';
  // Appraisal fields: [key, label, kind, value, page(s), confidence, critical]; regions are the
@@ -164,11 +174,19 @@
   {key:'bedroom',name:'Primary bedroom',room_type:'bedroom',floor:'2',area:280,photos:['bedroom']},
   {key:'exterior',name:'Exterior & pool',room_type:'exterior',floor:null,area:null,photos:['exterior']},
  ];
+ const OUTSIDE_ROOMS=[
+  {key:'street',name:'Street',room_type:'exterior',floor:null,area:null,photos:['street']},
+  {key:'frontyard',name:'Front yard',room_type:'exterior',floor:null,area:null,photos:['front-yard']},
+  {key:'sideyard',name:'Side yard',room_type:'exterior',floor:null,area:null,photos:['side-yard']},
+ ];
  // Room inventories: [label, count, material, attachment, confidence, seen in].
  const INVENTORY={
   kitchen:[['kitchen_cabinet',4,'wood','permanent',0.93,['kitchen','kitchen-detail']],['countertop',2,'stone','permanent',0.9,['kitchen','kitchen-detail']],['sink',1,'porcelain','permanent',0.88,['kitchen','kitchen-detail']],['stove',1,'metal','freestanding',0.91,['kitchen','kitchen-detail']],['range_hood',1,'metal','permanent',0.86,['kitchen-detail']],['light_fixture',2,'metal','permanent',0.74,['kitchen','kitchen-detail']],['chair',4,'wood','freestanding',0.81,['kitchen']],['hardwood_floor',1,'wood','permanent',0.95,['kitchen']],['built_in_shelving',1,'wood','permanent',0.7,['kitchen-detail']],['window',1,'glass','permanent',0.9,['kitchen-detail']],['exterior_door',1,'glass','permanent',0.87,['kitchen-detail']],['hvac_vent',1,'metal','permanent',0.78,['kitchen']]],
   living:[['fireplace',1,'metal','permanent',0.9,['living']],['built_in_shelving',2,'wood','permanent',0.84,['living']],['wall_finish',1,'wood','permanent',0.66,['living']],['light_fixture',1,'metal','permanent',0.72,['living']],['hvac_vent',2,'metal','permanent',0.8,['living']],['exterior_door',1,'glass','permanent',0.9,['living']],['window',1,'glass','permanent',0.85,['living']],['furniture',1,'fabric','freestanding',0.83,['living']],['hardwood_floor',1,'wood','permanent',0.94,['living']]],
   bedroom:[['window',2,'glass','permanent',0.92,['bedroom']],['exterior_door',1,'glass','permanent',0.88,['bedroom']],['light_fixture',4,'metal','permanent',0.86,['bedroom']],['hvac_vent',1,'metal','permanent',0.79,['bedroom']],['smoke_detector',1,'plastic','permanent',0.71,['bedroom']],['hardwood_floor',1,'wood','permanent',0.93,['bedroom']]],
+  street:[['driveway',1,'concrete','permanent',0.9,['street']],['fence',1,'wood','permanent',0.74,['street']],['window',4,'glass','permanent',0.88,['street']],['outdoor_lighting',2,'metal','permanent',0.78,['street']]],
+  frontyard:[['driveway',1,'concrete','permanent',0.92,['front-yard']],['window',5,'glass','permanent',0.9,['front-yard']],['ac_condenser',1,'metal','permanent',0.86,['front-yard']]],
+  sideyard:[['driveway',1,'concrete','permanent',0.84,['side-yard']],['fence',1,'wood','permanent',0.71,['side-yard']],['window',3,'glass','permanent',0.87,['side-yard']],['ac_condenser',1,'metal','permanent',0.83,['side-yard']]],
   exterior:[['pool',1,'concrete','permanent',0.96,['exterior']],['patio',1,'stone','permanent',0.9,['exterior']],['landscaping',1,'other','permanent',0.85,['exterior']],['outdoor_lighting',3,'metal','permanent',0.8,['exterior']],['security_system',1,'plastic','permanent',0.62,['exterior']],['fence',1,'wood','permanent',0.77,['exterior']],['porch',1,'wood','permanent',0.82,['exterior']]],
  };
  // The model's instances per photo: [label, x1, y1, x2, y2, score, counted]. Boxes are
@@ -216,6 +234,9 @@
   outdoor_lighting:{category:'Exterior site lighting',bucket:'y15',irs:'1250',unit:'EA',base:420,comp:null,row:'S-26 56 19.20 Wall light, exterior'},
   security_system:{category:'Security camera',bucket:'y7',irs:'1245',unit:'EA',base:450,comp:null,row:'S-28 23 23.10 Camera, exterior'},
   fence:{category:'Fencing',bucket:'y15',irs:'1250',unit:'LF',base:48,comp:null,row:'S-32 31 13.20 Fence, wood lattice',qty:'needs_lf'},
+  // Only with &outside=groups.
+  driveway:{category:'Driveway paving',bucket:'y15',irs:'1250',unit:'SF',base:7.8,comp:null,row:'S-32 13 13.25 Paving, concrete, driveway',qty:'needs_sf'},
+  ac_condenser:{category:'Air conditioning condenser',bucket:'y39',irs:'1250',unit:'EA',base:3900,comp:'D',row:'S-23 62 13.10 Condensing unit, air-cooled, 3 ton'},
   siding:{category:'Exterior siding',bucket:'y39',irs:'1250',unit:'SF',base:7.4,comp:'B',row:'S-07 46 33.10 Siding, vinyl, double 4',qty:'fixed',fixed:1980},
   // Only with &drafts=on (the drafted measurements below): today's footprint-based estimates.
   roof:{category:'Roof covering',bucket:'y39',irs:'1250',unit:'SF',base:5.2,comp:'B',row:'S-07 31 13.10 Roofing, asphalt shingles',qty:'fixed',fixed:2610,formula:'footprint 2,210 SF x 1.18 pitch factor (6/12 assumed)',assumption:'Footprint from the appraisal; pitch assumed, not measured.'},
@@ -232,6 +253,8 @@
   'living:built_in_shelving':['rule_contested:built_in_shelving'],
   'living:wall_finish':['model:Decorative wood panel behind the fireplace; confirm it is a removable decorative finish rather than part of the wall.'],
   'exterior:fence':['cross:COST_NEEDS_QUANTITY'],
+  'street:fence':['cross:COST_NEEDS_QUANTITY'],'sideyard:fence':['cross:COST_NEEDS_QUANTITY'],
+  'street:driveway':['cross:COST_NEEDS_QUANTITY'],'frontyard:driveway':['cross:COST_NEEDS_QUANTITY'],'sideyard:driveway':['cross:COST_NEEDS_QUANTITY'],
  };
  const REASON_CODES=[['cross:COST_ROW_MISSING','BASIS-CHECK-012'],['cost:MATERIAL_ROW_MISSING','BASIS-COST-008'],['cross:COST_NEEDS_QUANTITY','BASIS-CHECK-011'],['rule_contested:','BASIS-ASSETS-005'],['model:','BASIS-ASSETS-009'],['citation_unverified','BASIS-ASSETS-007'],['missing_evidence','BASIS-ASSETS-008']];
  const codesFor=reasons=>[...new Set(reasons.map(r=>REASON_CODES.find(([p])=>r===p||r.startsWith(p))?.[1]).filter(Boolean))];
@@ -282,6 +305,7 @@
   S.clock=()=>inst.seeding?(S.seedClock=Math.min(S.seedClock+97000,inst.t0-60000)):inst.now();
   let i=0;for(const d of DOCS)S.docs.push({...d,id:uid(1,++i)});
   const fm=facadeMode(inst);if(fm)S.docs.push({...FACADE_DOC,id:uid(1,++i),camera:fm==='exif'?{focal_length_mm:4.25,focal_length_35mm:28,model:'Sample Phone 12'}:null});
+  if(spec.main&&outsideMode(inst))for(const d of OUTSIDE_DOCS)S.docs.push({...d,id:uid(1,++i)});
   S.doc=key=>S.docs.find(d=>d.key===key);
   return S;
  }
@@ -293,7 +317,7 @@
   if(S.meta){const own={'subject.property_name':S.name,'subject.property_address':S.meta.address,'subject.city':S.meta.city,'subject.state':S.meta.state,'subject.client':S.meta.client};for(const f of S.fields)if(f.key in own)f.value_text=own[f.key]}
   let c=0;
   const front=S.doc('front'),photosOf=r=>[...r.photos,...(front&&r.key==='exterior'?['front']:[])],inventoryOf=r=>[...INVENTORY[r.key],...(front&&r.key==='exterior'?[['siding',1,'vinyl','permanent',0.91,['front']]]:[]),...(S.main&&draftsMode(S.inst)&&r.key==='exterior'?[['roof',1,'asphalt','permanent',0.9,['exterior']],['gutter',1,'aluminum','permanent',0.84,['exterior']],...(front?[]:[['siding',1,'vinyl','permanent',0.91,['exterior']]])]:[])];
-  S.rooms=ROOMS.map((r,ri)=>({id:S.uid(3,ri+1),key:r.key,name:r.name,room_type:r.room_type,floor:r.floor,area:r.area,source:'vision',group_key:r.key,photos:photosOf(r).map(k=>docId(S,k)),provenance:prov,
+  S.rooms=[...ROOMS,...(S.main&&outsideMode(S.inst)?OUTSIDE_ROOMS:[])].map((r,ri)=>({id:S.uid(3,ri+1),key:r.key,name:r.name,room_type:r.room_type,floor:r.floor,area:r.area,source:'vision',group_key:r.key,photos:photosOf(r).map(k=>docId(S,k)),provenance:prov,
    inventory:inventoryOf(r).map(([label,count,material,attachment,confidence,seen])=>({component_id:S.uid(4,++c),label,count,material,attachment,confidence,document_id:docId(S,seen[0]),seen_in:seen.map(k=>docId(S,k)),added:false,provenance:null,roomKey:r.key}))}));
   let o=0;S.objects={};
   for(const [key,list] of Object.entries(OBJECTS))S.objects[docId(S,key)]=list.map(([label,x1,y1,x2,y2,score,counted])=>({id:S.uid(5,++o),label,phrase:PHRASES[label]||label.replace(/_/g,' '),score,box:{x1,y1,x2,y2},area:round4((x2-x1)*(y2-y1)),source:'model',counted:Boolean(counted),derived_from:null,created_by:null,created_at:at,deleted_at:null,deleted_by:null,mask_source:null,mask_reason:null}));
@@ -426,7 +450,7 @@
    else if(rule.qty==='room_area'){const area=room.area||200;quantity=Math.round(area*1.05*item.count);formula=`room_area_sf × waste_factor = ${area} × 1.05`;method='room_area';inputs={room_area_sf:String(area),waste_factor:'1.05',room_area_source:'typical_for_room_type'};assumptions=['Room area from the room type; not measured.']}
    else if(rule.qty==='count_lf'||rule.qty==='count_sf'){quantity=item.count*rule.per;formula=`count × ${rule.per} ${unit} per item`;method='count_scaled';inputs={count:item.count,per_item:String(rule.per)}}
    else if(rule.qty==='fixed'){quantity=rule.fixed;formula=rule.formula||`site area estimate ${rule.fixed} ${unit}`;method='site_estimate';inputs={estimate:String(rule.fixed)};assumptions=[rule.assumption||'Estimated from the exterior photo; not measured.']}
-   else if(rule.qty==='needs_lf'){quantity=item.count;unit='EA';method='count'}
+   else if(rule.qty==='needs_lf'||rule.qty==='needs_sf'){quantity=item.count;unit='EA';method='count'}
    else quantity=item.count;
    const priced=rule.base!==null&&unit===rule.unit;
    const ctx={id,componentId:item.component_id,S,quantity,unit};
@@ -674,7 +698,7 @@
  const gateNotOpen=(S,code=E.GATE)=>conflict('gate-not-open',`${S.stage} revision ${S.revision} of study ${S.id} is not open for a decision yet (status ${S.status})`,code);
 
  function create(options={}){
-  const inst={measureDraft:options.measureDraft,measureDrafts:options.measureDrafts,costMaterial:options.costMaterial,facade:options.facade,now:options.now||(()=>Date.now()),delayMs:options.delayMs??2000,fetchAsset:options.fetchAsset||null,assetBase:options.assetBase||null,seeding:false,profile:clone(PROFILE),profileVersion:1,idem:new Map(),assetCache:new Map()};
+  const inst={measureDraft:options.measureDraft,measureDrafts:options.measureDrafts,costMaterial:options.costMaterial,facade:options.facade,street:options.street,outside:options.outside,now:options.now||(()=>Date.now()),delayMs:options.delayMs??2000,fetchAsset:options.fetchAsset||null,assetBase:options.assetBase||null,seeding:false,profile:clone(PROFILE),profileVersion:1,idem:new Map(),assetCache:new Map()};
   inst.t0=inst.now();inst.profileUpdated=iso(inst.t0-DAY*30);
   const state=STATES.includes(options.state)?options.state:'components';
   inst.state=state;
@@ -1149,7 +1173,7 @@
    get state(){return inst.state},
    studies:()=>inst.studies.map(S=>({id:S.id,name:S.name,status:S.status,stage:S.stage,revision:S.revision})),
    mainStudyId:()=>inst.studies[0].id,
-   reset(name){const fresh=create({now:inst.now,delayMs:inst.delayMs,fetchAsset:inst.fetchAsset,assetBase:inst.assetBase,facade:inst.facade,measureDrafts:inst.measureDrafts,costMaterial:inst.costMaterial,state:name||inst.state});Object.assign(inst,fresh._inst);return this},
+   reset(name){const fresh=create({now:inst.now,delayMs:inst.delayMs,fetchAsset:inst.fetchAsset,assetBase:inst.assetBase,facade:inst.facade,measureDrafts:inst.measureDrafts,costMaterial:inst.costMaterial,street:inst.street,outside:inst.outside,state:name||inst.state});Object.assign(inst,fresh._inst);return this},
    _inst:inst,
   };
  }
@@ -1198,7 +1222,9 @@
   * ===================================================================================== */
  (function proposed(){
   // P0
-  PROPOSED_ROUTES.push(({route,json})=>route('GET','/v1/capabilities',()=>json(200,{object_exclusion:true,unit_cost_override:true,room_create:true,property_capture:true,public_geo:true,traced_measurement:true,site_drafts:true,facade_measure:true})));
+  // &street= (live/sample-street-view.js): the street-level viewer on, with a placeholder key that
+  // is no service's key; the stand-in library answers in its place.
+  PROPOSED_ROUTES.push(({route,json})=>route('GET','/v1/capabilities',ctx=>json(200,{object_exclusion:true,unit_cost_override:true,room_create:true,property_capture:true,public_geo:true,traced_measurement:true,site_drafts:true,facade_measure:true,...(streetMode(ctx.i)?{street_view:true,street_view_key:STREET_STAND_IN_KEY}:{})})));
   // P4: what identifies each study, and a search that reaches it.
   STUDY_OUT.push((out,S)=>{const m=S.meta;out.summary=m?{address:m.address,city:m.city,state:m.state,zip:m.zip,county:m.county,parcel_number:m.apn,client:m.client,borrower:m.borrower,taxpayer:S.answers?.taxpayer_name||m.taxpayer,file_number:m.file}:null});
   STUDY_MATCH.push((S,q)=>{const m=S.meta;if(!m)return false;

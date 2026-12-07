@@ -124,7 +124,23 @@
   if(v==='waiting')P.captures.push(capture(P,{status:'waiting',requested_at:now-60000,pin_version:P.pin.version,hold:true,turn:true}));
   if(v==='failed')P.captures.push(capture(P,{status:'failed',code:'BASIS-CAPTURE-007',requested_at:now-30*MIN,finished_at:now-26*MIN,pin_version:P.pin.version}));
   P.gathers.push(gather(P,{status:'succeeded',requested_at:now-4*DAY,finished_at:now-4*DAY+67000,pin_version:1}));
+  P.streetViews=streetSeed(S,I,now);
   return P;
+ }
+ // &street= (live/sample-street-view.js): the saved views each variant starts with. Panorama
+ // ids are the stand-in's; SAMPLE_GONE is one the service no longer offers.
+ function streetOf(I){const v=I.street??(scope.location?new URLSearchParams(scope.location.search||'').get('street'):null);return ['on','several','full','gone','fail'].includes(v)?v:null}
+ const STREET_SEEDS=[
+  ['SAMPLE_PANO_C',2,0,1,'Front of the house from the street',null],['SAMPLE_PANO_E1',332,2,1.4,'Garage door and drive',null],['SAMPLE_PANO_W1',28,-4,1.6,'Back fence along the west lot line','fence'],
+  ['SAMPLE_PANO_E2',300,0,1,null,null],['SAMPLE_PANO_W2',62,1,2,'Side gate in the fence','fence'],
+ ];
+ function streetSeed(S,I,now){
+  const v=streetOf(I);if(!v||!['several','full','gone'].includes(v))return [];
+  const one=(i,[pano,heading,pitch,zoom,note,label])=>({id:`sv-seed-${i+1}`,pano_id:pano,heading_deg:heading,pitch_deg:pitch,zoom,note,label,saved_by:'sample-user-2',saved_at:isoAt(now-(3*DAY-i*47*MIN))});
+  if(v==='several')return STREET_SEEDS.map((x,i)=>one(i,x));
+  if(v==='gone')return [one(0,STREET_SEEDS[0]),one(1,['SAMPLE_GONE',18,0,1,'Porch steps (an older panorama)',null]),one(2,STREET_SEEDS[2])];
+  const panos=['SAMPLE_PANO_W2','SAMPLE_PANO_W1','SAMPLE_PANO_C','SAMPLE_PANO_E1','SAMPLE_PANO_E2'];
+  return Array.from({length:20},(_,i)=>i<5?one(i,STREET_SEEDS[i]):one(i,[panos[i%5],(i*37)%360,0,1+(i%3)*0.5,`View ${i+1} of the lot`,null]));
  }
  function capture(P,o){P.seq++;return {id:id(P.seq,9000),seq:P.seq,status:o.status,code:o.code||null,requested_at:o.requested_at,started_at:o.started_at||(o.status==='queued'?null:o.requested_at+5000),finished_at:o.finished_at||null,resume_at:o.resume_at||null,pin_version:o.pin_version,views:[],notes:[],measure_on:null,hold:!!o.hold,turn:!!o.turn,force:!!o.force}}
  function gather(P,o){P.seq++;return {id:id(P.seq,9100),status:o.status,requested_at:o.requested_at,finished_at:o.finished_at||null,pin_version:o.pin_version,hold:!!o.hold}}
@@ -285,9 +301,10 @@
   // sample checks the members the Property area writes (the brackets) and keeps the rest.
   // Saved street-level views (docs/api/PROPERTY_CAPTURE.md "Looking around"). The sample's
   // capabilities say street_view false (it has no key for the viewer), so the page does not
-  // offer the viewer in mock mode; these routes answer as the real API does for the tests.
+  // offer the viewer in mock mode, unless &street= turns on the drawn stand-in
+  // (live/sample-street-view.js); these routes answer as the real API does.
   const SV_LIMIT=20,SV_PANO=/^[A-Za-z0-9_-]{1,200}$/,svList=(S,ctx)=>{const P=prop(S,ctx);return P.streetViews||=[]};
-  const svOut=(S,ctx)=>({items:svList(S,ctx).map(v=>({...v})),limit:SV_LIMIT,enabled:false});
+  const svOut=(S,ctx)=>({items:svList(S,ctx).map(v=>({...v})),limit:SV_LIMIT,enabled:!!streetOf(ctx.i)});
   route('GET','/v1/studies/{study_id}/property/street-views',withStudy((S,ctx)=>json(200,svOut(S,ctx))));
   route('POST','/v1/studies/{study_id}/property/street-views',withStudy((S,ctx)=>{
    const denied=engineerOnly(ctx);if(denied)return denied;
