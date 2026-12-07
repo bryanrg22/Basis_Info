@@ -968,6 +968,9 @@
   const json=(status,body,headers={})=>({status,body,headers});
   function registerRoutes(){
    route('GET','/health',()=>json(200,{status:'ok',service:'basis-api',version:'sample',git_sha:'sample',env:'sample',checks:{db:{status:'ok',latency_ms:1.2},temporal:{status:'ok',latency_ms:2.4}}}));
+   // The app's error reports (docs/api/CLIENT_ERRORS.md): kept with the sample, answered as the API does.
+   route('POST','/v1/client-errors',ctx=>{const ev=Array.isArray(ctx.body?.events)?ctx.body.events:[];const I=ctx.i;I.clientErrors||=[];const seen=new Set(I.clientErrors.map(e=>e.event_id));
+    const fresh=ev.filter(e=>!seen.has(e?.event_id));I.clientErrors.push(...fresh);return json(202,{accepted:ev.length,stored:fresh.length,duplicates:ev.length-fresh.length,ids:fresh.map((_,i)=>`sample-client-error-${I.clientErrors.length-fresh.length+i+1}`)})});
    route('GET','/v1/me',ctx=>{const I=ctx.i,me=I.me,member=isMember(I);return json(200,{user:{id:me.id,email:me.email,display_name:me.name},email_verified:true,memberships:member?[{org_id:I.org.id,org_name:I.org.name,role:me.role}]:[],pending_invitations:member?[]:I.invitations.filter(v=>v.status==='pending'&&v.email===me.email).map(inviteeOut)})});
    route('POST','/v1/invitations/{invitation_id}/(?<answer>accept|decline)',ctx=>{
     const I=ctx.i,inv=I.invitations.find(v=>v.id===ctx.p.invitation_id&&v.email===I.me.email);if(!inv)return notFound('Invitation not found.');

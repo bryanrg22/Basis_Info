@@ -398,7 +398,7 @@ test('the asset page: Check from the street beside Measure on an outside row, th
  assert.equal((html.match(/data-live="sv-check"[^>]*>Check from the street/g)||[]).length,1,'one opener: the action row’s');
  assert.ok(html.indexOf('data-live="mt-open"')<html.indexOf('>Check from the street'),'after Measure');
  const ref=/<aside class="reference-panel">[\s\S]*<\/aside>/.exec(html)[0];
- assert.match(text(ref),/Photo evidence.*From the street view 1/);assert.equal((ref.match(/data-view="/g)||[]).length,1);assert.doesNotMatch(ref,/view 3|view 4/);
+ assert.match(text(ref),/Photo evidence.*From the street Open this view: view 1 view 1/);assert.equal((ref.match(/data-view="/g)||[]).length,1);assert.doesNotMatch(ref,/view 3|view 4/);
  x.Live.actions['sv-check']({dataset:{view:view(1).id}},fence.id);html=x.detail(fence.id);
  assert.match(html,/<section class="mt-dialog sv-dialog" role="dialog"/);
  // An inside row has neither, with the viewer on.
@@ -410,4 +410,13 @@ test('the asset page: Check from the street beside Measure on an outside row, th
  // The viewer off: the page is what it was without the module.
  const off=await bootAssets({caps:{property_capture:true,traced_measurement:true}}),none=await bootAssets({caps:{property_capture:true,traced_measurement:true},module:false});
  assert.equal(off.detail(off.items.find(a=>a.label==='fence').id),none.detail(none.items.find(a=>a.label==='fence').id));
+});
+test('names: the viewer’s two boxes are labelled groups; a small picture’s button says what it opens in text, so a picture that did not load keeps its words in the name',async()=>{
+ const x=await boot(),sid=x.study.id;
+ await x.sample.call('POST',`/v1/studies/${sid}/property/street-views`,{body:{...good,note:'Front porch'}});
+ look(x);const html=await x.page();
+ assert.match(html,/<div class="pa-look-slot is-pano" data-sv-slot="pano" role="group" aria-label="Street-level view; drag to look around">/);
+ assert.match(html,/<div class="pa-look-slot is-map" data-sv-slot="map" role="group" aria-label="Map: /);
+ assert.match(html,/<button class="pa-look-thumb" data-live="sv-open"[^>]*><span class="sr-only">Open this view: Front porch<\/span><img /);
+ assert.doesNotMatch(html,/pa-look-thumb[^>]*aria-label=/,'no aria-label to hide the visible words');
 });

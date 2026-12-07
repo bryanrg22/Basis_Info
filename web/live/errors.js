@@ -167,12 +167,14 @@
    return S.inflight;
   }
   async function send(batch,token,unload){
-   const base=String(config().apiBase||'').replace(/\/+$/,'');
+   // Mock mode: the sample API in the page takes the reports, as the API would.
+   const sample=scope.BasisSampleApi,mock=sample&&sample.active!==false&&typeof sample.fetch==='function';
+   const base=mock?sample.base:String(config().apiBase||'').replace(/\/+$/,''),post=mock?(u,i)=>sample.fetch(u,i):d.fetch;
    const body=JSON.stringify({events:batch.events,sent_at:stamp()});
    for(;;){
     batch.attempt++;
     let status=0;
-    try{const r=await d.fetch(base+ROUTE,{method:'POST',keepalive:true,headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json',Accept:'application/json, application/problem+json','Idempotency-Key':batch.key},body});status=r.status}
+    try{const r=await post(base+ROUTE,{method:'POST',keepalive:true,headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json',Accept:'application/json, application/problem+json','Idempotency-Key':batch.key},body});status=r.status}
     catch{status=0}
     S.batches.push({key:batch.key,attempt:batch.attempt,status,events:batch.events.length});
     if(status>=200&&status<300){S.sent+=batch.events.length;return true}

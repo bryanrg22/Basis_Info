@@ -259,3 +259,15 @@ test('the sample event posted by the API test is what this module produces',()=>
  assert.equal(fs.readFileSync(file,'utf8'),text,'run with UPDATE_FIXTURES=1 to regenerate web/tests/fixtures/client-error-sample.json');
  assert.deepEqual(events.map(e=>e.kind),['api','error','report']);
 });
+test('mock mode: reports go to the sample API in the page (which keeps them, as the API does), never to the static server',async()=>{
+ const S=require('../live/sample-api.js').create({state:'assets'}),seen=[];
+ globalThis.BasisSampleApi={base:S.base,fetch:(u,i)=>{seen.push(u);return S.fetch(u,i)}};
+ try{
+  const b=fakeBrowser();b.cap.report('a thumbnail did not load');await b.cap.flush();
+  assert.deepEqual(seen,[S.base+'/v1/client-errors']);assert.equal(b.calls.length,0,'nothing through the window’s fetch');
+  assert.equal(b.cap.state.sent,1);assert.equal(S._inst.clientErrors.length,1);assert.equal(S._inst.clientErrors[0].message,'a thumbnail did not load');
+  // The same event again is a duplicate, not a second record.
+  const again=await S.call('POST','/v1/client-errors',{body:{events:[S._inst.clientErrors[0]],sent_at:'2026-12-07T00:00:00Z'}});
+  assert.equal(again.status,202);assert.deepEqual([again.body.accepted,again.body.stored,again.body.duplicates],[1,0,1]);
+ }finally{delete globalThis.BasisSampleApi}
+});
