@@ -84,6 +84,15 @@ test('an uncaught error becomes an event with every field: ids, times, user, fir
  assert.equal(ev.breadcrumbs.length,2);assert.equal(ev.breadcrumbs[0].kind,'navigation');assert.equal(ev.breadcrumbs[1].message,'approve rooms_review');
  assert.equal(ev.repeats,1);assert.equal(ev.dropped,0);assert.equal(ev.capture_version,E.VERSION);assert.equal(ev.http,null);assert.equal(ev.context,null);
 });
+test('mock mode (the sample API in the page) asks no /health: the static server has none',async()=>{
+ for(const [sample,asks] of [[{fetch(){}},0],[{active:false},1],[undefined,1]]){
+  globalThis.BasisSampleApi=sample;
+  try{const b=fakeBrowser();b.cap.report('a thumbnail did not load');await b.tick(0);
+   assert.equal(b.calls.filter(c=>c.url.endsWith('/health')).length,asks,JSON.stringify(sample));
+   assert.equal(b.cap.queue[0].build.api_git_sha,asks?'test-sha':null)}
+  finally{delete globalThis.BasisSampleApi}
+ }
+});
 test('the API build is read once from /health and fills events that were queued before it answered',async()=>{
  const b=fakeBrowser({health:{git_sha:'abc1234'}});
  b.fire('window','unhandledrejection',{reason:new Error('later')});
@@ -249,4 +258,16 @@ test('the sample event posted by the API test is what this module produces',()=>
  if(process.env.UPDATE_FIXTURES)fs.writeFileSync(file,text);
  assert.equal(fs.readFileSync(file,'utf8'),text,'run with UPDATE_FIXTURES=1 to regenerate web/tests/fixtures/client-error-sample.json');
  assert.deepEqual(events.map(e=>e.kind),['api','error','report']);
+});
+test('mock mode: reports go to the sample API in the page (which keeps them, as the API does), never to the static server',async()=>{
+ const S=require('../live/sample-api.js').create({state:'assets'}),seen=[];
+ globalThis.BasisSampleApi={base:S.base,fetch:(u,i)=>{seen.push(u);return S.fetch(u,i)}};
+ try{
+  const b=fakeBrowser();b.cap.report('a thumbnail did not load');await b.cap.flush();
+  assert.deepEqual(seen,[S.base+'/v1/client-errors']);assert.equal(b.calls.length,0,'nothing through the window’s fetch');
+  assert.equal(b.cap.state.sent,1);assert.equal(S._inst.clientErrors.length,1);assert.equal(S._inst.clientErrors[0].message,'a thumbnail did not load');
+  // The same event again is a duplicate, not a second record.
+  const again=await S.call('POST','/v1/client-errors',{body:{events:[S._inst.clientErrors[0]],sent_at:'2026-12-07T00:00:00Z'}});
+  assert.equal(again.status,202);assert.deepEqual([again.body.accepted,again.body.stored,again.body.duplicates],[1,0,1]);
+ }finally{delete globalThis.BasisSampleApi}
 });

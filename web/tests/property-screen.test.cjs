@@ -120,7 +120,7 @@ test('a pin write that lost the race (412) reloads and says so; a capture refuse
  assert.ok(![...x.cache.keys()].includes('property:'+x.study.id),'the property is read again');
  await x.page();await x.Live.actions['pa-capture'](null,'force');
  assert.match(x.toasts.at(-1),/Try again in 30 seconds/);
- assert.match(x.Live.screens.property(),/disabled>Take the pictures again \(in 30 s\)/);
+ assert.match(x.Live.screens.property(),/disabled>(?:<svg><\/svg>)?Take the pictures again \(in 30 s\)/);
 });
 
 /* ---------- found on live run 8 (a real study through the real API) ---------- */

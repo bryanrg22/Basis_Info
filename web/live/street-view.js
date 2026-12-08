@@ -54,7 +54,9 @@
  const assetOf=(s,id)=>(Live.load(`assets:${s.id}:${s.revision}`,()=>api.assets(s.id,s.revision)).data?.items||[]).find(x=>x.id===id)||null;
  const dialog=s=>{const D=L.svDialog;return D&&s&&D.studyId===s.id?D:null};
  // The component a row is, in words ("fence"), and how many outside rows of the study carry it.
- const what=a=>Live.labelName(a.label).toLowerCase();
+ // A label inside a sentence: lower case, but an abbreviation stays ("AC condenser").
+ const lower=l=>{const w=Live.labelName(l);return /^[A-Z]{2,}\b/.test(w)?w:w.charAt(0).toLowerCase()+w.slice(1)};
+ const what=a=>lower(a.label);
  const sharing=(s,a)=>(Live.load(`assets:${s.id}:${s.revision}`,()=>api.assets(s.id,s.revision)).data?.items||[]).filter(x=>x.label===a.label&&PM.streetOffer(x)).length;
 
  /* ---------- loading the viewer (once per page) ---------- */
@@ -160,7 +162,9 @@
  // panorama is no longer offered) is not asked for again this visit: the answer is not cached
  // by the browser, and every re-render would ask once more (EVAL_REPORT 127).
  const deadThumbs=new Set();
- const thumb=(v,w,h)=>{if(deadThumbs.has(v.id))return '<span class="pa-look-gone">Picture not available</span>';const key=caps().streetViewKey,url=key?PM.streetThumbUrl(key,v):null;return url?`<img data-sv-thumb="${esc(v.id)}" src="${esc(url)}" alt="" width="${w}" height="${h}" loading="lazy" decoding="async">`:''};
+ // The sample's stand-in (live/sample-street-view.js, mock mode only) draws its own small pictures.
+ const thumbUrl=(key,v)=>globalThis.BasisStreetStandIn?.thumbUrl?globalThis.BasisStreetStandIn.thumbUrl(v):PM.streetThumbUrl(key,v);
+ const thumb=(v,w,h)=>{if(deadThumbs.has(v.id))return '<span class="pa-look-gone">Picture not available</span>';const key=caps().streetViewKey,url=key?thumbUrl(key,v):null;return url?`<img data-sv-thumb="${esc(v.id)}" src="${esc(url)}" alt="" width="${w}" height="${h}" loading="lazy" decoding="async">`:''};
  // The saved views: all of the study's on the Property page, or only a row's in its dialog.
  function savedList(s,sv,engineer,a){
   const e=listEntry(s);
@@ -172,16 +176,19 @@
   const empty=!engineer?'No views saved yet.':a?`Turn to the ${esc(what(a))} and save the view: it stays with ${n>1?'these rows':'this row'}, at this revision and the ones after it.`:'Turn to what matters (the front, the porch, the roof line, a detached garage) and save it. A saved view opens again here, looking the same way.';
   if(!items.length)return `<section class="pa-look-saved" aria-labelledby="${hid}">${head}<p class="pa-muted">${empty}</p></section>`;
   return `<section class="pa-look-saved" aria-labelledby="${hid}">${head}<ol>${items.map(v=>{const dir=PM.compass?.(v.heading_deg)||'';
-   return `<li><button class="pa-look-thumb" data-live="sv-open" data-value="${esc(v.id)}" ${sv.status==='ready'?'':'disabled'} aria-label="Open this view${v.note?': '+esc(v.note):''}">${thumb(v,160,100)}</button><div><strong>${esc(v.note||'Saved view')}</strong>${!a&&v.label?`<span class="pa-look-for">For ${esc(Live.labelName(v.label).toLowerCase())}</span>`:''}<span class="pa-muted">${dir?`Looking ${esc(dir)} · `:''}saved ${esc(Live.when(v.saved_at))}</span>${engineer?`<button class="button small ghost" data-live="sv-remove" data-value="${esc(v.id)}">Remove</button>`:''}</div></li>`}).join('')}</ol></section>`;
+   return `<li><button class="pa-look-thumb" data-live="sv-open" data-value="${esc(v.id)}" ${sv.status==='ready'?'':'disabled'} ><span class="sr-only">Open this view${v.note?': '+esc(v.note):''}</span>${thumb(v,160,100)}</button><div><strong>${esc(v.note||'Saved view')}</strong>${!a&&v.label?`<span class="pa-look-for">For ${esc(lower(v.label))}</span>`:''}<span class="pa-muted">${dir?`<span class="sv-nw">Looking ${esc(dir)}</span> · `:''}<span class="sv-nw">saved ${esc(Live.when(v.saved_at))}</span></span>${engineer?`<button class="button small ghost" data-live="sv-remove" data-value="${esc(v.id)}">Remove</button>`:''}</div></li>`}).join('')}</ol></section>`;
  }
  // The viewer with its line and save form; `a` is the row a view is saved for (the dialog).
  function viewer(s,sv,engineer,a){
   if(sv.status==='none')return `<div class="pa-empty-view"><h3>No street-level imagery near the pin</h3><p>Nothing was found within ${RADII_M[RADII_M.length-1]} m. If the pin is off the house, move it and look again.</p></div>`;
   if(sv.status==='error')return `<div class="pa-empty-view" role="alert"><h3>The street-level viewer is unavailable</h3><p>${esc(sv.msg||FAILED)}</p>${authFailed?'':'<button class="button" type="button" data-live="sv-retry">Try again</button>'}</div>`;
-  const form=engineer&&sv.status==='ready'?`<form class="pa-look-save" data-sv-form${a?` data-sv-label="${esc(a.label)}"`:''}><label>Note <input name="note" maxlength="300" autocomplete="off" placeholder="${a?`What this view shows about the ${esc(what(a))} (optional)`:'What this view shows (optional)'}"></label><button class="button primary" type="submit" ${sv.saving?'disabled':''}>${sv.saving?'Saving…':a?`Save for ${esc(what(a))}`:'Save this view'}</button></form>`:'';
-  return `<div class="pa-look-views${sv.status==='ready'?'':' is-loading'}"><div class="pa-look-slot is-pano" data-sv-slot="pano" aria-label="Street-level view; drag to look around"></div><div class="pa-look-slot is-map" data-sv-slot="map" aria-label="Map: the pin is the house; click to stand somewhere else"></div>${sv.status==='ready'?'':`<div class="pa-look-wait">${Live.loading('Opening the street view…')}</div>`}</div>
+  // At the study's limit the API refuses a save (BASIS-CAPTURE-023): say so where Save would be.
+  const e=listEntry(s),full=e.done&&!e.error&&(e.data.items||[]).length>=e.data.limit;
+  const form=!engineer||sv.status!=='ready'?'':full?`<p class="pa-look-full" role="note">This study has ${e.data.limit} of ${e.data.limit} saved views. Remove one you no longer need to save this one.</p>`
+   :`<form class="pa-look-save" data-sv-form${a?` data-sv-label="${esc(a.label)}"`:''}><label>Note (optional) <input name="note" maxlength="300" autocomplete="off" placeholder="${a?`What it shows of the ${esc(what(a))}`:'What this view shows'}"></label><button class="button primary" type="submit" ${sv.saving?'disabled':''}>${sv.saving?'Saving…':a?`Save for ${esc(what(a))}`:'Save this view'}</button></form>`;
+  return `<p class="pa-note" data-sv-notice role="status" ${sv.notice?'':'hidden'}>${esc(sv.notice||'')}</p>
+<div class="pa-look-views${sv.status==='ready'?'':' is-loading'}"><div class="pa-look-slot is-pano" data-sv-slot="pano" role="group" aria-label="Street-level view; drag to look around"></div><div class="pa-look-slot is-map" data-sv-slot="map" role="group" aria-label="Map: the pin is the house; click to stand somewhere else"></div>${sv.status==='ready'?'':`<div class="pa-look-wait">${Live.loading('Opening the street view…')}</div>`}</div>
 <div class="pa-look-bar"><p class="pa-muted" data-sv-date>${dateLine(sv)}</p>${form}</div>
-<p class="pa-note" data-sv-notice role="status" ${sv.notice?'':'hidden'}>${esc(sv.notice||'')}</p>
 <p class="pa-muted pa-look-help">Drag to look around, click the arrows to walk along the street, or click the map to stand somewhere else. For reading the property, never for measuring.</p>`;
  }
  Live.lookPanel=(s,prop)=>{
@@ -198,7 +205,7 @@
  Live.streetTag=(s,a)=>{
   if(!offered(a))return '';
   const n=PM.streetViewsFor(listEntry(s).data?.items,a).length;
-  return n?`<button class="nd-tag sv-tag" type="button" data-live="sv-check" data-value="${esc(a.id)}" title="${n===1?'One view':n+' views'} saved from the street for ${esc(what(a))}">Street view</button>`:'';
+  return n?`<button class="nd-tag sv-tag" type="button" data-live="sv-check" data-value="${esc(a.id)}" title="${n===1?'One view':n+' views'} saved from the street for ${esc(what(a))}">From the street</button>`:'';
  };
  // On the asset page, beside the photo evidence: the views saved for the row. `button` adds the
  // opener here when the page's own action row is not shown.
@@ -206,7 +213,7 @@
   if(!offered(a))return '';
   const e=listEntry(s),mine=e.done&&!e.error?PM.streetViewsFor(e.data.items,a):[];
   const list=!e.done?Live.loading('Loading the saved views…'):e.error?Live.failed(e.error,'sv-reload'):mine.length?`<ol class="sv-ref-list">${mine.map(v=>{const dir=PM.compass?.(v.heading_deg)||'';
-   return `<li><button class="pa-look-thumb" type="button" data-live="sv-check" data-value="${esc(a.id)}" data-view="${esc(v.id)}" aria-label="Open this view${v.note?': '+esc(v.note):''}">${thumb(v,120,75)}</button><div><strong>${esc(v.note||'Saved view')}</strong><span class="small">${dir?`Looking ${esc(dir)} · `:''}saved ${esc(Live.when(v.saved_at))}</span></div></li>`}).join('')}</ol>`:`<p class="small">No view saved for ${esc(what(a))} yet.</p>`;
+   return `<li><button class="pa-look-thumb" type="button" data-live="sv-check" data-value="${esc(a.id)}" data-view="${esc(v.id)}" ><span class="sr-only">Open this view${v.note?': '+esc(v.note):''}</span>${thumb(v,120,75)}</button><div><strong>${esc(v.note||'Saved view')}</strong><span class="small">${dir?`<span class="sv-nw">Looking ${esc(dir)}</span> · `:''}<span class="sv-nw">saved ${esc(Live.when(v.saved_at))}</span></span></div></li>`}).join('')}</ol>`:`<p class="small">No view saved for ${esc(what(a))} yet.</p>`;
   return `<div class="sv-ref"><h3>From the street</h3>${list}${button?Live.streetButton(s,a,{small:true}):''}</div>`;
  };
  function closeDialog(){const D=L.svDialog;if(!D)return;L.svDialog=null;Live.render();if(D.opener)setTimeout(()=>document.querySelector?.(D.opener)?.focus?.(),0)}
@@ -282,7 +289,7 @@
   if(!body){toast('This picture is a visitor’s own photo, not one taken from the street. Step to a panorama on the street and save that one.');return}
   sv.saving=true;
   Live.guarded('sv-save',async()=>{
-   try{await api.request('POST',base(s.id),{body});Live.invalidate('street-views:'+s.id);toast(label?`View saved for ${Live.labelName(label).toLowerCase()}.`:'View saved.')}
+   try{await api.request('POST',base(s.id),{body});Live.invalidate('street-views:'+s.id);toast(label?`View saved for ${lower(label)}.`:'View saved.')}
    finally{sv.saving=false;Live.render()}
   });
  },true);

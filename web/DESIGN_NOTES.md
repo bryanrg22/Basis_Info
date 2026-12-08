@@ -1,5 +1,106 @@
 # Basis visual design review
 
+## November 2026: tablet widths and one app (UI polish after the Property area)
+
+The app's smallest supported screen is a tablet (834 px); phones get the sign-in notice (PR #186).
+Every screen was captured at 1440 x 900, 1280 x 800 and 834 x 1112 on the sample, with automated
+checks for clipped text, sideways page scroll, console errors and serious axe issues, and scored by
+a council over seven rounds (two models from different providers from round four; round seven
+added the street-level screens and was the last, the scores having been flat since round four).
+What changed, each the maintainer's to redirect:
+
+* **Home's study rows share one set of columns** (CSS subgrid), each as wide as its widest entry:
+  a status is never cut ("Failed at Appraisal · retry") and the columns line up from row to row.
+* **The assets schedule** wraps names and categories, puts a quantity's tag (Draft, Traced) under
+  its number, and below 1000 px keeps asset, quantity, total, status and actions: the room moves
+  under the category, the unit cost stays on the asset's page, and Details gives way to the name,
+  which opens the same page. Hidden columns are zero-width, not removed, because the group rows'
+  colspan counts every column.
+* **Library** stacks the stage above its status below 1380 px; at tablet width its columns size to
+  their content and the client gives way. **Team** drops the open-studies count and an invitation's
+  sent date at tablet width.
+* **One stepper.** Below 1000 px the step bar is the compact stepper (number above label, as
+  Material's alternative-label stepper; a done step's check says Completed). Study progress's stage
+  list uses the review pages' tile for the current step, and the same compact form at tablet width.
+  The step waiting for review keeps its amber number. Done steps use the icon set's check.
+* **The measure tool's foot has its own space.** The controls scroll in their own body (with a
+  shadow only when there is more) above a short foot: the Verified mark, Clear and Save, so the
+  whole statement is on screen when saving and the foot never covers a row. Undo, Redo and Delete
+  corner sit in the picture's toolbar beside the zoom, as a drawing canvas keeps them by the
+  drawing (Excalidraw, tldraw); Ctrl or Cmd+Z and the Delete key still do the same; the tool's
+  instructions sit on a line under that toolbar, by what they describe. Beside the picture the
+  panel leads with the answer: who drew the outline, the result and its edges (or openings), then
+  the controls, so at 1280 x 800 a drafted patio's four edge rows show whole. Below 1000 px the dialog stacks: the picture takes
+  the height left, and under it the controls sit on the left with the result and its edges on the
+  right, the foot under both. The picture chips wrap. An area's total is a tag like the edge
+  lengths (two lines on one plate), not a halo. An area with cut-outs puts its total at the interior point farthest from every edge
+  (the pole of inaccessibility, as Mapbox's polylabel), never on a cut-out; when the total would
+  sit on an edge's length (a narrow strip) it goes where the diagram's name placer finds room, beside
+  the shape with a short leader if need be.
+* **Rows of figures** (an asset's facts, Results' totals) keep each value on one line, wrap whole
+  figures when narrow, and draw their own dividers. A step's status wraps inside its tile.
+* **Correction dialogs:** a "Basis AI" or "Set by you" line wraps flush under its label and fields
+  in a row line up by their inputs. A disabled button keeps its disabled look under the pointer.
+* **One icon set at one weight.** Every icon is drawn with a 1.5 px stroke on screen whatever its
+  size (non-scaling stroke, as Lucide's absoluteStrokeWidth), and interface icons snap to four
+  sizes: 12 inline with small text, 14 in small buttons, 16 by default, 20 in the navigation
+  (they were drawn at nine sizes from 12 to 22). The zoom buttons, the disclosures (the Edges
+  table, the passed checks) and the updated-study pill use the set instead of text characters or
+  the browser's triangle. Measure carries a ruler as Edit carries a pencil; the Property page's
+  "again" actions carry the refresh mark. At tablet width a row's actions are text only.
+* **Lot facts and captions:** a figure and its unit never break apart (5,210 SF); the four sides'
+  captions all have the same lines (the face and where it looks, then the date, then the source);
+  the diagram's source sits in the key strip under the drawing, not in a box on its corner.
+* **The step bar** gives each step the width its words need (the rest shared), so "Needs
+  signature" stays on one line; the sticky schedule header keeps its rule and a soft shadow as a
+  layer over the rows passing under it; at tablet width the status column fits "Needs review".
+* **Messages** sit on the review's decision bar (its own chrome), not over the table's last rows;
+  at tablet width, where the bar has no free middle, they show at the top under the app bar.
+* **The decision bar has its own space.** It is docked as a band across the foot of the
+  workspace and the page reserves its height, so the last rows scroll clear of it instead of
+  passing under it.
+* **The street-level screens** (the Street level tab, Check from the street, the Street view tag on
+  a row) use the same parts as the rest: the notice that a saved view is no longer offered sits
+  above the picture, the limit of twenty views is said where Save would be, dates are whole
+  ("August 2024"), and a label keeps its abbreviations ("AC condenser"). The sample shows them
+  with a drawn stand-in for the viewer (`&street=`, `live/sample-street-view.js`): no real
+  imagery, no key and no request to the provider in mock mode.
+* **Small things from the final check:** the "rows have no price" heading counts only the rows
+  still without a price; the confirm button of a removal is filled (red); Edit measurement is
+  the size of Correct classification; checkboxes and inputs take the app's green and corners;
+  "Needs signature" has its dot; a public picture's mark stays on one line.
+* **Lengths on the picture never meet.** A cut-out's lengths go inside the hole when they fit there
+  (as a drawing dimensions a hole), outside when not, and one that would land on the outer
+  shape's lengths is left to the panel; a line's total is a tag like every other length and
+  stays on the picture; the area's total also clears a photo's scale label.
+* **Breadcrumb and words:** the breadcrumb ends on the page ("Studies › Harbor House › Property");
+  an asset's classification method reads in words ("Classification rule", not "rules"). On the
+  Library at tablet width an engineer's name wraps at its space; on Team an email breaks only
+  after its @ and a licence number never inside itself.
+* **Accessibility:** the account menu, the edge labels and the Edges table's lengths are named so
+  their visible text is in their names (WCAG 2.5.3); the measuring overlays are labelled groups,
+  since they hold focusable corners.
+
+Open, not changed: the two error figures on Draft it (FRONTEND_BACKLOG section 25, the
+maintainer's decision); edge labels of a small cut-out sit close to the outer edge's labels; a
+diagram's scale box can sit over a dimension at some pans; edge tags round to whole feet where
+the Edges table shows inches. Round seven's two reviewers named no fix in common; what each
+asked for alone is in FRONTEND_BACKLOG section 32.
+
+**Final check (one read-only reviewer per window size, over every screen).** One finding blocked
+work: at 834 px the facade photo shrank to nothing after the first corner click (the picture's
+frame had a 300 px floor taller than the space left once the hint grew a line; the floor is gone,
+and the photo keeps its size). Also changed: the street-level note no longer reads as the viewer
+failing; the saved-view notice spans the viewer (the page's 75ch paragraph limit cut it short);
+the row tag reads "From the street", not a product's name; the viewer's error text is centred;
+support codes under a flag read "For support:". Still open, from before these rounds or the
+sample's figures: the two error figures on Draft it (above); the reconciliation banner's "building
+basis" not on the Results screen; "3 assets are unpriced" beside "Sign the report"; the
+renovation evidence naming the pool where the patio changed; the pin note beside "found by the
+address search"; "Basis AI:" in field hints; "lidar shell" in the facade help; lower-case "pm"
+in the paused banner; "Result JSON" and "Allocation CSV" naming formats; the Live badge beside
+"Sample data". Not checked: an 834 px window shorter than 1112 px.
+
 ## November 2026: Measure tool
 
 A length on every edge of a traced shape, as Fusion 360 and EagleView show them, editing after

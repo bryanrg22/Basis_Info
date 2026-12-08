@@ -481,9 +481,11 @@
  // screen pixels.
  const CHAR_EM=0.62,LABEL_PAD=10,LABEL_GAP=6;
  const labelWidth=(text,font)=>text.length*CHAR_EM*font+LABEL_PAD;
- function edgeLabels(points,closed,lengthsFt,{k=1,font=12}={}){
+ // `inside`: a cut-out's lengths go inside the hole, as a drawing dimensions a hole, so they never
+ // land on the lengths of the shape around it.
+ function edgeLabels(points,closed,lengthsFt,{k=1,font=12,inside=false}={}){
   // A line's labels go on the side away from the bulk of its bends (its points read as a ring).
-  const n=points.length,edges=closed?n:n-1,sign=shoelace(points)<0?-1:1,out=[];
+  const n=points.length,edges=closed?n:n-1,sign=(shoelace(points)<0?-1:1)*(inside?-1:1),out=[];
   for(let i=0;i<edges;i++){
    const a=points[i],b=points[(i+1)%n],dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy)||1e-12;
    const full=ftIn(lengthsFt[i]),shortText=ftIn(lengthsFt[i],{short:true}),onScreen=len/k;
@@ -497,7 +499,12 @@
  }
  // A point inside a ring for its area label: the centroid, or (a concave ring whose centroid is
  // outside) the middle of the widest stretch of the horizontal through it.
- function labelPoint(ring){
+ // With cut-outs, the label goes where it has the most room: the interior point farthest from every
+ // edge of the ring and its cut-outs (the pole of inaccessibility, as Mapbox's polylabel finds it),
+ // searched on a grid and refined around the best cell, so it never sits on a cut-out.
+ function labelPoint(ring,holes=[]){
+  holes=(holes||[]).filter(h=>h&&h.length>2);
+  if(holes.length)return poleOf(ring,holes);
   const a=shoelace(ring);let cx=0,cy=0;
   if(Math.abs(a)>1e-12){const [x0,y0]=ring[0];for(let i=0;i<ring.length;i++){const [x1,y1]=ring[i],[x2,y2]=ring[(i+1)%ring.length],c=(x1-x0)*(y2-y0)-(x2-x0)*(y1-y0);cx+=(x1-x0+x2-x0)*c;cy+=(y1-y0+y2-y0)*c}cx=x0+cx/(6*a);cy=y0+cy/(6*a)}
   else{cx=sum(ring.map(p=>p[0]))/ring.length;cy=sum(ring.map(p=>p[1]))/ring.length}
@@ -505,6 +512,22 @@
   const xs=[];for(let i=0;i<ring.length;i++){const p=ring[i],q=ring[(i+1)%ring.length];if((p[1]>cy)!==(q[1]>cy))xs.push(p[0]+(cy-p[1])*(q[0]-p[0])/(q[1]-p[1]))}
   xs.sort((u,v)=>u-v);let best=null;for(let i=0;i+1<xs.length;i+=2)if(!best||xs[i+1]-xs[i]>best[1]-best[0])best=[xs[i],xs[i+1]];
   return best?[(best[0]+best[1])/2,cy]:[cx,cy];
+ }
+ function edgeDistance(pt,rings){
+  let best=Infinity;
+  for(const r of rings)for(let i=0;i<r.length;i++){const a=r[i],b=r[(i+1)%r.length],dx=b[0]-a[0],dy=b[1]-a[1],L=dx*dx+dy*dy;
+   const u=L?Math.max(0,Math.min(1,((pt[0]-a[0])*dx+(pt[1]-a[1])*dy)/L)):0,x=a[0]+u*dx-pt[0],y=a[1]+u*dy-pt[1];best=Math.min(best,Math.hypot(x,y))}
+  return best;
+ }
+ function poleOf(ring,holes){
+  const rings=[ring,...holes],inside=p=>insideOrOn(p,ring)&&!holes.some(h=>insideOrOn(p,h));
+  const xs=ring.map(p=>p[0]),ys=ring.map(p=>p[1]);let x0=Math.min(...xs),y0=Math.min(...ys),w=Math.max(...xs)-x0,h=Math.max(...ys)-y0;
+  let best=null,bestD=-1;
+  for(let pass=0;pass<4;pass++){const N=24;
+   for(let i=0;i<=N;i++)for(let j=0;j<=N;j++){const p=[x0+w*i/N,y0+h*j/N];if(!inside(p))continue;const d=edgeDistance(p,rings);if(d>bestD){bestD=d;best=p}}
+   if(!best)break;w/=4;h/=4;x0=best[0]-w/2;y0=best[1]-h/2;
+  }
+  return best||labelPoint(ring);
  }
  // What a shape says at its middle (areas: area and perimeter; a wall face: length x height).
  function shapeSummary(shape,frame,{unit,heightFt=null}={}){

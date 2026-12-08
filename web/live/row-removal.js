@@ -18,7 +18,7 @@
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const KEY='component_remove:';
  const keyOf=a=>a?.component_id?KEY+a.component_id:null;
- const human=l=>String(l||'').replace(/_/g,' ').replace(/^./,c=>c.toUpperCase());
+ const human=l=>globalThis.BasisLive?.labelName?globalThis.BasisLive.labelName(l):String(l||'').replace(/_/g,' ').replace(/^./,c=>c.toUpperCase());
  const plural=(n,one,many)=>`${n} ${n===1?one:(many||one+'s')}`;
 
  /* ---------- which rows, and why ---------- */
@@ -83,7 +83,7 @@
     :`${show}<button class="button small" data-live="rows-remove" data-value="${esc(g.label)}">Remove ${open_===1?'it':`all ${open_}`}</button>`;
    return `<li class="rr-kind${all?' is-removed':''}"><div><strong>${esc(g.name)}</strong> <span class="pa-muted">${plural(g.rows.length,'row')}${state?` · ${state}`:''}</span><span class="rr-need">${esc(g.need.text.replace(/^./,c=>c.toUpperCase()))}.</span></div>${act}</li>`};
   const answered=[gone?`${plural(gone,'row is','rows are')} set to be removed`:'',fixed?`${plural(fixed,'row is','rows are')} measured or priced`:''].filter(Boolean).join(' and ');
-  return `<section class="nd-panel rr-panel" aria-labelledby="rr-title"><header><h2 id="rr-title">${plural(total,'row has','rows have')} no price yet</h2></header>
+  return `<section class="nd-panel rr-panel" aria-labelledby="rr-title"><header><h2 id="rr-title">${left===total?`${plural(total,'row has','rows have')} no price yet`:left?`${left} of ${plural(total,'row')} still ${left===1?'has':'have'} no price`:`Every row without a price is answered`}</h2></header>
 <p>${holds?'The report is withheld until each one is priced or removed. ':''}${answered?`${answered}; ${left?plural(left,'row is','rows are')+' left':'none are left: send them with Review &amp; send'}.`:'Measure the ones the cost table prices by area or length, set a price where you have one, and remove what does not belong in the study.'}</p>
 <ul class="rr-list">${list.map(li).join('')}</ul></section>`;
  }

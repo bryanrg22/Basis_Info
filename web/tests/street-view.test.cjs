@@ -113,7 +113,7 @@ test('the Street level tab: one tab for the street, the viewer’s slots, the sa
  look(x);const html=await x.page(),t=text(html);
  assert.match(html,/aria-pressed="true" >Street level/);
  // The sample capture took no street picture: the viewer, and why no picture is kept.
- assert.doesNotMatch(html,/pa-kept|Street level: not available/);assert.match(t,/No street-level picture is kept with the study: /);
+ assert.doesNotMatch(html,/pa-kept|Street level: not available/);assert.match(t,/The property pictures include no street-level picture, so none is kept with the study\./);assert.doesNotMatch(t,/not available yet/);
  // With one, the live viewer comes first, then the one picture the capture stored.
  const cap=x.cache.get('property:'+x.study.id).data.capture;
  cap.views.push({...cap.views[0],id:'5a3f0011-0000-4000-8000-0000000000ff',kind:'street',label:'street-front',heading_deg:200});cap.notes=[];
@@ -231,7 +231,8 @@ test('a saved panorama no longer offered: the nearest opens looking the same way
  x.Live.actions['sv-open'](null,gone.id);assert.equal(p.getPano(),'GONE');
  p.on.status_changed();await settle();p.on.pano_changed();
  assert.equal(p.getPano(),'P1','the nearest panorama to the pin');assert.equal(p.getPov().heading,45,'looking the way the view was saved');
- assert.match(text(await x.page()),/no longer offered; the nearest one to the pin is shown, looking the same way/);
+ const noticed=await x.page();assert.match(text(noticed),/no longer offered; the nearest one to the pin is shown, looking the same way/);
+ assert.ok(noticed.indexOf('data-sv-notice')<noticed.indexOf('data-sv-slot="pano"'),'the notice above the picture, where the engineer is looking');
  // The viewer reports the dead id once more after the replacement (seen with the real viewer).
  p.setPano('GONE');p.on.pano_changed();p.setPano('P1');p.on.pano_changed();
  assert.match(text(await x.page()),/no longer offered/,'the dead id again is not walking on');
@@ -288,7 +289,7 @@ test('the dialog: the row’s name and quantity, the viewer, a form that saves f
  // Ready: the form names the row's label, and the submit sends it.
  const f=fakeViewer(x,[]);await after(x);
  html=await shown(x,()=>x.Live.streetDialog());
- assert.match(html,/<form class="pa-look-save" data-sv-form data-sv-label="fence">/);assert.match(html,/>Save for fence</);assert.match(html,/placeholder="What this view shows about the fence \(optional\)"/);
+ assert.match(html,/<form class="pa-look-save" data-sv-form data-sv-label="fence">/);assert.match(html,/>Save for fence</);assert.match(html,/Note \(optional\) <input [^>]*placeholder="What it shows of the fence"/);
  const form={dataset:{svLabel:'fence'},elements:{note:{value:' gate  latch '}},closest:sel=>sel==='form[data-sv-form]'?form:null};
  let prevented=false;for(const fn of x.listeners.submit)fn({target:form,preventDefault(){prevented=true}});await settle();
  assert.equal(prevented,true);assert.deepEqual(x.toasts,['View saved for fence.']);
@@ -300,7 +301,7 @@ test('the dialog: the row’s name and quantity, the viewer, a form that saves f
  const ref=await shown(x,()=>x.Live.streetRef(x.study,fence));
  assert.match(text(ref),/From the street/);assert.equal((ref.match(/data-live="sv-check"[^>]*data-view="/g)||[]).length,2);assert.doesNotMatch(ref,/Check from the street/);
  assert.match(x.Live.streetRef(x.study,fence,{button:true}),/Check from the street/);
- assert.match(x.Live.streetTag(x.study,fence),/title="2 views saved from the street for fence">Street view</);
+ assert.match(x.Live.streetTag(x.study,fence),/title="2 views saved from the street for fence">From the street</);
  assert.equal(x.Live.streetTag(x.study,items.find(a=>a.label==='patio')),'','no view saved for the patio');
  assert.match(text(x.Live.streetRef(x.study,items.find(a=>a.label==='patio'))),/No view saved for patio yet/);
  look(x);const prop=text(await x.page());assert.match(prop,/Saved views 4 of 20/);assert.equal((prop.match(/For fence/g)||[]).length,2);assert.match(prop,/For pool/);
@@ -374,7 +375,7 @@ test('the Assets list: a row with a saved street view carries the tag, which ope
  const x=await bootAssets({views:[view(1,'fence'),view(2,'fence'),view(3,null)]}),fence=x.items.find(a=>a.label==='fence');
  let html=x.list();
  assert.equal((html.match(/class="nd-tag sv-tag"/g)||[]).length,1,'only the fence has views saved for it');
- assert.match(rowOf(html,'Fence'),new RegExp(`<button class="nd-tag sv-tag" type="button" data-live="sv-check" data-value="${fence.id}" title="2 views saved from the street for fence">Street view</button>`));
+ assert.match(rowOf(html,'Fence'),new RegExp(`<button class="nd-tag sv-tag" type="button" data-live="sv-check" data-value="${fence.id}" title="2 views saved from the street for fence">From the street</button>`));
  assert.doesNotMatch(html,/sv-dialog/);
  x.Live.actions['sv-check']({dataset:{}},fence.id);html=x.list();
  assert.match(html,/<section class="mt-dialog sv-dialog" role="dialog"/);assert.match(text(html),/Check fence from the street/);assert.match(html,/data-sv-slot="pano"/);
@@ -398,7 +399,7 @@ test('the asset page: Check from the street beside Measure on an outside row, th
  assert.equal((html.match(/data-live="sv-check"[^>]*>Check from the street/g)||[]).length,1,'one opener: the action row’s');
  assert.ok(html.indexOf('data-live="mt-open"')<html.indexOf('>Check from the street'),'after Measure');
  const ref=/<aside class="reference-panel">[\s\S]*<\/aside>/.exec(html)[0];
- assert.match(text(ref),/Photo evidence.*From the street view 1/);assert.equal((ref.match(/data-view="/g)||[]).length,1);assert.doesNotMatch(ref,/view 3|view 4/);
+ assert.match(text(ref),/Photo evidence.*From the street Open this view: view 1 view 1/);assert.equal((ref.match(/data-view="/g)||[]).length,1);assert.doesNotMatch(ref,/view 3|view 4/);
  x.Live.actions['sv-check']({dataset:{view:view(1).id}},fence.id);html=x.detail(fence.id);
  assert.match(html,/<section class="mt-dialog sv-dialog" role="dialog"/);
  // An inside row has neither, with the viewer on.
@@ -410,4 +411,22 @@ test('the asset page: Check from the street beside Measure on an outside row, th
  // The viewer off: the page is what it was without the module.
  const off=await bootAssets({caps:{property_capture:true,traced_measurement:true}}),none=await bootAssets({caps:{property_capture:true,traced_measurement:true},module:false});
  assert.equal(off.detail(off.items.find(a=>a.label==='fence').id),none.detail(none.items.find(a=>a.label==='fence').id));
+});
+test('names: the viewer’s two boxes are labelled groups; a small picture’s button says what it opens in text, so a picture that did not load keeps its words in the name',async()=>{
+ const x=await boot(),sid=x.study.id;
+ await x.sample.call('POST',`/v1/studies/${sid}/property/street-views`,{body:{...good,note:'Front porch'}});
+ look(x);const html=await x.page();
+ assert.match(html,/<div class="pa-look-slot is-pano" data-sv-slot="pano" role="group" aria-label="Street-level view; drag to look around">/);
+ assert.match(html,/<div class="pa-look-slot is-map" data-sv-slot="map" role="group" aria-label="Map: /);
+ assert.match(html,/<button class="pa-look-thumb" data-live="sv-open"[^>]*><span class="sr-only">Open this view: Front porch<\/span><img /);
+ assert.doesNotMatch(html,/pa-look-thumb[^>]*aria-label=/,'no aria-label to hide the visible words');
+});
+test('at the study’s limit of saved views the form says so where Save would be; one fewer and Save is back',async()=>{
+ const x=await boot(),sid=x.study.id,P=`/v1/studies/${sid}/property/street-views`;
+ for(let i=0;i<20;i++)assert.equal((await x.sample.call('POST',P,{body:good})).status,201);
+ look(x);await x.page();fakeViewer(x,[]);await after(x);
+ let html=await x.page();
+ assert.doesNotMatch(html,/data-sv-form/);assert.match(text(html),/This study has 20 of 20 saved views\. Remove one you no longer need to save this one\./);
+ const first=x.cache.get('street-views:'+sid).data.items[0].id;await x.Live.actions['sv-remove'](null,first);
+ html=await x.page();assert.match(html,/data-sv-form/);assert.doesNotMatch(text(html),/20 of 20 saved views/);
 });

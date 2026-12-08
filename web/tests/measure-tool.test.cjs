@@ -88,6 +88,14 @@ test('a short edge on screen gets whole feet, then no label (the panel still lis
  labels=PM.edgeLabels(ring,true,lengths,{k:0.5,font:12});assert.deepEqual(labels.map(l=>l.mode),['full','full','full','full'],'zoomed in');
  assert.equal(labels[1].text,`5'-0"`);assert.equal(labels[1].words,'5 feet 0 inches');
 });
+test('with a cut-out, the area label sits where it has the most room, never on the cut-out',()=>{
+ const ring=[[0,0],[100,0],[100,300],[0,300]],hole=[[20,130],[80,130],[80,170],[20,170]];// a tall strip with a hole across its middle
+ const p=PM.labelPoint(ring,[hole]);
+ assert.ok(PM.insideOrOn(p,ring)&&!PM.insideOrOn(p,hole),'inside the ring, outside the cut-out');
+ assert.ok(p[1]<120||p[1]>180,`clear of the cut-out's band (y=${p[1]})`);
+ assert.ok(Math.abs(p[0]-50)<5,'in the middle across the strip');
+ assert.deepEqual(PM.labelPoint(ring,[]),PM.labelPoint(ring),'no cut-outs: placed as before');
+});
 test('the area label sits inside even a concave ring',()=>{
  const u=[[0,0],[300,0],[300,300],[200,300],[200,100],[100,100],[100,300],[0,300]];// a U: its centroid is in the notch
  const p=PM.labelPoint(u);assert.ok(PM.insideOrOn(p,u));

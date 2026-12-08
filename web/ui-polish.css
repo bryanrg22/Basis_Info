@@ -216,8 +216,6 @@
 #app .placement-thumb,#app .placement-thumb .room-summary-thumb{width:120px;height:90px}
 /* The asset dialog's limits, after the form. */
 .live-asset-limits{margin:12px 0 0;font-size:12.5px;color:#475a50}
-/* Review pages leave room above the decision footer for their last rows. */
-#app .workspace:not([data-screen="appraisal"]) .content:has(.review-decision){padding-bottom:120px}
 /* Inventory beside the photos: the count column holds its "Use N" suggestion. */
 #app .workspace:not([data-screen="viewer"]) .component-room-card .live-inventory th:nth-child(2){width:26%}
 #app .component-room-card .live-suggest-count{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
@@ -258,6 +256,7 @@
 #app .workspace .content .flag-row .flag-fix{font-size:13.5px;color:#34473d}
 #app .flag-row .flag-fix::before{content:"Fix: ";font-weight:600}
 #app .flag-row code{justify-self:start;font-size:12px;color:#475a50;background:#f1f5f2;border-radius:4px;padding:1px 6px}
+#app .workspace .content .flag-row .flag-code{font-size:12.5px;color:#5b6b62}
 /* Appraisal: the selected field carries its Correct action under its value. */
 #app .appraisal-organized .field-cell{display:grid;grid-template-columns:minmax(0,1fr);min-width:0}
 #app .appraisal-organized .field-cell>*{grid-column:1!important}
@@ -328,6 +327,10 @@
 .modal .live-field-pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
 .modal .live-field-help{display:block;margin-top:4px;font-size:12.5px;color:#475a50}
 .modal .actions .live-modal-left{display:flex;gap:8px;margin-right:auto}
+/* Close stays with the main action: when the footer wraps, the pair moves together to the right of
+   the second row, never Add correction alone. */
+.modal .actions .live-modal-right{display:flex;gap:8px;margin-left:auto;flex:none}
+.modal .actions .live-modal-left{flex-wrap:wrap}
 #app .cost-override{display:grid;gap:2px;margin:10px 0;padding:10px 12px;border-radius:8px;background:#eef4fb;border:1px solid #c9dbee}
 #app .cost-override strong{font-size:13.5px;color:#1f4f7a}#app .cost-override span{font-size:13.5px;color:#213b30}#app .cost-override q{font-size:13px;color:#34473d}
 /* The viewer's header: the title and count on one line, Draw missing object below them. */
@@ -358,7 +361,12 @@
 .vision-room-count.is-live>.vision-room-photo{font-size:13px;color:#34473d}
 .vision-room-count.is-live>.vision-room-hint{margin:0;padding:6px 8px;border-radius:6px;background:#eef4fb;font-size:12.5px;line-height:1.4;color:#1f4f7a}
 .vision-exclusion .vision-saved{margin-left:6px;padding:0 6px;border-radius:999px;background:#e5f1e9;color:#1f5a3c;font-size:11.5px;font-weight:600}
-body:has(.review-decision) #toast{bottom:118px}
+/* With the sticky decision bar at the foot of a review, a message sits on the bar (its own chrome),
+   centred in the space between its title and its buttons, never over the table's last rows. */
+body:has(.workspace:not([data-screen="viewer"]) .review-decision) #toast{bottom:28px;max-width:min(90vw,420px);text-align:center}
+/* At tablet width the bar has no free middle (its title and buttons fill it): the message shows at
+   the top, under the app bar, where it covers neither the bar nor the rows. */
+@media(max-width:1000px){body:has(.workspace:not([data-screen="viewer"]) .review-decision) #toast{top:58px;bottom:auto}}
 .vision-room-count.is-live>.vision-room-suggest{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0;padding:6px 8px;border-radius:6px;background:#fff6e6;font-size:13px;color:#5b4a2f}
 .vision-room-count.is-live>.vision-room-suggest .vision-use{min-height:30px;padding:2px 10px;font-weight:600}
 /* r20: the viewer panel fits a selected object without scrolling its top away */
@@ -405,8 +413,6 @@ body:has(.review-decision) #toast{bottom:118px}
 @keyframes decision-flash{0%{box-shadow:0 0 0 0 rgba(148,98,30,.55)}100%{box-shadow:0 0 0 10px rgba(148,98,30,0)}}
 #app .review-decision.is-flash{animation:decision-flash .9s ease-out 1}
 @media (prefers-reduced-motion:reduce){#app .review-decision.is-flash{animation:none;outline:2px solid #94621e}}
-/* Rows clear the sticky decision bar at the end of the page. */
-#app .workspace:not([data-screen="appraisal"]):has(.review-decision) .content{padding-bottom:140px}
 /* r23: each correction to send: what, then one change per line, then the reason. */
 .live-send-list li{display:grid;justify-content:stretch;gap:2px}
 .live-send-list li strong{font-size:13.5px;color:#213b30}
@@ -432,3 +438,103 @@ body:has(.review-decision) #toast{bottom:118px}
 
 /* Library: finished studies whose report status has not loaded yet are named, not miscounted. */
 #app .library-checking{flex-basis:100%;font-size:12.5px;color:#475a50}
+
+/* Tablet and narrow windows: the step bar is the compact stepper (the marker above its label, as
+   Material's alternative-label stepper), so all seven steps fit without a sideways scroll; a done
+   step's check says Completed, so its status line gives way. */
+@media (max-width:1000px){
+ #app .workspace:not([data-screen="viewer"]) .study-navigation{gap:4px;overflow-x:visible}
+ #app .workspace:not([data-screen="viewer"]) .study-navigation .step{flex:1 1 auto;min-width:0;flex-direction:column;align-items:center;justify-content:flex-start;text-align:center;gap:6px;padding:8px 4px;min-height:0}
+ #app .workspace:not([data-screen="viewer"]) .study-navigation .step-copy{justify-items:center;gap:3px}
+ #app .workspace:not([data-screen="viewer"]) .study-navigation .step strong{font-size:12.5px;line-height:1.25;overflow-wrap:anywhere}
+ #app .workspace:not([data-screen="viewer"]) .study-navigation .step small{display:block;font-size:11.5px;width:auto;white-space:normal;line-height:1.25}
+ #app .workspace:not([data-screen="viewer"]) .study-navigation .step small::before{display:inline-block;margin-right:4px;vertical-align:1px}
+ #app .workspace:not([data-screen="viewer"]) .study-navigation .step.step-tone-done:not(.is-selected) small{display:none}
+}
+
+/* A disabled button keeps its disabled look under the pointer (a primary one took the hover's dark
+   green behind its grey disabled text: "Draft it" while Basis drafts). */
+#app .workspace:not([data-screen="viewer"]) .button:disabled:hover,#app .main .button:disabled:hover,#app .modal .button:disabled:hover{color:#65736b;background:#edf1ee;border-color:#d5dfd8;box-shadow:none;transform:none;cursor:not-allowed}
+
+/* One current-step treatment across the study: Study progress's stage list uses the review pages'
+   tile (white, green outline, green rule at its foot) instead of a filled tile under a top rule, and
+   its number is amber when the step waits for a review, as on the review pages' bar. */
+#app .hub-progress{padding-bottom:12px;border-bottom:1px solid var(--ui-line)}
+#app .hub-progress li{border-top:0;border-radius:0}
+#app .hub-progress-step{border:1px solid transparent;border-radius:8px;padding:10px 10px}
+#app .hub-progress a.hub-progress-step:hover{background:#edf3ef;border-color:#a9bdb0}
+#app .hub-progress .is-current .hub-progress-step{background:#fff;border-color:var(--ui-accent);box-shadow:inset 0 -2px var(--ui-accent)}
+#app .hub-progress .is-done .hub-progress-marker{background:var(--st-done-bg);border-color:#b9d9c5;color:var(--st-done)}
+#app .hub-progress .is-current.step-tone-review .hub-progress-marker{background:var(--st-review);border-color:var(--st-review);color:#fff}
+#app .hub-progress-step strong{font-size:14px;font-weight:600;color:var(--ui-ink);line-height:1.2}
+#app .hub-progress-step small,#app .step-tone-done .hub-progress-step small{font-size:13px;margin-top:4px;line-height:1.2}
+#app .step-tone-done .hub-progress-step small::before{display:none}
+/* ...and at tablet width it is the same compact stepper as the review pages' bar (one row, the
+   number above its label, a done step's status left to its check). */
+@media (max-width:1000px) and (min-width:541px){
+ #app .hub-progress ol{grid-template-columns:repeat(var(--hub-step-count),auto);gap:4px}
+ #app .hub-progress-step{grid-template-columns:minmax(0,1fr);justify-items:center;text-align:center;gap:6px;padding:8px 4px;min-height:0}
+ #app .hub-progress-step strong{font-size:12.5px;line-height:1.25}
+ #app .hub-progress-step small{display:block;font-size:11.5px;line-height:1.25}
+ #app .hub-progress-step small::before{display:inline-block;margin-right:4px;vertical-align:1px}
+ #app .step-tone-done .hub-progress-step small{display:none}
+}
+
+/* Correction dialogs: a label's "Basis AI" or "Set by you" line wraps flush left under the label,
+   and fields that share a row line up by their inputs (a wrapped hint had pushed one input down). */
+.modal label:has(>.live-ai-hint){display:flex;flex-wrap:wrap;align-items:baseline;column-gap:6px;row-gap:1px}
+.modal label>.live-ai-hint{margin-left:0}
+.modal:has(#live-asset-category) .field{vertical-align:bottom}
+/* A done step's check is the icon set's check (not a text glyph), weighted to read at marker size. */
+#app :is(.step-marker,.hub-progress-marker,.hub-step-marker,.live-report-mark) svg{stroke-width:2;display:block}
+
+/* Rows of figures (an asset's facts, Results' totals): each figure keeps its value on one line
+   (a five-way split had broken "$27,086.62" after its last digit), the row wraps whole figures when
+   narrow, and the dividers are drawn by each figure, so a wrapped row has no stray lines. */
+#app .asset-facts{grid-template-columns:repeat(auto-fit,minmax(140px,1fr));overflow:hidden}
+#app .asset-facts dd{overflow-wrap:normal}
+#app .asset-facts div+div,#app .nd-figures div+div{border-left:0}
+#app .asset-facts div,#app .nd-figures div{box-shadow:1px 0 0 #e1e9e3,0 1px 0 #e1e9e3}
+#app .nd-figures{overflow:hidden}
+@media(max-width:1100px){#app .asset-facts{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}}
+/* A step's status wraps inside its tile rather than running past it ("Needs signature" at 1280 px). */
+#app .workspace:not([data-screen="viewer"]) .study-navigation .step small{width:auto;max-width:100%;white-space:normal}
+#app .workspace:not([data-screen="viewer"]) .study-navigation .step .step-copy{min-width:0}
+
+/* Disclosures use the icon set's chevron at its weight, not the browser's triangle; it turns down
+   when open, as the class groups' headers do. */
+:is(details.mt-edges,details.live-corrections,details.nd-passed,details.pa-more)>summary{list-style:none;display:flex;align-items:center;gap:6px}
+:is(details.mt-edges,details.live-corrections,details.nd-passed,details.pa-more)>summary::-webkit-details-marker{display:none}
+:is(details.mt-edges,details.live-corrections,details.nd-passed,details.pa-more)>summary::before{content:"";width:14px;height:14px;flex:none;background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.57' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 5l7 7-7 7'/%3E%3C/svg%3E") center/14px 14px no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.57' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 5l7 7-7 7'/%3E%3C/svg%3E") center/14px 14px no-repeat}
+:is(details.mt-edges,details.live-corrections,details.nd-passed,details.pa-more)[open]>summary::before{transform:rotate(90deg)}
+/* Beside the content (1001 px and wider) each step is as wide as its words need and the rest is
+   shared, so "Needs signature" stays on one line and every step keeps the same two lines. */
+@media (min-width:1001px){#app .workspace:not([data-screen="viewer"]) .study-navigation .step{flex:1 1 auto}}
+/* The same on Study progress's stage list: a column per step, as wide as its words need. */
+@media (min-width:851px){#app .hub-progress ol{grid-template-columns:repeat(var(--hub-step-count),auto)}}
+/* The breadcrumb's last item is the page itself. */
+#app .breadcrumbs .crumb-page{margin-left:7px;color:var(--ui-ink,#1d3328);font-weight:600}
+
+/* The decision bar has its own band (UI polish, round 7). It was a card floating 16 px above the
+   window's foot over the rows, which showed around and under it. It is now docked: an opaque band
+   across the content column, flush with the window's foot while the page scrolls (as the sticky
+   schedule header is at the top), with a rule and a soft shadow above it; at the end of the page it
+   is the column's own foot, after the last row, so no row is ever under it and no blank space is
+   left below it. */
+#app .workspace:not([data-screen="appraisal"]):not([data-screen="viewer"]) .content:has(>.review-decision){padding-bottom:0}
+#app .workspace:not([data-screen="appraisal"]):not([data-screen="viewer"]) .content>.review-decision{position:sticky;bottom:0;margin:28px -32px 0;border:0!important;border-top:1px solid #d3dfd6!important;border-radius:0;background:#fff;box-shadow:0 -8px 20px -12px #213b3026;padding:14px 32px!important;z-index:8}
+@media(max-width:999px){
+ #app .workspace:not([data-screen="appraisal"]):not([data-screen="viewer"]) .content>.review-decision{margin:24px -24px 0;padding:14px 24px!important}
+}
+/* Below 950 px the photo evidence lies across the page and each photo is drawn at most 220 px wide;
+   its frame now takes the photo's width, not the panel's (it was a 640 px box, mostly blank). */
+@container study-workspace (max-width:950px){#app .main .reference-panel .live-evidence-photo{max-width:228px}}
+/* Checkboxes and radios in the brand green, not the browser's blue (Pin, Parcel, Snap, Verified). */
+#app input:is([type="checkbox"],[type="radio"]){accent-color:var(--ui-accent)}
+/* Text fields of the Property area and the measure tool have the dialogs' corners. */
+#app :is(.pa-card,.pa-side,.mt-dialog,.pa-look,.pa-measure) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),select,textarea){border-radius:12px}
+/* A confirm that removes or cancels is the dialog's one filled button, so it never reads like Cancel. */
+#app .modal .actions .button.danger:not(.quiet){color:#fff;background:#934938;border-color:#934938}
+#app .modal .actions .button.danger:not(.quiet):hover{background:#7d3b2d;border-color:#7d3b2d}
+/* A public image's mark keeps to one line in its card. */
+#app .pa-mark{white-space:nowrap}

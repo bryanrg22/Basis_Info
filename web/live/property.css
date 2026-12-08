@@ -68,7 +68,11 @@
 .pa-stage.is-pin .pa-overlay,.pa-stage.is-measure .pa-overlay{cursor:crosshair}
 .pa-stage-tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 4px 0;font-size:13px}
 .pa-zoom-tools{display:inline-flex;align-items:center;gap:6px}
-.pa-icon-btn{font:inherit;font-size:16px;line-height:1;width:30px;height:30px;border-radius:8px;border:1px solid #4a6357;background:#2f463b;color:#fff;cursor:pointer}
+.pa-icon-btn{font:inherit;font-size:16px;line-height:1;width:30px;height:30px;border-radius:8px;border:1px solid #4a6357;background:#2f463b;color:#fff;cursor:pointer;display:inline-grid;place-items:center;padding:0}
+.pa-icon-btn svg{display:block}
+.pa-icon-btn:not(:disabled):hover{background:#3a5548;border-color:#6b857a}
+/* Undo, Redo and Delete corner beside the zoom, in the picture's toolbar */
+.pa-edit-tools{display:inline-flex;align-items:center;gap:6px;padding-left:12px;border-left:1px solid rgba(255,255,255,.18)}
 .pa-icon-btn:disabled{opacity:.4;cursor:default}
 .pa-toggle{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
 .pa-stage .pa-caption{margin:6px 4px 2px;font-size:13px;color:#e6eee9}
@@ -94,14 +98,20 @@
 .pa-sides figure,.pa-street{margin:0}
 .pa-sides .pa-photo,.pa-street .pa-photo{border-radius:8px;height:auto;aspect-ratio:16/10;object-fit:cover}
 .pa-sides figcaption,.pa-street figcaption{padding:6px 2px 0;font-size:13px;color:#e6eee9}
+/* every side's caption has the same lines: the face and where it looks, the date, the source */
+.pa-sides .pa-line,.pa-street .pa-line{display:block}
+.pa-nw{white-space:nowrap}
 .pa-sides .pa-muted,.pa-street .pa-muted{color:#b7c7bd;font-size:12.5px}.pa-sides .pa-credit{color:#b7c7bd}
 .pa-street{background:var(--pa-canvas);border-radius:14px;padding:12px}
 .pa-empty-view{background:var(--pa-card);border:1px dashed var(--pa-line);border-radius:14px;padding:32px 24px;text-align:center}
 #app .workspace .content .pa-empty-view h3{margin:0 0 6px;font-size:16px}
-.pa-empty-view p{margin:0;color:var(--pa-muted);font-size:14px}
+.pa-empty-view p{margin:0 auto;color:var(--pa-muted);font-size:14px}
 
 /* The dated strips */
-.pa-history{margin:20px 0 0;display:grid;gap:16px}
+.pa-history{margin:20px 0 0;display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+/* The strips scroll inside their own row (a grid item's automatic min-width had let them push the
+   page wider, where the main column clipped the later pictures out of reach). */
+.pa-strip-block{min-width:0}
 #app .workspace .content .pa-strip-block h3{margin:0 0 8px;font-size:15px;font-weight:650;color:var(--pa-ink)}
 .pa-strip-block h3 .pa-muted{font-weight:400;margin-left:6px}
 .pa-strip{list-style:none;margin:0;padding:0 0 4px;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(168px,1fr);gap:10px;overflow-x:auto;scroll-snap-type:x proximity}
@@ -175,6 +185,9 @@
 
 /* Tablet: the side column goes under the pictures. */
 @media (max-width:1100px){.pa-layout{grid-template-columns:minmax(0,1fr)}.pa-side{position:static;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}}
+/* Two columns of cards under the picture: each card keeps its own height, and the tall lot facts span
+   two rows, so the card after the short house card sits under it instead of below a blank. */
+@media (max-width:1100px) and (min-width:701px){.pa-side{align-items:start;grid-template-rows:auto 1fr}.pa-side>.pa-facts{grid-row:span 2}}
 /* Phone: one column of what reads on a phone (web/DESIGN_NOTES.md "Property"): the status, the
  * house question, one picture at a time, the dates as a swipeable strip, the compare as a slider.
  * No zoom buttons, no tracing (a message says why), the four sides as a swipeable row. */
@@ -236,9 +249,15 @@
 .mt-label:focus{outline:none}.mt-label:focus-visible rect{stroke:#7fd3ff;stroke-width:3}
 .mt-total text{fill:#fff;text-anchor:middle;font-family:Inter,system-ui,sans-serif;font-weight:700;paint-order:stroke;stroke:rgba(16,30,23,.9);stroke-width:4px;stroke-linejoin:round;pointer-events:none}
 .mt-total text+text{font-weight:500}
+/* An area's total is a tag like the edge lengths (two lines on one dark plate), not a halo. */
+.mt-total-bg{fill:rgba(16,30,23,.86);stroke:rgba(255,255,255,.55);stroke-width:1;vector-effect:non-scaling-stroke}
+.mt-total.is-tag text{stroke:none}
+.pa-canvas.is-diagram .mt-total-bg{fill:#f7f8f5;stroke:#10201a}
+.pa-canvas.is-diagram .mt-total.is-tag text{stroke:none}
 /* On the diagram's light ground the photo's white-on-dark outline reads as doubled text: dark text, light halo. */
 .pa-canvas.is-diagram .mt-total text{fill:#10201a;stroke:#f7f8f5;stroke-width:3px}
-.mt-total.is-line text{text-anchor:start}
+.mt-total.is-line:not(.is-tag) text{text-anchor:start}
+.mt-total-leader{stroke:#fff;stroke-width:1.5;vector-effect:non-scaling-stroke;stroke-linecap:round;filter:drop-shadow(0 0 1px rgba(16,30,23,.9));pointer-events:none}
 .mt-vertex,.mt-mid{cursor:grab}
 .mt-vertex:active{cursor:grabbing}
 .mt-hit{fill:transparent}
@@ -284,11 +303,20 @@
 .mt-dialog-body{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;min-height:0;height:100%}
 .mt-dialog-main{display:grid;grid-template-rows:auto minmax(0,1fr);gap:8px;min-width:0;min-height:0}
 .mt-dialog-side{font-size:13.5px;min-height:0;overflow:auto;display:flex;flex-direction:column;padding-right:4px}
-.mt-dialog-side .pa-measure-actions{position:sticky;bottom:0;background:#fff;margin-top:auto;padding:8px 0 2px;border-top:1px solid var(--pa-line)}
-.mt-dialog-side .mt-verified{margin-top:8px}
+/* The controls scroll in their own body; the foot (the Verified mark with Clear and Save) has its own
+   space under it and never covers a row, so the engineer sees the whole statement when saving.
+   The body's shadows (background-attachment: local) show only when there is more to scroll. */
+.mt-dialog-side{overflow:hidden}
+.mt-dialog-side>.mt-side-body{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding-right:4px;
+ background:linear-gradient(#fff 30%,rgba(255,255,255,0)) top/100% 24px no-repeat local,linear-gradient(rgba(255,255,255,0),#fff 70%) bottom/100% 24px no-repeat local,
+  radial-gradient(farthest-side at 50% 0,rgba(16,30,23,.16),transparent) top/100% 8px no-repeat scroll,radial-gradient(farthest-side at 50% 100%,rgba(16,30,23,.16),transparent) bottom/100% 8px no-repeat scroll}
+.mt-dialog-side>.mt-foot{flex:none;background:#fff;padding:10px 4px 2px 0;border-top:1px solid var(--pa-line)}
+.mt-dialog-side .mt-foot .mt-verified{margin:0 0 8px}
+.mt-dialog-side .mt-foot .pa-measure-actions{margin-top:0}
+.mt-dialog-side .mt-foot .pa-measure-actions .primary{margin-left:auto}
 .mt-dialog-note{margin:8px 0;font-size:14px}
 .mt-views{display:grid;gap:6px;min-width:0}
-.mt-aerials{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}
+.mt-aerials{display:flex;flex-wrap:wrap;gap:6px;padding-bottom:2px}
 .mt-photo-row{display:flex;align-items:center;gap:6px;overflow-x:auto;padding-bottom:2px}
 .mt-views-label{font-size:12px;font-weight:600;color:var(--pa-muted);margin-right:2px}
 .mt-thumb{flex:0 0 auto;display:grid;grid-template-columns:44px auto;align-items:center;gap:6px;max-width:190px;font:inherit;font-size:12px;color:var(--pa-ink);background:#fff;border:1px solid var(--pa-line);border-radius:10px;padding:3px 8px 3px 3px;cursor:pointer}
@@ -301,7 +329,22 @@
 .mt-stage .pa-zoom{max-height:none;min-height:0;height:100%;container-type:size}
 .mt-stage .pa-stage-tools{padding-top:6px}.mt-stage .pa-caption{margin:0}
 .pa-canvas.mt-canvas{min-width:0;width:min(calc(var(--mt-zoom,1)*100%),calc(var(--mt-zoom,1)*100cqh*var(--mt-ar,1.5)));margin:0 auto}
-@media (max-width:1000px){.mt-dialog{height:auto;max-height:calc(100vh - 32px);overflow:auto}.mt-dialog-body{grid-template-columns:minmax(0,1fr);height:auto}.mt-stage .pa-zoom{height:60vh}.mt-dialog-side{overflow:visible}}
+/* Below 1000 px the dialog stacks: the picture, then the controls, the dialog scrolling with Undo to
+   Save pinned at its foot. The rows size to their content (a 1fr row in an auto-height grid is 0,
+   which let the picture spill over the controls). */
+@media (max-width:1000px){
+ .mt-dialog-body{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;gap:12px}
+ /* No floor on the picture's frame: a floor taller than the space left (the hint grows a line
+    after the first click) made the frame overflow its row and the picture shrink to nothing. */
+ .mt-stage .pa-zoom{min-height:0}
+ .mt-dialog-side{max-height:min(500px,46vh);padding-top:10px;border-top:1px solid var(--pa-line)}
+ /* the side is as wide as the dialog: the controls on the left, the result and its edges beside them */
+ .mt-dialog-side>.mt-side-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 20px;align-items:start}
+ .mt-side-result>.pa-readout:first-child{margin-top:0}
+ .mt-dialog-side>.mt-foot{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap}
+ .mt-dialog-side .mt-foot .mt-verified{margin:0;flex:1 1 260px}
+ .mt-dialog-side .mt-foot .pa-measure-actions{flex:0 0 auto;margin-left:auto}
+}
 /* The stored measurement on the asset page */
 .mt-card{margin-top:18px;border:1px solid var(--pa-line);border-radius:14px;padding:14px 16px;background:#fff;color:var(--pa-ink)}
 #app .mt-card h3,.mt-card h3{margin:0 0 4px;font-size:15px}
@@ -352,7 +395,6 @@
 .mt-f-north{top:10px;right:10px;padding:4px 6px}.mt-f-north path{fill:#1d3328}.mt-f-north text{fill:#1d3328;text-anchor:middle;font-weight:700}
 .mt-f-scale{left:10px;bottom:10px;padding:4px 10px 6px;display:grid;justify-items:start;gap:2px;font-weight:600}
 .mt-f-scale i{display:block;height:6px;border:2px solid #1d3328;border-top:0}
-.mt-f-credit{right:10px;bottom:10px;padding:3px 8px;color:#4f6258;font-size:11px;max-width:55%;text-align:right}
 /* Draft it (EVAL_REPORT 111): the box sent to Basis, and its panel */
 .mt-draftbox{fill:rgba(127,211,255,.12);stroke:#7fd3ff;stroke-width:2;stroke-dasharray:7 5;vector-effect:non-scaling-stroke;pointer-events:none}
 .mt-draftbox.is-busy{animation:mt-draft-pulse 1.2s ease-in-out infinite}
@@ -373,7 +415,7 @@
 .fc-tools{margin:0 0 8px}
 .fc-length,.fc-lens{margin:8px 0}
 .fc-length label,.fc-lens label{display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600}
-.fc-length input,.fc-lens input{width:9em;font:inherit;font-size:14px;padding:6px 8px;border:1px solid #d5dfd8;border-radius:8px}
+.fc-length input,.fc-lens input{width:11.5em;max-width:100%;font:inherit;font-size:14px;padding:6px 8px;border:1px solid #d5dfd8;border-radius:8px}
 .fc-length .mt-known{margin:6px 0}
 /* AI-drafted measurements (EVAL_REPORT 110, live/measure-drafts.js): the asset page's card, the
  * held rows on Assets and Results, the factor in the measure tool. The Property tokens; amber for
@@ -419,6 +461,20 @@
 .rr-kind.is-removed strong{text-decoration:line-through}
 .rr-need{display:block;font-size:12.5px;color:var(--nd-muted,#4f6258);margin-top:2px}
 @media (max-width:640px){.rr-kind{grid-template-columns:1fr auto}.rr-kind>div{grid-column:1/-1}}
+/* Beside the picture (1001 px and wider) the answer leads: the note on who drew it, the result and
+   its edges or openings, then the controls, so the rows an engineer checks are whole on a 1280 x 800
+   screen and what scrolls is the instructions. The two groups are dissolved here and kept as the
+   two columns of the stacked layout. */
+@media (min-width:1001px){
+ .mt-dialog-side>.mt-side-body{display:flex;flex-direction:column}
+ .mt-dialog-side :is(.mt-side-controls,.mt-side-result){display:contents}
+ .mt-dialog-side .mt-side-controls>*{order:3}
+ .mt-dialog-side .mt-side-controls>.mt-prov{order:0}
+ .mt-dialog-side .mt-side-result>.pa-readout{order:1;margin-top:0}
+ .mt-dialog-side .mt-side-result>*:not(.pa-readout){order:2}
+}
+/* The tool's instructions under the picture's toolbar, by what they describe. */
+.pa-stage-tools>.mt-stage-hint{flex:1 0 100%;margin:0;padding:0 2px;font-size:12.5px;line-height:1.4;color:#c9dad0}
 /* The street-level viewer beside its map (live/street-view.js, EVAL_REPORT 126). */
 .pa-look{display:grid;gap:12px;min-width:0}
 .pa-look-views{position:relative;display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:8px;background:var(--pa-canvas);border-radius:14px;padding:8px;min-height:420px}
@@ -478,3 +534,15 @@
  .pa-look-save,.pa-look-save label,.pa-look-save input{width:100%;min-width:0}
  .pa-look-saved li{grid-template-columns:120px minmax(0,1fr)}.pa-look-thumb{width:120px;height:75px}
 }
+/* UI polish (street level): a saved view's direction and date each stay whole; the limit is said
+   where Save would be; beside the photo evidence (a narrow column) a saved view's picture sits
+   above its words. */
+.sv-nw{white-space:nowrap}
+.pa-look-full{margin:0;max-width:44ch;font-size:13px;color:var(--pa-ink)}
+.pa-look>.pa-note[data-sv-notice]{margin:0;max-width:none}
+@media (min-width:1201px){
+ .sv-ref-list li{grid-template-columns:minmax(0,1fr)}
+ .sv-ref .pa-look-thumb{width:100%;height:auto;aspect-ratio:8/5}
+}
+/* A saved view that opened another panorama is said as the page's other notices are (amber). */
+.pa-look>.pa-note[data-sv-notice]:not([hidden]),.sv-dialog .pa-note[data-sv-notice]:not([hidden]){border:1px solid #e9c98f;background:#fdf8ee;border-radius:12px;padding:10px 14px;font-size:13.5px;color:var(--pa-ink)}

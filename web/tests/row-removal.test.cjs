@@ -42,7 +42,7 @@ test('the panel: the count, what holds the report, each kind’s need and action
  assert.deepEqual([...html.matchAll(/data-live="rows-remove" data-value="(\w+)"/g)].map(m=>m[1]),['furniture','countertop','driveway','fence','other']);
  // two of the three furniture rows queued, then all three
  const some=new Map([RR.removalCorrection(ITEMS[0],'x'),RR.removalCorrection(ITEMS[1],'x')].map(c=>[c.key,c]));
- assert.match(text(RR.panelHtml(ITEMS,{open:true,corrections:some,blockers})),/2 rows are set to be removed; 5 rows are left\. Furniture 3 rows · 2 removed .* Show Remove it/);
+ assert.match(text(RR.panelHtml(ITEMS,{open:true,corrections:some,blockers})),/^5 of 7 rows still have no price .*2 rows are set to be removed; 5 rows are left\. Furniture 3 rows · 2 removed .* Show Remove it/);
  const all=new Map(ITEMS.slice(0,3).map(a=>RR.removalCorrection(a,'x')).map(c=>[c.key,c]));
  const done=RR.panelHtml(ITEMS,{open:true,corrections:all,blockers});
  assert.match(done,/class="rr-kind is-removed"><div><strong>Furniture<\/strong>/);assert.match(done,/data-live="rows-remove-undo" data-value="furniture">Undo</);
@@ -56,7 +56,7 @@ test('the panel: the count, what holds the report, each kind’s need and action
  assert.match(at,/Countertop 1 row A quantity the takeoff could not work out: enter it\. Show Remove it/,'a price alone leaves the countertop unanswered');
  assert.equal(RR.pendingFix(ITEMS[6],answered),false);assert.equal(RR.pendingFix(ITEMS[3],answered),true);
  const every=new Map([...answered,[ITEMS[6].id,{after:{quantity:14,quantity_unit:'SF',quantity_source:'photos'}}]]);
- assert.match(text(RR.panelHtml(ITEMS,{open:true,corrections:every,blockers})),/none are left: send them with Review & send\./);
+ assert.match(text(RR.panelHtml(ITEMS,{open:true,corrections:every,blockers})),/^Every row without a price is answered .*none are left: send them with Review & send\./);
  // a closed review: the list, no actions; nothing unpriced: nothing shown; no blocker: no "withheld"
  assert.doesNotMatch(RR.panelHtml(ITEMS,{open:false,corrections:new Map(),blockers}),/data-live=/);
  assert.equal(RR.panelHtml([ITEMS[7],ITEMS[8]],{open:true}),'');
@@ -102,6 +102,29 @@ test('a price answers a row with no row for its material; a quantity does not',(
  assert.equal(RR.pendingFix(MATERIAL[0],new Map([['20',{after:{quantity:4,quantity_unit:'EA'}}]])),false,'the quantity was never what is missing');
  const t=text(RR.panelHtml(MATERIAL,{open:true,corrections:priced,blockers:[{code:'cost_material',assets:3}]}));
  assert.match(t,/1 row is measured or priced; 2 rows are left\./);assert.match(t,/Window 2 rows · 1 priced/);
+});
+
+test('the sample with &costrow=material: the bedroom windows have no row for their material, and a price answers them',async()=>{
+ const s=A.create({state:'assets',now:()=>NOW,delayMs:0,costMaterial:true,fetchAsset:p=>fs.readFileSync(path.join(WEB,p))});
+ const api=require('../live/api-client.js').createClient({baseUrl:s.base,fetchImpl:(u,i)=>s.fetch(u,i),getToken:async()=>'t'});
+ const study=await api.getStudy(s.mainStudyId()),items=(await api.assets(study.id,study.revision)).items;
+ const rows=items.filter(a=>a.review_reasons.includes(RR.NO_MATERIAL_ROW));
+ assert.deepEqual(rows.map(a=>[a.label,a.room.room_type,a.cost.total]),[['window','bedroom',null]]);
+ assert.equal(RR.need(rows[0]).kind,'no-material-row');
+ assert.ok(items.some(a=>a.label==='window'&&a.room.room_type!=='bedroom'&&a.cost.total),'the other windows stay priced');
+ const result=await api.request('GET',`/v1/studies/${study.id}/result`);
+ assert.deepEqual((result.body||result).blockers.map(b=>[b.code,b.assets]),[['cost_material',1]]);
+ assert.match(text(RR.panelHtml(items,{open:true,blockers:(result.body||result).blockers})),/The cost table has no row for this material: correct the material, set a price, or remove it\./);
+ // Without the option the sample is unchanged: every window is priced.
+ const plain=A.create({state:'assets',now:()=>NOW,delayMs:0,fetchAsset:p=>fs.readFileSync(path.join(WEB,p))});
+ const api2=require('../live/api-client.js').createClient({baseUrl:plain.base,fetchImpl:(u,i)=>plain.fetch(u,i),getToken:async()=>'t'});
+ const st2=await api2.getStudy(plain.mainStudyId());
+ assert.ok((await api2.assets(st2.id,st2.revision)).items.filter(a=>a.label==='window').every(a=>a.cost.total));
+ // A unit price answers the row: priced, and the reason goes.
+ const decide=corrections=>api.request('POST',`/v1/studies/${study.id}/decisions`,{body:{stage:'assets_review',revision:study.revision,decision:'reject',corrections},headers:{'Idempotency-Key':'k-cm'}});
+ await decide([{entity_type:'asset',entity_id:rows[0].id,after:{unit_cost:1650,unit_cost_source:'cost book line for a wood window'},reason:'Wood window price.'}]);
+ const next=await api.getStudy(study.id),again=(await api.assets(next.id,next.revision)).items.find(a=>a.component_id===rows[0].component_id);
+ assert.ok(again.cost.total,'priced by the engineer');assert.ok(!again.review_reasons.includes(RR.NO_MATERIAL_ROW));
 });
 
 test('the sample API takes a removal at the assets review: the row is not in the next revision, the rest is',async()=>{

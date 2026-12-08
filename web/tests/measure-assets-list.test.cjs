@@ -6,6 +6,7 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const WEB=path.join(__dirname,'..'),A=require('../live/sample-api.js'),PM=require('../live/property-model.js');
+const read=f=>fs.readFileSync(path.join(WEB,f),'utf8');
 const NOW=Date.parse('2026-11-23T20:00:00Z');
 
 async function boot({state='assets'}={}){
@@ -32,10 +33,15 @@ test('every row with an area or a length offers Measure; a count does not; prima
  const measurable=x.items.filter(a=>PM.measureOffer(a).any);
  assert.ok(measurable.length>=8,'the sample has floors, a countertop, a wall finish, the patio, the fence');
  assert.equal((html.match(/data-live="mt-open"/g)||[]).length,measurable.length);
- for(const label of ['Countertop','Hardwood floor','Wall finish','Patio','Landscaping','Porch'])assert.match(rowOf(html,label),/<button class="button small " data-live="mt-open"[^>]*>Measure</,label);
+ for(const label of ['Countertop','Hardwood floor','Wall finish','Patio','Landscaping','Porch'])assert.match(rowOf(html,label),/<button class="button small" data-live="mt-open"[^>]*>Measure</,label);
  assert.match(rowOf(html,'Fence'),/<button class="button small primary" data-live="mt-open"[^>]*>Measure</,'the fence has no measured length: primary');
  assert.doesNotMatch(rowOf(html,'Sink'),/mt-open/);assert.doesNotMatch(rowOf(html,'Chair'),/mt-open/);
  assert.match(html,/nd-schedule has-measure/);
+ // On the asset page the button is the same size as Correct classification beside it.
+ const L=x.g.BasisLive,fence=x.items.find(a=>a.label==='fence');
+ assert.match(L.measureButton(x.study,fence,{primary:true,small:false}),/^<button class="button primary" data-live="mt-open"/);
+ assert.match(L.measureButton(x.study,fence,{primary:true}),/^<button class="button small primary" data-live="mt-open"/);
+ assert.match(read('live/live-review.js'),/Live\.measureButton\(s,a,\{primary:true,small:false\}\)/);
 });
 test('a closed assets review shows no Measure button',async()=>{
  const x=await boot({state:'unsigned'});assert.doesNotMatch(x.g.assets(),/data-live="mt-open"/);

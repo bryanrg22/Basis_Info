@@ -17,7 +17,7 @@
 .nd-tag{display:inline-flex;align-items:center;font-size:11.5px;font-weight:600;border-radius:999px;padding:1px 8px;margin-left:6px;vertical-align:1px}
 .nd-tag-edited{background:#e3eef8;color:#245d8f}.nd-tag-unpriced{background:#eef2ef;color:#34473d;box-shadow:inset 0 0 0 1px #c9d6cd;margin:0}
 .nd-status{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;white-space:nowrap}
-.nd-status::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.nd-status::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
 .nd-status-review{color:#8a4a00}.nd-status-ok{color:#2f6b4a}
 .nd-muted{color:var(--nd-muted);font-size:12.5px}
 
@@ -42,11 +42,36 @@
 .nd-segmented button:focus-visible,.nd-queue-item:focus-visible,.nd-group-row button:focus-visible{outline:2px solid #3c6b54;outline-offset:2px}
 .nd-table-wrap{background:var(--nd-card);border:1px solid var(--nd-line);border-radius:14px;overflow:clip}
 .nd-schedule{width:100%;border-collapse:collapse;font-size:13.5px;color:var(--nd-ink);table-layout:fixed}
-.nd-col-room{width:15%}.nd-col-class{width:10%}.nd-col-qty{width:9%}.nd-col-unit{width:9%}.nd-col-total{width:10%}.nd-col-status{width:11%}.nd-col-actions{width:182px}
+.nd-col-room{width:13%}.nd-col-class{width:10%}.nd-col-qty{width:10%}.nd-col-unit{width:11%}.nd-col-total{width:10%}.nd-col-status{width:11%}.nd-col-actions{width:182px}
+.nd-schedule td.nd-asset{white-space:normal}.nd-asset small.nd-asset-room{display:none}
+/* An asset's category wraps under its name rather than being cut (the room under it at tablet width). */
+.nd-schedule td.nd-asset small{white-space:normal;overflow:visible}
+/* Tablet and narrow windows: the schedule keeps the asset, quantity, total, status and actions;
+   the room moves under the asset's category, the unit cost stays on the asset's page, and Details
+   gives way to the asset's own name, which opens the same page. Numbers are never cut. */
+@media(max-width:1000px){
+ /* zero-width and hidden rather than removed: the group rows' colspan counts every column */
+ .nd-schedule .nd-col-room,.nd-schedule .nd-col-unit{width:0}
+ .nd-schedule :is(th.nd-col-room,th.nd-col-unit,td.nd-room,td.nd-unit){visibility:hidden;padding:0!important;border-left:0;border-right:0;font-size:0;overflow:hidden}
+ .nd-asset small.nd-asset-room{display:block}
+ /* the status column fits "Needs review" on one line, so flagged rows are as tall as the others */
+ .nd-col-qty{width:13%}.nd-col-total{width:14%}.nd-col-status{width:18%}.nd-col-actions,.nd .nd-schedule.has-measure .nd-col-actions{width:168px}
+ .nd-schedule td,.nd-schedule thead th{padding-left:9px;padding-right:9px}
+ .nd-schedule td:nth-last-child(2){white-space:normal;overflow:visible}.nd-schedule td:nth-last-child(2) .nd-status{white-space:normal}
+ .nd-schedule td.nd-actions a.button.quiet{display:none}
+}
 .nd-schedule td{overflow:hidden;text-overflow:ellipsis}.nd-schedule td.nd-asset,.nd-schedule td.nd-actions{overflow:visible}
 .nd-schedule thead th{position:sticky;top:var(--ui-bar-height,46px);z-index:3;background:#f1f5f2;text-align:left;font-size:12px;font-weight:600;color:#3f5247;padding:9px 12px;border-bottom:1px solid var(--nd-line)}
+/* The sticky header is a layer over the rows that pass under it: its rule and a soft shadow stay with
+   it (a collapsed table's border scrolls away with the row). */
+.nd-schedule thead th{box-shadow:inset 0 -1px 0 var(--nd-line),0 6px 8px -6px rgba(16,30,23,.22)}
 .nd-schedule td{padding:7px 12px;border-bottom:1px solid #e7eee9;vertical-align:middle;line-height:1.35}
 .nd-schedule .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+/* A quantity's tag (Draft, Traced, Verified) and a corrected value's struck original sit on their
+   own line under the number, as the asset's category does under its name: the column stays narrow
+   and nothing is cut off. */
+.nd-schedule td.num .nd-tag{display:flex;width:max-content;margin:3px 0 0 auto}
+.nd-schedule td.num>s.live-ai{display:block}
 .nd-schedule tr.is-flagged td:first-child{box-shadow:inset 3px 0 #d58a1c}
 .nd-asset a{display:inline;color:var(--nd-ink);font-weight:600;text-decoration:none;overflow-wrap:anywhere;line-height:1.35}.nd-asset a:hover{text-decoration:underline}
 .nd-asset small{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--nd-muted)}
@@ -116,7 +141,7 @@
 .nd-inputs li{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:9px 0;border-top:1px solid #e7eee9}
 .nd-inputs li:first-child{border-top:0}
 .nd-inputs li div{display:grid;min-width:0}.nd-inputs strong{font-size:14px;color:var(--nd-ink)}.nd-inputs li span{font-size:12.5px;color:var(--nd-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.nd-mark{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;border:1.5px solid #9fb5a8;color:#fff}.nd-mark svg{stroke:#fff;width:13px;height:13px}
+.nd-mark{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;border:1.5px solid #9fb5a8;color:#fff}.nd-mark svg{stroke:#fff;width:14px;height:14px}
 .nd-inputs li.is-done .nd-mark{background:#2f6b4a;border-color:#2f6b4a}
 .nd-dl-row{display:flex;flex-wrap:wrap;gap:8px}
 .nd-reopen p{margin:0 0 10px;font-size:13px;color:var(--nd-muted)}
@@ -158,3 +183,5 @@
 .nd-check-body{display:grid;gap:4px;min-width:0}
 .nd-check-more summary{cursor:pointer;font-size:12.5px;font-weight:600;color:#2f6b4a;width:max-content}
 .nd-check-more p{margin-top:4px;font-size:13px;color:#34473d}
+/* At tablet width a row's actions are text only (Measure, Edit), so both fit their column whole. */
+@media(max-width:1000px){#app .nd-schedule td.nd-actions .button svg{display:none}}

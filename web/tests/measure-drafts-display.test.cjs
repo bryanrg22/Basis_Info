@@ -260,7 +260,7 @@ const at=(F,ref)=>{const [w,a,b]=ref.split(':');return JSON.parse(JSON.stringify
 
 test('24. a facade corner: Enter selects it, arrows move it a pixel (Shift ten), the numbers follow, Undo and Redo',async()=>{
  const x=await facade(),F=x.F(),before=x.net(),start=[...at(F,'w:2')];assert.ok(before);
- const steps=F.hist.length;x.key('Enter',{fc:'w:2'});assert.equal(F.sel,'w:2');assert.equal(F.hist.length,steps,'selecting is not a step');assert.match(x.Live.measureDialog(),/class="mt-vertex is-selected" data-fc-vertex="w:2"/);assert.match(x.Live.measureDialog(),/data-live="fc-delete" >Delete corner/);
+ const steps=F.hist.length;x.key('Enter',{fc:'w:2'});assert.equal(F.sel,'w:2');assert.equal(F.hist.length,steps,'selecting is not a step');assert.match(x.Live.measureDialog(),/class="mt-vertex is-selected" data-fc-vertex="w:2"/);assert.match(x.Live.measureDialog(),/data-live="fc-delete" +aria-label="Delete corner"/);
  x.key('ArrowUp');assert.deepEqual(at(F,'w:2'),[start[0],start[1]-1]);
  x.key('ArrowLeft',{shift:true});assert.deepEqual(at(F,'w:2'),[start[0]-10,start[1]-1]);
  assert.notEqual(x.net(),before,'the net siding is measured again');
