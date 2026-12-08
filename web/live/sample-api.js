@@ -57,7 +57,7 @@
  // The decision route's correction types per gate (backEnd/basis/workflow/contracts.py).
  const CORRECTION_TYPES={appraisal_review:['extraction_field','extraction_field_add'],rooms_review:['room','photo_room'],components_review:['component','component_remove','room_component','photo'],assets_review:['asset','component_remove','reprice','structure_model']};// a row is removed at the assets review too (EVAL_REPORT 114)
  // Fields an `after` may carry, per type (PROPOSED adds unit_cost and unit_cost_source).
- const AFTER_KEYS={component:['label','count','material','attachment'],asset:['category','bucket','recovery_period','irs_section','quantity','quantity_unit','quantity_source'],room:['name','room_type','floor']};
+ const AFTER_KEYS={component:['label','count','material','attachment'],asset:['category','bucket','recovery_period','irs_section','quantity','quantity_unit','quantity_source','same_item_as','own_item'],room:['name','room_type','floor']};
  // Error codes (backEnd/basis/errors/codes.py).
  const E={NOT_FOUND:'BASIS-API-011',VALIDATION:'BASIS-API-013',STALE:'BASIS-STUDY-004',GATE:'BASIS-STUDY-005',NO_WORKFLOW:'BASIS-STUDY-009',NO_REVISION:'BASIS-STUDY-010',C_TYPE:'BASIS-STUDY-013',C_TARGET:'BASIS-STUDY-014',C_VALUE:'BASIS-STUDY-015',C_APPROVE:'BASIS-STUDY-016',STUDY_NOT_FOUND:'BASIS-STUDY-017',C_REASON:'BASIS-STUDY-020',C_DUP:'BASIS-STUDY-021',C_LAST:'BASIS-STUDY-023',C_EXISTS:'BASIS-STUDY-024',NOT_COMPLETED:'BASIS-STUDY-030',OBJ_PENDING:'BASIS-OBJECT-001',OBJ_POINT:'BASIS-OBJECT-002',OBJ_NOT_MANUAL:'BASIS-OBJECT-003',OBJ_NOT_FOUND:'BASIS-OBJECT-004',OBJ_PHOTO:'BASIS-OBJECT-005',OBJ_GATE:'BASIS-OBJECT-008',REPORT_NOT_FOUND:'BASIS-REPORT-006',NOT_SIGNABLE:'BASIS-REPORT-007',INPUTS_MISSING:'BASIS-REPORT-008',SIGNED:'BASIS-REPORT-009',CHANGED:'BASIS-REPORT-010',PROFILE_412:'BASIS-REPORT-011',ANSWERS_412:'BASIS-REPORT-012'};
  const VALIDATION_CODE={correction_type:E.C_TYPE,correction_target:E.C_TARGET,correction_value:E.C_VALUE,approval_with_corrections:E.C_APPROVE,correction_reason:E.C_REASON,correction_duplicate:E.C_DUP,correction_last_inventory:E.C_LAST,correction_field_exists:E.C_EXISTS};
@@ -132,7 +132,12 @@
  // &outside=groups (or create({outside:'groups'})): three more outside photo groups (Street,
  // Front yard, Side yard), as a live study has, so a label is seen in several groups: the
  // driveway in three, the fence in two (and the pool's), windows and an air conditioner.
- const outsideMode=inst=>(inst.outside??(scope.location?new URLSearchParams(scope.location.search||'').get('outside'):null))==='groups';
+ // &same=suggest|once|linked (or create({same})): one item seen in several photo groups, as the
+ // backend builds it (live/sample-same-items.js; docs/api/REVIEW_RULES.md 7.6 and 7.7). It needs
+ // the outside groups, so it turns them on.
+ const SI=scope.BasisSampleSameItems||(typeof require==='function'?(()=>{for(const p of ['./sample-same-items.js','../live/sample-same-items.js']){try{return require(p)}catch{}}return null})():null);
+ const sameMode=inst=>{const v=inst.same??(scope.location?new URLSearchParams(scope.location.search||'').get('same'):null);return SI?.modeOf(v)||null};
+ const outsideMode=inst=>!!sameMode(inst)||(inst.outside??(scope.location?new URLSearchParams(scope.location.search||'').get('outside'):null))==='groups';
  const REPORT_PATH='assets/sample-report.pdf';
  const PHOTO_PATHS=new Set(DOCS.filter(d=>d.kind==='photo').map(d=>d.path)),STAND_IN_PHOTO='assets/sample-photo.webp';
  // Appraisal fields: [key, label, kind, value, page(s), confidence, critical]; regions are the
@@ -256,7 +261,7 @@
   'street:fence':['cross:COST_NEEDS_QUANTITY'],'sideyard:fence':['cross:COST_NEEDS_QUANTITY'],
   'street:driveway':['cross:COST_NEEDS_QUANTITY'],'frontyard:driveway':['cross:COST_NEEDS_QUANTITY'],'sideyard:driveway':['cross:COST_NEEDS_QUANTITY'],
  };
- const REASON_CODES=[['cross:COST_ROW_MISSING','BASIS-CHECK-012'],['cost:MATERIAL_ROW_MISSING','BASIS-COST-008'],['cross:COST_NEEDS_QUANTITY','BASIS-CHECK-011'],['rule_contested:','BASIS-ASSETS-005'],['model:','BASIS-ASSETS-009'],['citation_unverified','BASIS-ASSETS-007'],['missing_evidence','BASIS-ASSETS-008']];
+ const REASON_CODES=[['cross:COST_ROW_MISSING','BASIS-CHECK-012'],['cost:MATERIAL_ROW_MISSING','BASIS-COST-008'],['cross:COST_NEEDS_QUANTITY','BASIS-CHECK-011'],['rule_contested:','BASIS-ASSETS-005'],['model:','BASIS-ASSETS-009'],['citation_unverified','BASIS-ASSETS-007'],['missing_evidence','BASIS-ASSETS-008']].concat(SI?SI.CODES:[]);
  const codesFor=reasons=>[...new Set(reasons.map(r=>REASON_CODES.find(([p])=>r===p||r.startsWith(p))?.[1]).filter(Boolean))];
  const CITATIONS={
   y5:['rp-87-56-57.0','Rev. Proc. 87-56, asset class 57.0 (distributive trades and services): 5-year recovery for personal property used in the activity (paraphrased for the sample).',[12,12]],
@@ -300,7 +305,7 @@
   let seq=1000;const next=kind=>uid(kind,seq++);
   const person=id=>inst.people.find(p=>p.id===id)||inst.people[0];
   const S={n,uid,next,id:uid(0,0),main:!!spec.main,name:spec.name,inst,owner:person(spec.by),actor:null,stepBy:spec.steps||{},signerId:spec.signer||spec.by,days:spec.days||null,meta:clone(spec.meta||null),failure_reason:null,status:'draft',stage:'uploading',revision:1,created_at:null,updated_at:null,
-   docs:[],fields:[],extractionId:uid('a',1),rooms:[],objects:{},has:{},assetEdits:{},compPrices:{},reviews:[],corrections:[],revisions:[],events:[],audit:[],steps:[],stages:[],calls:[],snapshots:{},pending:null,runs:[],exports:{},signatures:{},answers:null,answersVersion:0,intakeVersion:1,seedClock:inst.t0-(spec.days?.[0]??0)*DAY};
+   docs:[],fields:[],extractionId:uid('a',1),rooms:[],objects:{},has:{},assetEdits:{},compPrices:{},itemLinks:{},sameMaterials:{},sameCarry:{},reviews:[],corrections:[],revisions:[],events:[],audit:[],steps:[],stages:[],calls:[],snapshots:{},pending:null,runs:[],exports:{},signatures:{},answers:null,answersVersion:0,intakeVersion:1,seedClock:inst.t0-(spec.days?.[0]??0)*DAY};
   // While seeding, 97 s per event, never past now (the seed's days leave room; this is a guard).
   S.clock=()=>inst.seeding?(S.seedClock=Math.min(S.seedClock+97000,inst.t0-60000)):inst.now();
   let i=0;for(const d of DOCS)S.docs.push({...d,id:uid(1,++i)});
@@ -440,6 +445,7 @@
  function provenanceOf(edit,base){return edit?{origin:'engineer_modified',correction_id:edit.correction_id,review_id:edit.review_id,stage:'assets_review',revision:edit.revision,at:edit.at,by:edit.by??null,before:edit.before,after:edit.after,changed:Object.keys(edit.after),carried_from:null}:base}
  function itemizedAssets(S){
   const out=[];
+  if(S.main&&!S.sameSeeded&&sameMode(S.inst)==='linked')seedSameItems(S);
   for(const room of S.rooms)for(const item of room.inventory){
    const key=`${item.roomKey||room.key}:${item.label}`,rule={...(RULES[item.label]||{category:item.label.replace(/_/g,' ').replace(/^./,c=>c.toUpperCase()),bucket:'y39',irs:'1250',unit:'EA',base:null,comp:null,row:null}),...(RULE_BY_ROOM[key]||{})};
    const id=item.component_id.replace(/^5a34/,'5a36'),edit=S.assetEdits[id];
@@ -465,8 +471,30 @@
    const cite=CITATIONS[asset.bucket];asset.citations=cite?1:0;asset.verified_citations=cite&&!flags.includes('citation_unverified')?1:0;
    asset.comp=rule.comp;out.push(asset);
   }
+  ITEM_PASSES.forEach(fn=>fn(out,S));
   return out;
  }
+ // &same=linked: what the engineer decided on an earlier revision (live/sample-same-items.js SEEDED).
+ function seedSameItems(S){
+  S.sameSeeded=true;
+  const idOf=(label,room)=>{const r=S.rooms.find(x=>x.name===room),i=r?.inventory.find(x=>x.label===label);return i?i.component_id.replace(/^5a34/,'5a36'):null};
+  const by=PEOPLE.find(p=>p.id==='sample-user-2')||PEOPLE[0],at=iso(S.clock());
+  for(const x of SI.SEEDED){
+   const id=idOf(x.label,x.room);if(!id)continue;
+   if(x.link){const target=x.link.to?idOf(x.link.to.label,x.link.to.room):null;if(x.link.to&&!target)continue;S.itemLinks[id]={kind:x.link.kind,target,reason:x.link.reason,revision:S.revision,from:id}}
+   if(x.material)S.sameMaterials[id]={...x.material};
+   if(x.price)S.compPrices['asset:'+id]={unit_cost:x.price.unit_cost,source:'Engineer\'s quote',reason:x.price.reason,by:by.id,by_name:by.name,at,level:'asset',correction_id:null,revision:S.revision};
+  }
+ }
+ const ITEM_PASSES=[];// hooks: (rows, study) => void, after every row is built (one item in several groups)
+ // One item in several photo groups (REVIEW_RULES 7.6, 7.7): the carrying row is the one that
+ // carried in the revision before, so it does not move when a decision rebuilds the rows.
+ ITEM_PASSES.push((out,S)=>{
+  const mode=sameMode(S.inst);if(!mode||!S.main)return;
+  const res=SI.apply(out,{mode,edits:S.assetEdits,links:S.itemLinks,materials:S.sameMaterials,carried:S.sameCarry[S.revision-1]||S.sameCarry[S.revision]||{}});
+  S.sameCarry[S.revision]||=res.carriers;
+  for(const a of out)a.review_codes=codesFor(a.review_reasons);
+ });
  function structureRows(S,itemized){
   const {loc}=buildingRcn(),rows=[],components=[];
   const shares=apportion(COMPONENTS.map(c=>c[2]*1e6),loc);
@@ -638,13 +666,24 @@
  CORRECTORS.photo={validate(c,S){return S.docs.some(d=>d.id===c.entity_id&&d.kind==='photo')?[]:[err('entity_id','No photo with this id in the study.','correction_target')]},apply(){}};
  const ASSET_CHECKS=[];// hooks like COMPONENT_CHECKS, for asset corrections
  CORRECTORS.asset={
-  validate(c,S){
+  validate(c,S,ctx){
    const a=c.after,ids=assetsAll(S).items.map(x=>x.id);if(!ids.includes(c.entity_id))return [err('entity_id','No asset with this id in the decided revision.','correction_target')];
    for(const fn of ASSET_CHECKS){const e=fn(c,S,'asset');if(e)return [e]}
    // {reset:true} alone drops the engineer's standing correction of the row (EVAL_REPORT 114).
    if('reset' in a)return Object.keys(a).length===1&&a.reset===true?[]:[err('after','reset goes alone and is true: it drops the row’s standing correction, so no other field can ride with it.')];
    const extra=onlyKeys(a,AFTER_KEYS.asset);if(extra.length)return [err('after','Unknown field: '+extra.join(', ')+'.')];
    if(!Object.keys(a).length)return [err('after','after names at least one field.')];
+   // The engineer's link (REVIEW_RULES 7.6): this row is that row's item, or its own.
+   const linkErrs=SI?SI.problems(a):[];if(linkErrs.length)return linkErrs.map(d=>err('after',d));
+   if(SI&&('same_item_as' in a||'own_item' in a)&&!assetsAll(S).items.find(x=>x.id===c.entity_id)?.component_id)return [err('after',`asset ${c.entity_id} is a row of the building model, not a row of the photographs: it is not another row's item and cannot be split from one`)];
+   if(SI&&a.same_item_as!=null){
+    const all=assetsAll(S).items,ids=new Set(all.filter(x=>x.component_id).map(x=>x.id)),target=all.find(x=>x.id===a.same_item_as);
+    if(target&&!target.component_id)return [err('after',`same_item_as ${a.same_item_as} is a row of the building model, not a row of the photographs`,'correction_target')];
+    const removed=new Set((ctx?.corrections||[]).filter(x=>x.entity_type==='component_remove').map(x=>all.find(y=>y.component_id===x.entity_id)?.id).filter(Boolean));
+    const pending=(ctx?.corrections||[]).filter(x=>x!==c&&x.entity_type==='asset'&&x.after).map(x=>[x.entity_id,SI.linkOf(x.after)]).filter(([,l])=>l).map(([id,l])=>[id,l.kind==='same'?l.target:null]);
+    const links=Object.assign({},S.itemLinks);Object.defineProperty(links,'__pending',{value:pending});
+    const p=SI.targetProblem(c,{ids,revision:S.revision,removed,links});if(p)return [err('after',p[1],p[0])];
+   }
    if('bucket' in a&&!BUCKETS.includes(a.bucket))return [err('after','bucket is one of '+BUCKETS.join(', ')+'.')];
    if('recovery_period' in a&&'bucket' in a&&BUCKET_YEARS[a.bucket]!==String(a.recovery_period))return [err('after','recovery_period does not match the bucket.')];
    if('irs_section' in a&&!['1245','1250'].includes(String(a.irs_section)))return [err('after','irs_section is 1245 or 1250.')];
@@ -654,7 +693,16 @@
    return [];
   },
   apply(c,S,ctx){
-   if(c.after.reset===true){delete S.assetEdits[c.entity_id];return}
+   if(c.after.reset===true){delete S.assetEdits[c.entity_id];delete S.itemLinks[c.entity_id];return}
+   // The link stands on the row on its own, as a row's age does; the rest is the row's correction.
+   const link=SI?SI.linkOf(c.after):null;
+   if(link){
+    if(link.kind==='clear')delete S.itemLinks[c.entity_id];
+    else S.itemLinks[c.entity_id]={kind:link.kind,target:link.target,reason:String(c.reason||'').trim()||null,revision:S.revision+1,from:c.entity_id};
+    const rest={...c.after};delete rest.same_item_as;delete rest.own_item;
+    if(!Object.keys(rest).length)return;
+    c={...c,after:rest};
+   }
    const cur=assetsAll(S).items.find(x=>x.id===c.entity_id),e=S.assetEdits[c.entity_id]||{},before={};
    for(const k of Object.keys(c.after).filter(k=>AFTER_KEYS.asset.includes(k))){before[k]=k==='quantity'?cur.takeoff?.quantity??null:k==='quantity_unit'?cur.takeoff?.unit??null:k==='quantity_source'?null:cur[k];e[k]=c.after[k]}
    if('bucket' in c.after&&!('recovery_period' in c.after))e.recovery_period=BUCKET_YEARS[c.after.bucket];
@@ -698,7 +746,7 @@
  const gateNotOpen=(S,code=E.GATE)=>conflict('gate-not-open',`${S.stage} revision ${S.revision} of study ${S.id} is not open for a decision yet (status ${S.status})`,code);
 
  function create(options={}){
-  const inst={measureDraft:options.measureDraft,measureDrafts:options.measureDrafts,costMaterial:options.costMaterial,facade:options.facade,street:options.street,outside:options.outside,now:options.now||(()=>Date.now()),delayMs:options.delayMs??2000,fetchAsset:options.fetchAsset||null,assetBase:options.assetBase||null,seeding:false,profile:clone(PROFILE),profileVersion:1,idem:new Map(),assetCache:new Map()};
+  const inst={measureDraft:options.measureDraft,measureDrafts:options.measureDrafts,costMaterial:options.costMaterial,facade:options.facade,street:options.street,outside:options.outside,same:options.same,now:options.now||(()=>Date.now()),delayMs:options.delayMs??2000,fetchAsset:options.fetchAsset||null,assetBase:options.assetBase||null,seeding:false,profile:clone(PROFILE),profileVersion:1,idem:new Map(),assetCache:new Map()};
   inst.t0=inst.now();inst.profileUpdated=iso(inst.t0-DAY*30);
   const state=STATES.includes(options.state)?options.state:'components';
   inst.state=state;
@@ -918,7 +966,9 @@
   S.signatures[S.revision]=sig;event(S,'report.signed',{actor:'engineer',entity_type:'signature',entity_id:sig.id});audit(S,'report_signed','signed',{entity_type:'signature',entity_id:sig.id});
   return {status:201,body:clone(sig)};
  }
- const TEXT=v=>typeof v==='string'&&v.length>=1&&v.length<=500&&/^[^\x00-\x1f\x7f-\x9f]*[^\x00-\x1f\x7f-\x9f\s][^\x00-\x1f\x7f-\x9f]*$/.test(v);
+ // The one-line pattern the API publishes (docs/api/openapi.json, any one-line field; EVAL_REPORT 125):
+ // its characters listed by code point, so it reads the same here as in the API (no \s).
+ const TEXT=v=>typeof v==='string'&&v.length>=1&&v.length<=500&&/^[^\x00-\x1f\x7f-\x9f]*[^\x00-\x20\x7f-\xa0\u1680\u2000-\u200a\u2028-\u2029\u202f\u205f\u3000][^\x00-\x1f\x7f-\x9f]*$/.test(v);
  const OPT=v=>v===null||v===undefined||TEXT(v);
  function validEngineer(v){return Boolean(v)&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).every(k=>['name','credentials','license_number','license_state','email'].includes(k))&&TEXT(v.name)&&TEXT(v.credentials)&&OPT(v.license_number)&&OPT(v.email)&&(v.license_state==null||/^[A-Z]{2}$/.test(v.license_state))}
 
@@ -1176,7 +1226,7 @@
    get state(){return inst.state},
    studies:()=>inst.studies.map(S=>({id:S.id,name:S.name,status:S.status,stage:S.stage,revision:S.revision})),
    mainStudyId:()=>inst.studies[0].id,
-   reset(name){const fresh=create({now:inst.now,delayMs:inst.delayMs,fetchAsset:inst.fetchAsset,assetBase:inst.assetBase,facade:inst.facade,measureDrafts:inst.measureDrafts,costMaterial:inst.costMaterial,street:inst.street,outside:inst.outside,state:name||inst.state});Object.assign(inst,fresh._inst);return this},
+   reset(name){const fresh=create({now:inst.now,delayMs:inst.delayMs,fetchAsset:inst.fetchAsset,assetBase:inst.assetBase,facade:inst.facade,measureDrafts:inst.measureDrafts,costMaterial:inst.costMaterial,street:inst.street,outside:inst.outside,same:inst.same,state:name||inst.state});Object.assign(inst,fresh._inst);return this},
    _inst:inst,
   };
  }

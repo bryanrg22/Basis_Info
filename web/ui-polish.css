@@ -538,3 +538,9 @@ body:has(.workspace:not([data-screen="viewer"]) .review-decision) #toast{bottom:
 #app .modal .actions .button.danger:not(.quiet):hover{background:#7d3b2d;border-color:#7d3b2d}
 /* A public image's mark keeps to one line in its card. */
 #app .pa-mark{white-space:nowrap}
+
+/* A dialog with more below its sticky buttons shades their top edge (app.js, modal). */
+#app .modal-backdrop .modal.has-more:not(.pdf-modal)>.actions{box-shadow:0 -16px 18px -10px rgba(29,51,40,.34)}
+/* A disabled button in a dialog looks disabled (dialogs sit outside .workspace, so the workspace's
+   disabled style did not reach them: Mark as the same item looked ready before a row was chosen). */
+#app .modal .button:disabled,#app .modal .button.primary:disabled{color:#65736b;background:#edf1ee;border-color:#d5dfd8;box-shadow:none;opacity:1}
