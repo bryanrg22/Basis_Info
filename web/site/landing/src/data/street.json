@@ -1,0 +1,130 @@
+{
+ "address": "601 W Truman Rd, Independence, MO 64050",
+ "photo": {
+  "src": "../../assets/street-house.webp",
+  "width": 980,
+  "height": 458,
+  "source": "Google Street View",
+  "captured": "Sep 2026",
+  "panorama": "fUvhOXZciJOhTERy2VJqxQ",
+  "heading_deg": 177.9,
+  "vertical_fov_deg": 52.0,
+  "crop": [
+   150,
+   232,
+   1130,
+   690
+  ]
+ },
+ "scale": {
+  "method": "brick coursing on the porch piers, three courses to 8 in",
+  "course_in": 2.6667,
+  "periods_px": [
+   7.083,
+   7.083,
+   7.083,
+   7.25,
+   7.25,
+   7.25,
+   7.333,
+   7.25,
+   7.333,
+   7.5,
+   7.5,
+   7.5
+  ],
+  "close_in_per_px": 0.3678,
+  "framing_over_close": 0.7462,
+  "in_per_px": 0.4929
+ },
+ "check": {
+  "against": "the Historic American Buildings Survey's measured plan of the house (the porch's printed strings)",
+  "readings": {
+   "front": {
+    "picture_in": 308.5,
+    "survey_in": 311.75,
+    "difference": -0.0103
+   },
+   "bay": {
+    "picture_in": 86.3,
+    "survey_in": 87.0,
+    "difference": -0.0086
+   },
+   "pier": {
+    "picture_in": 18.0,
+    "survey_in": 17.5,
+    "difference": 0.028
+   }
+  },
+  "worst_width_difference": 0.0103
+ },
+ "lines": [
+  {
+   "id": "front",
+   "name": "Porch front",
+   "inches": 309,
+   "text": "25′ 9″",
+   "from": [
+    190,
+    429
+   ],
+   "to": [
+    816,
+    429
+   ],
+   "reach": [
+    [
+     [
+      190,
+      395
+     ],
+     [
+      190,
+      437
+     ]
+    ],
+    [
+     [
+      816,
+      395
+     ],
+     [
+      816,
+      437
+     ]
+    ]
+   ]
+  },
+  {
+   "id": "bay",
+   "name": "Bay width",
+   "inches": 86,
+   "text": "7′ 2″",
+   "from": [
+    604,
+    328
+   ],
+   "to": [
+    779,
+    328
+   ],
+   "reach": []
+  },
+  {
+   "id": "height",
+   "name": "Bay height",
+   "inches": 61,
+   "text": "5′ 1″",
+   "from": [
+    311.0,
+    385
+   ],
+   "to": [
+    311.0,
+    261
+   ],
+   "reach": []
+  }
+ ],
+ "note": "Scale read from the brick coursing. Both widths within 2 % of the house’s measured drawings."
+}

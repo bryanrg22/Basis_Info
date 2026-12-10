@@ -7,7 +7,7 @@
 // basis-api meta; the API stores it and emails the team), then the page thanks the visitor by name.
 // The hidden `website` field is a spam trap people never fill; the API drops requests that do.
 import './terminal.js';
-import './overview.js';
+import './street.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 
