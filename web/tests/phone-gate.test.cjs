@@ -74,7 +74,7 @@ test('on a phone the public routes still reach the marketing site, which works t
  for(const href of ['https://basis.test/','https://basis.test/#landing']){
   const s=boot(href,true);
   assert.equal(s.stopped,0);
-  assert.deepEqual(s.replacements,[new URL('site/',href).href]);
+  assert.deepEqual(s.replacements,[new URL('site/landing/',href).href]);
  }
  const s=boot('https://basis.test/#landing',true);
  s.replacements.length=0;s.location.hash='#rooms';s.events.hashchange();
