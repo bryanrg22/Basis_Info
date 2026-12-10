@@ -1,15 +1,16 @@
 /* The two entry pages (signin.html, demo.html): a pale green panel on the left with the headline
    and a screen of the product docked into the panel's lower right corner (it runs to the panel's
    right and bottom edges, so it reads as part of the panel, not a card on it); the form on the
-   right. Sign-in docks a terminal pricing a real study's schedule (terminal.js); the demo page docks
-   a light overview of the same finished study (overview.js). Both are the product's own arithmetic
-   on the Harbor House sample (src/data/*.json, written by tools/terminal_data.cjs). Built on
+   right. Sign-in docks a terminal pricing a real study's schedule (terminal.js), the product's own
+   arithmetic on the Harbor House sample (src/data/terminal.json, written by
+   tools/terminal_data.cjs). The demo page shows a whole card instead: an address, the street-level
+   picture of the house, and the porch front's dimensions drawn on it (street.js). Built on
    paper.css's tokens and fonts.
 
    Organisation: one section per component; each holds its base rules, then its responsive and
    preference rules (@media, @container) directly beneath. Breakpoints (max-width): 960px, the two
    columns stack and the phone top bar appears; 700px, phone sizes and the product screen inside
-   the gutter. The overview's own layout answers to its width (@container), not the page's. */
+   the gutter. The street figure's own layout answers to its width (@container), not the page's. */
 
 /* -----------------------------------------------------------------------------------------------
    Layout: the panel, the form column and the phone top bar
@@ -175,48 +176,68 @@ html[data-device=phone] .entry-form [data-signin],html[data-device=phone] .entry
 }
 
 /* -----------------------------------------------------------------------------------------------
-   The demo study overview
+   The demo page's street figure: an address, the street-level picture, the porch's dimensions
    ----------------------------------------------------------------------------------------------- */
-/* the study overview (demo page): a light screen in the page's own paper */
-.ovw{container-type:inline-size;display:flex;flex-direction:column;height:414px;background:var(--surface);box-shadow:0 0 0 1px #c9d6c8,0 30px 60px -40px #13261c66;color:var(--ink);overflow:hidden}
-.ovw-bar{display:flex;align-items:center;gap:14px;height:44px;flex:none;padding:0 22px;border-bottom:1px solid var(--line);font-size:14px;white-space:nowrap}
-.ovw-bar .wm{font-size:17px}
-.ovw-name{min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
-.ovw-state{margin-left:auto;display:flex;align-items:center;gap:7px;min-width:11ch;justify-content:flex-end;font-size:13px;font-weight:600;color:var(--muted)}
-.ovw-state::before{content:"";width:7px;height:7px;border-radius:50%;background:#b9b5a8}
-.ovw-state.is-done{color:var(--accent)}
-.ovw-state.is-done::before{background:#3f8f64;box-shadow:0 0 0 3px #3f8f6422}
-.ovw-steps{list-style:none;margin:0;padding:10px 22px;flex:none}
-.ovw-steps li{display:grid;grid-template-columns:20px 13ch minmax(0,1fr);align-items:center;gap:12px;height:40px;border-bottom:1px solid #e6e2d7;font-size:14.5px}
-.ovw-steps li:last-child{border-bottom:0}
-.ovw-dot{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--accent);box-shadow:inset 0 0 0 1.5px var(--accent)}
-.ovw-dot svg{width:12px;height:12px;fill:none;stroke:#fff;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-.ovw-k{font-weight:600}
-.ovw-v{color:#3a4c41;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ovw-alloc{margin-top:auto;padding:18px 22px 24px;border-top:1px solid var(--line);background:#f7f5ee}
-.ovw-lede{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:10px;row-gap:2px}
-.ovw-cap{flex-basis:100%;font-size:13.5px;color:var(--muted)}
-.ovw-lede b{font-family:var(--display);font-weight:400;font-variation-settings:'opsz' 48;font-size:34px;line-height:1.1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
-.ovw-of{font-size:14px;color:var(--muted)}
-.ovw-track{display:flex;gap:2px;height:12px;margin-top:12px;border-radius:3px;overflow:hidden}
-.ovw-track .seg{flex-basis:0;min-width:3px;transform-origin:left center}
-.seg.y5,.sw.y5{background:#2c674b}
-.seg.y7,.sw.y7{background:#5f9478}
-.seg.y15,.sw.y15{background:#9cc0a3}
-.seg.y39,.sw.y39{background:#d3cfc2}
-.ovw-key{list-style:none;margin:12px 0 0;padding:0;display:grid;grid-template-columns:repeat(4,max-content);justify-content:space-between;gap:6px 16px;font-size:13px;color:var(--muted)}
-.ovw-key li{display:flex;align-items:center;gap:6px;white-space:nowrap}
-.ovw-key b{font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
-.ovw-key .sw{width:9px;height:9px;border-radius:2px}
-.ovw.is-hold .ovw-dot{background:transparent;box-shadow:inset 0 0 0 1.5px #c3bfb2}
-.ovw.is-hold .ovw-dot svg,.ovw.is-hold .ovw-v,.ovw.is-hold .seg,.ovw.is-hold .ovw-key{opacity:0}
-@media (max-width:960px){
-  .ovw-key{grid-template-columns:repeat(2,max-content);justify-content:start;column-gap:22px}
-  .ovw{height:456px}
-}
+/* a light card in the page's own paper, whole inside the panel (the sign-in terminal docks; this
+   does not: a picture cut off at the panel's edge reads as broken). The stage's height comes from
+   its width (aspect-ratio, set from the picture's size), so the card never changes height. */
+.msr{container-type:inline-size;margin-top:12px;border-radius:14px;background:var(--surface);box-shadow:0 0 0 1px #c9d6c8,0 30px 60px -40px #13261c66;color:var(--ink);overflow:hidden}
+.msr-bar{display:flex;align-items:center;gap:14px;height:48px;padding:0 16px 0 20px;border-bottom:1px solid var(--line);font-size:14px;white-space:nowrap}
+.msr-bar .wm{font-size:17px}
+.msr-addr{flex:1;min-width:0;display:flex;align-items:center;gap:8px;height:32px;padding:0 12px;border:1px solid #cdc8ba;border-radius:8px;background:#fff;color:var(--ink);transition:border-color .2s,box-shadow .2s}
+.msr-addr svg{flex:none;width:14px;height:14px;fill:none;stroke:var(--muted);stroke-width:1.4;stroke-linejoin:round}
+.msr-typed{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.msr-typed:empty::before{content:'Property address';color:#8a8f84}
+.msr-caret{display:none;flex:none;width:1.5px;height:16px;margin-left:-6px;background:var(--ink);animation:msr-blink 1s steps(2,jump-none) infinite}
+.msr-addr.is-typing{border-color:var(--accent);box-shadow:0 0 0 3px #2c674b26}
+.msr-addr.is-typing .msr-caret{display:block}
+@keyframes msr-blink{50%{opacity:0}}
+.msr-state{display:flex;align-items:center;gap:7px;min-width:19ch;justify-content:flex-end;font-size:13px;font-weight:600;color:var(--muted)}
+.msr-state::before{content:"";width:7px;height:7px;border-radius:50%;background:#b9b5a8}
+.msr-state.is-busy::before{background:#d9a441;box-shadow:0 0 0 3px #d9a44122}
+.msr-state.is-done{color:var(--accent)}
+.msr-state.is-done::before{background:#3f8f64;box-shadow:0 0 0 3px #3f8f6422}
+/* before the picture: an empty sheet of dotted paper, not a black box */
+.msr-stage{position:relative;overflow:hidden;background:#20261f;transition:background-color .5s}
+.msr.is-hold .msr-stage{background:#ece9de radial-gradient(#c9c4b4 1px,#0000 1.6px) 9px 9px/18px 18px}
+.msr-photo,.msr-svg,.msr-chips{position:absolute;inset:0;width:100%;height:100%}
+.msr-photo{object-fit:cover}
+.msr-chips{pointer-events:none}
+/* a dimension: a pale line over a dark one, so it reads on brick, sky and a white wall alike */
+.msr-dim path{fill:none;vector-effect:non-scaling-stroke;stroke-linecap:round}
+.msr-halo{stroke:#0b2016cc;stroke-width:5}
+.msr-ink{stroke:#c9f3da;stroke-width:2}
+.msr-chip{position:absolute;translate:-50% -50%;font:500 12.5px/1 var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap;padding:6px 8px;border-radius:4px;background:#c9f3da;color:#0b2016;box-shadow:0 0 0 1px #0b201633,0 2px 6px #0b201640;opacity:0}
+.msr-chip.is-on{opacity:1}
+.msr-src,.msr-credit{position:absolute;font:500 11px/1 var(--mono);color:#f5f3ec;background:#13261cc7;border-radius:4px;padding:5px 7px}
+.msr-src{left:10px;top:10px}
+.msr-credit{left:10px;bottom:10px;font-size:10.5px}
+.msr-replay{position:absolute;right:10px;bottom:10px;font:500 12px/1 var(--mono);color:#f5f3ec;background:#13261ce6;border:1px solid #f5f3ec40;border-radius:6px;padding:0 14px;min-height:44px;cursor:pointer}
+.msr-replay:hover{background:#13261c;border-color:#f5f3ec99}
+.msr-rows{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--line)}
+.msr-rows li{display:grid;gap:6px;padding:13px 16px 12px;border-left:1px solid #e6e2d7;min-width:0}
+.msr-rows li:first-child{border-left:0}
+.msr-rows span{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.msr-rows b{font-family:var(--display);font-weight:400;font-variation-settings:'opsz' 36;font-size:23px;line-height:1.1;letter-spacing:-.015em;font-variant-numeric:tabular-nums;white-space:nowrap;opacity:0}
+.msr-rows li.is-on b{opacity:1}
+.msr-note{margin:0;padding:9px 16px 11px;border-top:1px solid #e6e2d7;background:#f7f5ee;font-size:12.5px;color:var(--muted)}
+.msr-note span{opacity:0;transition:opacity .4s}
+.msr-note.is-on span{opacity:1} /* the check is said once the readings are in */
+.msr.is-hold .msr-photo,.msr.is-hold .msr-src,.msr.is-hold .msr-credit{opacity:0}
 @media (max-width:700px){
-  .ovw-cap{font-size:15px}
-  .ovw{box-shadow:0 0 0 1px #c9d6c8,0 20px 40px -28px #13261c59}
+  .msr{margin-top:4px;border-radius:18px;box-shadow:0 0 0 1px #c9d6c8,0 20px 40px -28px #13261c59}
 }
-@container (max-width:470px){.ovw-x{display:none}.ovw-steps li{grid-template-columns:20px 7.6em minmax(0,1fr);gap:10px;font-size:14px}}
-@container (max-width:340px){.ovw-steps li{font-size:13.5px}.ovw-v{white-space:normal;line-height:1.25}}
+@container (max-width:560px){
+  .msr-state{min-width:0}
+  .msr-replay{top:8px;right:8px;bottom:auto} /* clear of the dimension along the picture's foot */
+  .msr-rows li{padding:12px 12px 11px}
+}
+@container (max-width:470px){
+  .msr-bar{gap:10px;padding:0 12px 0 14px}
+  .msr-bar .wm{display:none}
+  .msr-chip{font-size:11px;padding:4px 6px}
+  .msr-src,.msr-credit{font-size:10px;padding:4px 6px;left:8px}
+  .msr-src{top:8px}.msr-credit{bottom:8px}
+  .msr-rows b{font-size:21px}
+  .msr-rows span,.msr-note{font-size:13px}
+}

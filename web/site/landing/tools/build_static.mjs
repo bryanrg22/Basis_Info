@@ -6,8 +6,9 @@
 //
 //   node web/site/landing/tools/build_static.mjs [outDir]     (default: web/site/landing/dist)
 //
-// The room photos (web/assets/*.webp and thumbs/) are not in the repository (see .gitignore and
-// web/README.md); the build copies them when they are present locally and says so when not.
+// The room photos (web/assets/*.webp and thumbs/) and the demo page's street picture
+// (web/assets/street-house.webp) are not in the repository (see .gitignore and web/README.md); the
+// build copies them when they are present locally and says so when not.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,7 +23,8 @@ const PAGES = ['index.html', 'signin.html', 'demo.html'];
 // a build", shows how to confirm nothing is missing).
 const FROM_WEB = ['basis-logo.png', 'basis-mark.png', 'inter-latin.woff2'];
 const PHOTOS = ['kitchen.webp', 'kitchen-detail.webp', 'living.webp', 'bedroom.webp', 'exterior.webp',
-  'thumbs/kitchen.webp', 'thumbs/kitchen-detail.webp', 'thumbs/living.webp', 'thumbs/bedroom.webp', 'thumbs/exterior.webp'];
+  'thumbs/kitchen.webp', 'thumbs/kitchen-detail.webp', 'thumbs/living.webp', 'thumbs/bedroom.webp', 'thumbs/exterior.webp',
+  'street-house.webp']; // the demo page's street picture: a street-level capture, kept out of git like the room photos
 const FROM_SITE = ['bryan-96.webp', 'brands/chatgpt.svg', 'brands/claude.svg', 'brands/color/google.svg', 'brands/color/nvidia.svg',
   'brands/color/openai.svg', 'brands/color/usc.svg', 'fonts/ibm-plex-mono-latin-400-normal.woff2', 'fonts/ibm-plex-mono-latin-500-normal.woff2',
   'fonts/newsreader-latin-opsz-400-500.woff2', 'fonts/OFL-ibm-plex-mono.txt', 'fonts/OFL-newsreader.txt', 'partners/cssi.svg',
@@ -49,4 +51,4 @@ const missing = PHOTOS.filter((f) => !asset(path.join(web, 'assets'), f));
 copy(path.join(landing, 'vercel.json'), path.join(out, 'vercel.json'));
 
 console.log(`built ${out}: ${PAGES.length} pages, ${placed.size} assets`);
-if (missing.length) console.log(`room photos not found locally, left out: ${missing.join(', ')}`);
+if (missing.length) console.log(`photos not found locally, left out: ${missing.join(', ')}`);
