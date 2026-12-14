@@ -23142,7 +23142,8 @@ every SAM 3 county panel, the worst and missing Solar houses and the six measure
 Section 128 measured four corrections and shipped none. Bryan asked for them built
 (2026-12-13). Each is a setting that is off; with every setting off the product computes what
 it computed before (pinned: the shell record of four synthetic and eight measured houses is
-byte-identical by sha256, `tests/unit/geo/test_shell_unchanged.py`; the measurement record and
+byte-identical by sha256 on the machine it was pinned on, and the synthetic ones match value by
+value on any machine, `tests/unit/geo/test_shell_unchanged.py`; the measurement record and
 formula of bodies without `raised` are those of main's `traced.py`, compared side by side; a
 default capture is one load and six moves as before). No paid call. One live page load, signed out (129.3).
 
@@ -23357,6 +23358,14 @@ the largest differences either way (5 s) are on routes this change does not touc
 test sits at its limit on this machine on main already; two runs a tree do not show this
 branch slower or faster. Whether CI's machine is near the limit was not checked. The limit
 was not changed here.
+
+CI's first run on the pull request (2026-12-14) failed one test, this section's own: the
+sha256 of the synthetic houses' shell records, pinned on a Mac, is not the digest Linux
+gives. A digest of decimals holds only on the machine that made it. The test now compares
+every value against records kept beside it (structure, text and whole numbers exactly,
+decimals to one part in a thousand million) and keeps the byte-for-byte check where it was
+pinned. That the Linux records differ only in their last digits is what the new comparison
+asserts; main's code was not run on Linux to compare.
 
 **Verified.** Every table above, from `evals.outline_product` run twice with identical
 numbers; the product's ring equal to the harness's on 33 of 33 houses in all four setups; the

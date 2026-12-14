@@ -1,18 +1,31 @@
 """The outline harness changed nothing production computes: the shell record
-(:func:`basis.geo.shell.as_record` of :func:`basis.geo.shell.derive`) is byte-identical to the
-one the code before it (commit b5d30f3f, main) gave, on synthetic houses here and, where the
-private cache is present, on the cached HABS houses of EVAL_REPORT 105.
+(:func:`basis.geo.shell.as_record` of :func:`basis.geo.shell.derive`) is the one the code before
+it (commit b5d30f3f, main) gave, on synthetic houses here and, where the private cache is
+present, on the cached HABS houses of EVAL_REPORT 105.
+
+Two checks, because a digest of floating-point numbers is only the same on the machine that
+made it (CI's Linux gave four other digests for the synthetic houses, 2026-12-14: the last
+digits of a fitted plane depend on the processor and the linear-algebra library):
+
+* everywhere, every value of the synthetic records against ``shell_unchanged_records.json``:
+  keys, counts, text and whole numbers exactly, decimals to one part in a thousand million;
+* on the machine the digests were pinned on (macOS, arm64), byte for byte by sha256.
 
 The pinned digests were printed by :func:`digests` run on b5d30f3f's ``basis`` package (``git
 archive b5d30f3f backEnd/basis`` first on ``PYTHONPATH``), then by the same function on this
-branch: equal."""
+branch: equal. The records file was written by :func:`synthetic_records` on that machine, where
+their digests are the pinned ones (the test below holds the file to them)."""
 
 from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
+import platform
+import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -46,16 +59,49 @@ PINNED_HABS = {
 }
 
 
-def digest(s: shell.Shell) -> str:
-    text = json.dumps(shell.as_record(s), sort_keys=True, separators=(",", ":"))
+RECORDS = Path(__file__).with_name("shell_unchanged_records.json")
+PINNED_ON = sys.platform == "darwin" and platform.machine() == "arm64"
+TOLERANCE = 1e-9
+
+
+def record_digest(record: Any) -> str:
+    text = json.dumps(record, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def synthetic_digests() -> dict[str, str]:
+def digest(s: shell.Shell) -> str:
+    return record_digest(shell.as_record(s))
+
+
+def synthetic_records() -> dict[str, Any]:
     return {
-        name: digest(shell.derive(points(cloud(**kw)), LON, LAT, box_m(40)))  # type: ignore[arg-type]
+        name: shell.as_record(shell.derive(points(cloud(**kw)), LON, LAT, box_m(40)))  # type: ignore[arg-type]
         for name, kw in SYNTHETIC.items()
     }
+
+
+def synthetic_digests() -> dict[str, str]:
+    return {name: record_digest(record) for name, record in synthetic_records().items()}
+
+
+def differences(got: Any, want: Any, at: str = "") -> list[str]:
+    """Where two records differ: structure, text and whole numbers exactly, decimals to
+    ``TOLERANCE`` (relative, and absolute for values near zero)."""
+    if isinstance(want, dict) and isinstance(got, dict):
+        if sorted(got) != sorted(want):
+            return [f"{at}: keys {sorted(got)} for {sorted(want)}"]
+        return [d for k in sorted(want) for d in differences(got[k], want[k], f"{at}.{k}")]
+    if isinstance(want, list) and isinstance(got, list):
+        if len(got) != len(want):
+            return [f"{at}: {len(got)} items for {len(want)}"]
+        return [d for i, w in enumerate(want) for d in differences(got[i], w, f"{at}[{i}]")]
+    if isinstance(want, float) and isinstance(got, float):
+        if math.isclose(got, want, rel_tol=TOLERANCE, abs_tol=TOLERANCE):
+            return []
+        return [f"{at}: {got!r} for {want!r}"]
+    if type(got) is not type(want) or got != want:
+        return [f"{at}: {got!r} for {want!r}"]
+    return []
 
 
 def habs_digests(geo: Path) -> dict[str, str]:
@@ -90,7 +136,41 @@ def digests() -> dict[str, str]:
 
 
 def test_the_shell_record_is_unchanged_on_synthetic_houses() -> None:
+    want = json.loads(RECORDS.read_text(encoding="utf-8"))
+    got = json.loads(json.dumps(synthetic_records()))
+    assert sorted(got) == sorted(want) == sorted(SYNTHETIC)
+    assert [d for name in sorted(want) for d in differences(got[name], want[name], name)] == []
+
+
+def test_the_records_file_is_the_one_the_digests_were_pinned_on() -> None:
+    want = json.loads(RECORDS.read_text(encoding="utf-8"))
+    assert {name: record_digest(record) for name, record in want.items()} == PINNED_SYNTHETIC
+
+
+def test_the_shell_record_is_byte_identical_where_it_was_pinned() -> None:
+    if not PINNED_ON:
+        pytest.skip("the digests were pinned on macOS arm64; decimals are compared elsewhere")
     assert synthetic_digests() == PINNED_SYNTHETIC
+
+
+@pytest.mark.parametrize(
+    ("got", "want", "found"),
+    [
+        ({"a": 1.0}, {"a": 1.0 + 1e-12}, 0),
+        ({"a": 1.0}, {"a": 1.0 + 1e-6}, 1),
+        ({"a": 0.0}, {"a": 1e-12}, 0),
+        ({"a": 1}, {"a": 1.0}, 1),
+        ({"a": 2}, {"a": 3}, 1),
+        ({"a": [1.0, 2.0]}, {"a": [1.0]}, 1),
+        ({"a": 1.0}, {"b": 1.0}, 1),
+        ({"a": None}, {"a": 0.0}, 1),
+        ({"a": "eave"}, {"a": "ridge"}, 1),
+        ({"a": [{"b": 1.0}, {"b": 5.0}]}, {"a": [{"b": 1.0}, {"b": 5.1}]}, 1),
+        ({"a": True}, {"a": 1}, 1),
+    ],
+)
+def test_the_comparison_lets_only_the_last_digits_differ(got: Any, want: Any, found: int) -> None:
+    assert len(differences(got, want)) == found
 
 
 def test_the_shell_record_is_unchanged_on_the_cached_habs_houses() -> None:
