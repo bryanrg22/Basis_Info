@@ -21,7 +21,8 @@ reads = read_router(tags=["me"])
     "(`OBJECT_EXCLUSION`), `unit_cost_override` (`UNIT_COST_OVERRIDE`), "
     "`traced_measurement` (`TRACED_MEASUREMENT`), `property_capture` (`PROPERTY_CAPTURE`), "
     "`public_geo` (`PUBLIC_GEO`), `site_drafts` (`SITE_DRAFTS` with `TRACED_MEASUREMENT`) and "
-    "`facade_measure` (`GEO_FACADE` with `TRACED_MEASUREMENT`) and `street_view` "
+    "`facade_measure` (`GEO_FACADE` with `TRACED_MEASUREMENT`), `raised_measure` "
+    "(`MEASURE_RAISED_PLANE` with `TRACED_MEASUREMENT`) and `street_view` "
     "(`STREET_VIEW_PANEL` with `STREET_VIEW_BROWSER_KEY`, which `street_view_key` carries) "
     "follow their settings; "
     "`room_create` is always false. "
@@ -39,6 +40,7 @@ async def get_capabilities(request: Request) -> CapabilitiesOut:
         public_geo=settings.public_geo,
         site_drafts=settings.site_drafts == "on" and settings.traced_measurement,
         facade_measure=settings.geo_facade and settings.traced_measurement,
+        raised_measure=settings.measure_raised_plane and settings.traced_measurement,
         street_view=street_key is not None,
         street_view_key=street_key,
         room_create=False,

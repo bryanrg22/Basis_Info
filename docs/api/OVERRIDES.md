@@ -25,6 +25,7 @@ Any signed-in user, with or without a firm (401 without a sign-in).
 | `traced_measurement` | `TRACED_MEASUREMENT` | true | section 4 is accepted |
 | `site_drafts` | `SITE_DRAFTS` with `TRACED_MEASUREMENT` | off | `POST .../property/site-drafts` drafts a site item from a box (docs/api/MEASURE_DRAFTS.md) |
 | `facade_measure` | `GEO_FACADE` with `TRACED_MEASUREMENT` | false | section 4.1 is accepted |
+| `raised_measure` | `MEASURE_RAISED_PLANE` with `TRACED_MEASUREMENT` | false | section 4.2 is accepted |
 | `room_create` | none | always false | the rooms review has no `room_create` correction yet |
 
 Each flag is what its route enforces at that moment: a route whose flag is false refuses
@@ -244,6 +245,7 @@ On `POST /v1/studies/{id}/decisions` (a `reject` at `assets_review`) and on a ga
 | `image.captured_on` | optional `YYYY-MM-DD`: when the image was flown or drawn |
 | `image.pixel_size_m` | optional, `lonlat` only: metres per pixel on the ground |
 | `height_ft` | optional: only with `SF` or `SY` and line shapes, a wall face (length x height) |
+| `raised` | optional, `lonlat` on a `view` of kind `capture` only: `{"height_m": ..., "camera_m": ...}`, the traced shapes' height above the ground and the camera's (section 4.2) |
 | `drawn_by` | optional: `engineer` (the default when absent) or `model:<name>@<version>` for a draft a model made (letters, digits and `. _ - / +`; the version names the drafting method so one change's drafts can be found) |
 | `verified` | optional `true` or `false`: the engineer's own mark that the measurement was checked against the picture |
 | `view` | optional: the picture it was drawn on, so it can be drawn again: `kind` (`capture`, `public` or `document`), `id` and/or `label` (1 to 200 characters, at least one), and `width` with `height` (the pixel frame the points are in, both or neither, above 0 and at most 100,000) |
@@ -298,7 +300,7 @@ itself (two of its edges meet)`):
 
 | `errors[].type` at `["body", "corrections", <i>, "after"]` | When |
 |---|---|
-| `correction_value` | an unknown key; a unit other than SF, SY, LF; a space other than lonlat, image; a number that is not a finite JSON number (a boolean is not one); a longitude outside -180 to 180 or a latitude outside -85 to 85; a pixel outside 0 to 100,000; `length` or `height_ft` not above 0 or above 100,000; `pixel_size_m` not above 0, above 100, or in image space; too few or too many shapes, points or cutouts; a ring that crosses or touches itself, folds back, repeats a corner or has no area; a cutout with a corner outside its ring; a shape with no area left once its cutouts are out; the scale's points under 2 pixels apart, or the scale missing in image space or given in lon/lat; a missing, blank or over-300-character `source`; a `document_id` that is not a UUID; a `captured_on` that is not a `YYYY-MM-DD` date; `height_ft` where it does not belong or missing where it does; area and line shapes mixed; a quantity that rounds to 0 or exceeds 10,000,000; the typed quantity's fields beside it; `measurement` on a correction that is not an `asset` one; any measurement while `TRACED_MEASUREMENT=false` |
+| `correction_value` | an unknown key; a unit other than SF, SY, LF; a space other than lonlat, image; a number that is not a finite JSON number (a boolean is not one); a longitude outside -180 to 180 or a latitude outside -85 to 85; a pixel outside 0 to 100,000; `length` or `height_ft` not above 0 or above 100,000; `pixel_size_m` not above 0, above 100, or in image space; too few or too many shapes, points or cutouts; a ring that crosses or touches itself, folds back, repeats a corner or has no area; a cutout with a corner outside its ring; a shape with no area left once its cutouts are out; the scale's points under 2 pixels apart, or the scale missing in image space or given in lon/lat; a missing, blank or over-300-character `source`; a `document_id` that is not a UUID; a `captured_on` that is not a `YYYY-MM-DD` date; `height_ft` where it does not belong or missing where it does; area and line shapes mixed; a quantity that rounds to 0 or exceeds 10,000,000; the typed quantity's fields beside it; `measurement` on a correction that is not an `asset` one; any measurement while `TRACED_MEASUREMENT=false`; a `raised` the rules of section 4.2 refuse, or any `raised` while `MEASURE_RAISED_PLANE=false` |
 | `correction_target` | `image.document_id` is not a document of this study (checked after the targets) |
 
 Strings with NUL, numbers that are NaN or infinite, an object nested more than 8 levels and
@@ -406,6 +408,45 @@ correction's `reason`; nothing writes them to the window and door rows (open).
 The photo's lens: `GET /v1/studies/{id}` lists each document with `camera` (`focal_length_mm`,
 `focal_length_35mm`, `model`), read from a photo's EXIF when its upload is confirmed
 (`basis.vision.camera`, migration 0040); nothing else of the EXIF is kept, never the location.
+
+### 4.2 A trace above the ground: `raised` (EVAL_REPORT 128.1 and 129.4)
+
+A property capture's straight-down view is a perspective picture: its `pixel_size_m` is the
+scale on the ground, and a horizontal thing `h` metres above the ground, seen from a camera `D`
+metres above the ground, appears `D / (D - h)` times larger. A roof edge traced at its eave on
+the ground scale reads long: on one house, +5.2 % from 80 m and +1.1 % from 640 m, and -0.2 %
+and +0.5 % once multiplied by `(D - h) / D` with the lidar eave height (EVAL_REPORT 128.1).
+`raised` says where the traced shapes lie, so the server measures them on their own plane.
+Accepted while `MEASURE_RAISED_PLANE` is on (and `TRACED_MEASUREMENT`); otherwise a 422
+`correction_value` "raised-plane measurements are turned off on this deployment"; an
+`original` that carries `raised` counts too.
+
+```json
+{"entity_type": "asset", "entity_id": "<the gutters>", "after": {"measurement": {
+   "unit": "LF",
+   "space": "lonlat",
+   "shapes": [{"kind": "line", "path": [[-88.90012, 43.80031], [-88.89961, 43.80031]]}],
+   "image": {"source": "Property capture, close aerial", "pixel_size_m": 0.05},
+   "view": {"kind": "capture", "id": "<the capture's view>", "width": 1280, "height": 1280},
+   "raised": {"height_m": 4.09, "camera_m": 165.29}}}}
+```
+
+| Member | Meaning |
+|---|---|
+| `raised.height_m` | the traced shapes' height above the ground in metres, above 0 and at most 1,000 (the public gather's lidar eave, `eave_main_m`, else `eave_m`) |
+| `raised.camera_m` | the camera's height above the ground in metres, above 0 and at most 100,000 and above `height_m` (the capture view's `range_m`: its distance to the point, the camera's height for a view looking straight down, `tilt_deg` 0; the server does not check the tilt) |
+
+Exactly those two keys. Refused with it: a `space` other than `lonlat` (an image in pixels or a
+facade), and a `view` that is missing or not of kind `capture` (a public orthophoto or an
+uploaded image has no known camera height). The length factor is `(camera_m - height_m) /
+camera_m`: lengths (a wall face's traced length too, before its typed height) are multiplied
+by it and areas by its square. The expected error's edges and pixel are
+multiplied by it too, so the percentage is unchanged; the height's own uncertainty is not
+counted. The points are stored exactly as traced, so the shape redraws on the same picture.
+The record adds `raised_factor` (the length factor to 6 places), and the formula reads, for
+example, "131.32 LF traced by the engineer on Property capture, close aerial (undated), 1 line
+of 2 points, on a plane 13.42 ft above the ground seen from 542.3 ft (lengths x 0.9753);
+expected error up to 0.24 %" (134.65 LF on the ground scale). A body without `raised` is stored and read exactly as before.
 
 ## 5. Shapes against the app's sample API (`web/live/sample-api.js`, PROPOSED)
 

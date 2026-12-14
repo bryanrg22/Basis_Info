@@ -15,6 +15,9 @@ each fetches imagery of another date for the same camera, so the runner counts i
 move (governor, spacing, block check) like a ``move``. They answer the page afterwards, or
 None when the control is not there (no history control; no older date: the arrow is
 disabled at the oldest date).
+
+``terrain_m`` draws a short line across the view's centre with the viewer's measure tool and
+reads the terrain height the tool reports (EVAL_REPORT 129.3); counted as a camera move too.
 """
 
 from __future__ import annotations
@@ -62,6 +65,13 @@ class CaptureBrowser(Protocol):
 
     async def place_label(self) -> str | None:
         """The name and address of the place a search matched, when the page shows one."""
+        ...
+
+    async def terrain_m(self) -> float | None:
+        """The terrain's height in metres under the centre of the view, read with the viewer's
+        own measure tool and the tool closed again; None when the tool or its reading is not
+        there (EVAL_REPORT 129.3). It asks the viewer for an elevation: the runner counts it
+        as a camera move."""
         ...
 
 

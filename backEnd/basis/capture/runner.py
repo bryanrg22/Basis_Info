@@ -42,14 +42,14 @@ import logging
 import random
 import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Final
 
 from basis.capture import governor as gov
 from basis.capture import history as hist
 from basis.capture import leaf as leafs
-from basis.capture import messages, street
+from basis.capture import messages, street, terrain
 from basis.capture.browser import BrowserCrashed, BrowserFactory, CaptureBrowser
 from basis.capture.camera import (
     ORIGIN,
@@ -103,6 +103,8 @@ class CaptureOptions:
     history_max_steps: int = 40
     street_view: bool = False
     street_origin: str = street.MAPS_ORIGIN
+    # EVAL_REPORT 129.3: aim the cameras at the viewer's terrain, not the search's altitude.
+    terrain_altitude: bool = False
 
     @classmethod
     def of(cls, settings: Settings) -> CaptureOptions:
@@ -119,6 +121,7 @@ class CaptureOptions:
             history_max_views=settings.capture_history_max_views,
             history_max_steps=settings.capture_history_max_steps,
             street_view=settings.capture_street_view,
+            terrain_altitude=settings.capture_terrain_altitude,
         )
 
 
@@ -312,10 +315,52 @@ class CaptureRunner:
         if pin.has_point:
             assert pin.lat is not None and pin.lon is not None
             # Keep the engineer's point exactly; take the ground altitude the page found.
-            return Camera(pin.lat, pin.lon, camera.alt_m, START_RANGE_M, DEFAULT_FOV_DEG)
-        label = await browser.place_label()
-        await self._store.place_pin(row.id, camera.lat, camera.lon, label, self._clock())
-        return Camera(camera.lat, camera.lon, camera.alt_m, START_RANGE_M, camera.fov_deg)
+            centre = Camera(pin.lat, pin.lon, camera.alt_m, START_RANGE_M, DEFAULT_FOV_DEG)
+        else:
+            label = await browser.place_label()
+            await self._store.place_pin(row.id, camera.lat, camera.lon, label, self._clock())
+            centre = Camera(camera.lat, camera.lon, camera.alt_m, START_RANGE_M, camera.fov_deg)
+        if self._options.terrain_altitude:
+            centre = await self._on_terrain(row, browser, centre)
+        return centre
+
+    async def _on_terrain(self, row: CaptureRow, browser: CaptureBrowser, centre: Camera) -> Camera:
+        """The same camera aimed at the viewer's terrain (EVAL_REPORT 129.3). The search's
+        altitude is the top of whatever stands at the place (a median 3.66 m above the
+        terrain, section 128.1), so views aimed at it record a range and pixel size that are
+        not the ground's. One camera move puts the view straight down over the place; the
+        viewer's measure tool then reports the terrain under its centre (a second move for the
+        governor). A reading that is absent, or that cannot be the ground under the place,
+        leaves the search's altitude in use and a note on the capture: nothing is estimated."""
+        await self._navigate(row, browser, "move", centre.address(self._options.origin))
+        await browser.settle(self._settle_s)
+        await self._admit(row, "move")
+        read = await browser.terrain_m()
+        await self._store.navigated("move", row.id, self._clock())
+        page = await browser.current()
+        await self._check(row, browser, page)
+        if read is None or not terrain.plausible(read, centre.alt_m):
+            noted = {n.get("code") for n in (await self._current(row)).notes}
+            if E.CAPTURE_TERRAIN_UNREAD not in noted:
+                why = (
+                    "the measure tool gave no elevation"
+                    if read is None
+                    else f"the tool read {read:.2f} m where the search gave {centre.alt_m:.2f} m"
+                )
+                await self._part_failed(
+                    row, "terrain", E.CAPTURE_TERRAIN_UNREAD, why, browser=browser, page=page
+                )
+            return centre
+        logger.info(
+            "capture terrain read",
+            extra={
+                "capture_id": str(row.id),
+                "study_id": str(row.study_id),
+                "search_alt_m": centre.alt_m,
+                "terrain_m": read,
+            },
+        )
+        return replace(centre, alt_m=read)
 
     async def _take(self, row: CaptureRow, browser: CaptureBrowser, view: PlannedView) -> None:
         await self._navigate(row, browser, "move", view.camera.address(self._options.origin))

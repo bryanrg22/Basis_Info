@@ -218,8 +218,13 @@ async def test_lidar_outcomes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     config = GatherConfig(extent_m=9.6, max_px=64, history=False, lidar=True)
     boxes: list[Any] = []
 
-    async def none(_c: Any, _lon: float, _lat: float, box: Any, *, max_nodes: int) -> None:
+    extras: list[dict[str, Any]] = []
+
+    async def none(
+        _c: Any, _lon: float, _lat: float, box: Any, *, max_nodes: int, **extra: Any
+    ) -> None:
         boxes.append(box)
+        extras.append(extra)
         return None
 
     monkeypatch.setattr(lidar, "summarize", none)
@@ -227,6 +232,8 @@ async def test_lidar_outcomes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     await gatherer.run(gid)
     (out,) = [o for o in store.finished[gid]["sources"] if o["kind"] == "lidar"]
     assert out["status"] == "none" and out["code"] == E.GEO_NO_LIDAR
+    # With the default settings the summary is asked for as it always was (EVAL_REPORT 129).
+    assert extras[0] == {"shift_m": (0.0, 0.0), "outline": "grid"}
     # The box is the parcel's outline plus about 10 m each way.
     w, s, e, n = boxes[0]
     assert (e - w) * 111_412.84 * math.cos(math.radians(LAT)) == pytest.approx(70, abs=1.5)

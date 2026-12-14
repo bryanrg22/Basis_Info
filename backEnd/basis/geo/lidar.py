@@ -39,6 +39,20 @@
     mapping (ground metres over ``cos(lat)`` to Mercator, then :func:`from_mercator`). It is
     the roof as flown, overhangs included, not the walls. A simplification that would cross
     itself is not used: the unsimplified corners are.
+
+Two settings change where and how the outline is drawn, and nothing else (EVAL_REPORT 129):
+
+* ``GEO_LIDAR_DATUM=nad83`` (``shift_m``): the tiles carry NAD 83 numbers and the pin and
+  every picture are on WGS 84 (:mod:`basis.geo.datum`). The pin is looked up where it is in
+  the points' own frame and the outline is placed on WGS 84; the cells, the footprint and the
+  heights are the same numbers (the building under the pin can differ where two stand within
+  the difference, about a metre).
+* ``GEO_LIDAR_OUTLINE=alpha`` (``outline``): the ring is the alpha shape of the building's
+  points at :data:`ALPHA_SPACINGS` mean point spacings (:func:`basis.geo.outline.alpha_shape`;
+  H. Edelsbrunner, D. Kirkpatrick and R. Seidel, 1983; the radius of 1.5 spacings is that of
+  He, Zhang and Fraser, 2014), simplified at the same tolerance. The cells' outline is used
+  where the alpha shape cannot be drawn or does not simplify to a simple ring. The footprint
+  stays the cells' area.
 """
 
 from __future__ import annotations
@@ -50,7 +64,7 @@ import re
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -81,6 +95,13 @@ EAVE_PERCENTILE: Final = 5.0
 # the turned L. A jog of 1 m or less is smoothed away from 0.5 m up (Douglas-Peucker measures it
 # from the line across it, half its depth).
 OUTLINE_TOLERANCE_M: Final = CELL_M * math.sqrt(2)
+# How the roof outline is drawn: the traced cells (EVAL_REPORT 104.2), or the alpha shape of
+# the roof's points at ALPHA_SPACINGS mean point spacings (EVAL_REPORT 128.3 and 129.2: on 33
+# houses with a county's roof outlines, overlap 0.769 against the cells' 0.745 as placed and
+# 0.853 against 0.805 with the datum difference; area error 9 % against 21 %).
+OutlineMethod = Literal["grid", "alpha"]
+ALPHA_SPACINGS: Final = 1.5
+NO_SHIFT: Final = (0.0, 0.0)
 CREDIT: Final = "U.S. Geological Survey, 3D Elevation Program (3DEP) lidar"
 TERMS_URL: Final = (
     "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits"
@@ -276,6 +297,9 @@ class LidarSummary:
     # Newer projects over the point that had no point in the box, passed over (EVAL_REPORT
     # 101.5: an index outline can be coarser than the project's data).
     skipped: tuple[str, ...] = ()
+    # How the building's outline was drawn (EVAL_REPORT 129.2): "grid" also where the alpha
+    # shape was asked for and could not be drawn.
+    outline_method: str = "grid"
 
 
 Vertex = tuple[int, int]
@@ -402,10 +426,59 @@ def outline_of(
     return tuple(from_mercator(cx + e / k, cy + n / k) for e, n in simple)
 
 
+def alpha_ring(
+    east: NDArray[np.float64], north: NDArray[np.float64], plan_m2: float
+) -> list[tuple[float, float]]:
+    """The roof outline as the alpha shape of the roof's points (ground metres east and
+    north), at :data:`ALPHA_SPACINGS` times their mean spacing over ``plan_m2`` (the area of
+    the building's cells), simplified at :data:`OUTLINE_TOLERANCE_M`; the unsimplified alpha
+    shape where the simplification is not a simple ring. Empty where no alpha shape can be
+    drawn (fewer than three points, points on one line): the caller keeps the cells' outline.
+    Exactly the candidate EVAL_REPORT 128.3 scored (``evals.outline_eval``'s alpha-1.5L)."""
+    from basis.geo import outline as shapes
+
+    if east.size < 3 or plan_m2 <= 0:
+        return []
+    radius = ALPHA_SPACINGS * shapes.mean_spacing(int(east.size), plan_m2)
+    ring = shapes.alpha_shape(np.column_stack([east, north]), radius)
+    if len(ring) < 3:
+        return []
+    simple = simplify_ring(ring, OUTLINE_TOLERANCE_M)
+    usable = len(simple) >= 3 and shapes.is_simple_ccw(simple)
+    return simple if usable else ring if shapes.is_simple_ccw(ring) else []
+
+
 def measure(
-    points: Points, lon: float, lat: float, box: Sequence[float]
+    points: Points,
+    lon: float,
+    lat: float,
+    box: Sequence[float],
+    *,
+    shift_m: tuple[float, float] = NO_SHIFT,
+    outline: OutlineMethod = "grid",
 ) -> tuple[int, float, Building | None]:
-    """``(points in box, box ground area, the building)`` (pure; see the module docstring)."""
+    """``(points in box, box ground area, the building)`` (pure; see the module docstring).
+
+    ``shift_m``: the metres east and north that put the tiles' points on the pin's datum
+    (:func:`basis.geo.datum.lidar_shift_m`; ``(0, 0)``: none). ``outline``: how the ring is
+    drawn. The defaults are the summary as it was before EVAL_REPORT 129."""
+    in_box, area, building, _ = measure_drawn(
+        points, lon, lat, box, shift_m=shift_m, outline=outline
+    )
+    return in_box, area, building
+
+
+def measure_drawn(
+    points: Points,
+    lon: float,
+    lat: float,
+    box: Sequence[float],
+    *,
+    shift_m: tuple[float, float] = NO_SHIFT,
+    outline: OutlineMethod = "grid",
+) -> tuple[int, float, Building | None, str]:
+    """:func:`measure`, and how the outline was drawn: ``outline``, or "grid" where the alpha
+    shape was asked for and could not be drawn (and where there is no building)."""
     from scipy import ndimage
 
     k = math.cos(math.radians(lat))
@@ -413,9 +486,13 @@ def measure(
     inside = (points.x >= xmin) & (points.x <= xmax) & (points.y >= ymin) & (points.y <= ymax)
     x, y, z, cls = points.x[inside], points.y[inside], points.z[inside], points.cls[inside]
     area = (xmax - xmin) * k * (ymax - ymin) * k
+    # (cx, cy) is the pin on WGS 84: where the outline is placed. (px, py) is the same spot in
+    # the points' frame: everything is measured east and north of it. With no shift they are
+    # one point.
     cx, cy = to_mercator(lon, lat)
-    east, north = (x - cx) * k, (y - cy) * k
-    west_m, south_m = (xmin - cx) * k, (ymin - cy) * k
+    px, py = cx - shift_m[0] / k, cy - shift_m[1] / k
+    east, north = (x - px) * k, (y - py) * k
+    west_m, south_m = (xmin - px) * k, (ymin - py) * k
     nx = max(1, math.ceil((xmax - xmin) * k / CELL_M))
     ny = max(1, math.ceil((ymax - ymin) * k / CELL_M))
 
@@ -428,7 +505,7 @@ def measure(
 
     is_b = cls == BUILDING
     if not is_b.any():
-        return int(inside.sum()), area, None
+        return int(inside.sum()), area, None, "grid"
     bi, bj = cell(east[is_b], north[is_b])
     grid = np.zeros((nx, ny), dtype=bool)
     grid[bi, bj] = True
@@ -436,7 +513,7 @@ def measure(
     grid = ndimage.binary_fill_holes(grid)
     labels, count = ndimage.label(grid)
     if count == 0:
-        return int(inside.sum()), area, None
+        return int(inside.sum()), area, None, "grid"
     pi, pj = cell(np.array([0.0]), np.array([0.0]))
     label = int(labels[pi[0], pj[0]])
     distance = 0.0
@@ -446,7 +523,7 @@ def measure(
         nearest = int(np.argmin(d))
         distance = float(d[nearest])
         if distance > BUILDING_SEARCH_M:
-            return int(inside.sum()), area, None
+            return int(inside.sum()), area, None, "grid"
         label = int(labels[ii[nearest], jj[nearest]])
     mask = labels == label
     footprint = float(mask.sum()) * CELL_M * CELL_M
@@ -466,10 +543,17 @@ def measure(
     gi, gj = cell(east[is_g], north[is_g])
     gz = z[is_g][ring[gi, gj]]
     if gz.size == 0 or bz.size == 0:
-        return int(inside.sum()), area, None
+        return int(inside.sum()), area, None, "grid"
     ground = float(np.median(gz))
     peak = float(np.percentile(bz, PEAK_PERCENTILE)) - ground
     eave = float(np.percentile(bz, EAVE_PERCENTILE)) - ground
+    ring = outline_of(mask, west_m=west_m, south_m=south_m, cx=cx, cy=cy, k=k)
+    drawn_as = "grid"
+    if outline == "alpha":
+        drawn = alpha_ring(east[is_b][on], north[is_b][on], footprint)
+        if drawn:
+            ring = tuple(from_mercator(cx + e / k, cy + n / k) for e, n in drawn)
+            drawn_as = "alpha"
     return (
         int(inside.sum()),
         area,
@@ -483,8 +567,9 @@ def measure(
             distance_m=distance,
             outline_cells=int(edge.sum()),
             reaches_box_edge=reaches_edge,
-            outline=outline_of(mask, west_m=west_m, south_m=south_m, cx=cx, cy=cy, k=k),
+            outline=ring,
         ),
+        drawn_as,
     )
 
 
@@ -498,16 +583,21 @@ async def summarize(
     box_lonlat: tuple[float, float, float, float],
     *,
     max_nodes: int,
+    shift_m: tuple[float, float] = NO_SHIFT,
+    outline: OutlineMethod = "grid",
 ) -> LidarSummary | None:
     """The lidar summary for the point, from the newest project with points in the box.
 
     ``None`` when no project covers the point, or when none of the first ``MAX_PROJECTS`` that
     do has a point in the box (an index outline can be coarser than the data: EVAL_REPORT
-    101.5, the Lincoln Memorial). The projects passed over are listed in ``skipped``."""
+    101.5, the Lincoln Memorial). The projects passed over are listed in ``skipped``.
+    ``shift_m`` and ``outline`` are :func:`measure`'s."""
     features = await load_index(client)
     skipped: list[str] = []
     for project in rank_projects(features, lon, lat)[:MAX_PROJECTS]:
-        summary = await _read_project(client, project, lon, lat, box_lonlat, max_nodes)
+        summary = await _read_project(
+            client, project, lon, lat, box_lonlat, max_nodes, shift_m, outline
+        )
         if summary.points > 0:
             return replace(summary, skipped=tuple(skipped))
         skipped.append(summary.project)
@@ -521,6 +611,8 @@ async def _read_project(
     lat: float,
     box_lonlat: tuple[float, float, float, float],
     max_nodes: int,
+    shift_m: tuple[float, float] = NO_SHIFT,
+    outline: OutlineMethod = "grid",
 ) -> LidarSummary:
     props = project.get("properties", {})
     name = str(props.get("name", ""))
@@ -548,7 +640,9 @@ async def _read_project(
         size += len(fetched.content)
         parts.append(await asyncio.to_thread(decode_laz, fetched.content))
     points = Points.concat(parts)
-    in_box, area, building = await asyncio.to_thread(measure, points, lon, lat, box)
+    in_box, area, building, drawn_as = await asyncio.to_thread(
+        measure_drawn, points, lon, lat, box, shift_m=shift_m, outline=outline
+    )
     inside = (points.x >= x0) & (points.x <= x1) & (points.y >= y0) & (points.y <= y1)
     return LidarSummary(
         project=name,
@@ -562,6 +656,7 @@ async def _read_project(
         building=building,
         nodes=len(nodes),
         bytes=size,
+        outline_method=drawn_as,
     )
 
 

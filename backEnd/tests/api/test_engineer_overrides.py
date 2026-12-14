@@ -108,6 +108,7 @@ async def test_capabilities_follow_the_settings(api: Api, off_api: Api) -> None:
         "public_geo": False,
         "site_drafts": False,  # SITE_DRAFTS and GEO_FACADE are off by default (EVAL_REPORT 111)
         "facade_measure": False,
+        "raised_measure": False,  # MEASURE_RAISED_PLANE is off by default (EVAL_REPORT 129.4)
         "street_view": False,  # STREET_VIEW_PANEL is off and has no key (EVAL_REPORT 126)
         "street_view_key": None,
     }
@@ -121,6 +122,7 @@ async def test_capabilities_follow_the_settings(api: Api, off_api: Api) -> None:
         "public_geo": False,
         "site_drafts": False,  # SITE_DRAFTS and GEO_FACADE are off by default (EVAL_REPORT 111)
         "facade_measure": False,
+        "raised_measure": False,  # MEASURE_RAISED_PLANE is off by default (EVAL_REPORT 129.4)
         "street_view": False,  # STREET_VIEW_PANEL is off and has no key (EVAL_REPORT 126)
         "street_view_key": None,
     }

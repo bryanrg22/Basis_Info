@@ -1032,6 +1032,45 @@ What the app still does not do, and what the API would need:
   cause.** The app says the five causes together (BASIS-CORRECT-050).
 * **Merging outside photo groups** (section 30) is still not related to the count flags.
 
+## 34. A trace above the ground: what the API offers and the app does not use (EVAL_REPORT 128.1 and 129.4, December 2026)
+
+A capture's straight-down view is a perspective picture: its `pixel_size_m` is the ground's
+scale, so a roof edge traced at its eave reads long (one house: +5.2 % on the close aerial,
++1.1 % on the wide one; -0.2 % and +0.5 % once corrected, EVAL_REPORT 128.1). The backend now
+takes the trace's height and measures it on its own plane (docs/api/OVERRIDES.md section 4.2).
+Nothing below is built in the app.
+
+* **The capability.** `GET /v1/capabilities` has `raised_measure` (setting
+  `MEASURE_RAISED_PLANE`, default false, with `TRACED_MEASUREMENT`). While it is false a
+  measurement carrying `raised` is a 422 ("raised-plane measurements are turned off on this
+  deployment").
+* **What to send.** For a roof-level trace (gutters, eaves, a roof outline) on a capture's
+  straight-down view (the close aerial), the measure tool can add `raised: {"height_m": ...,
+  "camera_m": ...}` to the lon/lat measurement, with `view.kind` `capture`. `height_m` is the
+  public gather's lidar eave, already served: the shell's `eave_main_m` (docs/api/PUBLIC_GEO.md),
+  else `lidar.building.eave_m`. `camera_m` is the view's `range_m` (docs/api/PROPERTY_CAPTURE.md),
+  already served; it is the camera's distance to the point, which is its height only for a
+  view looking straight down (`tilt_deg` 0), so offer it only there. The points stay as
+  traced; the server multiplies lengths by `(camera_m - height_m) / camera_m` and areas by its
+  square. A ground-level trace (a driveway, a patio) sends no `raised`.
+* **What comes back.** The record adds `raised` as sent and `raised_factor` (the length
+  factor, 6 places); the formula adds "on a plane 13.42 ft above the ground seen from 542.3 ft
+  (lengths x 0.9753)". The expected error in percent is unchanged.
+* **The app's own validator must learn the key.** `live/property-model.js` lists the body's
+  keys (`TOP_KEYS`) and refuses any other, so it would refuse a body with `raised`; and its
+  `bodyOfRecord` strips the computed keys (`COMPUTED`) when a stored record is sent again,
+  which must gain `raised_factor` (the server refuses it as an unknown key in a body). Its
+  rules are `basis/domain/traced.py`'s: lon/lat only, a `view` of kind `capture`, exactly the
+  two keys, both numbers finite, `height_m` above 0 and at most 1,000, `camera_m` above 0 and
+  at most 100,000, the height below the camera; an `original` may carry its own.
+* **Two neighbours of this change, for the same pages (EVAL_REPORT 129.1 to 129.3).** With
+  `CAPTURE_TERRAIN_ALTITUDE` on, a capture whose ground height could not be read carries a
+  note with `part: "terrain"` (BASIS-CAPTURE-026); the Property page already shows any note's
+  `message`, so it appears without a change, and the sample API has no such note. With
+  `GEO_LIDAR_DATUM` or `GEO_LIDAR_OUTLINE` on, the lidar outline the page draws is moved about
+  a metre or drawn as an alpha shape; the stored gather says so (`datum_shift_m`,
+  `outline_method`) but `GET .../property/public` does not return either yet.
+
 ## 17. The traced measurement: what the API offers and the app does not use (EVAL_REPORT 97)
 
 The backend accepts a measurement the engineer **traced** instead of typed

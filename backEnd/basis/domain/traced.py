@@ -22,6 +22,7 @@ words, each naming where it is (``shapes[2].ring``); :func:`problems` is the lis
      "image": {"source": "...", "document_id": "<uuid>", "captured_on": "YYYY-MM-DD",
                "pixel_size_m": 0.1524},
      "height_ft": 4.0,
+     "raised": {"height_m": 4.09, "camera_m": 165.29},
      "drawn_by": "engineer" | "model:<name>@<version>",
      "verified": true | false,
      "view": {"kind": "capture" | "public" | "document", "id": "...", "label": "...",
@@ -82,6 +83,22 @@ the pixel size is the imagery's ``pixel_size_m``; without it the expected error 
 (None), which the reviewer is told. A wall face's height is typed, not traced: its
 uncertainty is not counted.
 
+**Raised plane** (EVAL_REPORT 128.1 and 129.4; the API refuses it unless
+``MEASURE_RAISED_PLANE`` is on). A property capture's straight-down view is a perspective
+picture: its ``pixel_size_m`` is the scale on the ground, and a horizontal thing ``h`` metres
+above the ground, seen from a camera ``D`` metres above the ground, appears ``D / (D - h)``
+times larger (section 128.1: one roof edge traced on the ground scale read 5.2 % long from
+80 m and 1.1 % from 640 m, and -0.2 % and +0.5 % once corrected with the lidar eave height).
+``raised`` says the traced shapes lie ``height_m`` above the ground and the picture was taken
+from ``camera_m`` above it (the capture view's ``range_m``); it goes with ``space`` lonlat
+and a ``view`` of kind ``capture`` only (a public orthophoto or an uploaded image has no such
+camera). The length factor is ``(camera_m - height_m) / camera_m`` (:func:`raised_factor`):
+lengths are multiplied by it and areas by its square. The edges and the pixel the expected
+error uses are multiplied by it too, so the expected error in percent is unchanged; the
+height's own uncertainty is not counted, as a wall face's typed height is not. The points
+are kept exactly as traced (the shape redraws on the same picture); only the computed
+quantity changes, and the record adds ``raised_factor``.
+
 **Review flags** (:func:`review_flags`; never a refusal, never a change of quantity):
 ``measure:IMAGE_UNDATED`` (no ``captured_on``), ``measure:IMAGE_AFTER_SERVICE`` (the image
 was captured more than ``MEASURE_IMAGE_AFTER_SERVICE_DAYS`` after the placed-in-service date:
@@ -95,7 +112,9 @@ closing point is not needed; a repeated first point at the end is dropped), a pa
 up to 20 cutouts per ring, and at most :data:`MAX_POINTS` points in all (so checking a
 measurement stays a few tens of milliseconds); every number finite (a JSON boolean is not a
 number); longitude in [-180, 180], latitude in [-85, 85]; pixels in [0, 100000]; ``length``
-and ``height_ft`` above 0 and at most 100000; ``pixel_size_m`` above 0 and at most 100; a ring
+and ``height_ft`` above 0 and at most 100000; ``pixel_size_m`` above 0 and at most 100;
+``raised.height_m`` above 0 and at most 1000, ``raised.camera_m`` above 0 and at most 100000,
+and the height below the camera; a ring
 (and a cutout) simple, with no repeated corner, no edge crossing or touching another, and an
 area above zero; every cutout corner inside its ring or on its edge, and each area shape's
 net area above zero; the scale's two points at least 2 pixels apart; the quantity above 0
@@ -158,6 +177,11 @@ LENS_FROM: Final = ("photo", "engineer")
 MAX_OPENINGS: Final = 100
 MAX_WALL_FT: Final = 1000.0
 MAX_FOCAL_35MM: Final = 5000.0
+# A raised plane (module doc): the traced shapes' height above the ground and the camera's.
+RAISED: Final = "raised"
+_RAISED_KEYS: Final = frozenset({"height_m", "camera_m"})
+MAX_RAISED_HEIGHT_M: Final = 1000.0
+MAX_CAMERA_M: Final = 100_000.0
 
 UNDATED: Final = "measure:IMAGE_UNDATED"
 AFTER_SERVICE: Final = "measure:IMAGE_AFTER_SERVICE"
@@ -169,6 +193,7 @@ _TOP_KEYS: Final = frozenset(
     {"unit", "space", "shapes", "scale", "image", "height_ft"}
     | {"drawn_by", "verified", "view", "original"}  # provenance (EVAL_REPORT 104)
     | {FACADE}  # space facade (EVAL_REPORT 111)
+    | {RAISED}  # a raised plane on a capture's view (EVAL_REPORT 128.1, 129.4)
 )
 # The keys of a body (what a record holds besides what :func:`measure` computes).
 BODY_KEYS: Final = _TOP_KEYS
@@ -223,6 +248,8 @@ class Traced:
     view: dict[str, Any] | None = None
     original: Traced | None = None  # the measurement this one replaced, computed alike
     facade: dict[str, Any] | None = None  # space facade: what the metrology measured
+    raised: dict[str, Any] | None = None  # the raised plane as stored, or None
+    raised_factor: float | None = None  # its length factor (camera - height) / camera
 
     @property
     def kind(self) -> str:
@@ -250,6 +277,8 @@ class Traced:
             computed["scale_ft_per_px"] = round(self.scale_ft_per_px, 9)
         if self.facade is not None:
             computed["facade_measured"] = self.facade
+        if self.raised_factor is not None:
+            computed["raised_factor"] = round(self.raised_factor, 6)
         if self.original is not None:
             computed["original"] = self.original.record()
         return {**self.stored, **computed}
@@ -682,6 +711,9 @@ def _measure(value: Any, prefix: str, *, nested: bool) -> Traced:
         check.add(".verified", f"must be true or false, got {_short(verified)}")
         verified = None
     view = _view(check, value.get("view"))
+    raised: dict[str, Any] | None = None
+    if value.get(RAISED) is not None:
+        raised = _raised(check, value[RAISED], space, view)
     original: Traced | None = None
     if value.get("original") is not None:
         if nested:
@@ -741,6 +773,15 @@ def _measure(value: Any, prefix: str, *, nested: bool) -> Traced:
     area_sf, length_ft, edges = _compute(check, shapes, space, feet_per_px)
     if check.problems:
         raise MeasurementError(check.problems)
+    factor: float | None = None
+    if raised is not None:
+        # The plane's lengths (module doc, "Raised plane"); the points stay as traced.
+        factor = raised_factor(raised["height_m"], raised["camera_m"])
+        edges *= factor
+        if area_sf is not None:
+            area_sf *= factor * factor
+        if length_ft is not None:
+            length_ft *= factor
     if area_sf is not None:
         quantity_raw = area_sf / SF_PER_SY if unit == "SY" else area_sf
     else:
@@ -755,13 +796,17 @@ def _measure(value: Any, prefix: str, *, nested: bool) -> Traced:
             ]
         )
     pixel_size_m = image.get("pixel_size_m")
+    pixel_ft = (feet_per_px if space == "image" else None) or (
+        None if pixel_size_m is None else pixel_size_m * FT_PER_M
+    )
+    if pixel_ft is not None and factor is not None:
+        pixel_ft *= factor  # a pixel on the raised plane
     error = expected_error_pct(
         area_sf=area_sf,
         length_ft=length_ft,
         edges_ft=edges,
         lines=len(shapes),
-        pixel_ft=(feet_per_px if space == "image" else None)
-        or (None if pixel_size_m is None else pixel_size_m * FT_PER_M),
+        pixel_ft=pixel_ft,
         scale_px=None if scale is None else scale[2],
     )
     stored: dict[str, Any] = {
@@ -774,6 +819,8 @@ def _measure(value: Any, prefix: str, *, nested: bool) -> Traced:
         stored["scale"] = scale[0]
     if height is not None:
         stored["height_ft"] = height
+    if raised is not None:
+        stored[RAISED] = raised
     # Provenance is kept only as sent: a body without it stores exactly what it stored before.
     if drawn_by is not None:
         stored["drawn_by"] = drawn_by
@@ -806,7 +853,63 @@ def _measure(value: Any, prefix: str, *, nested: bool) -> Traced:
         verified=verified,
         view=view,
         original=original,
+        raised=raised,
+        raised_factor=factor,
     )
+
+
+def raised_factor(height_m: float, camera_m: float) -> float:
+    """The length factor of a plane ``height_m`` above the ground in a picture taken from
+    ``camera_m`` above the ground: ``(camera_m - height_m) / camera_m`` (module doc, "Raised
+    plane"). Raises ``ValueError`` outside the limits :func:`measure` enforces."""
+    for name, number, cap in (
+        ("height_m", height_m, MAX_RAISED_HEIGHT_M),
+        ("camera_m", camera_m, MAX_CAMERA_M),
+    ):
+        if isinstance(number, bool) or not isinstance(number, int | float):
+            raise ValueError(f"{name} must be a number, got {_short(number)}")
+        try:
+            value = float(number)
+        except OverflowError:  # an integer beyond a double
+            value = math.inf
+        if not math.isfinite(value) or not 0 < value <= cap:
+            raise ValueError(f"{name} must be above 0 and at most {cap:g}, got {_short(number)}")
+    if height_m >= camera_m:
+        raise ValueError(f"height_m {height_m!r} must be below camera_m {camera_m!r}")
+    return (camera_m - height_m) / camera_m
+
+
+def _raised(
+    check: _Check, value: Any, space: str | None, view: dict[str, Any] | None
+) -> dict[str, Any] | None:
+    """A raised plane (module doc), as stored, or None (a problem recorded)."""
+    if not isinstance(value, Mapping):
+        check.add(".raised", "must be an object with height_m and camera_m")
+        return None
+    check.keys(".raised", value, _RAISED_KEYS)
+    if space is not None and space != "lonlat":
+        check.add(
+            ".raised",
+            "goes with space lonlat only (a trace on a property capture's straight-down view)",
+        )
+    if view is None or view.get("kind") != "capture":
+        check.add(
+            ".raised",
+            "needs a view of kind capture: only a property capture's view has a known camera "
+            "height (a public orthophoto or an uploaded image does not)",
+        )
+    height = check.positive(".raised.height_m", value.get("height_m"), MAX_RAISED_HEIGHT_M)
+    camera = check.positive(".raised.camera_m", value.get("camera_m"), MAX_CAMERA_M)
+    if height is None or camera is None:
+        return None
+    if height >= camera:
+        check.add(
+            ".raised.height_m",
+            f"must be below camera_m (the camera looks down on the plane), got {height:g} m "
+            f"with the camera at {camera:g} m",
+        )
+        return None
+    return {"height_m": height, "camera_m": camera}
 
 
 def _drawn_by(check: _Check, value: Any) -> str | None:
@@ -1258,7 +1361,9 @@ def formula(traced: Traced) -> str:
     (captured 2020-04-18), 1 area of 15 corners; expected error up to 3.40 %``. A model's
     draft reads "drafted by Basis"; ``verified`` adds "verified by the engineer" or "not
     verified"; an ``original`` adds what it replaced ("replaces 812.40 SF drafted by
-    Basis"). A body without provenance reads exactly as before."""
+    Basis"); a raised plane adds where the plane is ("on a plane 13.42 ft above the ground
+    seen from 542.3 ft (lengths x 0.9753)"). A body without provenance or a raised plane
+    reads exactly as before."""
     when = (
         f"captured {traced.captured_on.isoformat()}"
         if traced.captured_on is not None
@@ -1272,6 +1377,12 @@ def formula(traced: Traced) -> str:
     scale = ""
     if traced.scale_ft_per_px is not None:
         scale = f", scale {traced.scale_ft_per_px:.4g} ft per pixel"
+    if traced.raised is not None and traced.raised_factor is not None:
+        scale += (
+            f", on a plane {traced.raised['height_m'] * FT_PER_M:,.2f} ft above the ground seen "
+            f"from {traced.raised['camera_m'] * FT_PER_M:,.1f} ft (lengths x "
+            f"{traced.raised_factor:.4f})"
+        )
     tail = ""
     if traced.verified is not None:
         tail += "; verified by the engineer" if traced.verified else "; not verified"
@@ -1349,6 +1460,7 @@ __all__ = [
     "MAX_POINTS",
     "MAX_QUANTITY",
     "MEASUREMENT",
+    "RAISED",
     "METHOD_IMAGE",
     "METHOD_LONLAT",
     "UNDATED",
@@ -1362,6 +1474,7 @@ __all__ = [
     "plane",
     "problems",
     "radii",
+    "raised_factor",
     "review_flags",
     "ring_problem",
     "shoelace",

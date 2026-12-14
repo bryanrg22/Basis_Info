@@ -104,6 +104,10 @@ class FakeBrowser:
     # The screenshot's height (the clean layout's viewport is taller than 900).
     height: int = 900
     settles: list[tuple[float, bool]] = field(default_factory=list)
+    # EVAL_REPORT 129.3: what the measure tool reads under the view's centre (None: nothing),
+    # or an exception it raises; the address the page was at for each reading.
+    terrain: float | BaseException | None = None
+    terrain_reads: list[str] = field(default_factory=list)
 
     async def load(self, url: str) -> PageRecord:
         n = len(self.loads)
@@ -188,6 +192,12 @@ class FakeBrowser:
 
     async def place_label(self) -> str | None:
         return self.label
+
+    async def terrain_m(self) -> float | None:
+        self.terrain_reads.append(self.url)
+        if isinstance(self.terrain, BaseException):
+            raise self.terrain
+        return self.terrain
 
 
 def factory(browser: FakeBrowser) -> Callable[[], object]:

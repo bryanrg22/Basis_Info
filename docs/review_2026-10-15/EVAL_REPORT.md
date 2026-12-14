@@ -22899,3 +22899,491 @@ not in the billed-call counts above, which were not read again.
 - Focus is moved into the dialog and returned, but Tab is not held inside it, as in the
   measure dialog.
 - The billed panorama count per visit (above).
+
+## 128. Measuring a building's outside: every source side by side, alone and combined (2026-12-12)
+
+**Why.** Basis derives outside quantities (roof, walls, gutters, site items) from a roof
+outline, a wall height and a picture scale. Component detection was tested with a labelled
+harness and a method sweep; measuring was not. Bryan asked for the same treatment: every
+source and every combination, each with accuracy, cost and time, with Google Earth's own
+ruler driven by Basis, Google Solar, the public lidar and SAM 3 all in the comparison.
+
+**Question.** For one house, which source or combination gives (a) the roof outline in the
+right place with the right shape, (b) the right heights, (c) the right scale on a picture;
+what does each cost and how long does it take; and which defects in today's product does the
+comparison expose?
+
+**The standard.** Read on 2026-12-10:
+
+- Building outlines from lidar: an alpha shape of the roof points (radius one to two point
+  spacings) followed by orthogonal regularisation (Sampath and Shan 2007; Zhang et al. 2006;
+  Albers, Kada and Wichmann 2016; Esri's Regularize Building Footprint). Scored by
+  intersection over union, boundary distance (PoLiS) and the ISPRS benchmark's 50 % overlap
+  rule for correspondence.
+- Lidar accuracy: USGS 3DEP quality level 2 is 10 cm vertical RMSE at 2 points per square
+  metre or more.
+- Datums: USGS lidar is collected on NAD 83; Google's pictures and rasters are on WGS 84,
+  which follows ITRF. The two differ by one to two metres in the conterminous states
+  (Pearson and Snay 2013, the 14-parameter transformation NGS's HTDP applies).
+- Google Solar API: `buildingInsights:findClosest` (roof segments with pitch, azimuth, sloped
+  and ground area; no outline) and `dataLayers:get` (a 0.1 m surface model and a building
+  mask as GeoTIFFs). Google's own paper gives about 5 degrees of pitch error and about 1 m of
+  surface error for the satellite tier.
+- Practice: cost segregation engineers measure with Google Earth's ruler; published checks of
+  Earth's lengths over 25 ft report 0.6 to 1.8 %. Roof-report vendors sell a measured roof
+  for about $13 to $105 a house.
+
+**Truth sets.**
+
+- **Fairfax County, Virginia: 33 houses** with the county's own roof outlines (touching
+  parts joined into one house; three of 36 parcels left out by rule: two with no lidar
+  outline, one with no 50 % correspondence). Lidar `USGS_LPC_VA_Fairfax_County_2018`,
+  9.5 / 17.0 / 32.4 roof points per square metre (lowest / median / highest).
+- **Six measured houses** (HABS drawings, standing unchanged): wall perimeter, long side,
+  wall face and eave height on all six; roof plan and sloped roof area on two.
+- **Nine tennis courts** (ITF dimensions) for lengths on the ground.
+
+### 128.1 Scale: Google Earth's ruler and our pixel arithmetic
+
+Basis drives Earth's measure tool through the page's accessibility tree, signed out, one page
+load a run (`~/basis-eval-data/verification/earth_ruler/2026-12-10/`). No model, no cost.
+
+| What was measured | n | Error | Seconds each |
+|---|---|---|---|
+| Ruler against our pixel arithmetic, camera target on Google's terrain | 16 views | +0.06 % (sd 0.24 %) | 4.6 |
+| Ruler, court long side | 9 courts | mean abs 0.20 %, worst 0.81 % | 4.6 |
+| Ruler, court short side | 9 | mean abs 0.17 % | 4.6 |
+| Ruler polygon, court perimeter / area | 9 | 0.14 % / 0.33 % (worst 0.54 %) | 7.2 |
+| Our arithmetic, court long / short side | 9 | 0.14 % / 0.42 % (worst 0.99 %) | none |
+| Ruler on a roof edge, camera 80 m up (one house, drawing 18.599 m) | 1 | +5.2 % | 4.6 |
+| The same from 640 m | 1 | +1.1 % | 4.6 |
+| Both, corrected with the lidar eave height (4.09 m) | 1 | -0.2 % and +0.5 % | none |
+
+Two findings:
+
+- **A product defect.** After an address search Google sets the camera's target altitude a
+  median 3.66 m above its own terrain (0.05 to 12.03 m over 16 captures). The capture stores
+  that as `ground_alt_m`, so ground lengths on the close view come out a median 2.2 % short
+  (0.0 to 7.3 %). This explains the scale errors sections 103 and 106 recorded as suspected.
+  **Not fixed in this change.** The fix is to read the terrain with the ruler's elevation
+  readout after the search and put the target on it.
+- **The ruler measures on the terrain.** A roof at height h seen from D above the ground
+  reads long by h / (D - h). With the lidar eave height the correction brings one roof edge
+  within 0.5 %. One house: the rule is geometry, the size of the residual is not established.
+
+### 128.2 Where the roof is: outline position
+
+Every lidar outline sat about 1.05 m south of the county outlines. Three independent pictures
+agree on that offset: SAM 3 on the county photograph (lidar 1.2 m south of the mask), SAM 3 on
+Google's picture (0.75 to 1.1 m south), and the Solar mask (lidar 1.39 m south, 0.47 m east).
+The published NAD 83(2011) less ITRF2008 difference at Fairfax, epoch 2020, is east +0.58 m,
+north -0.97 m (`evals.outline_datum`, no fitting). The lidar tiles are NAD 83 points
+re-projected as if NAD 83 were WGS 84.
+
+| Outline | Placement | IoU mean / median / worst | Boundary distance mean (m) | Centre offset E / N median (m) | IoU gain over as placed (95 %) | Cost |
+|---|---|---|---|---|---|---|
+| Today's (0.5 m grid trace) | as placed | 0.745 / 0.764 / 0.571 | 1.07 | +0.08 / -1.05 | | free |
+| Today's | moved by the published datum difference | 0.805 / 0.821 / 0.598 | 0.80 | -0.50 / -0.08 | +0.060 (+-0.011) | free |
+| Today's | moved by a shift fitted on the other houses | 0.813 / 0.834 / 0.598 | 0.77 | -0.03 / +0.01 | +0.068 (+-0.011) | free |
+| Alpha shape, radius 1.5 spacings | as placed | 0.769 / 0.774 / 0.674 | 0.90 | +0.19 / -1.08 | | free |
+| Alpha shape | moved by the published datum difference | **0.853 / 0.863 / 0.704** | **0.56** | -0.39 / -0.11 | +0.084 (+-0.014) | free |
+| Alpha shape | moved by a fitted shift (the ceiling of any single shift) | 0.877 / 0.886 / 0.715 | 0.47 | 0.00 / 0.00 | +0.108 (+-0.014) | free |
+
+The north offset is the datum (1.08 m becomes 0.11 m). The east part is over-corrected against
+the county outlines (0.39 m west), and nearly exact against the Solar raster (0.11 m east,
+0.42 m north left): the county's outlines carry their own registration of a few decimetres.
+At the Missouri house of section 103 the published difference is east +1.02 m, north -0.73 m;
+the lidar outline had been measured 0.8 m east of Google's picture there.
+
+### 128.3 Outline shape and position: every source, 33 houses (31 for Solar)
+
+Same houses, same scoring. "Moved onto" means the lidar outline keeps its shape and is slid
+to the best overlap with the other source's mask.
+
+| Source or combination | Answered | IoU mean / median / worst | Boundary distance mean (m) | Area abs % | Corners ratio | IoU gain over today's (95 %) | List price a house | Seconds a house |
+|---|---|---|---|---|---|---|---|---|
+| Lidar, today's outline | 33 / 33 | 0.745 / 0.764 / 0.571 | 1.07 | 21 | 1.67 | | free | 25 (fetch) |
+| Lidar, alpha shape | 33 / 33 | 0.769 / 0.774 / 0.674 | 0.90 | 9 | 1.34 | +0.024 (+-0.017) | free | 25 |
+| Lidar alpha shape + datum difference | 33 / 33 | 0.853 / 0.863 / 0.704 | 0.56 | 9 | 1.34 | +0.108 against today's as placed | free | 25 |
+| SAM 3, phrase "house", county 3-inch photograph | 33 / 33 | 0.815 / 0.829 / 0.466 | 0.75 | 14 | 1.80 | +0.070 (+-0.041) | $0.0011 | 1.2 billed, 26 wall |
+| SAM 3, phrase "roof", county photograph | 32 / 33 | 0.808 / 0.844 / 0.214 | 0.78 | 12 | 1.42 | +0.058 (+-0.057) | $0.0011 | same call |
+| SAM 3, lidar box + 1 m, county photograph | 33 / 33 | 0.651 / 0.717 / 0.004 | 1.76 | 38 | 3.34 | -0.094 (+-0.081) | $0.0011 | same call |
+| SAM 3, phrase "house", NAIP 0.6 m | 31 / 33 | 0.624 / 0.639 / 0.283 | 1.74 | | 6.87 | -0.121 (+-0.044) | $0.0005 | 0.5 billed, 6 wall |
+| SAM 3, phrase "roof", Google close view (8 houses with a capture) | 6 / 8 | 0.825 / 0.827 / 0.723 | 0.69 | | | +0.091 (+-0.135) | $0.0010 | 1.0 billed, 22 wall |
+| Lidar alpha shape moved onto SAM 3 "house" (county) | 33 / 33 | 0.835 / 0.853 / 0.655 | 0.63 | 9 | 1.34 | +0.090 (+-0.021) | $0.0011 | 26 |
+| Google Solar building mask | 31 / 33 | 0.820 / 0.854 / 0.499 | 0.70 | 12 | 1.12 | +0.078 (+-0.041) | $0.085 | 1.2 to answer, 3 to 4 with the files |
+| Google Solar mask, squared | 31 / 33 | 0.818 / 0.855 / 0.478 | 0.70 | 12 | 1.00 | +0.076 (+-0.040) | $0.085 | same |
+| Lidar alpha shape moved onto the Solar mask | 31 / 33 | 0.851 / 0.867 / 0.703 | 0.58 | 9 | 1.35 | +0.110 (+-0.022) | $0.085 | same |
+| Today's lidar outline moved onto the Solar mask | 31 / 33 | 0.797 / 0.806 / 0.597 | 0.84 | 22 | 1.67 | +0.056 (+-0.014) | $0.085 | same |
+
+Models and settings: SAM 3 on Replicate, `vufinder/sam3@1bf97763...9650`, one call a house a
+picture carrying every prompt (four phrases, two boxes, two points, two phrase-and-box), no
+temperature, no tokens (billed by predict second). Solar: `buildingInsights:findClosest`
+$0.01 and `dataLayers:get` $0.075 list, required quality LOW, 40 m radius, 0.1 m pixels; the
+first 10,000 and 1,000 calls a month are free. Column meanings: IoU is intersection over
+union with the county outline; boundary distance is the mean of both directions; corners
+ratio is the candidate's corner count over the truth's; the gain is the paired mean over the
+same houses with its 95 % interval.
+
+With position taken out of every candidate (each moved by its own fitted shift), the alpha
+shape is the best shape (0.878) and no SAM 3 or Solar candidate beats today's outline by more
+than its interval (SAM 3 "house" 0.815, Solar mask 0.823 to 0.830, today's 0.811 to 0.814).
+**What the pictures add is position, and the datum difference gives most of that for free.**
+
+What the pictures showed (every overlay opened):
+
+- **Solar** misses buildings outright on 2 of 33 houses (the house is plain in its own
+  surface model and absent from the mask), cuts the roof where trees cover it, and joins a
+  house to a touching garage or neighbour (the attached measured house reads +109 % on
+  perimeter). Its own area figures against the county outline: whole-roof ground area median
+  abs 5.9 %, mean 11.6 %, worst +44.8 % (n 33).
+- **SAM 3** phrases trace the visible roof closely on a 3-inch photograph; trees are the main
+  loss. Box and point prompts take lawns, decks, driveways and shadows and are worse than no
+  picture at all. "Rooftop" answered on 19 of 33. NAIP at 0.6 m is too coarse.
+- The county's outlines were drawn on the county photograph, so SAM 3's county scores are an
+  upper bound (truth edges sit a median 0.06 m from that picture's edges, 0.30 m on NAIP,
+  0.38 m on Google's).
+
+### 128.4 Heights and the quantities that follow, six measured houses
+
+Signed % against the drawings.
+
+| House | Source | Roof plan | Wall perimeter | Long side | Wall face | Eave height | Roof area (sloped) |
+|---|---|---|---|---|---|---|---|
+| il0491 | today's lidar shell | +10.8 | +4.1 | +6.3 | +1.4 | -2.6 | |
+| il0491 | Solar mask, Solar heights | +3.5 | +1.0 | +3.2 | -3.4 | -4.4 | +2.7 |
+| mo1222 | today's lidar shell | -6.4 | +20.8 | +31.6 | +19.2 | -1.3 | |
+| mo1222 | Solar mask, Solar heights | +9.5 | +26.7 | +32.3 | +42.5 | +12.4 | -8.4 |
+| mo1223 | today's lidar shell | | +0.9 | +19.3 | -5.2 | -6.0 | |
+| mo1223 | Solar mask, Solar heights | | +6.1 | +18.3 | +21.6 | +14.6 | |
+| mo1224 | today's lidar shell | | -4.9 | +2.4 | -6.2 | -1.4 | |
+| mo1224 | Solar mask, Solar heights | | -13.2 | -14.7 | -57.7 | -51.2 | |
+| mo1857 | today's lidar shell | | +1.5 | +14.7 | +2.7 | +1.2 | |
+| mo1857 | Solar mask, Solar heights | | +1.7 | +13.5 | -50.8 | -51.6 | |
+| va1914 | today's lidar shell | | -2.4 | +7.6 | -3.7 | -1.4 | |
+| va1914 | Solar mask, Solar heights | | +109.4 | +82.3 | +42.6 | -31.9 | |
+
+- **Eave height from lidar is within 6 % on all six** (five within 2.6 %). Eave height read off
+  the Solar surface with the rule written for this run (the 10th percentile just inside the
+  mask edge, above ground by 2 m) is wrong by 4 to 52 %. The rule was set before the truth
+  was read and was not tuned; whether the surface or the rule is at fault is not established.
+- A Solar outline with lidar heights, placed without first aligning the two, reads the eave
+  from the wrong points (-41 % and -62 % on two houses): the 1.4 m between the two frames has
+  to be removed before any combination.
+- Lidar alternatives on the same houses (section's first run, `outline_eval`): roof plan
+  abs 8.6 % today, 5.7 % alpha shape, 6.6 % fitted lines and squared; gutter 6.2 %, 8.8 %,
+  4.4 %; no paired interval excludes zero on six houses.
+- SAM 3 on the Google close view, with and without the roof-height correction: the
+  correction moves lengths 0.3 to 2.2 % towards truth; the segmentation error on these
+  pictures is larger (phrase "roof": long side abs 24 %, roof plan abs 6 to 8 %, n 2 to 4).
+
+### 128.5 Cost and time
+
+| Source | Paid | Spent in this section | A house | Seconds a house |
+|---|---|---|---|---|
+| Public lidar (fetch and outline) | no | $0 | free | 25 median, 40 worst |
+| Google Earth ruler, driven signed out | no | $0 | free | 4.6 a length, 7.2 a polygon, plus one page load |
+| SAM 3 (Replicate) | yes | $0.0694 by the ledger, 82 calls ($0.071 and 84 by the provider's list) | $0.0005 to $0.0011 | 0.5 to 1.2 billed, 6 to 26 wall |
+| Google Solar | yes above the monthly allowance | $3.98 list by Google's request count (45 building calls, 47 layer calls); expected $0 billed under the allowance, not confirmed on an invoice | $0.085 list | about 1 to answer, 3 to 4 with both files |
+
+Bryan approved both paid runs in the session, under $5 together. The Solar run made 92 calls,
+8 more than the 84 first stated: a network outage on 2026-12-10 cut two fetches, seven layer
+answers were paid for whose files never arrived, and 21 building calls were repeated. The
+store's own ledger lost rows when those fetches stopped (it now writes each row as the call
+ends), so the count above is Google's.
+
+### 128.6 What this says
+
+1. **Scale is not the problem.** Ruler and arithmetic agree to 0.1 % and both read ground
+   lengths to 0.2 % once the camera target is on the terrain. The product's stored target
+   altitude is the defect (2.2 % median), and a roof needs its height taken off (1 to 5 %).
+2. **Position was a datum error.** Moving the lidar by the published NAD 83 difference takes
+   the best free outline from IoU 0.769 to 0.853 with no model and no call.
+3. **Shape is still the open part.** The best outline is 0.56 m from the truth on average
+   and 9 % off in area. Neither SAM 3 nor Solar improves shape beyond its interval.
+4. **Solar is not a dependable outline** (missed houses, trees, joined buildings) and its
+   heights by this run's rule are not usable. Its segment areas are the one thing no other
+   source here gives (sloped roof area within 2.7 % and 8.4 % on two houses).
+5. **SAM 3 phrases on a sharp picture** are the cheapest independent check of where the roof
+   is (a tenth of a cent). Box and point prompts should not be used on roofs.
+
+**Verified.** The tables above, each recomputed from stored raw output; the ruler and court
+numbers; the datum difference on 33 houses; the SAM 3 ledger total; Google's request count;
+the Solar reader against the service's own area on one house (262.62 m2 both); overlays of
+every SAM 3 county panel, the worst and missing Solar houses and the six measured houses.
+
+**Suspected, not verified.**
+
+- That the lidar tiles carry NAD 83 numbers unshifted: the evidence is the match in size and
+  direction at two sites and against three pictures, not a reading of the tile producer's
+  transformation. The east part against the county outlines is off by 0.4 to 0.6 m.
+- The +21 % area excess of today's outline (trees and eaves suspected).
+- Whether any Solar call was billed.
+- The 0.3 % east-west against north-south difference on the courts.
+
+**Not done.**
+
+- No production code changed in this section: the datum correction, the alpha shape, the
+  terrain altitude fix and the roof-height correction are measured here and built in
+  section 129, each behind a setting that is off.
+- `evals/site_truth._outer` keeps only the first part of a multi-part county outline (the
+  fixtures' `buildings` are incomplete); the new fetcher does not use it.
+- Street-level pictures (no depth is published; a known length in the picture is needed),
+  carrying a measured length into a ground photograph, the roof-height correction on more
+  than one house, and a second county.
+- The appraisal's own sketch as truth: one client appraisal is on hand.
+
+**Records.** `evals.outline_eval`, `evals.outline_sam`, `evals.outline_solar`,
+`evals.outline_datum`; runs under `$BASIS_EVAL_DATA_DIR/verification/` in `outline_eval/v1`,
+`outline_sam/v1`, `outline_solar/v1`, `outline_datum/v1` and `earth_ruler/2026-12-10`.
+
+## 129. The four measured fixes of section 128, built behind settings (2026-12-13)
+
+Section 128 measured four corrections and shipped none. Bryan asked for them built
+(2026-12-13). Each is a setting that is off; with every setting off the product computes what
+it computed before (pinned: the shell record of four synthetic and eight measured houses is
+byte-identical by sha256, `tests/unit/geo/test_shell_unchanged.py`; the measurement record and
+formula of bodies without `raised` are those of main's `traced.py`, compared side by side; a
+default capture is one load and six moves as before). No paid call. One live page load, signed out (129.3).
+
+| Setting | Default | What it does when on | Measured |
+|---|---|---|---|
+| `GEO_LIDAR_DATUM=nad83` | off | Moves the lidar building from the tiles' NAD 83(2011) numbers onto the pin's WGS 84 | 129.1 |
+| `GEO_LIDAR_OUTLINE=alpha` | grid | Draws the roof outline as the alpha shape of the roof's points | 129.2 |
+| `CAPTURE_TERRAIN_ALTITUDE=true` | false | Aims the capture's cameras at the viewer's terrain, not the search's altitude | 129.3 |
+| `MEASURE_RAISED_PLANE=true` | false | Lets a trace on a capture's straight-down view say its height, and scales it to that plane | 129.4 |
+
+**The standard, as found.** NAD 83(2011) and ITRF2008 are related by the 14-parameter
+transformation NGS publishes and its HTDP program applies (Pearson and Snay 2013): at Fairfax
+County, epoch 2020, NAD 83 numbers are 0.58 m east and 0.97 m south of the ITRF numbers of the
+same point. An alpha shape at one to two point spacings is the usual lidar building boundary
+(section 128's reading of the literature); its boundary runs through the outermost points, so
+it sits inside the true edge by a part of the point spacing (measured in 129.2). A
+perspective picture magnifies a plane `h` above the reference by `D / (D - h)` (relief
+displacement in any photogrammetry text). The viewer's own measure tool reports terrain under
+a line.
+
+### 129.1 The datum move (`GEO_LIDAR_DATUM`)
+
+`basis.geo.datum` holds the published transformation (`nad83_minus_itrf_m`, at epoch 2020.0)
+and where it applies (`covers`: the North American plate's part of the United States; Hawaii
+and the Pacific territories are on other NAD 83 realisations and are not moved). The gather
+passes the move at the pin to `lidar.summarize` and `shell.derive`, which read the points in a
+frame shifted by it: a pure translation. No cell, footprint, height or quantity changes; the
+pin's own lookup (is the pin on the building) is done where the pin is among the tiles'
+points. The stored summary and shell carry `datum_shift_m` when it is not zero.
+
+Through the product's own code (`python -m evals.outline_product`, `shell.derive` as the
+gather calls it), 33 Fairfax houses against the county's outlines:
+
+| Setup | Overlap (IoU) mean / median / worst | Boundary distance, mean (m) | Centre offset east / north, median (m) | IoU gain over today (95 %) | Houses better / worse |
+|---|---|---|---|---|---|
+| Cells, as the tiles place it (today) | 0.745 / 0.764 / 0.571 | 1.07 | +0.08 / -1.05 | baseline | |
+| Cells, moved to the pin's datum | 0.805 / 0.820 / 0.598 | 0.80 | -0.50 / -0.08 | +0.060 (+-0.011) | 33 / 0 |
+
+Columns: overlap is intersection over union with the county's outline of the house; boundary
+distance is the mean distance between the two outlines' edges, both ways; centre offset is the
+drafted outline's centre less the county's. The move applied was east -0.58 m, north +0.97 m.
+The product's ring is the harness candidate of section 128.2 moved by the same amount on 33 of
+33 houses (to a micrometre), so the two sections measure one thing. Area and perimeter errors
+are unchanged to the last digit, as a translation requires. On the six measured houses the
+move changes no quantity and no house's building. Time: 0.27 s a house either way.
+
+The north error goes from -1.05 to -0.08 m. The east offset goes from +0.08 to -0.50 m: the
+published east part does not match these county outlines (section 128.2 recorded the same
+0.4 to 0.6 m). One county; whether the county's outlines or the transformation's east part is
+off there is not established.
+
+### 129.2 The alpha-shape outline (`GEO_LIDAR_OUTLINE`)
+
+`lidar.alpha_ring` is section 128.3's `alpha-1.5L`: the alpha shape of the roof's points at
+1.5 mean point spacings (`basis.geo.outline.alpha_shape`), simplified at the cells' tolerance
+(0.71 m). The summary's `outline` and the shell's roof outline become it; where none can be
+drawn (too few points, points on a line, a ring that is not simple) the cells' outline stays.
+Only the ring changes: the footprint, the roof's plan and sloped area, the planes and the
+heights stay the cells'. The shell's walls (the ring less the overhang), eaves, gutters and
+main eave follow the ring.
+
+Shape, 33 Fairfax houses, through the product's code:
+
+| Setup | IoU mean / median / worst | Boundary distance, mean (m) | Area error: mean abs / signed | Perimeter error: mean abs / signed | IoU gain over today (95 %) | Houses better / worse | Seconds a house |
+|---|---|---|---|---|---|---|---|
+| Cells, as placed (today) | 0.745 / 0.764 / 0.571 | 1.07 | 21.4 % / +21.2 % | 13.0 % / +12.7 % | baseline | | 0.27 |
+| Alpha shape, as placed | 0.769 / 0.774 / 0.674 | 0.90 | 8.7 % / +6.9 % | 9.3 % / +7.0 % | +0.024 (+-0.017) | 24 / 9 | 0.31 |
+| Alpha shape, moved to the pin's datum | 0.853 / 0.864 / 0.704 | 0.56 | 8.7 % / +6.9 % | 9.3 % / +7.0 % | +0.108 (+-0.020) | 32 / 1 | 0.31 |
+
+The alpha shape was drawn on 33 of 33 (no fallback), and is the harness's ring on 33 of 33.
+
+Quantities against the drawings, the six measured houses still standing unchanged (the datum
+move changes none of these, so one row each):
+
+| Quantity | Houses | Cells (today): mean abs / signed | Alpha shape: mean abs / signed | Alpha abs error less today's (95 %) |
+|---|---|---|---|---|
+| Wall perimeter | 6 | 5.8 % / +3.3 % | 7.5 % / -2.7 % | +1.7 (+-5.6) |
+| Long side | 6 | 13.7 % / +13.7 % | 9.2 % / +8.9 % | -4.4 (+-1.9) |
+| Wall face (perimeter x main eave) | 6 | 6.4 % / +1.3 % | 11.9 % / -7.2 % | +5.5 (+-10.8) |
+| Roof plan (the drawn ring) | 2 | 8.6 % / +2.2 % | 5.7 % / -5.5 % | -2.8 (+-97) |
+| Gutter | 2 | 6.2 % / -6.2 % | 8.8 % / -8.8 % | +2.6 (+-30) |
+
+**What this says.** Against county outlines the alpha shape is clearly the better picture of
+the roof (area error 21 % to 9 %). Against measured drawings only the long side improves
+beyond its interval; the walls' perimeter and face read worse, though neither interval
+excludes zero on six houses. Two causes were found:
+
+1. **The ring sits inside the roof's edge.** Its corners are roof points, so it runs about
+   half a point spacing inside the true edge (0.2 m at these densities), and the walls drawn
+   from it less the overhang come out short: perimeter signed +3.3 % becomes -2.7 %. Measured,
+   not built: the same ring grown outward, both sets.
+
+   | Ring grown by (point spacings) | Fairfax IoU / area signed | Wall perimeter abs / signed | Wall face abs / signed | Eave height abs / worst | Roof plan abs / signed |
+   |---|---|---|---|---|---|
+   | 0 (as built) | 0.853 / +6.9 % | 7.5 % / -2.7 % | 11.9 % / -7.2 % | 5.5 % / 23.9 % | 5.7 % / -5.5 % |
+   | 0.5 | 0.847 / +10.9 % | 6.4 % / +0.4 % | 7.1 % / -2.3 % | 2.9 % / 7.1 % | 5.4 % / +1.3 % |
+   | 1.0 | 0.836 / +15.0 % | 7.2 % / +3.5 % | 10.7 % / -5.5 % | 8.6 % / 30.0 % | 8.3 % / +8.3 % |
+
+   Half a spacing removes the walls' bias on the measured houses and costs 0.006 of overlap
+   against the county. The two truth sets pull opposite ways (the county's outlines are
+   smaller than the lidar roof by any drawing of it), so this is not decided here.
+2. **The main eave is read from another edge on one house.** On mo1857 the main eave went
+   from +1.2 % to -23.9 % with the alpha ring, and back to -3.0 % with the ring grown half a
+   spacing: `shell.main_eave` picks among the ring's eave edges, and a ring that moves by
+   0.2 m changed which edge it picked. That one house is most of the wall-face difference.
+   The rule is not robust to the ring and was not changed here.
+
+**Recommendation.** Leave `GEO_LIDAR_OUTLINE` on `grid` for anything that feeds a quantity
+until the half-spacing question and the main-eave rule are settled on more measured houses.
+The datum move has no such cost.
+
+### 129.3 The capture's ground altitude (`CAPTURE_TERRAIN_ALTITUDE`)
+
+Section 128.1: the altitude a search lands on is the top of whatever stands at the place, a
+median 3.66 m above the viewer's terrain, and a capture aimed at it records a pixel size that
+reads ground lengths a median 2.2 % short on the close view. (Section 98 recorded the pixel
+size 2.0 to 2.6 % finer than the imagery's scale bar and gave no cause: the same size and
+direction, so probably this.)
+
+Built: after the search, one camera move puts the view straight down over the place at
+250 m; `PlaywrightBrowser.terrain_m` presses the viewer's "Measure distance and area" switch,
+clicks two points 40 pixels apart across the centre, reads "Elevation estimate" from the
+accessible texts (`basis.capture.terrain.parse_elevation`: the median, metres or feet), and
+presses Done and Close whether or not it read. The runner aims every camera at that height
+and stores it as each view's `ground_alt_m`. The move and the tool each count as a camera
+move for the governor (caps, 8 to 20 s spacing, block check). A reading that is absent, or
+more than 5 m above or 200 m below the search's altitude, is not used: the capture is the one
+the setting off takes, with one note for the engineer, one incident with the reading, the
+page's evidence and code `BASIS-CAPTURE-026`. Nothing is estimated in its place. The two
+bounds are guards, not measurements: section 128.1's 16 places ran 0.05 to 12.03 m below.
+
+One live capture through the product's own runner and browser (headless Chromium, signed out,
+no profile, one page load, the governor's spacing), the measured house mo1222, 2026-12-13:
+
+| | Search's altitude | Terrain read | Each view's `ground_alt_m` | Camera moves | Tool time | Capture time | Outcome |
+|---|---|---|---|---|---|---|---|
+| Headless, setting on | 313.66 m | 310.43 m | 310.43 m, all six | 8 (6 without) | 5.4 s | 131 s | six views stored |
+
+The same terrain read by hand with a headed browser on 2026-12-10: 310.4 m. The search's
+altitude was 3.23 m above it, 2.0 % of the close view's 165.3 m range. The close aerial and
+the south oblique were opened: no line and no panel left on either. The only note was the
+date of `aerial-wide` (code 021, as before this change).
+
+A defect found in review and fixed before anything ran against it: the API's note model
+(`CaptureNoteOut.part`) listed three parts, so a capture carrying the new `terrain` note would
+have failed to serialise and `GET .../property` would have answered 500. The model now lists
+four; one API test writes a note of every part and reads it back, and one unit test holds the
+model to the runner's parts.
+
+Not measured again here: a ground length on a capture taken with the setting on. The 0.2 %
+of section 128.1 was measured with the camera placed on the terrain by hand; this run shows
+the product now places it at the same height, on one house.
+
+### 129.4 A trace above the ground (`MEASURE_RAISED_PLANE`)
+
+A lon/lat `measurement` on a `view` of kind `capture` may carry `raised: {"height_m",
+"camera_m"}`. Lengths are multiplied by `(camera_m - height_m) / camera_m` and areas by its
+square (`basis.domain.traced.raised_factor`); the points are stored as traced; the record adds
+`raised_factor` and the formula says the plane and the factor. The expected error in percent
+is unchanged (the height's own uncertainty is not counted, as a wall face's typed height is
+not). With the setting off a body that carries `raised`, or whose `original` does, is a 422;
+`GET /v1/capabilities` reports `raised_measure`. docs/api/OVERRIDES.md section 4.2.
+
+The factor reproduces section 128.1's corrected readings: the roof edge that read +5.2 %
+from 80 m and +1.1 % from 640 m reads -0.2 % and +0.5 % with the lidar eave of 4.09 m
+(`test_the_factor_gives_the_corrected_readings_section_128_1_measured`). No new measurement:
+still one house.
+
+Limits. The server takes `camera_m` as sent and does not check it against the stored view's
+`range_m`, nor that the view looks straight down. `range_m` is the camera's height above the
+ground only when the camera is aimed at the ground (129.3); aimed 3.7 m high the factor is
+off by about 0.05 %, well inside the trace's own error. No screen sends `raised` yet
+(web/FRONTEND_BACKLOG.md section 34, which also names the two lines the app's validator must
+learn).
+
+### 129.5 Tests, cost, what is and is not verified
+
+| Test file | Tests | Covers |
+|---|---|---|
+| `tests/unit/geo/test_datum.py` | 23 | the transformation by hand, Virginia's value, coverage by place, the negative, off-globe |
+| `tests/unit/geo/test_lidar_placement.py` | 19 | defaults unchanged; the move as a pure translation of summary and shell; NAD 83 tiles land on the true place; the pin's lookup; alpha ring equals the harness's; fallback; walls, eaves and gutters on the alpha ring; the gather's settings and stored keys |
+| `tests/unit/capture/test_terrain.py` | 56 | the tool's text in every form; off untouched; on, every view on the terrain; unread and impossible readings; resume; caps; timeout and crash; the real headless browser on a local page modelled on the tool; the API's note model knows the part |
+| `tests/api/test_property_capture.py` (changed) | 1 added | a note of every part, the terrain one included, comes back from `GET .../property` (Postgres) |
+| `tests/unit/domain/test_traced_raised.py` | 62 | the factor; lines, areas, wall faces; every refusal; the record and formula; a body without `raised` unchanged; the route's gate |
+| `tests/api/test_raised_measurement_api.py` | 5 | capabilities; the decision and draft routes with the setting off and on (Postgres) |
+
+Cost: $0. Time: the datum move adds nothing and the alpha ring 0.04 s a house; the terrain
+reading adds two camera moves (each waits the governor's 8 to 20 s) and 5 s for the tool. A
+capture with the setting off was not timed in this run.
+
+Suites, on the final tree except where said (provider keys unset, local Postgres):
+
+| Run | Result |
+|---|---|
+| Unit suite (`not integration and not slow`) | 7,593 passed, 16 skipped (before the note-model fix; the files it touches were re-run after: 1,052 passed) |
+| `(integration or slow) and not eval_data` | 2,320 passed, 8 skipped, in 29 min (before the note-model fix) |
+| The API files the fix touches, re-run after it, with the capture, geo, traced, errors and config unit tests | 1,095 passed, 1 failed: the contract test's own time limit, below |
+| ruff, ruff format, plain mypy (547 files), catalogue, OpenAPI, rule fingerprints, client-data guard, web tests (691) | clean |
+
+The one failure is `tests/api/test_openapi_contract.py` reaching its 600 s limit, not a wrong
+answer: the test runs 40 generated requests against each of 105 operations in one test, and
+with the limit off it passes on both trees.
+
+| Tree | Run 1 | Run 2 | Subtests passed |
+|---|---|---|---|
+| main (b5d30f3f, a clean export) | 558 s | 599 s | 105 of 105 |
+| This branch | 601 s | 608 s | 105 of 105 |
+
+Route by route in run 2, the operations this change touches were no slower here (decisions
+15.1 s against 17.8 s on main, gate drafts 10.6 against 14.9, site drafts 11.2 against 14.0);
+the largest differences either way (5 s) are on routes this change does not touch. So the
+test sits at its limit on this machine on main already; two runs a tree do not show this
+branch slower or faster. Whether CI's machine is near the limit was not checked. The limit
+was not changed here.
+
+**Verified.** Every table above, from `evals.outline_product` run twice with identical
+numbers; the product's ring equal to the harness's on 33 of 33 houses in all four setups; the
+default paths byte-identical; the live terrain reading and the two pictures opened; the
+roof-height factor against section 128.1's numbers.
+
+**Suspected, not verified.**
+
+- That half a point spacing is the right amount to grow an alpha ring (one density range,
+  six houses, and the county set disagrees).
+- That the east 0.5 m left after the datum move is the county's.
+- That the measure tool reads in metres for every visitor: the browser is opened with an
+  English (United States) locale and read metres; feet are parsed if it ever prints them.
+
+**Not done.**
+
+- No default changed: all four settings are off. Recommended: `GEO_LIDAR_DATUM=nad83` and
+  `CAPTURE_TERRAIN_ALTITUDE=true` on; `MEASURE_RAISED_PLANE` on when a screen sends it;
+  `GEO_LIDAR_OUTLINE` left on `grid`.
+- `GET .../property/public` does not return `datum_shift_m` or `outline_method` (they are in
+  the stored record).
+- A capture taken before the setting keeps its altitude; nothing re-reads old captures.
+- A ground length measured on a capture taken with the terrain setting on; the terrain
+  reading on more than one house; a headed run (not needed: headless read it).
+- Still open from section 128: Street View, a second county for the datum, the roof-height
+  correction on more houses, the appraisal sketch as truth.
+
+**Records.** `evals.outline_product` (`$BASIS_EVAL_DATA_DIR/verification/outline_product/v1`,
+two runs); the live capture's views and reading in
+`$BASIS_EVAL_DATA_DIR/verification/earth_ruler/2026-12-13`.

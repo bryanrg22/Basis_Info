@@ -22,7 +22,7 @@ Numbers are never reused. Source of truth: `backEnd/basis/errors/catalogue.py` (
 rendered from it: `uv run python -m basis.errors.catalogue --write`; a test fails while it is
 stale).
 
-410 codes in 28 areas.
+411 codes in 28 areas.
 
 ## API: API: request plumbing (authentication, idempotency, limits, dependencies)
 
@@ -512,6 +512,7 @@ stale).
 | `BASIS-CAPTURE-023` | refusal | `POST .../property/street-views`; `basis.api.routes.property_capture` | The study already has `STREET_VIEW_MAX_SAVED` saved street views; nothing was saved. | 409 `street-view-limit`. (type `street-view-limit`) | Remove a saved view you no longer need, then save again. | no |
 | `BASIS-CAPTURE-024` | refusal | `POST .../property/street-views`; `basis.api.routes.property_capture` | The panorama is a visitor's own photo sphere (its id starts `CIHM0og` or `AF1Qip`), not the street-level service's own imagery: its date and position are the visitor's and it is not saved as evidence (the capture worker refuses the same ids, EVAL_REPORT 99.1). | 422 `street-view-visitor-photo`. (type `street-view-visitor-photo`) | Step to a panorama taken from the street (the viewer offers only those) and save that one. | no |
 | `BASIS-CAPTURE-025` | refusal | `POST .../property/street-views`; `basis.api.routes.property_capture` | The view was saved for a component `label` that no component of the study carries, in any revision, so it could never show on a row (EVAL_REPORT 127). Nothing was saved. | 422 `street-view-label-unknown`. (type `street-view-label-unknown`) | Save the view from the row it is for ("Check from the street" at the assets review sends that row's label), or without a label from the Property page. | no |
+| `BASIS-CAPTURE-026` | outcome | the capture worker (`python -m basis.capture`); `basis.capture.terrain` | With `CAPTURE_TERRAIN_ALTITUDE` on, the viewer's measure tool gave no terrain height under the place, or one that cannot be the ground there (more than 5 m above or 200 m below the altitude the search landed on). The capture goes on with the search's altitude, as it does with the setting off: each view's `ground_alt_m` is then the top of whatever stands at the place, and ground lengths on the close view read a median 2.2 % short (EVAL_REPORT 128.1, 129.3). Nothing is estimated in its place. | A note on the capture (`notes`, part `terrain`); the `capture.part_failed` timeline event; the `capture_incidents` row with the reading in `detail`; the worker's log line with `error_code`; the page's evidence beside the capture's files. | Take the pictures again. If it repeats, open the evidence: the viewer may have renamed its measure tool (`MEASURE_SWITCH` in `basis.capture.playwright_browser`) or changed the reading's wording (`basis.capture.terrain`). | after fix |
 
 ## GEO: Public geographic sources: the geo worker and `/v1/studies/{id}/property/public` (docs/api/PUBLIC_GEO.md)
 

@@ -18,6 +18,9 @@ Playwright (``playwright==1.64.1``, the release whose Chromium build is 1248; EV
   :meth:`PlaywrightBrowser.settle` clicks only the tips' Dismiss, never Close (the history
   panel's own Close would end history). After every click the pointer goes back to the
   view's centre, so no tooltip hangs over the view.
+* The terrain height (EVAL_REPORT 129.3): the "Measure distance and area" switch, two clicks
+  40 pixels apart across the view's centre, the tool's "Elevation estimate" read from the
+  accessible texts, then the tool's Done and Close, so no line is left on the view.
 * The viewport is the capture's :class:`~basis.capture.frame.Layout`: taller than the stored
   view by its margins when the views are cropped clean (``CAPTURE_CLEAN_VIEWS``).
 """
@@ -34,11 +37,14 @@ from typing import Any, Final
 from basis.capture.browser import BrowserCrashed, BrowserFactory, CaptureBrowser
 from basis.capture.frame import Layout
 from basis.capture.signals import PageRecord, Response
+from basis.capture.terrain import parse_elevation
 from basis.config import Settings
 
 VIEWPORT: Final = {"width": 1440, "height": 900}
 HISTORY_SWITCH: Final = "Show historical imagery"
 OLDER: Final = "Older images"
+MEASURE_SWITCH: Final = "Measure distance and area"
+MEASURE_HALF_PX: Final = 20  # the measured line's ends, left and right of the view's centre
 MAC_ARGS: Final = ("--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist")
 _DATE: Final = re.compile(r"\b(\d{1,2}/\d{1,2}/\d{4})\b")
 _PLACE: Final = re.compile(r"\b[A-Z]{2} \d{5}\b")
@@ -171,6 +177,31 @@ class PlaywrightBrowser:
         if not await self._press("button", OLDER, enabled=True):
             return None
         return await self._record(None)
+
+    async def terrain_m(self) -> float | None:
+        if not await self._press("switch", MEASURE_SWITCH, enabled=False):
+            return None
+        size = self._page.viewport_size or VIEWPORT
+        cx, cy = size["width"] / 2, size["height"] / 2
+        try:
+            for x in (cx - MEASURE_HALF_PX, cx + MEASURE_HALF_PX):
+                await self._guard(self._page.mouse.move(x, cy, steps=4))
+                await asyncio.sleep(0.25)
+                await self._guard(self._page.mouse.click(x, cy))
+                await asyncio.sleep(0.7)
+            await asyncio.sleep(1.2)
+            return parse_elevation(await self.texts())
+        finally:
+            # Always close the tool, read or not: a line left drawn would be in every view.
+            for label in ("Done", "Close"):
+                target = self._page.get_by_role("button", name=label, exact=True)
+                try:
+                    if await target.count():
+                        await target.first.click(timeout=2500)
+                        await asyncio.sleep(0.7)
+                except Exception:  # the next view's blank and block checks still run
+                    pass
+            await self._centre_pointer()
 
     async def _remember_place(self) -> None:
         """The place panel a search opens names the match; read it before it is closed."""

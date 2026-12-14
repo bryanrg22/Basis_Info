@@ -29,7 +29,13 @@ in the priced path calls it yet: the wiring into the takeoff is a later step, be
    about ``2 * NECK_M`` (:func:`split_necks`: a neighbour the closing bridged).
 2. *The roof outline* (as flown, eaves included): the building's cells traced and simplified
    by :func:`basis.geo.lidar.trace_outline` and :func:`basis.geo.lidar.simplify_ring`
-   (EVAL_REPORT 104.2).
+   (EVAL_REPORT 104.2); with ``outline="alpha"`` (``GEO_LIDAR_OUTLINE``, EVAL_REPORT 129.2)
+   the alpha shape of the roof's points (:func:`basis.geo.lidar.alpha_ring`), the cells'
+   outline where it cannot be drawn. The walls, the eaves and rakes and the gutter follow the
+   outline drawn; the roof's plan area and its planes stay the cells'. ``shift_m``
+   (``GEO_LIDAR_DATUM``, EVAL_REPORT 129.1) places the shell on the pin's datum: the pin is
+   looked up where it is among the tiles' points and every lon/lat is on WGS 84; no length,
+   area or height changes.
 3. *The walls*: the roof outline moved inward by the eave overhang (a mitred offset of every
    edge; a ring the offset would fold is offset on a 5 cm raster instead). The overhang is not
    visible to this lidar (EVAL_REPORT 105.2 found 3 to 29 returns under the eaves of a house),
@@ -307,6 +313,11 @@ class Shell:
     canopy_share: float | None = None
     reaches_box_edge: bool = False
     distance_m: float = 0.0
+    # EVAL_REPORT 129: how the roof outline was drawn ("grid" also where the alpha shape was
+    # asked for and could not be drawn), and the metres east and north the shell was moved by
+    # to sit on the pin's datum.
+    outline_method: str = "grid"
+    datum_shift_m: tuple[float, float] = lidar.NO_SHIFT
 
 
 # ------------------------------------------------------------------ geometry helpers
@@ -708,6 +719,8 @@ def derive(
     returns: Returns = RETURNS,
     neck_m: float = NECK_M,
     grow_edges: bool = True,
+    shift_m: tuple[float, float] = lidar.NO_SHIFT,
+    outline: lidar.OutlineMethod = "grid",
 ) -> Shell:
     """The shell of the building under the pin (the module docstring has the steps).
 
@@ -715,7 +728,10 @@ def derive(
     :func:`basis.geo.lidar.measure` takes it. ``classification``: ``lidar`` uses class 6 only,
     ``own`` classifies the points here even where the project has class 6 (to compare), and
     ``auto`` uses class 6 when it finds the building and classifies here otherwise. The other
-    keywords are the settings EVAL_REPORT 105 compared (their defaults are its choices)."""
+    keywords are the settings EVAL_REPORT 105 compared (their defaults are its choices), and
+    ``shift_m`` and ``outline`` (EVAL_REPORT 129; the defaults are the shell as it was): the
+    metres east and north that put the tiles' points on the pin's datum
+    (:func:`basis.geo.datum.lidar_shift_m`), and how the roof outline is drawn."""
     from scipy import ndimage
 
     if overhang_m < 0:
@@ -726,13 +742,18 @@ def derive(
     inside = (points.x >= xmin) & (points.x <= xmax) & (points.y >= ymin) & (points.y <= ymax)
     x, y, z, cls = points.x[inside], points.y[inside], points.z[inside], points.cls[inside]
     rn, nr = points.return_number[inside], points.number_of_returns[inside]
+    # (cx, cy) is the pin on WGS 84: where the outlines are placed. (px, py) is the same spot
+    # in the points' frame: everything is measured east and north of it. With no shift they
+    # are one point.
     cx, cy = to_mercator(lon, lat)
-    east, north = (x - cx) * k, (y - cy) * k
-    west_m, south_m = (xmin - cx) * k, (ymin - cy) * k
+    px, py = cx - shift_m[0] / k, cy - shift_m[1] / k
+    east, north = (x - px) * k, (y - py) * k
+    west_m, south_m = (xmin - px) * k, (ymin - py) * k
     width, height = (xmax - xmin) * k, (ymax - ymin) * k
     nx = max(1, math.ceil(width / CELL_M))
     ny = max(1, math.ceil(height / CELL_M))
     neck_cells = int(round(neck_m / CELL_M))
+    placed = (float(shift_m[0]), float(shift_m[1]))
 
     def component(sel: NDArray[np.bool_]) -> tuple[NDArray[np.bool_], float] | None:
         if not sel.any():
@@ -857,6 +878,11 @@ def derive(
     roof_ring = lidar.simplify_ring(metres, lidar.OUTLINE_TOLERANCE_M)
     if len(roof_ring) < 3 or ring_problem(roof_ring) is not None:
         roof_ring = metres
+    drawn_as = "grid"
+    if outline == "alpha":
+        alpha = lidar.alpha_ring(east[on], north[on], plan_m2)
+        if alpha:
+            roof_ring, drawn_as = alpha, "alpha"
     if reaches_edge:
         refusals.append(
             (
@@ -963,6 +989,8 @@ def derive(
                 canopy_share=canopy,
                 building_points=int(on.sum()),
                 distance_m=distance,
+                outline_method=drawn_as,
+                datum_shift_m=placed,
             )
 
     perimeter = ring_perimeter(walls) if walls is not None else None
@@ -1005,6 +1033,8 @@ def derive(
         canopy_share=canopy,
         reaches_box_edge=reaches_edge,
         distance_m=distance,
+        outline_method=drawn_as,
+        datum_shift_m=placed,
     )
 
 

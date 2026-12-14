@@ -219,6 +219,7 @@ def check_correction_values(
     unit_cost_override: bool = True,
     traced_measurement: bool = True,
     facade_measure: bool = False,
+    raised_measure: bool = False,
 ) -> None:
     """422 naming every count the rooms review would refuse (:mod:`basis.domain.counts`): a
     ``component`` ``count`` that is not a whole number from 1 or ``material`` that is not one
@@ -230,11 +231,14 @@ def check_correction_values(
     rejection's corrections. A unit price on an ``asset`` or ``component`` correction is
     checked here too (module doc), and refused outright when ``unit_cost_override`` (the
     ``UNIT_COST_OVERRIDE`` setting) is off; so is a traced measurement
-    (:func:`measurement_errors`, ``traced_measurement``: the ``TRACED_MEASUREMENT`` setting)."""
+    (:func:`measurement_errors`, ``traced_measurement``: the ``TRACED_MEASUREMENT`` setting;
+    ``facade_measure``: ``GEO_FACADE``; ``raised_measure``: ``MEASURE_RAISED_PLANE``)."""
     errors = []
     for index, item in enumerate(corrections):
         errors += unit_cost_errors(index, item, enabled=unit_cost_override)
-        errors += measurement_errors(index, item, enabled=traced_measurement, facade=facade_measure)
+        errors += measurement_errors(
+            index, item, enabled=traced_measurement, facade=facade_measure, raised=raised_measure
+        )
         errors += annotation_errors(index, item)
         problems: list[str] = []
         if item.entity_type == "component":
@@ -271,6 +275,7 @@ async def check_values(corrections: Sequence[CorrectionIn], settings: Settings) 
         unit_cost_override=settings.unit_cost_override,
         traced_measurement=settings.traced_measurement,
         facade_measure=settings.geo_facade,
+        raised_measure=settings.measure_raised_plane,
     )
     if any(traced.MEASUREMENT in item.after for item in corrections):
         await asyncio.to_thread(check)
@@ -308,14 +313,17 @@ def unit_cost_errors(index: int, item: CorrectionIn, *, enabled: bool) -> list[d
 
 
 def measurement_errors(
-    index: int, item: CorrectionIn, *, enabled: bool, facade: bool = False
+    index: int, item: CorrectionIn, *, enabled: bool, facade: bool = False, raised: bool = False
 ) -> list[dict[str, Any]]:
     """The 422 entries of a correction's traced measurement (none when it carries none). A
-    measurement in space ``facade`` (EVAL_REPORT 111) also needs ``GEO_FACADE``."""
+    measurement in space ``facade`` (EVAL_REPORT 111) also needs ``GEO_FACADE``; one that
+    carries ``raised``, or whose ``original`` does (EVAL_REPORT 128.1, 129.4), also needs
+    ``MEASURE_RAISED_PLANE``."""
     if traced.MEASUREMENT not in item.after:
         return []
     value = item.after[traced.MEASUREMENT]
     is_facade = isinstance(value, dict) and value.get("space") == traced.FACADE
+    is_raised = _carries_raised(value)
     if item.entity_type != "asset":
         problems = [
             f"measurement is an asset correction's field (the assets review); a "
@@ -328,11 +336,26 @@ def measurement_errors(
             "facade measurements are turned off on this deployment (GET /v1/capabilities "
             "facade_measure)"
         ]
+    elif is_raised and not raised:
+        problems = [
+            "raised-plane measurements are turned off on this deployment (GET /v1/capabilities "
+            "raised_measure)"
+        ]
     else:
         problems = measurement_problems(item.after)
     return [
         _correction_error(index, "after", problem, CORRECTION_VALUE_ERROR) for problem in problems
     ]
+
+
+def _carries_raised(value: Any) -> bool:
+    """Whether a measurement body, or the original it keeps, carries a raised plane."""
+    if not isinstance(value, dict):
+        return False
+    original = value.get("original")
+    return value.get(traced.RAISED) is not None or (
+        isinstance(original, dict) and original.get(traced.RAISED) is not None
+    )
 
 
 async def check_measurement_targets(
@@ -890,7 +913,8 @@ def check_no_corrections_on_approve(decision: str, corrections: Sequence[Correct
         "with a scale; the server computes the quantity; never with the three, refused for a "
         "shape that breaks a rule of docs/api/OVERRIDES.md section 4, for an `image."
         "document_id` that is not a document of the study and while `GET /v1/capabilities` "
-        "says `traced_measurement: false`), and a `room_component` "
+        "says `traced_measurement: false`, or `raised_measure: false` for one that carries "
+        "`raised`), and a `room_component` "
         "`after` a taxonomy `label` with a `count` (optional `material`, `attachment` from "
         "their vocabularies); an `asset` or `component` correction may carry the "
         "engineer's unit price, `unit_cost` (dollars per takeoff unit to the cent, above 0, "
