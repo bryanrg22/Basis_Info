@@ -245,3 +245,72 @@ def test_the_facade_metrology_reads_the_labelled_wall_and_openings() -> None:
     assert got["openings_ft2"] == pytest.approx(1.2 * sm.SQFT_PER_M2, rel=0.02)
     assert got["openings_share"] == pytest.approx(1.2 / 30.0, rel=0.02)
     assert (got["windows"], got["doors"]) == (1, 0)
+
+
+def _depth_scene(fence: bool) -> tuple[sp.Meta, sp.Depth]:
+    """A depth map of a 10 m wall 15 m north of a level camera 2.2 m up (and, with ``fence``,
+    a low fence in line with it 3 m past its corner, on the same plane)."""
+    h, w = 256, 512
+    ys, xs = np.mgrid[0:h, 0:w]
+    theta = (h - ys - 0.5) / h * np.pi
+    phi = (w - xs - 0.5) / w * 2.0 * np.pi + np.pi / 2.0
+    rx, ry, rz = np.sin(theta) * np.cos(phi), np.sin(theta) * np.sin(phi), np.cos(theta)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t = np.where(ry < 0, 15.0 / -ry, np.inf)
+    px, pz = rx * t, rz * t
+    wall = (np.abs(px) <= 5.0) & (pz >= -2.2) & (pz <= 0.8)
+    if fence:
+        wall |= (px >= 8.0) & (px <= 12.0) & (pz >= -2.2) & (pz <= -1.2)
+    index = np.where(wall, 1, np.where(rz < 0, 2, 0)).astype(np.uint8)
+    planes = np.array([[0, 0, 0, 0], [0, 1, 0, 15.0], [0, 0, 1, 2.2]], dtype=np.float32)
+    depth = sp.Depth(index, planes)
+    meta = sp.Meta("x", 512, 256, 0.0, 0.0, 0.0, None, 0.0, 90.0, 0.0, None, depth=depth)
+    return meta, depth
+
+
+@pytest.mark.parametrize("fence", [False, True])
+def test_the_depth_maps_width_is_the_walls_own_plane_joined_to_its_column(fence: bool) -> None:
+    meta, depth = _depth_scene(fence)
+    got = sm.depth_width(depth, meta, 0.0, 15.0)
+    assert got is not None
+    assert got["width_m"] == pytest.approx(10.0, abs=0.6)  # the fence in line is left out
+
+
+def test_no_wall_at_the_footprints_distance_gives_no_width() -> None:
+    meta, depth = _depth_scene(False)
+    assert sm.depth_width(depth, meta, 0.0, 30.0) is None
+
+
+def test_a_habs_houses_footprint_is_the_one_at_its_pin_not_the_querys_first(tmp_path: Path) -> None:
+    import json
+
+    def square(lon: float, lat: float) -> dict[str, Any]:
+        d = 0.00006
+        ring = [[lon - d, lat - d], [lon + d, lat - d], [lon + d, lat + d], [lon - d, lat + d]]
+        return {
+            "type": "Feature",
+            "properties": {"HEIGHT": 5.0, "SOURCE": "test"},
+            "geometry": {"type": "Polygon", "coordinates": [[*ring, ring[0]]]},
+        }
+
+    pin = (-94.4226, 39.0938)
+    neighbour = square(pin[0] - 0.00016, pin[1])  # about 14 m west, listed first
+    (tmp_path / "x").mkdir()
+    (tmp_path / "x" / "structures.json").write_text(
+        json.dumps({"type": "FeatureCollection", "features": [neighbour, square(*pin)]})
+    )
+    got = sm._footprint("x", tmp_path / "none", tmp_path, pin)
+    assert got is not None
+    lons = [p[0] for p in got[0]]
+    assert min(lons) < pin[0] < max(lons)
+
+
+def test_a_point_just_past_the_walls_corner_is_placed_on_the_walls_line() -> None:
+    wall = [(-5.0, 10.0), (5.0, 10.0)]
+    assert sm._ray_hits_line((0.0, 0.0), 0.0, wall) == pytest.approx(10.0)
+    assert sm._ray_hits_line((0.0, 0.0), 30.0, wall) == pytest.approx(
+        10.0 / math.cos(math.radians(30))
+    )
+    assert sm._ray_hits_line((0.0, 0.0), 60.0, wall) is None  # 12 m past the corner
+    assert sm._ray_hits_line((0.0, 0.0), 180.0, wall) is None  # behind the camera
+    assert sm._ray_hits_line((0.0, 0.0), 90.0, wall) is None  # along the wall

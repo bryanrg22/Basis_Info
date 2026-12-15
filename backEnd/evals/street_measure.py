@@ -256,22 +256,44 @@ def _capture_metas(folder: Path) -> dict[str, sp.Meta]:
 
 
 def _footprint(
-    house: str, coverage: Path, habs_geo: Path
+    house: str, coverage: Path, habs_geo: Path, at: tuple[float, float] | None = None
 ) -> tuple[list[list[float]], dict[str, Any]] | None:
+    """The house's footprint: the population harness's (section 130) or, for a HABS house,
+    the one at ``at`` (lon, lat; default the centre of its lidar box)."""
     hj = coverage / house / "house.json"
     if hj.is_file():
         d = json.loads(hj.read_text())
         return d["ring"], {"height_m": d.get("height_m"), "source": d.get("footprint_source")}
     sj = habs_geo / house / "structures.json"
     if sj.is_file():
+        from basis.geo import structures
+
         d = json.loads(sj.read_text())
-        feats = d.get("features") or []
-        if feats:
-            props = feats[0].get("properties", {})
-            return feats[0]["geometry"]["coordinates"][0], {
-                "height_m": props.get("HEIGHT"),
-                "source": props.get("SOURCE"),
+        at = at or _habs_pin(house, habs_geo)
+        if at is None:
+            return None
+        # the footprint at the pin, as the product picks it (section 133), not the query's
+        # first answer (on mo1222 that was the neighbour, 14 m west)
+        found = structures.pick(d.get("features") or [], at)
+        if found is not None:
+            return [list(p) for p in (*found.ring, found.ring[0])], {
+                "height_m": found.height_m,
+                "source": found.footprint_source,
             }
+    return None
+
+
+def _habs_pin(house: str, habs_geo: Path) -> tuple[float, float] | None:
+    """The HABS house's pin (lon, lat), as its gather was run on."""
+    meta = habs_geo / house / "points.json"
+    if meta.is_file():
+        m = json.loads(meta.read_text())
+        for key in ("pin_lonlat", "centre_lonlat", "at_lonlat"):
+            if m.get(key):
+                return float(m[key][0]), float(m[key][1])
+        b = m.get("box_lonlat")
+        if b:
+            return (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
     return None
 
 
@@ -309,7 +331,7 @@ def prepare_house(
         case["outcome"] = "no_metadata"
         return case
     lat0, lon0 = float(result["lat"]), float(result["lon"])
-    fp = _footprint(house, coverage, habs_geo)
+    fp = _footprint(house, coverage, habs_geo, (lon0, lat0))
     case["pano"] = {
         "id": main.pano_id,
         "date": main.date,
@@ -486,6 +508,79 @@ def depth_distance(meta_depth: sp.Depth, meta: sp.Meta, az: float, elev_max: flo
     return min(best) if best else None
 
 
+def _column_at(meta: sp.Meta, depth: sp.Depth, az: float) -> int:
+    """The depth map's column whose rays point at compass ``az`` (at the horizon)."""
+    h, w = depth.shape
+    us = (np.arange(w) + 0.5) / w
+    rays = sp.uv_to_enu(meta, us, np.full(w, 0.5))
+    azs = np.degrees(np.arctan2(rays[:, 0], rays[:, 1])) % 360
+    return int(np.argmin(np.abs((azs - az + 180) % 360 - 180)))
+
+
+def depth_width(
+    depth: sp.Depth, meta: sp.Meta, az: float, d_wall: float, tolerance_m: float = 1.5
+) -> dict[str, float] | None:
+    """The facade's width from the depth map: the plane the wall's own column meets at the
+    wall's distance, and the extent along that plane (horizontally) of its cells joined to the
+    wall's own column (end to end: a percentile trims metres at the ends, where a cell covers
+    the most wall). None when the column meets no such plane.
+
+    The depth map is a handful of planes for the whole scene, so a plane can run past the wall
+    (a fence or a neighbour in line with it) or stop short of it (a corner hidden by a tree):
+    the width is read against the footprint's edge, not trusted alone."""
+    cells = depth_column(depth, meta, az)
+    near = [
+        c
+        for c in cells
+        if abs(c.n_z) < WALL_MAX_TILT and abs(c.horizontal_m - d_wall) <= tolerance_m
+    ]
+    if not near:
+        return None
+    plane = max({c.plane for c in near}, key=lambda p: sum(1 for c in near if c.plane == p))
+    h, w = depth.shape
+    # the cells of that plane joined to the wall's own column (a plane is shared by every
+    # surface in line with it: a fence or the next house along the street)
+    from scipy import ndimage
+
+    labels, _n = ndimage.label(depth.index == plane)
+    x_col = _column_at(meta, depth, az)
+    ids = {int(labels[y, x_col]) for y in range(h) if labels[y, x_col]}
+    if not ids:
+        return None
+    ys, xs = np.nonzero(np.isin(labels, list(ids)))
+    theta = (h - ys - 0.5) / h * np.pi
+    phi = (w - xs - 0.5) / w * 2.0 * np.pi + np.pi / 2.0
+    rays = np.stack([np.sin(theta) * np.cos(phi), np.sin(theta) * np.sin(phi), np.cos(theta)], -1)
+    n = depth.planes[plane]
+    dist = np.abs(n[3] / (rays @ n[:3]))
+    pts = rays * dist[:, None]
+    t = np.array([-n[1], n[0], 0.0])
+    t /= np.linalg.norm(t)
+    along = pts @ t
+    lo, hi = float(along.min()), float(along.max())
+    return {"width_m": hi - lo, "cells": float(len(along)), "plane": float(plane)}
+
+
+def _ray_hits_line(
+    cam: Sequence[float], az: float, edge: Sequence[Sequence[float]], reach_m: float = 2.0
+) -> float | None:
+    """Metres along compass ``az`` from ``cam`` to the line through the wall ``edge``, where
+    the crossing is within ``reach_m`` of the wall's ends (a point just past its corner);
+    None otherwise or when the ray runs along the wall."""
+    (ax, ay), (bx, by) = edge
+    dx, dy = math.sin(math.radians(az)), math.cos(math.radians(az))
+    ex, ey = bx - ax, by - ay
+    den = dx * ey - dy * ex
+    if abs(den) < 1e-9:
+        return None
+    t = ((ax - cam[0]) * ey - (ay - cam[1]) * ex) / den
+    u = ((ax - cam[0]) * dy - (ay - cam[1]) * dx) / den
+    length = math.hypot(ex, ey)
+    if t <= 0 or not -reach_m / length <= u <= 1 + reach_m / length:
+        return None
+    return t
+
+
 def mid_azimuth(azs: Sequence[float]) -> float:
     """The median of compass bearings, taken as offsets from the first so that bearings either
     side of north (359 and 1) give 0, not 180."""
@@ -603,6 +698,10 @@ def score_house(
     if "habs" in case:
         out["habs_m"] = case["habs"]["eave_m"]
     facade = case.get("facade") or {}
+    if facade.get("transcribed"):
+        out["facade_truth"] = facade
+    if "habs" in case and case["habs"].get("stories") is not None:
+        out["habs_stories"] = case["habs"]["stories"]
     if facade.get("eave_ft"):
         out["habs_wall_m"] = float(facade["eave_ft"]) * 0.3048  # this wall over its own grade
     out["camera_m"], out["camera_how"] = h_cam, h_how
@@ -621,7 +720,11 @@ def score_house(
     dist: dict[str, list[tuple[float | None, float]]] = {}
     if ring:
         dist["roof"] = [(sp.ray_hits_ring(cam, a, ring), e) for a, e in zip(azs, els, strict=True)]
-    hits = [sp.ray_hits_ring(cam, a, fp) for a in azs]
+    # A point at the wall's end (a gable's rake foot, a corner) can pass just outside the
+    # outline: it is then placed on the seen wall's own line, extended.
+    hits = [
+        sp.ray_hits_ring(cam, a, fp) or _ray_hits_line(cam, a, case["seen"]["edge"]) for a in azs
+    ]
     dist["footprint"] = [
         (None if d is None else max(0.5, d - overhang), e) for d, e in zip(hits, els, strict=True)
     ]
@@ -629,6 +732,13 @@ def score_house(
         dist["depth"] = [
             (depth_distance(meta.depth, meta, a, e), e) for a, e in zip(azs, els, strict=True)
         ]
+    # the outline against the picture's own geometry: the depth map's distance to the eave
+    # beside the footprint's (a replaced house, an outline off its house, a porch)
+    fps = [d for d, _ in dist["footprint"] if d is not None]
+    deps = [d for d, _ in dist.get("depth", []) if d is not None]
+    if fps and deps:
+        out["distance_footprint_m"] = statistics.median(fps)
+        out["distance_depth_m"] = statistics.median(deps)
     two = labels.get("eave1_point")
     one = labels.get("eave0_point")
     if two and one and len(case["views"]) > 1:
@@ -646,7 +756,11 @@ def score_house(
         b_rays = [_ray_at(case, 0, p) for p in base]
         b_el = statistics.median(sp.elevation_deg(r) for r in b_rays)
         b_az = mid_azimuth([sp.azimuth_deg(r) for r in b_rays])
-        d_wall = sp.ray_hits_ring(cam, b_az, fp)
+        # The foot is the wall's (the footprint), or where it was labelled under a porch's
+        # front, the roof outline's (``base0_at: roof``: a porch under the main roof hides
+        # the wall's own foot).
+        foot_ring = ring if labels.get("base0_at") == "roof" and ring else fp
+        d_wall = sp.ray_hits_ring(cam, b_az, foot_ring)
         if d_wall is not None:
             foot = d_wall * math.tan(math.radians(b_el))  # the wall's foot below the camera
             out["foot_below_camera_m"] = -foot
@@ -664,6 +778,12 @@ def score_house(
             res["depth only"] = wall[0] - wall[1]
         else:
             out["depth_wall"] = "no wall run with ground under it in the depth map"
+        if d_mid is not None:
+            width = depth_width(meta.depth, meta, mid, d_mid)
+            if width is not None:
+                (ax, ay), (bx, by) = case["seen"]["edge"]
+                out["depth_width_m"] = width["width_m"]
+                out["footprint_edge_m"] = math.hypot(bx - ax, by - ay)
     for name, ds in dist.items():
         rises = [d * math.tan(math.radians(e)) for d, e in ds if d is not None]
         if not rises:
@@ -765,12 +885,108 @@ def score(args: argparse.Namespace) -> int:
         meta = metas.get(case["views"][0]["pano"]) if case.get("views") else None
         row = score_house(case, labels, meta)
         row["labels"] = {
-            k: v for k, v in labels.items() if k in ("visible", "storeys", "material", "by", "note")
+            k: v
+            for k, v in labels.items()
+            if k in ("visible", "storeys", "material", "by", "note", "openings_front", "site")
         }
         rows.append(row)
     (run / "scores.json").write_text(json.dumps(rows, indent=1))
     for r in rows:
         print(json.dumps(r, default=float)[:400])
+    return 0
+
+
+def method_table(rows: Sequence[dict[str, Any]], truth: str) -> list[dict[str, Any]]:
+    """Each method's error against ``truth`` (``lidar_wall_m``, ``habs_wall_m``, ...) over the
+    houses that have both: houses, mean signed and mean absolute error in percent, the share
+    within 5 % and 10 %, and the worst; methods in order of mean absolute error. The baselines
+    are scored the same way: ``9 ft x storeys`` (today's formula without lidar, the labelled
+    storeys) and ``lidar eave`` (the shell's main eave above its ground, the draft)."""
+    errors: dict[str, list[float]] = {}
+    for r in rows:
+        t = r.get(truth)
+        if not t:
+            continue
+        got = dict(r.get("methods") or {})
+        storeys = (r.get("labels") or {}).get("storeys")
+        if storeys:
+            got["9 ft x storeys"] = STORY_WALL_HEIGHT_M * float(storeys)
+        if r.get("lidar_m") is not None:
+            got["lidar eave"] = r["lidar_m"]
+        if (r.get("facade") or {}).get("height_m") is not None:
+            got["facade metrology"] = r["facade"]["height_m"]
+        for name, v in got.items():
+            if v is not None:
+                errors.setdefault(name, []).append(100.0 * (v - t) / t)
+    out = []
+    for name, es in errors.items():
+        out.append(
+            {
+                "method": name,
+                "houses": len(es),
+                "mean_pct": statistics.fmean(es),
+                "mae_pct": statistics.fmean(abs(e) for e in es),
+                "within_5": sum(abs(e) <= 5 for e in es),
+                "within_10": sum(abs(e) <= 10 for e in es),
+                "worst_pct": max(es, key=abs),
+            }
+        )
+    return sorted(out, key=lambda d: d["mae_pct"])
+
+
+def count_table(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """Storeys and the seen wall's openings read from the street against the drawings: the
+    houses compared and how many agree exactly, each house listed."""
+    storeys = [
+        (r["house"], (r.get("labels") or {}).get("storeys"), r["habs_stories"])
+        for r in rows
+        if r.get("habs_stories") is not None and (r.get("labels") or {}).get("storeys")
+    ]
+    openings = []
+    for r in rows:
+        truth = (r.get("facade_truth") or {}).get("openings")
+        seen = (r.get("labels") or {}).get("openings_front")
+        if truth is None or seen is None:
+            continue
+        t = (truth.get("window", 0), truth.get("door", 0))
+        g = (seen.get("windows", 0), seen.get("doors", 0))
+        openings.append({"house": r["house"], "street": g, "drawing": t, "agree": g == t})
+    return {
+        "storeys": {
+            "houses": len(storeys),
+            "agree": sum(1 for _, a, b in storeys if a == b),
+            "each": storeys,
+        },
+        "openings": {
+            "houses": len(openings),
+            "agree": sum(1 for o in openings if o["agree"]),
+            "each": openings,
+        },
+    }
+
+
+STORY_WALL_HEIGHT_M: Final = 9 * 0.3048  # basis.domain.measurements.STORY_WALL_HEIGHT_FT
+
+
+def summary(args: argparse.Namespace) -> int:
+    run = Path(args.run)
+    rows = json.loads((run / "scores.json").read_text())
+    out: dict[str, Any] = {
+        t: method_table(rows, t) for t in ("lidar_wall_m", "habs_wall_m", "habs_m", "lidar_m")
+    }
+    out["counts"] = count_table(rows)
+    (run / "summary.json").write_text(json.dumps(out, indent=1))
+    print(json.dumps(out["counts"], indent=1))
+    for t, table in out.items():
+        if t == "counts":
+            continue
+        print(f"\n{t}")
+        for d in table:
+            print(
+                f"  {d['method']:<28} n={d['houses']:<3} mean {d['mean_pct']:+6.1f} % "
+                f"MAE {d['mae_pct']:5.1f} %  <=5 % {d['within_5']}  <=10 % {d['within_10']}  "
+                f"worst {d['worst_pct']:+6.1f} %"
+            )
     return 0
 
 
@@ -809,6 +1025,14 @@ def draw_case(
     cam_ground = case.get("camera_ground_m")
     shell_rec = case.get("shell") or {}
     ground = shell_rec.get("ground_m")
+    if cam_ground is None:
+        # no lidar: the camera at its height over the road, the footprint drawn at road level
+        cam0 = (*case["camera_local_m"], h_cam)
+        ring0 = case.get("footprint_local_m") or []
+        for a, b in zip(ring0, ring0[1:], strict=False):
+            line = _segment_px(view, cam0, (*a, 0.0), (*b, 0.0))
+            if len(line) > 1:
+                d.line(line, fill=(250, 230, 0), width=2)
     if cam_ground is not None:
         cam = (*case["camera_local_m"], cam_ground + h_cam)
         for e in shell_rec.get("edges", []):
@@ -922,6 +1146,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     sc.add_argument("--run", required=True)
     sc.add_argument("--labels", required=True)
     sc.add_argument("--captures", required=True)
+    su = sub.add_parser("summary")
+    su.add_argument("--run", required=True)
     dr = sub.add_parser("draw")
     dr.add_argument("--run", required=True)
     dr.add_argument("--labels", required=True)
@@ -938,6 +1164,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return score(args)
     if args.stage == "draw":
         return draw(args)
+    if args.stage == "summary":
+        return summary(args)
     return sheet(args)
 
 
