@@ -25592,7 +25592,7 @@ settings (its defaults are the old ones). `docs/api/PUBLIC_GEO.md`, `config.py`'
 | Test file | Tests | Covers |
 |---|---|---|
 | `tests/unit/geo/test_fitted_outline.py` (new) | 67 | the pieces; the 16 roofs of known shape; the copies; every edge case in 139.6; the setting off is the same bytes; only the outline and what follows it change; the datum shift; the setting through the gather to the stored record |
-| `tests/unit/evals/test_outline_shape.py` (new) | 16 | the three product candidates are the shell's own rings; the measures on fabricated rows; the median of nine re-reads; every stage through `main` on a synthetic house, the report, the record and its tree link |
+| `tests/unit/evals/test_outline_shape.py` (new) | 17 | the three product candidates are the shell's own rings; the measures on fabricated rows; the median of nine re-reads; every stage through `main` on a synthetic house, the report, the record and its tree link; `--wall-planes` (139.9) |
 | `tests/unit/geo/roofs.py` (new, a helper) | | the roofs of known shape |
 
 Gates, on the branch rebased onto main at `715c3275`, provider keys unset: `ruff check .`
@@ -25602,7 +25602,9 @@ skipped (the private HABS point cache is not in the worktree), 15 deselected, in
 the web tests 691 pass; the client-data guard 2,187 files, no problems. The Postgres and
 Temporal suites were not run: nothing they cover changes. The numbers were measured on main
 at `9153d465`; after the rebase the `shape` stage and a sixth of the `product` stage were run
-again and every score and every drafted row is the same (only CPU times differ).
+again and every score and every drafted row is the same (only CPU times differ). Main then
+gained sections 137, 138 and 150 and was merged in: 139.9 has what was run again and the
+gates on the merged tree.
 
 Cost: $0 (no paid call). CPU: 0.008 s a house at the median for the outline, 0.10 s at the
 worst of 168, inside the shell's thread.
@@ -25656,6 +25658,69 @@ The edge cases, on roofs of known shape.
 (`shape.json` and `.md`, `sweep.json` and `.md`, `steady_*`, `settings_steady_*`, `reads_*`,
 `drafts_*`, `product_*`, `summary.json` and `.md`, `pictures/`, `research.md`, the logs, and
 `dev/`: the earlier runs, among them the whole run with runs of 3 m keeping their direction).
+
+### 139.9 After section 150: the same outlines with wall planes dropped
+
+Every number above was made before `GEO_SHELL_WALL_PLANES` existed, which is the shell as
+`keep` leaves it; the product's default is now `drop` (section 150: a fitted plane steeper
+than 72.5 degrees is a wall, not roof). The outline is drawn from the cells before the planes
+are read, so the setting should not move it, with one path that could: an own-classified
+roof's edge is grown on a first plane fit, and `shell.derive` gives that fit the setting too.
+So it was measured, on main at `8ba68490` merged into the branch, the cached points, $0.
+
+| Check | Houses | Result |
+|---|---|---|
+| `shape` stage under `drop` against the recorded run | 33 county, 6 measured; 15 outlines | every score the same |
+| The roof ring, the walls' ring, the cells' plan area and the refusal code, `keep` against `drop`, straight from `shell.derive` | 188 coverage houses (173 with a ring, 126 of them own-classified), `grid` and `fitted` | the same on every house, both outlines |
+| The planes, `keep` against `drop` | the same 188 | fewer planes on 13 houses (the 9 below, and h045, h070, h087, h147, which draft nothing) |
+| `product` stage under `keep` against the recorded run | 188 coverage, 6 measured | every recorded field the same (section 150 added two fields to a row) |
+| `product` stage under `drop` against `keep` | 188 coverage, 6 measured | the rows below; nothing on the six measured houses |
+
+**What `drop` changes in the product's rows**, by outline:
+
+| Row | `grid` | `fitted` |
+|---|---|---|
+| roof | 9 houses: h011 -30.2 %, h030 -5.9 %, h040 -80.6 %, h062 -69.2 %, h092 -67.0 %, h120 -95.4 %, h157 -67.8 %, h183 -26.8 %, h199 -14.2 % | the same 9 houses by the same factors (the slope factor is the planes', the plan area the outline's) |
+| gutter | 2 houses: h011 -8.5 %, h183 +6.7 % (a wall plane had made an edge an eave or a rake) | none |
+| siding | 1 house: h011 +0.1 % (the re-reads' median height) | 2 houses: h040 +0.05 %, h062 +0.2 %; and h157 is drafted where it was not (its nine re-reads agree without the wall plane) |
+
+**`fitted` against `grid` under `drop`** (139.5's first table again; a figure that differs
+from it is in bold):
+
+| Row | Drafted today | With `fitted` | Lost | Gained | On both | Change: median % | Median abs % | Over 5 % | Over 10 % | Over 20 % |
+|---|---|---|---|---|---|---|---|---|---|---|
+| siding | 138 | **139** | 5 (the same) | **6** (the same, and h157) | 133 | -1.3 | 3.3 | **45** | 17 | 5 (the same) |
+| roof | 145 | 145 | 1 (h145) | 1 (h181) | 144 | -6.5 | 6.5 | 104 | 17 | 0 |
+| gutter | 145 | 145 | 1 (h145) | 1 (h181) | 144 | **-1.7** | 5.8 | **79** | **46** | 15 (the same) |
+
+Against the drawings (139.5's second table) nothing changes: none of the six measured houses
+has a wall plane. So the comparison between the two outlines, and the decision, stand as
+written under the product's setting; what `drop` moves is the roof row on 9 houses, by the
+same factor whichever outline is drawn.
+
+**Not run again under `drop`:** the `sweep`, `steady`, `reads` and `drafts` stages and the
+pictures. Their outlines are the ones compared above. Their gutter figures (which edges are
+eaves is the planes' decision) and the roof row of `drafts` can differ on the 13 houses whose
+planes change; the counts in 139.3, 139.5's third table and 139.7 are `keep`'s.
+
+**The harness.** `evals/outline_eval.rebuild` takes derive's `wall_planes` and gives it to
+derive and to both plane fits it replays (its default is derive's, the shell as it was);
+`evals/outline_shape.py` takes `--wall-planes`, the product's `drop` by default, and `keep`
+reproduces this section's recorded run; under `drop` the `product` stage's base setup is
+section 150's `wall planes`. Tests: `tests/unit/evals/test_outline_eval.py` (5 added: the
+rebuilt planes are derive's with a wall's face under each value; both fits of an
+own-classified roof get the setting; the default) and `tests/unit/evals/test_outline_shape.py`
+(1 added, 17: the command line's default is the setting's, it reaches the rebuilt building,
+and it picks the product's setups).
+
+Gates on the merged tree, provider keys unset: `ruff check .` pass; `ruff format --check .`
+pass (1,184 files); plain `mypy` pass (556 files); the catalogue, OpenAPI and fingerprint
+checks up to date; the CI unit shard 8,305 passed, 1 skipped, 15 deselected, in 10 min 8 s;
+the web tests 691 pass; the client-data guard 2,198 files, no problems. The Postgres and
+Temporal suites were not run.
+
+Records: `dev/after_merge/` in the run's folder (`keep/` and `drop/`: `shape.json`,
+`product_*`, the logs; `rings/`: the direct comparison; `compare.txt` and the scripts that made it).
 
 ## 150. A fitted plane steeper than a wall's angle is not roof (2026-12-15)
 

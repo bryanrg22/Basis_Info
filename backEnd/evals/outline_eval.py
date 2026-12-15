@@ -346,16 +346,28 @@ def rebuild(
     pieces: shell.Pieces = "all",
     old_classes: shell.OldClasses = "off",
     shift_m: tuple[float, float] = lidar.NO_SHIFT,
+    wall_planes: shell.WallPlanes = "keep",
 ) -> Building | None:
     """``shell.derive``'s step 1 (the building's points and cells) and its planes and ground,
     replayed with the shell's own helpers and defaults; ``None`` where the shell refuses the
     building. :func:`check_rebuild` proves it matches derive's outline. ``pieces``,
     ``old_classes`` and ``shift_m`` are ``shell.derive``'s own (the defaults are its defaults):
     with them the building is the one the gather derives under ``GEO_SHELL_PIECES``,
-    ``GEO_SHELL_OLD_CLASSES`` and ``GEO_LIDAR_DATUM`` (EVAL_REPORT 139)."""
+    ``GEO_SHELL_OLD_CLASSES`` and ``GEO_LIDAR_DATUM`` (EVAL_REPORT 139). ``wall_planes`` is
+    derive's too (``GEO_SHELL_WALL_PLANES``, EVAL_REPORT 150): it goes to both plane fits, the
+    one that grows an own-classified roof's edge and the one the planes are read from."""
     from scipy import ndimage
 
-    s = shell.derive(points, lon, lat, box, pieces=pieces, old_classes=old_classes, shift_m=shift_m)
+    s = shell.derive(
+        points,
+        lon,
+        lat,
+        box,
+        pieces=pieces,
+        old_classes=old_classes,
+        shift_m=shift_m,
+        wall_planes=wall_planes,
+    )
     if not s.roof_outline_m or s.code == E.GEO_SHELL_UNDER_TREES:
         return None
     k = math.cos(math.radians(lat))
@@ -415,7 +427,7 @@ def rebuild(
             seed_mask = found[0]
             seed = own.roof & seed_mask[ci, cj]
             pts0 = np.column_stack([east[seed], north[seed], z[seed]])
-            planes0, plane_of0 = shell._planes_on(pts0)
+            planes0, plane_of0 = shell._planes_on(pts0, wall_planes=wall_planes)
             if planes0:
                 cells0 = shell._cell_planes(seed_mask, ci[seed], cj[seed], plane_of0, len(planes0))
                 zone = ndimage.binary_dilation(
@@ -447,7 +459,7 @@ def rebuild(
         return None
     ground = float(np.median(z[is_g]))
     pts = np.column_stack([east[on], north[on], z[on]])
-    planes, plane_of = shell._planes_on(pts)
+    planes, plane_of = shell._planes_on(pts, wall_planes=wall_planes)
     return Building(
         shell=s,
         mask=mask,

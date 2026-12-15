@@ -89,6 +89,43 @@ def test_the_product_setups_are_today_s_product_under_each_outline() -> None:
         )
 
 
+def test_wall_planes_is_the_product_s_on_the_command_line_and_reaches_the_shell_and_the_drafts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``GEO_SHELL_WALL_PLANES`` (EVAL_REPORT 150) came after section 139's recorded run: a
+    function's default is that run (keep), the command line's is the product's setting."""
+    from basis.config import Settings
+    from evals import outline_eval as oe
+
+    assert osh._wall_planes == "keep"
+    args = osh.parse_args(["shape", "--out", "x"])
+    assert args.wall_planes == Settings.model_fields["geo_shell_wall_planes"].default == "drop"
+    assert osh.parse_args(["shape", "--out", "x", "--wall-planes", "keep"]).wall_planes == "keep"
+
+    seen: list[object] = []
+    rebuild = oe.rebuild
+
+    def spy(*a: Any, **kw: Any) -> Any:
+        seen.append(kw["wall_planes"])
+        return rebuild(*a, **kw)
+
+    monkeypatch.setattr(oe, "rebuild", spy)
+    pts = house_points()
+    kept = osh.build(pts, LON, LAT, box_m(40))
+    monkeypatch.setattr(osh, "_wall_planes", "drop")
+    dropped = osh.build(pts, LON, LAT, box_m(40))
+    assert seen == ["keep", "drop"]
+    # A roof with no wall plane: the same building either way, and the same fitted ring.
+    assert kept is not None and dropped is not None and kept.shell == dropped.shell
+    today, new = osh.product_setups()
+    base = ls.SETUPS["wall planes"]
+    assert base.derive["wall_planes"] == "drop"
+    assert (today.name, new.name) == ("GEO_LIDAR_OUTLINE=grid", "GEO_LIDAR_OUTLINE=fitted")
+    assert today.derive == {**base.derive, "outline": "grid"}
+    assert new.derive == {**base.derive, "outline": "fitted"}
+    assert (new.height_reads, new.wall_height) == (9, "reread")
+
+
 # ------------------------------------------------------------------ the measures
 
 

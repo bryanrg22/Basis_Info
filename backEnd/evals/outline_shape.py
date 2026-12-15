@@ -37,6 +37,10 @@ Usage (from ``backEnd/``)::
     uv run python -m evals.outline_shape product --out DIR --from RUN --structures FILE
     uv run python -m evals.outline_shape pictures --out DIR --from RUN --houses h000,h001
     uv run python -m evals.outline_shape report --out DIR
+
+Every stage but ``report`` takes ``--wall-planes``: ``drop``, the product's
+``GEO_SHELL_WALL_PLANES`` (the default), or ``keep``, the shell section 139's recorded run was
+made with (139.9).
 """
 
 from __future__ import annotations
@@ -70,6 +74,10 @@ COMPONENT: Final = "outline_shape"
 VERSION: Final = "v1"
 #: ``shell.derive`` as the gather calls it today, beside the datum move at the house.
 SETTINGS: Final[dict[str, Any]] = {"pieces": "one", "old_classes": "read"}
+#: ``GEO_SHELL_WALL_PLANES`` for this run (EVAL_REPORT 150), set once by :func:`main` from
+#: ``--wall-planes``. ``keep`` is ``shell.derive``'s own default and what section 139's recorded
+#: run was made with (the setting came after it); the command line's default is the product's.
+_wall_planes: shell.WallPlanes = "keep"
 #: EVAL_REPORT 135.5's test: five copies, each leaving out this share, these seeds.
 DROP: Final = 0.01
 COPY_SEEDS: Final = tuple(range(1000, 1005))
@@ -414,7 +422,15 @@ def build(
     points: shell.ShellPoints, lon: float, lat: float, box: Sequence[float]
 ) -> oe.Building | None:
     """The building as the gather derives it today, on the pin's datum."""
-    return oe.rebuild(points, lon, lat, box, shift_m=datum.lidar_shift_m(lat, lon), **SETTINGS)
+    return oe.rebuild(
+        points,
+        lon,
+        lat,
+        box,
+        shift_m=datum.lidar_shift_m(lat, lon),
+        wall_planes=_wall_planes,
+        **SETTINGS,
+    )
 
 
 @dataclass(frozen=True)
@@ -787,8 +803,10 @@ PRODUCT_TRUTHS: Final = {
 def product_setups() -> list[ls.Setup]:
     """Today's product (:data:`evals.lidar_setups.SETUPS`'s ``wall height``: one piece, old
     classes read, the cut-roof and size refusals, nine re-reads of the wall height) under each
-    outline: the shell, the re-reads and the drafts are the product's own code."""
-    base = ls.SETUPS["wall height"]
+    outline: the shell, the re-reads and the drafts are the product's own code. Under
+    ``--wall-planes drop`` the base is ``wall planes`` (the same, and
+    ``GEO_SHELL_WALL_PLANES`` drop: EVAL_REPORT 150)."""
+    base = ls.SETUPS["wall height" if _wall_planes == "keep" else "wall planes"]
     return [
         replace(
             base,
@@ -1468,6 +1486,12 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default="coverage",
         help="pictures: which houses",
     )
+    parser.add_argument(
+        "--wall-planes",
+        choices=("keep", "drop"),
+        default="drop",
+        help="GEO_SHELL_WALL_PLANES (default: the product's; keep: section 139's recorded run)",
+    )
     return parser.parse_args(argv)
 
 
@@ -1504,7 +1528,16 @@ def _write(path: Path, doc: Any) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    global _wall_planes
     args = parse_args(argv)
+    before, _wall_planes = _wall_planes, args.wall_planes
+    try:
+        return _stages(args)
+    finally:
+        _wall_planes = before
+
+
+def _stages(args: argparse.Namespace) -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     swept = args.stage == "sweep" or args.sweep
     cands = _chosen(args, (candidates()[0], *sweep()) if swept else candidates())
@@ -1515,7 +1548,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         habs = score_habs(list(habs_houses(args.habs, args.habs_truth)), cands)
         base = BASELINE
         doc: dict[str, Any] = {
-            "settings": {**SETTINGS, "datum": "nad83"},
+            "settings": {**SETTINGS, "wall_planes": _wall_planes, "datum": "nad83"},
             "candidates": [{"id": c.id, "name": c.name, "product": c.product} for c in cands],
             "fairfax": fairfax,
             "fairfax_left_out": left,
