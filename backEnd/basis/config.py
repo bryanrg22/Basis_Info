@@ -869,7 +869,12 @@ class Settings(BaseSettings):
     # (40) bounds the walk (the probe property has 13 dates). CAPTURE_STREET_VIEW (false):
     # try one street-level picture of the front (one more page load); section 99 found the
     # service refuses a headless browser (lookup 500, tiles 403) and 99.1 that it renders in
-    # a headed one, so it needs CAPTURE_HEADLESS=false. CAPTURE_HEADLESS (true): run the
+    # a headed one, so it needs CAPTURE_HEADLESS=false. CAPTURE_STREET_LOOKUP (false; EVAL_REPORT
+    # 145.7): keep the answer to the page's own lookup of that panorama (its position, elevation,
+    # date and depth map, about 365 KB; no request of ours) beside the picture as
+    # `street-front.lookup.json`. Section 145.5 found a height read on the picture within 2 to 5 %
+    # of the drawings with the depth map's camera height, and 7 to 16 % off with a fixed one; off
+    # until a measurement uses it. CAPTURE_HEADLESS (true): run the
     # browser without a window; false opens a real window (on a server, under the virtual
     # display the capture image starts with `xvfb-run`; 99.1).
     # CAPTURE_CLEAN_VIEWS (true): render the viewport CAPTURE_FRAME_MARGIN_PX (170)
@@ -918,6 +923,7 @@ class Settings(BaseSettings):
     capture_history_max_views: int = Field(default=6, ge=0, le=60)
     capture_history_max_steps: int = Field(default=40, ge=1, le=200)
     capture_street_view: bool = False
+    capture_street_lookup: bool = False
     capture_headless: bool = True
     capture_terrain_altitude: bool = True
     capture_clean_views: bool = True
@@ -937,9 +943,17 @@ class Settings(BaseSettings):
     # origins by HTTP referrer and to the two APIs it needs (section 126 has the steps).
     # Every panorama the engineer opens is a billed load beyond the provider's free monthly
     # allowance (section 126). STREET_VIEW_MAX_SAVED (20): saved views per study.
+    # STREET_VIEW_VISITOR_RULE (id_shape; EVAL_REPORT 145.3): how a visitor's photo sphere is told
+    # from the service's street imagery, here (a save is 422) and in the capture worker (no
+    # coverage). id_shape: an id that is not the service's 22 URL-safe base-64 characters, or one
+    # that starts with a known visitor prefix (all 185 distinct panoramas of the service's own
+    # that the lookups returned for 209 houses had the shape, and none of the 9 visitors' did;
+    # visitor ids were 28 to 44 long, and one, CIABIhAl..., had passed the prefix list as a
+    # HABS house's street picture, section 103). prefixes: the prefixes only.
     street_view_panel: bool = False
     street_view_browser_key: SecretStr | None = None
     street_view_max_saved: int = Field(default=20, ge=1, le=200)
+    street_view_visitor_rule: Literal["prefixes", "id_shape"] = "id_shape"
     # Public geographic sources (docs/api/PUBLIC_GEO.md, PROPERTY_CAPTURE.md section 10,
     # EVAL_REPORT section 101): a worker of its own (`python -m basis.geo`) gathers government
     # imagery (the best current view and one per year), the state's open parcel layer and the

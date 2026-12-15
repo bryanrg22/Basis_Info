@@ -25722,6 +25722,496 @@ Temporal suites were not run.
 Records: `dev/after_merge/` in the run's folder (`keep/` and `drop/`: `shape.json`,
 `product_*`, the logs; `rings/`: the direct comparison; `compare.txt` and the scripts that made it).
 
+## 145. Street View as a measuring surface: what a street picture can measure for the report (2026-12-15)
+
+**The question.** The exterior quantities (siding, trim, openings, storeys) come from the lidar
+draft and fixed formulas (9 ft a storey, openings 15 % of a wall). Can the street-level
+panorama measure them instead, how well against measured drawings and the lidar, how often is
+one there, at what cost, and where does it fail?
+
+**The answer in four lines.** A usable panorama exists for 83 % of houses within 50 m (145.3).
+A wall's height read on it is within 2 to 5 % of the drawings and 5.5 % (mean absolute) of the
+lidar's wall height, but only with the panorama's own depth map for the camera's height and the
+lidar or the picture's own foot for the datum; on the road with a fixed camera it is 9 to 23 %
+off (145.5). Today's 9 ft x storeys is 17 to 32 % low. The product now keeps the depth map
+when asked (`CAPTURE_STREET_LOOKUP`, off, 145.7); reading the eave needs an engineer's click or
+a model, neither built. Eight houses, one labeller: directions, not defaults (145.10). The
+model comparison is not run: it needs Bryan's approval (145.11).
+
+### 145.1 The standard
+
+**Measuring a height from one street picture.** Single view metrology (Criminisi, Reid and
+Zisserman 2000) measures a height above a plane from one levelled image and one reference
+length. On a street panorama the reference is either the camera's height above the road
+(`height = h_cam + d tan(angle up)` once a distance `d` is known) or a distance to the wall
+from a footprint. Both scale linearly with their reference, so the camera's height and the
+camera's position are the two error sources every paper discusses.
+
+| Study | Method | Data | Reported error |
+|---|---|---|---|
+| Yuan and Cheriyadat 2016 (arXiv 1601.07630) | footprint projected into the view, roofline matched | 400 panoramas, San Francisco, lidar truth | 72 % of buildings within 2 m after correcting the camera position, 67 % with the service's position |
+| Díaz and Arguello 2016 (SPIE 9868) | single view metrology | 100 images, Madrid | MAE 2.48 m (as quoted by Olson and Saxe) |
+| Al-Habashna 2021 (Statistics Canada) | segmentation, roofline, footprint distance | 20 images, Ottawa | MAE 2.32 m, 50 % within 2 m (as quoted) |
+| Yan and Huang 2022 (ISPRS J. 192) | single view metrology, three networks | 236 images, San Francisco | MAE 1.62 m (as quoted) |
+| Olson and Saxe 2024 (Findings) | regression network | 979 test images, Toronto, lidar truth | MAE 1.21 m, 86 % within 2 m |
+| Li et al. 2023 (GIScience) | floors from window rows x 2.5 m | Heidelberg, 2,000 buildings, city eave heights | MAE 2.07 m |
+
+The published bar for a building's height from the street is **MAE 1.2 to 2.5 m** on urban,
+mostly multi-storey buildings; none scores detached houses or an eave apart from the roof's
+top except Li et al. A 2 m error on a 3 m wall is 67 %: the published methods do not show a
+street picture can carry a wall-area takeoff, which is why this section measures it.
+
+**The camera's height.** Tsai and Chang 2012 put the fourth-generation car's camera at about
+2.5 m; Tan and Zhang 2026 (sidewalk widths, Washington) found 2.5 m the assumed height whose
+bias changes sign. No source measures how it varies by car, trekker or load. The panorama's
+undocumented metadata carries a depth map (Anguelov et al. 2010: the scene's dominant planes,
+512 x 256 cells, 0.7 degrees a cell) whose ground plane gives the height of each panorama's
+camera; 145.4 measures that.
+
+**The depth map as a ruler.** Ho et al. 2024 (ELEV-VISION, Houston) carry a door's bottom
+from the road with the panorama's pitch angle and the depth map's distance: **MAE 0.19 m**
+against drone photogrammetry; the front door was visible in 48 % of the 409 houses with a
+panorama and the method worked end to end on a third of houses (56 % with segmentation,
+ELEV-VISION-SAM). Ning et al. 2022: 0.22 m.
+
+**Two panoramas.** Bruno and Roncella 2019: structure from motion on panoramas is good to
+0.1 to 0.3 m with ground control and 3.3 to 10.9 m with the service's camera positions alone
+(positions off 4 to 6 m). Tsai and Chang 2012: two-panorama intersection with the service's
+poses, 0.52 / 1.23 / 5.78 m RMS in X / Y / height. Absolute positions are too coarse to scale
+a house; relative geometry needs an independent scale.
+
+**Openings, storeys, materials.** Facade parsing in the wild reaches mean IoU 62 (CFP,
+Wang et al. 2023), windows 60 to 65 IoU, doors 23 to 55; window-to-wall ratio is within 10 %
+for 72 % of buildings (Tarkhan et al. 2022). **No paper reports the error of a window or
+door count, or an opening's size, from street pictures.** Storeys: 81 % exact, 98 % within one
+(Sun et al. 2025, Munich); dividing a height by a storey height is right for under 70 %
+(Roy et al. 2023). Cladding class: macro F1 0.91 to 0.96 on city facades (Raghu et al. 2023),
+siding 0.72 when synthetic images are mixed in; roof material from the street: no paper.
+
+**Industry.** No vendor measures walls from street panoramas: walls come from oblique aerial
+imagery (EagleView's Walls report, Nearmap, Verisk) or purpose-taken photos (Hover); the only
+independently tested figures are roofs (Nearmap 98.4 % on 39 roofs, Haag). The IRS guide
+(Publication 5653) calls a field inspection "recommended" for every quality study and
+"critical" where drawings are missing; it says nothing about remote imagery.
+
+**Coverage in the literature.** No study gives the share of US residential addresses with a
+panorama or a national image age: 96.5 % of houses in a Houston suburb (Ho et al.), 73 % of
+parcels in 18 Texas areas (Li et al. 2026), 62 % of buildings seen at all in central London
+with 12 % of each facade on average (Fan, Feng and Biljecki 2025).
+
+**Access.** The official Street View Static API serves 640 x 640 images, horizontal field of
+view up to 120 degrees, $7 per 1,000 after 10,000 free a month; its metadata is free and
+unlimited and gives no heading, height or depth. The Map Tiles API's Street View tiles serve
+the full panorama and its heading, tilt and roll at $2 per 1,000 tiles after 100,000 free,
+and its policy names image analysis and object detection as uses it does not allow. The Maps
+JavaScript API's `StreetViewService.getPanorama` lookup is not billed. No official API serves
+the depth map, the camera's height or altitude, or older panoramas: the undocumented metadata
+the viewer itself loads does. The licensed route for measuring is a separate, sales-gated
+product (Street View Insights) whose permitted uses include measuring buildings. Bryan set the
+terms aside for the MVP; that is the one mention of the risk here.
+
+### 145.2 The harness, the truth, the sample
+
+`evals.street_metadata` looks up the service's own panorama nearest each house through the
+viewer's free lookup (sources limited to the service's imagery, 50 m then 100 m), on the
+3790 origin the browser key allows, the key kept out of every file. `evals.street_capture`
+opens that panorama in a headed, signed-out browser, at most 6 page loads an hour and 30 a
+day counted across every ledger (the governor of section 98), stops the run at the first
+block signal (the sorry page, a "not a robot" page, an HTTP 429), records the metadata the
+viewer fetched and the tiles it drew, and steps once to the neighbouring panorama 6 to 25 m
+along the street that crosses the house at the widest angle (for two-panorama methods).
+`evals.street_pano` reads the metadata (position, elevation, heading, tilt, roll, date,
+older dates, neighbours, the depth map) and renders a level pinhole view of the house from
+the equirectangular image. `evals.street_measure` prepares each house (the view, the federal
+footprint, the lidar shell derived from the cached points with today's settings, the lidar
+ground under the camera and in front of the seen wall, the HABS truth), scores the labels
+by every method, and draws every source on the view. `evals.street_coverage` turns the
+lookups into the coverage figures.
+
+**Truth.**
+
+| Truth | Houses | What it gives | Limits |
+|---|---|---|---|
+| HABS measured drawings (section 103) | the measured houses with an official panorama (8 of 10) | the eave above grade of the drawn house, and for transcribed sides (section 109) that wall's own eave, length and openings | old houses, not the population |
+| Lidar shell (section 105, today's settings) | the population houses with points | the eave of the roof-outline edge the camera's ray crosses, above the shell's ground (what the product drafts) and above the grade in front of that wall | a model, not a measurement: 2.3 % on the six measured houses (section 105), and the grade under a planted bed reads high (145.6) |
+| My labels | every captured house | eave points, wall-foot points, storeys, material, openings on the seen wall, site items, what blocks the view | one labeller, on gridded crops of the rendered view; no second pass |
+
+**The sample.** Coverage: the 199 houses of section 130 (block groups drawn in proportion to
+population, the residential building nearest each centre of population), so every share is
+a share of people's houses, with a Wilson 95 % interval. Measurement: the first population
+draws that have an official panorama, and the HABS houses, captured within the load limits.
+
+### 145.3 Coverage, and a visitor's photo let through
+
+**How often a usable panorama exists** (the 199 population houses; the lookup limited to the
+service's own imagery; Wilson 95 % intervals; run records
+`verification/street_measure/v1/coverage_2026-12-15/`):
+
+| | Houses | Share |
+|---|---|---|
+| The service's panorama within 50 m of the house | 165 of 199 | 82.9 % (77.1 to 87.5) |
+| Within 100 m | 176 of 199 | 88.4 % (83.3 to 92.2) |
+| None within 100 m | 23 of 199 | 11.6 % |
+| Of the 40 houses with no lidar draft (19 refused, 10 partial, 9 no project, 2 no points), a panorama within 100 m | 35 of 40 | 87.5 % (73.9 to 94.5) |
+
+Of the houses with a panorama:
+
+| | Value |
+|---|---|
+| Panorama's age, median / 90th percentile | 2.1 / 7.3 years |
+| Older than 5 years / 10 years | 14.2 % / 6.8 % |
+| Older than the lidar project (a building change after it would show in one source only) | 6.4 % |
+| Camera to the footprint, median / 90th percentile | 17.5 / 51.7 m |
+| Farther than 30 m (deep setback; the eave is then a few pixels) | 18.8 % |
+| Wall seen at over 60 degrees (obliquity), median obliquity | 2.3 %, 7.5 degrees |
+| Nearest panorama of any kind is a visitor's | 2.4 % (4 of 164) |
+| Panorama at the old low resolution | 0.6 % |
+
+**A visitor's photo sphere let through (fixed behind a setting, PR #240).** The page opened
+for one HABS house (il0491) landed on a visitor's photo with an id beginning `CIABIhAl` (28
+characters), which the capture's prefix list (`CIHM0og`, `AF1Qip`, section 99.1) let through.
+The rule was scored against each panorama's copyright holder (the service's own imagery names
+the service; a visitor's names the visitor) on everything the lookups returned for 209 houses
+(the 199 drawn by population and 10 public HABS houses). The lookup was asked twice per house,
+once for any panorama and once for the service's own only, at 50 m, and again at 100 m where
+50 m found none: 371 answers with a panorama, 194 distinct panoramas.
+
+| Distinct panoramas | The id's shape (22 characters of `[A-Za-z0-9_-]`, or a known prefix) | Prefix list (before) |
+|---|---|---|
+| The service's own, 185 | 185 taken as the service's | 185 taken as the service's |
+| A visitor's, 9 | 9 refused | 0 refused |
+
+The service's 185 all have 22-character ids, and so do the 18 panoramas the measuring
+harness's street captures landed on. The visitors' 9 have 36 (8 of them) or 44 characters.
+The 28-character id that started this came from the page, not the lookup, so it is not among
+the 194; the shape rule refuses it and the prefix list does not. In all, 10 visitor ids were
+seen (9 from the lookups, 1 from the page) and 185 of the service's own.
+`STREET_VIEW_VISITOR_RULE=id_shape` is the default; `prefixes` is the old rule. Records:
+`metadata.jsonl` in the folder above (one row per house, every lookup's answer).
+
+### 145.4 The camera's height
+
+Every street method that uses the road as its datum scales with the camera's height above it,
+and so does every method that stands the camera on the lidar ground. The literature assumes
+2.5 m. The panorama's depth map carries a ground plane (its normal and distance); a distance of
+exactly 2.5 or 3.0 m is a written default, not a fit (`evals.street_pano.ground_plane`). On
+every panorama captured (the house's and its neighbour, 9 houses):
+
+| | Panoramas | Camera height |
+|---|---|---|
+| Ground plane fitted to the scene | 14 of 18 official | 1.65 to 2.45 m, median 2.16 |
+| of which the 2026 panoramas (mo1222, mo1223, va1914) | 6 | 1.65 to 1.86 m |
+| of which the 2007 to 2025 panoramas | 8 | 2.14 to 2.45 m |
+| Ground plane written in (exactly 2.5 m: h001's two, h004's one, md1464's 2012) | 4 of 18 | not measured: 2.5 assumed |
+| A visitor's sphere (exactly 3.0 m, tilted) | 1 | not measured |
+| The metadata's elevation less the lidar ground under the camera | 6 houses | 1.34 to 2.19 m, and 2.80 on h001 (written plane): not a camera height (the elevation's datum and precision are not documented) |
+
+So the camera is not at 2.5 m, and not at any one height: the newest panoramas stand 0.6 to
+0.8 m lower than the published figure. 145.5 measures what that costs.
+
+### 145.5 The methods, side by side
+
+Every street height is a distance to the wall times the tangent of an angle, above a
+vertical reference. The harness crosses every distance source with every reference, so each
+combination is scored on the same houses and labels:
+
+| Distance to the eave | How |
+|---|---|
+| roof | the lidar roof outline's edge where the eave's ray crosses it (no overhang to take off) |
+| footprint | the federal footprint's wall less the shell's 18 in overhang prior |
+| depth | the depth map's near-vertical plane along the eave's bearing |
+| two | the eave point labelled in two panoramas, triangulated (no outline at all) |
+
+| Vertical reference (where the wall's foot is) | How |
+|---|---|
+| lidar | the camera on the lidar ground under it plus its height (145.4), the foot at the lidar grade in front of the wall |
+| road | the camera's height above the road, the foot at road level (no lidar) |
+| foot | the wall's foot labelled in the picture, at the same distance (no camera height, no lidar) |
+| depth foot | where the depth map's wall plane meets its ground plane below it (no label, no camera height, no lidar) |
+
+Plus **depth only**: the depth map's wall plane from its top to its foot, no label at all.
+**facade metrology**: section 109's single-view metrology on the wall's four corners labelled
+in the rendered view, scaled by the footprint edge's length. Baselines: **9 ft x storeys**
+(today's formula without lidar, with the labelled storeys) and **lidar eave** (the shell's
+main eave above the shell's ground, which the siding draft uses today).
+
+Accuracy is scored against the wall's own height (the eave above the grade in front of the
+seen wall): the lidar's (`lidar_wall_m`) and, where a side was transcribed, the drawing's
+(`habs_wall_m`). The eave is labelled at the bottom of the gutter and fascia (section 105's
+definition), on gridded crops of the rendered view.
+
+**Results.** No model was called: the eave and foot points, storeys, openings and materials are one
+labeller's reading of the rendered views on gridded crops (5 to 10 px grid, zoom 2 to 4). Every
+method below costs $0 and 0 tokens; its latency is the capture (65 to 79 s a house, median
+74 s: one page load, the settles, one step to the neighbouring panorama) plus under a second of
+arithmetic. The paid candidate (a model reading the eave and foot instead of the labeller) was
+not run: it needs Bryan's approval (145.11 gives what it would compare and cost).
+
+**Against the lidar, the wall's own height** (the eave above the grade in front of the seen
+wall; 7 houses with lidar and a labelled eave, fewer where a method has no input). Error is the
+street height less the truth, as a share of the truth.
+
+| Setup | Houses | Mean error | Mean absolute error | Within 5 % | Within 10 % | Worst |
+|---|---|---|---|---|---|---|
+| Checked (below) | 6 | -5.1 % | 5.5 % | 3 | 5 | -19.4 % |
+| Depth map distance, depth map foot | 4 | -5.3 % | 5.5 % | 2 | 3 | -12.0 % |
+| Roof outline distance, depth map foot | 4 | -4.9 % | 5.6 % | 2 | 4 | -9.9 % |
+| Roof outline distance, lidar datum | 6 | -7.5 % | 7.5 % | 2 | 4 | -17.2 % |
+| Depth map distance, lidar datum | 6 | -7.8 % | 7.8 % | 3 | 4 | -18.3 % |
+| Footprint distance, lidar datum | 6 | -1.1 % | 8.3 % | 3 | 4 | -19.1 % |
+| Roof outline distance, lidar datum, camera fixed at 2.5 m | 6 | +2.8 % | 7.3 % | 3 | 4 | +20.4 % |
+| Roof outline distance, lidar datum, camera fixed at 2.2 m | 6 | -5.3 % | 9.4 % | 2 | 4 | -23.4 % |
+| Footprint distance, lidar datum, camera fixed at 2.2 m | 6 | +1.1 % | 13.6 % | 2 | 3 | +28.4 % |
+| Footprint distance, lidar datum, camera fixed at 2.5 m | 6 | +9.2 % | 14.2 % | 2 | 3 | +38.4 % |
+| Roof outline distance, road datum | 7 | +5.6 % | 15.2 % | 2 | 2 | +26.1 % |
+| Depth map distance, road datum | 7 | +5.4 % | 15.4 % | 2 | 2 | +25.6 % |
+| Footprint distance, road datum | 7 | +9.3 % | 16.1 % | 2 | 3 | +37.3 % |
+| Footprint distance, labelled foot | 4 | -0.8 % | 20.1 % | 0 | 1 | -32.5 % |
+| Two panoramas, lidar datum | 1 | -4.1 % | 4.1 % | 1 | 1 | -4.1 % |
+| Facade metrology (section 109, four corners labelled) | 1 | -3.6 % | 3.6 % | 1 | 1 | -3.6 % |
+| Depth map only (no label) | 4 | +31.0 % | 37.4 % | 0 | 0 | +81.4 % |
+| **Baseline: lidar eave** (the shell's main eave above its median ground, today's siding draft) | 7 | -8.7 % | 13.5 % | 2 | 4 | -37.0 % |
+| **Baseline: 9 ft x storeys** (today's formula without lidar) | 7 | -17.7 % | 23.4 % | 0 | 2 | -48.1 % |
+
+**Against the drawings** (HABS; the drawn house's eave, and where the seen side was transcribed
+that wall's own eave over its own grade):
+
+| Setup | Drawn eave (2 houses) mean absolute error | Transcribed wall (1 house) error |
+|---|---|---|
+| Checked | 2.0 % (+0.4 %, -2.6 %) | +0.4 % |
+| Roof outline distance, lidar datum | 3.2 % | +0.4 % |
+| Depth map distance, depth map foot | 3.5 % | -1.9 % |
+| Footprint distance, lidar datum | 6.9 % | +0.6 % |
+| Roof outline distance, lidar datum, camera fixed at 2.2 m | 6.6 % | +9.0 % |
+| Roof outline distance, lidar datum, camera fixed at 2.5 m | 15.0 % | +16.3 % |
+| Depth map distance, road datum | 12.5 % (3 houses) | +11.3 % |
+| Baseline: lidar eave | 3.7 % | +0.6 % |
+| Baseline: 9 ft x storeys | 21.4 % (3 houses) | -32.5 % |
+
+md1464 (drawn, no lidar project, a 2012 panorama with a written camera height): only the road
+datum is possible, +10 % with the depth map's distance and +23 % with the footprint's; the depth
+map's distance is 14 % shorter than the footprint's.
+
+**Per house** (metres; the truth columns first):
+
+| House | Lidar wall | Drawn | Checked | Lidar eave | 9 ft x storeys | Distance, footprint / depth map | Camera | What the picture shows |
+|---|---|---|---|---|---|---|---|---|
+| h001 | 3.23 | | 3.22 | 2.49 | 2.74 | 22.6 / 22.1 | 2.5 written | a planted bed hides the foot; the wall 0.85 m above the road |
+| h002 | 5.29 | | 5.03 | 3.33 | 2.74 | 13.9 / 13.1 | 2.18 | brush and trees; a hillside house's gable end, its wall 2 m below the shell's ground |
+| h004 | 3.91 | | 3.15 | 3.70 | 2.74 | 45.9 / 57.4 | 2.31 | 45 m setback, a carport hides the wall; the footprint sits 10 m in front of the home seen |
+| h005 | 2.93 | | refused | 3.41 | 2.74 | 17.6 / 21.8 | 2.38 | a fence and four vehicles; the distances disagree and no foot is seen |
+| md1464 | | 7.04 | (road only) | | 5.49 | 22.3 / 19.2 | 2.5 written | 2012 panorama; a rail fence, a porch and shrubs |
+| mo1222 | 4.34 | 4.06 (wall) | 4.08 | 4.09 | 2.74 | 15.8 / 16.3 | 1.85 | a porch under the main roof; the neighbour's footprint was first taken (fixed) |
+| mo1223 | 2.98 | 3.09 | 3.01 | 2.91 | 2.74 | 22.5 / 16.8 | 1.86 | a street tree's trunk in front of the porch; the porch front 5 m before the wall |
+| va1914 | 4.57 | (main block 7.13) | 4.53 | 4.38 | 5.49 | 12.2 / 9.6 | 1.80 | a corner lot: the side street's panorama sees a lower wing, not the drawn main eave |
+
+**Checked** is the policy the table supports: where the depth map's distance to the eave is
+within 10 % of the footprint's, the outline places the eave and the lidar gives the datum
+(roof outline, else footprint); where they disagree (a porch under the roof, an outline off its
+house, a house replaced) the depth map places the eave and the picture's own foot gives the
+datum (the labelled foot, else the depth map's); never the road; nothing where neither exists
+(h005, refused). `evals.street_measure.checked`, with its test.
+
+What the table says:
+
+1. **The camera's height decides the accuracy.** The same distances with the depth map's own
+   camera height read within 2 to 5 % of the drawings; with the camera fixed at 2.5 m (the
+   literature's) 15 to 16 % high, at 2.2 m (this sample's median) 7 to 9 %. The fitted camera
+   ranges 1.65 to 2.45 m (145.4), so no constant works. The depth map is in the page's own
+   lookup and nowhere in the official interfaces (145.1); the product's capture did not keep it.
+2. **The road is not a datum.** Every road-datum height is 9 to 23 % high against the drawings
+   and 15 to 16 % mean absolute against the lidar: the camera's height and the lot's rise
+   (145.6) both enter.
+3. **A street height on the lidar's ground beats the lidar's own eave on sloping lots** (5.5 %
+   against 13.5 %): not because the street sees better but because it is measured over the
+   seen wall's own grade. The lidar alone, over that same grade (the truth column), would do it
+   without the street: that is a change for the lidar's siding draft (noted for the lidar session,
+   145.8).
+4. **Today's 9 ft x storeys formula is 17 to 32 % low** on every house but one.
+5. **The labelled foot is the weakest reference** (20 % mean absolute with the footprint): beds,
+   shrubs, porches and fences hide it (5 of 8 houses).
+6. **Two panoramas** worked once (mo1222, the corner downspout seen in both): 4 % from the lidar
+   wall, 2 % from the drawing. Most houses have no point seen sharply in both views.
+
+**Storeys and openings** (the labeller's counts on the seen wall against the drawings):
+
+| | Houses | Agree |
+|---|---|---|
+| Storeys | 4 | 4 |
+| Windows and doors on a transcribed side | 2 | 2 (2 + 1, 3 + 1) |
+
+The openings share of a wall: 13.3 % on h001 measured on the picture (facade metrology), 23.2 %
+on both transcribed drawings (mo1222, md1464), against the fixed 15 % (`WALL_OPENINGS_SHARE`).
+Two drawings and one picture do not move a default.
+
+**Facade width from the depth map** (the wall's plane run along the eave's bearing) against the
+footprint edge: -1.7 % (h001), +17 % (h002), -24 % (mo1222; -11 % against the drawn length),
++6 % (mo1223). Not better than the outline; not built.
+
+**Materials and site items** were labelled (brick, wood shingle, stucco, vinyl; porches,
+carports, fences, walks, a pole) but have no truth here beyond the drawings' notes; no accuracy
+is claimed.
+
+
+### 145.6 The road is not the wall's ground
+
+A street height read from the camera assumes the wall stands on the road the car drove on,
+or needs the wall's foot seen. The lidar measures how far the seen wall's grade is from the
+ground under the camera (ground-class points within 3 m of the camera; ground-class points
+0.5 to 5 m out in front of the seen wall), on the population houses that have both:
+
+| Rise from the camera's ground to the seen wall's grade | Houses (of 139) | Share |
+|---|---|---|
+| Median of the size / 90th percentile / largest | | 0.36 m / 1.13 m / 4.78 m |
+| Over 0.25 m | 90 | 64.7 % |
+| Over 0.5 m | 42 | 30.2 % (23.2 to 38.3) |
+| Over 1 m | 18 | 12.9 % (8.4 to 19.5) |
+| Over 2 m | 3 | 2.2 % |
+
+On a 3 m eave a 0.5 m rise is a 17 % error, so a road datum misreads the wall on almost a
+third of houses before the camera's height (145.4) is counted. No ground under the camera:
+25 houses (the camera over a road the lidar did not class as ground, or outside the tile).
+
+The lidar's own datum has the same question in a smaller form: the product's eave is above
+the shell's ground (the median of the house's ground points), not the grade in front of a
+given wall. On 145 houses the seen wall's grade sits from the shell's ground by:
+
+| Wall's grade against the shell's ground | Houses (of 145) | Share |
+|---|---|---|
+| 10th percentile / median / 90th percentile (positive: the wall's grade lower) | | -0.56 / -0.06 / +0.26 m |
+| More than 0.25 m either way | 52 | 35.9 % (28.5 to 43.9) |
+| More than 0.5 m | 24 | 16.6 % (11.4 to 23.4) |
+| More than 1 m | 7 | 4.8 % (2.4 to 9.6) |
+
+So a wall seen from the street on a sloping lot is a different height from the house's one
+eave above its median ground: h002's west gable wall stands 2 m below the shell's ground
+(its eave is 3.33 m above the shell's ground and 5.29 m above its own grade). For siding,
+which is a wall's own height times its length, the wall's own grade is the right datum.
+
+### 145.7 What was built
+
+1. **The visitor's photo rule** (`STREET_VIEW_VISITOR_RULE=id_shape`, on), PR #240 (145.3).
+2. **Keep the page's own panorama lookup** (`CAPTURE_STREET_LOOKUP`, off): the product's capture
+   already loads the page that asks for the panorama's metadata; the browser now keeps that
+   answer (position, elevation, date, depth map; about 365 KB) beside the street picture as
+   `street-front.lookup.json`. No request of ours, no route serving it yet. It is the input
+   every accurate row above needs (the camera's height, the distance check). Off until a
+   measurement uses it. Tests: the lookup address's panorama, the browser keeping a 200 and not
+   a 500 or a dropped body, the runner keeping it only when asked and not for a refused
+   panorama.
+
+Not built, and why:
+
+| Candidate | Why not |
+|---|---|
+| A street height in the product | needs an eave read on the picture: an engineer's click (a screen: Bryan's) or a model (paid, not run). The checked policy and its refusals are ready in the harness. |
+| The road datum, a fixed camera height | 9 to 23 % high against the drawings |
+| Facade width from the depth map | not better than the outline (above) |
+| An openings share from the street | one picture, two drawings |
+| Materials | no truth |
+
+### 145.8 With the lidar
+
+The two sources answer different questions. The lidar drafts the roof and an eave over the
+house's median ground everywhere it has points; the street adds:
+
+- **the seen wall's own height** over its own grade, which the lidar can give itself (above).
+  The lidar's eave over its median ground under-reads downhill walls (h001 -23 %, h002 -37 %);
+  145.6 puts 16.6 % of walls more than 0.5 m off the shell's ground. Noted for the lidar session as
+  a per-wall grade for the siding draft.
+- **a check of the outline**: the depth map's distance against the footprint's caught h004 (an
+  outline 10 m off the home seen, or a house changed) and h005.
+- **houses without a lidar draft**: 87.5 % of them have a panorama (145.3), but without lidar
+  only the depth map's foot (5.5 % on 4 houses with lidar to score it) or the road (9 to 23 %)
+  can be the datum.
+- **what the lidar cannot see**: storeys, openings, materials, porches and site items, counted
+  here by a labeller (4 of 4 storeys, 2 of 2 opening counts) and not yet by a model.
+
+Where they disagree, both are recorded (`lidar_wall_m` beside every street method in the run
+records).
+
+### 145.9 Every edge case
+
+| Edge case | Where measured | What happened | What Basis does |
+|---|---|---|---|
+| No panorama | coverage (199 houses) | none within 100 m for 11.6 % | the capture refuses with `BASIS-CAPTURE-019`, no retry (existing test) |
+| A panorama older than a change to the building | coverage; h004 | 6.4 % older than the lidar; h004's footprint sits 10 m in front of the home seen and the depth map's distance is 25 % longer | the checked policy drops the outline when the depth map disagrees by more than 10 %; h004 then reads -19 % against a lidar that may be the old house (suspected, not proven) |
+| Trees, cars and fences | h001, h005, md1464, mo1223 | the foot hidden on 5 of 8; h005 refused (fence, four vehicles, distances disagreeing); mo1223's tree in front still left the rake feet (-2.6 % from the drawing) | refusal with the reason, never a typical value |
+| Deep setback | coverage; h004 | 18.8 % of cameras over 30 m from the footprint; at 45 m the eave is a few pixels and the carport hides the wall | measured row; no distance limit built |
+| Corner lot or two streets | va1914 | the nearest panorama, on the side street, saw a lower wing; the drawn main eave is 2.6 m higher | the seen wall is measured as itself (-0.9 % from the lidar wall); the drawn eave is not compared (`seen_wall_is_a_lower_wing`) |
+| Wrong side or the neighbour's house | mo1222 | the structures query's first footprint was the neighbour's, 14 m west; the view showed the neighbour | the harness takes the product's own pick at the pin (`structures.pick`); found by opening the picture |
+| Pin off by tens of metres | simulation, 176 houses | the view misses the house: 10 m 2.9 %, 20 m 36.5 %, 30 m 52.2 %, 59 m (the median offset) 64.1 %, 100 m 70.4 % | the product's capture aims at the pin; aiming at the footprint's centre is a follow-up |
+| Attached rows and apartment blocks | the federal structures' occupancy on the 199 population houses; a scripted row | 23 of 199 (11.6 %) are multi-family: 19 have a panorama within 50 m and 22 within 100 m, the camera a median 12.2 m from the footprint (17.4 m for single-family), 6 farther than 30 m; 5 of the 23 footprints are whole complexes of 1,390 to 13,162 m2, of which the street sees one face. None was captured and measured | a row house's party walls (edges along a neighbour's, within 0.5 m) are never the seen wall: the harness measures the unit's own front, or refuses when the ray enters through the neighbour (`party_walls`, `seen_wall`, tests) |
+| Commercial fronts | the same occupancy | none of the 199 population houses is commercial (one temporary lodging); none measured | a front with no eave to read (a parapet, a storefront, a blurred house) is refused with the labeller's reason and no method is scored (test) |
+| Night or indoor panoramas | coverage; h000 | 2.4 % of nearest panoramas are a visitor's (often indoor); no night panorama among the 18 official ones | PR #240 refuses visitors' ids by shape; a black frame is refused (existing test) |
+| A sloping street | lidar rise (139 houses) | the seen wall's grade over 0.5 m from the camera's ground on 30.2 %, over 1 m on 12.9 % | the road is never the datum in the checked policy |
+| A refused or rate-limited load | capture tests | a sorry page, "not a robot", HTTP 429 stop the run at once | `evals.street_capture` stops at the first block signal (tests); the product's governor and `BASIS-CAPTURE-020` (existing) |
+| A privacy blur on the house | h000 | the 2007 panorama's house is blurred | no eave can be read: not labelled |
+| A written camera height | 4 of 18 official panoramas | the depth map's ground plane exactly 2.5 m (h001, h004, md1464's 2012) | read as not measured; the checked policy then has only the published 2.5 m (a suspect row) |
+
+### 145.10 Limits, and what was not done
+
+- **Eight houses measured, one labeller.** The capture is held to 6 page loads an hour and 30 a
+  day; 19 more houses are queued. Every share above is small-sample and the HABS rows are
+  three houses. These are directions, not defaults.
+- **No model was run.** The paid comparison (145.11: four models reading the eave, foot,
+  storeys, openings, materials and site items on the same views, three repeats) is not run: it
+  needs Bryan's approval.
+- **The lidar wall truth is a model** (2.3 % on six measured houses, section 105), and on h004
+  it may be of a house that has since changed.
+- **Attached rows and commercial fronts** were not captured or measured: 145.9 gives their share and coverage from the occupancy and tests the party-wall and no-eave refusals; the population sample holds no commercial building.
+- **The product's capture keeping the lookup** was tested with a scripted browser; it was not
+  run live (the eval capture, which keeps the same answer the same way, was).
+
+Run records: `verification/street_measure/v1/` (coverage; the measuring run's cases, scores,
+labels, drawn views and summary).
+
+### 145.11 The paid comparison: not run, needs Bryan's approval
+
+Nothing in this section was paid. Everything above uses one labeller's reading of the views, and
+it measures what the geometry can do at best. A product feature has to place the eave and the
+wall's foot without a person, so the next measurement is a model doing the labeller's job on the
+same pictures, scored by the same `score` stage against the same truth. That run costs money and
+was not made: it needs Bryan's approval.
+
+**What it would compare.** Every model reads every view and writes a label file in the format
+the labeller's has, with `by` set to the model. A label file holds the eave points, the
+wall-foot points, the storeys, the wall and roof materials, the windows, doors and garage doors
+on the seen wall, and the site items. The labeller's files are the baseline the models are
+scored against, and so is the lidar truth.
+
+| | What |
+|---|---|
+| Models | `gpt-6.1-sol`, `claude-opus-5-5`, `claude-sonnet-5-5`, `gpt-6-luna` (effort and temperature written in each call's record) |
+| Views today | the 18 rendered views (two panoramas each) of the 9 captured houses h000, h001, h002, h004, h005, md1464, mo1222, mo1223 and va1914. h000 is in on purpose: its house is blurred, and the model has to refuse it the way the labeller did |
+| Passes | one call reading the whole view, then one zoomed call refining the eave and foot points on a gridded crop (the way section 109 placed corners) |
+| Repeats | three of each, for the noise |
+| Openings | SAM 3 masks of windows and doors on each view (section 109's path), against the labeller's counts |
+| Scored | each model's eave height by every method of 145.5 against `lidar_wall_m` and `habs_wall_m`; storeys, materials, openings and site items against the labeller's; cost, tokens in and out, and latency per call from `llm_calls` |
+
+**What it would cost** (list prices in `basis/llm/cost.py`; about 3,000 tokens in and 2,000 out
+a call, assumed, not measured):
+
+| Scope | Calls per model | Model calls | SAM 3 | Expected |
+|---|---|---|---|---|
+| The 18 views on hand | 108 (18 x 2 passes x 3 repeats) | 432 | 18 | about $11 (sol $2.81, opus $5.62, sonnet $2.81, luna $0.14, SAM 3 $0.05) |
+| About 30 houses x 2 views, once the queued captures land | 360 | 1,440 | 60 | about $38, stopped at $50 |
+
+No Street View Static images, no new key, no API enabled and no cloud change: the views are the
+browser captures already on disk.
+
+**How it would run.** The `score` stage already reads label files from any reader:
+
+    uv run python -m evals.street_measure score --run "$RUN" --labels "$RUN/labels_<model>_r<n>"
+
+The reader is not built: a `read` stage that sends each view to a model and writes
+`labels_<model>_r<n>/<house>.json`, with its prompt as a versioned file. It would be written and
+tested on scripted answers, at no cost, before the paid run. So the run is one approval and that
+stage away. Every call would go in `llm_calls` (model, prompt version, tokens, cost, latency) and
+its files under `verification/street_measure/`.
+
+To approve: Bryan says "approve street measure paid, cap $50", or a lower cap, or which rows.
+
 ## 150. A fitted plane steeper than a wall's angle is not roof (2026-12-15)
 
 Section 138.5 found that the roof row is inflated where the shell fits a plane to points on a

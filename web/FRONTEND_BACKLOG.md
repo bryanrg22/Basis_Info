@@ -1127,6 +1127,23 @@ Nothing below is built in the app.
   Digital Coast lidar, ..." in place of "USGS 3DEP lidar ...". The record's `source` and
   `source_name` are not returned by the route yet.
 
+## 35. A visitor's photo sphere told by its id's shape (EVAL_REPORT 145.3, December 2026)
+
+The save route (`POST .../property/street-views`) and the capture worker now refuse a visitor's
+photo sphere by the shape of its id, not only by its prefix (setting `STREET_VIEW_VISITOR_RULE`,
+default `id_shape`): the service's own panoramas have ids of exactly 22 URL-safe base-64
+characters, and every visitor id seen was 28 to 44 long (`CIABIhAl...` from the page, `CAoS...`
+from the viewer's lookup) or started `CIHM0og` / `AF1Qip`. The app's `isVisitorPano`
+(`web/live/property-model.js`) still checks the two prefixes only, so for a `CAoS...` or
+`CIABIhAl...` panorama the viewer offers Save and the API answers 422
+`street-view-visitor-photo`. Not built in the app:
+
+* `isVisitorPano` could also answer true for an id that is not `/^[A-Za-z0-9_-]{22}$/` and
+  keep the prefix list (a `CIHM0og...` id is 22 long), so the viewer's line says "a visitor's
+  own photo, which cannot be saved" before the engineer presses Save. The viewer already looks
+  up the service's own panoramas only (`sources: [GOOGLE]`), so this is reached only when the
+  engineer steps onto a visitor's sphere.
+
 ## 17. The traced measurement: what the API offers and the app does not use (EVAL_REPORT 97)
 
 The backend accepts a measurement the engineer **traced** instead of typed

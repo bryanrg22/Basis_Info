@@ -330,6 +330,18 @@ def test_visitor_panoramas_and_the_interface_band() -> None:
     assert street.contributed("CIHM0ogKEICAgIDextra12")
     assert street.contributed("AF1QipMabcdefghijklmnopqrstuvwxyz")
     assert not street.contributed("j3NpyuT5TDM1Ksv_fDsy5A")
+    # EVAL_REPORT 145.3: the id's shape. The service's own ids are 22 URL-safe base-64
+    # characters; a visitor's from the page (28, CIABIhAl...) or the lookup (36 or 44, CAoS...)
+    # are not. The prefix rule alone lets them through (the regression).
+    for visitor in ("CIABIhAlMF5MWkOFG4uKRW_e9Nku", "CAoSLEFGMVFpcE1" + "x" * 22):
+        assert street.contributed(visitor, "id_shape")
+        assert not street.contributed(visitor, "prefixes")
+        assert not street.contributed(visitor)
+    for own in ("j3NpyuT5TDM1Ksv_fDsy5A", "42-LPqfFYyBWGKBbT4TxZA", "Dz29VhFbmXMMV06fzYvFjg"):
+        assert not street.contributed(own, "id_shape")
+    assert street.contributed("CIHM0ogKEICAgIDextra12", "id_shape")  # a 22-long visitor id
+    for odd in ("j3NpyuT5TDM1Ksv_fDsy5", "j3NpyuT5TDM1Ksv_fDsy5A1", "j3NpyuT5TDM1Ksv.fDsy5A", ""):
+        assert street.contributed(odd, "id_shape")
     for height in (1240, 900):
         png, width, kept = street.crop_street(map_png(1440, height, seed=3))
         assert (width, kept) == (1440, height - 230 - 180)
@@ -354,3 +366,17 @@ def test_a_refusal_is_read_from_the_failed_responses() -> None:
     first = Response(400, "https://www.google.com/maps/photometa/si/v1?pb=x")
     assert street.refused(page(first)) is None
     assert street.refused(page(first, lookup)) == "the panorama lookup failed (HTTP 500)"
+
+
+def test_the_lookup_address_names_its_panorama() -> None:
+    """EVAL_REPORT 145.7: the page's own lookup of a panorama, as the eval captures saw it."""
+    url = (
+        "https://www.google.com/maps/photometa/v1?authuser=0&hl=en&gl=us"
+        "&pb=!1m4!1smaps_sv.tactile!11m2!2m1!1b1!2m2!1sen!2sus!3m3!1m2!1e2"
+        "!2sfUvhOXZciJOhTERy2VJqxQ!4m61!1"
+    )
+    assert street.lookup_pano(url) == "fUvhOXZciJOhTERy2VJqxQ"
+    assert street.lookup_pano(url.replace("!", "%21")) == "fUvhOXZciJOhTERy2VJqxQ"
+    # not a lookup, or a lookup by position with no panorama named
+    assert street.lookup_pano("https://www.google.com/maps/@43.85,-103.2,3a") is None
+    assert street.lookup_pano("https://www.google.com/maps/photometa/si/v1?pb=!1m1!1e1") is None

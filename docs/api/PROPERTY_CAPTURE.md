@@ -173,10 +173,17 @@ per consecutive trip up to a day, and closes on the next success. Every number i
   service refuses a headless browser (lookup 500, tiles 403); 99.1 found it renders in a headed
   one, so street level needs `CAPTURE_HEADLESS=false` (a real window; on a server the capture
   image runs the worker under a virtual display). Refused, it records 020 and goes on. A
-  visitor's uploaded photo (a panorama id starting `CIHM0og` or `AF1Qip`) is not street
-  imagery: 019 with the reason. The stored picture is the band free of the page's interface
+  visitor's uploaded photo (a panorama id starting `CIHM0og` or `AF1Qip`, or, under
+  `STREET_VIEW_VISITOR_RULE=id_shape`, the default, any id that is not the service's 22 URL-safe
+  base-64 characters; EVAL_REPORT 145.3) is not street imagery: 019 with the reason. The stored picture is the band free of the page's interface
   (230 px off the top, 180 px off the bottom). Its `source` is `CAPTURE_STREET_SOURCE_TEXT`
-  ("Street-level imagery viewed online; ..."), not the aerial line.
+  ("Street-level imagery viewed online; ..."), not the aerial line. With
+  `CAPTURE_STREET_LOOKUP` (**off**; EVAL_REPORT 145.7) the answer to the page's own lookup of
+  that panorama (its position, elevation, date and depth map, about 365 KB; no request of ours)
+  is kept beside the picture as `street-front.lookup.json`, in storage only: no route serves it
+  yet. A height measured on the picture needs its depth map (section 145.5: 2 to 5 % from the
+  drawings with the depth map's camera height, 7 to 16 % with a fixed one). The page made no such
+  lookup: nothing is kept and the capture goes on.
 - **The date reader** is tesseract, a system program (`CAPTURE_TESSERACT`, else `tesseract`
   on the path). The capture worker's image needs it installed; without it every date is null
   with the reason and the capture records 021 once.
@@ -234,8 +241,9 @@ A saved view (`StreetViewOut`): `id`, `pano_id`, `heading_deg`, `pitch_deg`, `zo
 
 Refusals: 409 `street-view-off` (BASIS-CAPTURE-022) while the viewer is off; 409
 `street-view-limit` (BASIS-CAPTURE-023) at `STREET_VIEW_MAX_SAVED` views; 422
-`street-view-visitor-photo` (BASIS-CAPTURE-024) for a panorama id starting `CIHM0og` or `AF1Qip`
-(a visitor's photo sphere, as the capture refuses in section 6); 422 `street-view-label-unknown`
+`street-view-visitor-photo` (BASIS-CAPTURE-024) for a panorama id starting `CIHM0og` or `AF1Qip`,
+or not of the service's 22-character shape under `STREET_VIEW_VISITOR_RULE=id_shape` (the
+default; a visitor's photo sphere, as the capture refuses in section 6); 422 `street-view-label-unknown`
 (BASIS-CAPTURE-025) for a `label` that no component of the study carries (checked once, at
 saving; the API does not check that the component is outside); 422 for anything out of range.
 Two saves racing for the last place take turns on a lock, so the limit holds.
