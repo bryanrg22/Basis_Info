@@ -349,10 +349,11 @@ model:sam3@site-v1`; drafts the pipeline makes are a separate change, EVAL_REPOR
 decision); the server does not check that `view` names a view or document of the study (it is a
 pointer for drawing it again, `image.document_id` is the checked one).
 
-### 4.1 A facade on a photo: `space: "facade"` (EVAL_REPORT 109 and 111)
+### 4.1 A facade on a photo: `space: "facade"` (EVAL_REPORT 109, 111 and 152)
 
 The siding of one wall measured on a study photo: the wall's four corners and each opening's
-four corners, scaled by the wall's known length, measured by single-view metrology
+four corners, scaled by a known dimension of the wall (its length, its height from grade to
+the eave, or both), measured by single-view metrology
 (`basis.geo.facade.measure`; A. Criminisi, I. Reid and A. Zisserman, "Single View Metrology",
 2000). The quantity is the face net of the openings. Accepted while `GEO_FACADE` is on (and
 `TRACED_MEASUREMENT`); otherwise a 422 `correction_value` "facade measurements are turned off".
@@ -379,9 +380,11 @@ four corners, scaled by the wall's known length, measured by single-view metrolo
 | `unit` | `SF` or `SY` (LF is refused: a facade is an area) |
 | `facade.wall` | four `[x, y]` pixels of the photo as shown (`view.width` x `view.height`): bottom-left, bottom-right, top-right, top-left as the photo shows them (grade and eave at the wall's two ends); refused when out of the frame, in another order (the bottom edge lower than the top, left before right), not a convex quadrilateral |
 | `facade.openings` | up to 100 of `{"kind": "window" \| "door" \| "garage" \| "other", "corners": [4 points, the same order]}`: the outside of each opening's trim; an opening off the wall is refused, named |
-| `facade.wall_length_ft` | the wall's length, above 0 and at most 1,000 |
-| `facade.wall_length_from` | where the length comes from, 1 to 200 characters (typed by the engineer, the lidar shell's side, a plan) |
-| `facade.lens` | optional `{"focal_length_35mm": 0 to 5000, "from": "photo" \| "engineer"}`: the 35 mm equivalent (CIPA DC-008, on the diagonal), so the horizontal field of view is `2 atan(width / hypot(width, height) x 43.27 / 2 / f35)`. Without it the focal length comes from the wall's own vanishing points (EVAL 109: eave 3.8 % against 1.9 %), and a wall whose verticals are parallel is refused `BASIS-GEO-024` |
+| `facade.wall_length_ft` | the wall's length, above 0 and at most 1,000. Optional when `wall_height_ft` is given; one of the two is required |
+| `facade.wall_length_from` | where the length comes from, 1 to 200 characters (typed by the engineer, the lidar shell's side, a plan); required with `wall_length_ft`, refused without it |
+| `facade.wall_height_ft` | the wall's height from grade to the eave, above 0 and at most 1,000 (EVAL_REPORT 152): the lidar shell's `eave_main_m` in feet, or a measured one. Alone, the photo gives the wall's length; with `wall_length_ft`, the wall is the rectangle given and no lens is needed |
+| `facade.wall_height_from` | where the height comes from, 1 to 200 characters; required with `wall_height_ft`, refused without it |
+| `facade.lens` | optional `{"focal_length_35mm": 0 to 5000, "from": "photo" \| "engineer"}`: the 35 mm equivalent (CIPA DC-008, on the diagonal), so the horizontal field of view is `2 atan(width / hypot(width, height) x 43.27 / 2 / f35)`. Without it the focal length comes from the wall's own vanishing points (EVAL 109: eave 3.8 % against 1.9 %), and a wall whose verticals are parallel is refused `BASIS-GEO-024`. With both the length and the height given no lens is needed and neither refusal for want of one applies |
 | `image.document_id` | required: the photo, a document of this study (`correction_target` otherwise) |
 | `view` | required, `kind` `document`, with `width` and `height` |
 
@@ -404,6 +407,18 @@ measured by the engineer on Photo west-wall.jpg of this study (undated): a wall 
 SF out, trim 96.15 LF; expected error up to 1.15 % (the wall's length not counted); verified by the
 engineer". The window and door counts are in the record and, by the measure tool, in the
 correction's `reason`; nothing writes them to the window and door rows (open).
+
+With `wall_height_ft` (EVAL_REPORT 152) `facade_measured` also has `ruler` (`height` or `both`),
+`length_ft` (the wall's length: measured on the photo under `height`, the one given under
+`both`) and `ruler_gap_pct`: under `both` with a lens, how far the height the photo gives the
+length is from the height given, in percent (positive: the length is too long for this wall or
+the height too short; null without a lens, when nothing in the photo can check the two). The
+expected errors are then the length's (under `height`), the openings' and the net face's; a wall
+with both rulers and no opening has none (`expected_error_pct` "0.00": its face is the two
+numbers given). The formula names what was given and what was measured: "a wall 34.92 ft long
+(measured on the photo) x 18.2 ft high (the lidar shell's eave (2021 lidar))". A record sized by
+the length alone has none of the three members and is what it was. Nothing is flagged for
+review from `ruler_gap_pct` (open: it would be a new review reason).
 
 The photo's lens: `GET /v1/studies/{id}` lists each document with `camera` (`focal_length_mm`,
 `focal_length_35mm`, `model`), read from a photo's EXIF when its upload is confirmed

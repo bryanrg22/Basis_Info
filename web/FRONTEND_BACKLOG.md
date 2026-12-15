@@ -635,6 +635,26 @@ metrology ported from `basis/geo/facade.py` and checked against the server's num
   buttons beside Undo; each corner's label says the keys. Tested in
   `web/tests/measure-drafts-display.test.cjs` and checked with real key presses in the browser.
 
+**The wall's height as the ruler (EVAL_REPORT 152, December 2026; the API takes it, the app does
+not use it):** `facade.wall_height_ft` with `wall_height_from` (OVERRIDES.md 4.1), alone or with
+the length. What the tool can do with it:
+
+* Offer the lidar shell's eave (`lidar.shell.eave_main_m` from `GET .../property/public`, in
+  feet) as the wall's height, beside the typed length and the side picker. On the measured
+  walls it sizes a photo as well as the drawing's own length does (length 2.1 %, siding 2.9 %
+  with the file's lens), and it needs no choice of side.
+* With the height alone the record's `facade_measured.length_ft` is the wall's length as the
+  photo gives it: show which of `lidar.shell.sides[].width_m` it is within 10 % of (none for a
+  wing, a bay or a gable end) as a check on which wall this is; `basis.geo.facade.matching_sides`
+  is the server's rule. Two sides of the same width both match: the length says the size agrees,
+  not which of them it is.
+* With both given, send no lens question to the engineer for a photo that has none (no lens is
+  needed), and show `ruler_gap_pct` when there is one: over about 10 % the length is probably
+  another wall's.
+* The browser's port (`live/property-model.js`) measures by the length only; the height and
+  both are the server's until the port follows (`web/tests/fixtures/facade-reference.json`
+  holds length-only walls, unchanged).
+
 **Not built (open):** a stored facade measurement read back on the asset page (the read-only card
 draws shapes, not a facade); an edit of a stored facade keeping it as `original` (the body takes
 it; the tool starts afresh, or from the unsent correction); the window and door counts written to
