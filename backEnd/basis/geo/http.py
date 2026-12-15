@@ -127,7 +127,14 @@ class PoliteClient:
         params: Mapping[str, str | int | float] | None = None,
         *,
         headers: Mapping[str, str] | None = None,
+        max_bytes: int | None = None,
+        progress: Callable[[int], None] | None = None,
     ) -> Fetched:
+        """One GET, retried as the module says. ``max_bytes`` (EVAL_REPORT 155) streams the body
+        and stops as soon as it would pass that many bytes (or the server says it will), with
+        :data:`~basis.errors.codes.E.GEO_SOURCE_TOO_LARGE`, never retried; ``progress`` is
+        called with the bytes received so far after each chunk of a streamed body (a long
+        download's heartbeat). With neither, the request is the plain one it always was."""
         host = urlsplit(url).netloc.lower()
         lock = self._locks.setdefault(host, asyncio.Lock())
         attempt = 0
@@ -138,7 +145,10 @@ class PoliteClient:
                 await self._turn(host)
                 self.requests += 1
                 try:
-                    response = await self._http().get(url, params=params, headers=headers)
+                    if max_bytes is None and progress is None:
+                        response = await self._http().get(url, params=params, headers=headers)
+                    else:
+                        response = await self._streamed(url, params, headers, max_bytes, progress)
                 except httpx.TimeoutException as exc:
                     error: SourceError | None = SourceError(
                         E.GEO_SOURCE_TIMEOUT, f"no answer within {self.timeout_s:g} s", url=url
@@ -178,3 +188,45 @@ class PoliteClient:
             if retry_after is not None:
                 backoff = max(backoff, min(retry_after, MAX_RETRY_AFTER_S))
             await self.sleep(backoff)
+
+    async def _streamed(
+        self,
+        url: str,
+        params: Mapping[str, str | int | float] | None,
+        headers: Mapping[str, str] | None,
+        max_bytes: int | None,
+        progress: Callable[[int], None] | None,
+    ) -> httpx.Response:
+        """The response with its body read chunk by chunk, refused past ``max_bytes``."""
+        too_large = SourceError(
+            E.GEO_SOURCE_TOO_LARGE, f"the answer is over {max_bytes} bytes", url=url
+        )
+        async with self._http().stream("GET", url, params=params, headers=headers) as response:
+            if response.status_code >= 400:
+                await response.aread()
+                return response
+            declared = response.headers.get("content-length")
+            if max_bytes is not None and declared is not None and declared.isdigit():
+                if int(declared) > max_bytes:
+                    raise too_large
+            chunks: list[bytes] = []
+            received = 0
+            async for chunk in response.aiter_bytes():
+                received += len(chunk)
+                if max_bytes is not None and received > max_bytes:
+                    raise too_large
+                chunks.append(chunk)
+                if progress is not None:
+                    progress(received)
+            # The chunks are already decoded: the copy must not name an encoding to undo.
+            kept = {
+                k: v
+                for k, v in response.headers.items()
+                if k.lower() not in ("content-encoding", "content-length", "transfer-encoding")
+            }
+            return httpx.Response(
+                response.status_code,
+                headers=kept,
+                content=b"".join(chunks),
+                request=response.request,
+            )

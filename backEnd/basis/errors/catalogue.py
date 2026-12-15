@@ -5035,6 +5035,21 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         "no",
     ),
     _e(
+        E.GEO_SOURCE_TOO_LARGE,
+        "refusal",
+        "the geo worker (`python -m basis.geo`), with `GEO_LIDAR_FALLBACK=noaa+usgs`",
+        "basis.geo.http, basis.geo.usgs_tiles",
+        "A public source's answer, or the lidar tiles one address needs, would exceed the "
+        "bytes allowed (`GEO_LIDAR_TILE_MAX_MB` for the third lidar source's tiles): nothing past "
+        "the cap was fetched and the source was not read (EVAL_REPORT 155).",
+        "The source's outcome in the gather's `sources` with this `code`; a "
+        "`geo.source_failed` timeline event; the `geo_incidents` row for the code and the "
+        "source.",
+        "Nothing for the engineer: the outside quantities come from the appraisal as before. "
+        "An operator may raise `GEO_LIDAR_TILE_MAX_MB` if many addresses hit it.",
+        "no",
+    ),
+    _e(
         E.MEASURE_SITE_DRAFTS_OFF,
         "refusal",
         "`POST .../property/site-drafts`",

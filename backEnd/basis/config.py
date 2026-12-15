@@ -1140,6 +1140,16 @@ class Settings(BaseSettings):
     # houses both sources read, the two land 0.14 m apart at the median (most 1.0 m). A
     # survey is found in a bundled index (basis/geo/noaa_ept.json; `python -m basis.geo.noaa
     # --write` rewrites it), so a survey NOAA adds later is not read until it is rewritten.
+    # GEO_LIDAR_FALLBACK=noaa+usgs (EVAL_REPORT 155; not the default): where NOAA has no survey
+    # either, the USGS 3DEP work units at the pin (the 3DEP index service) are read as plain LAZ
+    # tiles from USGS's download server, found through The National Map's products API or, where
+    # that fails, the work unit's own tile list; UTM or State Plane, metres or feet; decoded on a
+    # thread and cut to the area. A tile is 20 to 385 MB and one download ran at about 120 KB/s
+    # (the server's limit a connection), so a house costs 3 to 53 minutes: past the gather's own
+    # time limit at the larger tiles. GEO_LIDAR_TILE_MAX_MB (400): tiles over it an address are
+    # not downloaded (E.GEO_SOURCE_TOO_LARGE). GEO_LIDAR_TILE_DEADLINE_S (600): a read past it
+    # stops (E.GEO_SOURCE_TIMEOUT). Either is an incident and the gather goes on with no lidar.
+    # Measured on one house of the 22 before the run stopped (the disk filled); not the default.
     geo_shell_old_classes: Literal["off", "read"] = "read"
     geo_shell_wall_planes: Literal["keep", "drop"] = "drop"
     geo_shell_side_grades: Literal["off", "read"] = "read"
@@ -1147,7 +1157,9 @@ class Settings(BaseSettings):
     geo_lidar_suffix_year: bool = True
     geo_shell_height_reads: int = Field(default=9, ge=1, le=25)
     geo_lidar_area: Literal["fixed", "footprint"] = "footprint"
-    geo_lidar_fallback: Literal["off", "noaa"] = "noaa"
+    geo_lidar_fallback: Literal["off", "noaa", "noaa+usgs"] = "noaa"
+    geo_lidar_tile_max_mb: int = Field(default=400, ge=1, le=5000)
+    geo_lidar_tile_deadline_s: float = Field(default=600.0, gt=0, le=1500)
     geo_structure: bool = True
     geo_facade: bool = False
     geo_site_tolerance_pct: float = Field(default=5.0, gt=0, le=100)

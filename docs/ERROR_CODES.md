@@ -22,7 +22,7 @@ Numbers are never reused. Source of truth: `backEnd/basis/errors/catalogue.py` (
 rendered from it: `uv run python -m basis.errors.catalogue --write`; a test fails while it is
 stale).
 
-416 codes in 28 areas.
+417 codes in 28 areas.
 
 ## API: API: request plumbing (authentication, idempotency, limits, dependencies)
 
@@ -549,6 +549,7 @@ stale).
 | `BASIS-GEO-029` | outcome | the capture worker (`python -m basis.capture`), with `CAPTURE_PIN_CHECK`; `basis.geo.pin_check` | No single building answers for the typed address near the search's pin: two places carry the typed number and street (a street with East and West halves typed without its direction, one name in two towns), or two buildings are about as near the pin, so the pin was left where the search put it (EVAL_REPORT 140). | The pin's `placement_check` (`status` `refused`, `code`, `why`). | Type the address with its direction or ZIP, or place the pin on the building by hand. | no |
 | `BASIS-GEO-030` | outcome | the capture worker (`python -m basis.capture`), with `CAPTURE_PIN_CHECK`; `basis.geo.pin_check` | The search's pin is on no building on record and nothing on record ties the typed address to one near it (no building within the check's reach, or none at all), so the pin was left where the search put it (EVAL_REPORT 140). | The pin's `placement_check` (`status` `refused`, `code`, `why`). | Move the pin onto the building before confirming it. | no |
 | `BASIS-GEO-031` | outcome | the capture worker (`python -m basis.capture`), with `CAPTURE_PIN_CHECK`; `basis.capture.runner` | The placement check could not run (the building footprints did not answer, or the check failed), so the pin is where the search put it, unchecked; the capture went on (EVAL_REPORT 140). | The pin's `placement_check` (`status` `unchecked` and the failed source's code), or no `placement_check` and a worker log line with this code. | Check that the pin is on the building before confirming it. | no |
+| `BASIS-GEO-032` | refusal | the geo worker (`python -m basis.geo`), with `GEO_LIDAR_FALLBACK=noaa+usgs`; `basis.geo.http, basis.geo.usgs_tiles` | A public source's answer, or the lidar tiles one address needs, would exceed the bytes allowed (`GEO_LIDAR_TILE_MAX_MB` for the third lidar source's tiles): nothing past the cap was fetched and the source was not read (EVAL_REPORT 155). | The source's outcome in the gather's `sources` with this `code`; a `geo.source_failed` timeline event; the `geo_incidents` row for the code and the source. | Nothing for the engineer: the outside quantities come from the appraisal as before. An operator may raise `GEO_LIDAR_TILE_MAX_MB` if many addresses hit it. | no |
 
 ## SITE: AI-drafted site-item outlines on a top-down view (basis.vision.site_items, EVAL_REPORT 106; off by default, not wired into the pipeline)
 
