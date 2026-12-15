@@ -869,7 +869,12 @@ class Settings(BaseSettings):
     # (40) bounds the walk (the probe property has 13 dates). CAPTURE_STREET_VIEW (false):
     # try one street-level picture of the front (one more page load); section 99 found the
     # service refuses a headless browser (lookup 500, tiles 403) and 99.1 that it renders in
-    # a headed one, so it needs CAPTURE_HEADLESS=false. CAPTURE_HEADLESS (true): run the
+    # a headed one, so it needs CAPTURE_HEADLESS=false. CAPTURE_STREET_LOOKUP (false; EVAL_REPORT
+    # 145.7): keep the answer to the page's own lookup of that panorama (its position, elevation,
+    # date and depth map, about 365 KB; no request of ours) beside the picture as
+    # `street-front.lookup.json`. Section 145.5 found a height read on the picture within 2 to 5 %
+    # of the drawings with the depth map's camera height, and 7 to 16 % off with a fixed one; off
+    # until a measurement uses it. CAPTURE_HEADLESS (true): run the
     # browser without a window; false opens a real window (on a server, under the virtual
     # display the capture image starts with `xvfb-run`; 99.1).
     # CAPTURE_CLEAN_VIEWS (true): render the viewport CAPTURE_FRAME_MARGIN_PX (170)
@@ -918,6 +923,7 @@ class Settings(BaseSettings):
     capture_history_max_views: int = Field(default=6, ge=0, le=60)
     capture_history_max_steps: int = Field(default=40, ge=1, le=200)
     capture_street_view: bool = False
+    capture_street_lookup: bool = False
     capture_headless: bool = True
     capture_terrain_altitude: bool = True
     capture_clean_views: bool = True

@@ -61,6 +61,8 @@ CONTRIBUTED_PREFIXES: Final = ("CIHM0og", "AF1Qip")
 STREET_CROP_TOP_PX: Final = 230
 STREET_CROP_BOTTOM_PX: Final = 180
 LOOKUP_PATH: Final = "/maps/photometa/"
+# The panorama a lookup asks about, in its address (``...!1e2!2s<panorama id>!...``).
+_LOOKUP_PANO: Final = re.compile(r"!1e2!2s(?P<id>[A-Za-z0-9_-]{10,})!")
 _POSITION: Final = re.compile(
     r"/@(?P<lat>-?\d+(?:\.\d+)?),(?P<lon>-?\d+(?:\.\d+)?),\d+(?:\.\d+)?a,(?:[\d.]+y,)?"
     r"(?:(?P<h>[\d.]+)h,)?"
@@ -100,6 +102,15 @@ def parse_pano(address: str) -> Pano | None:
     if position is None or pano is None:
         return None
     return Pano(pano["id"], float(position["lat"]), float(position["lon"]))
+
+
+def lookup_pano(url: str) -> str | None:
+    """The panorama a lookup address asks about (its answer carries the panorama's position,
+    elevation, date and depth map: EVAL_REPORT 145.2), None for any other address."""
+    if LOOKUP_PATH not in url:
+        return None
+    found = _LOOKUP_PANO.search(unquote(url))
+    return None if found is None else found["id"]
 
 
 def contributed(pano_id: str) -> bool:

@@ -103,6 +103,8 @@ class CaptureOptions:
     history_max_steps: int = 40
     street_view: bool = False
     street_origin: str = street.MAPS_ORIGIN
+    # EVAL_REPORT 145.7: keep the panorama lookup's answer beside the street picture.
+    street_lookup: bool = False
     # EVAL_REPORT 129.3: aim the cameras at the viewer's terrain, not the search's altitude.
     terrain_altitude: bool = False
 
@@ -121,6 +123,7 @@ class CaptureOptions:
             history_max_views=settings.capture_history_max_views,
             history_max_steps=settings.capture_history_max_steps,
             street_view=settings.capture_street_view,
+            street_lookup=settings.capture_street_lookup,
             terrain_altitude=settings.capture_terrain_altitude,
         )
 
@@ -696,8 +699,26 @@ class CaptureRunner:
         shot = Shot(view_png, width, height, frame, b"", DateReading(None, None, "not read"), None)
         view = PlannedView(label, "street", camera)
         await self._store_view(row, view, shot, camera_at=pano)
+        if options.street_lookup:
+            await self._keep_lookup(row, browser, label, pano)
         await self._progress(label)
         return 1
+
+    async def _keep_lookup(
+        self, row: CaptureRow, browser: CaptureBrowser, label: str, pano: street.Pano
+    ) -> None:
+        """Keep the answer to the page's own lookup of the panorama (no request of ours) beside
+        the street picture, as ``<label>.lookup.json``: its depth map and ground plane give the
+        camera's height and the distance to the wall, which a measurement on the picture needs
+        (EVAL_REPORT 145.5, 145.7). The page made no such lookup: nothing kept, a log line."""
+        body = await browser.pano_lookup(pano.pano_id)
+        if body is None:
+            logger.info(
+                "capture %s: no panorama lookup answer for %s to keep", row.id, pano.pano_id
+            )
+            return
+        uri = f"{capture_prefix(self._bucket, row.study_id, row.id)}{label}.lookup.json"
+        await self._storage.put(uri, body, "application/json")
 
     # ------------------------------------------------------------------ navigation
     async def _admit(self, row: CaptureRow, kind: NavigationKind) -> None:
