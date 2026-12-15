@@ -26767,7 +26767,7 @@ The run was made twice; the scores are identical.
 | A second lidar source (137) | the same, where the federal index has no lidar | its points land 0.14 m from the federal ones | a roof drafted on 55 % of houses with no federal lidar | on |
 | The footprint on record (133, 136) | a second opinion on the draft's size; the area to read for a large building | wrong drafts from 13 to 2 of 199, one fitting draft refused; 44 of 53 large buildings drafted | wherever the federal layer has the building | on |
 | The fitted outline (139) | a squarer outline to show and to edit | overlap with county outlines 0.829 against 0.805; 96 % right angles against 12 %; not steadier | wherever there is a shell | off |
-| A typed address to the right building (140 to 144) | the pin the lidar is read at | not in this section: sections 140 to 144 measure it and land with their own change | | not on main when this was written |
+| A typed address to the right building (140) | the pin the lidar is read at: the building the typed address names, by the address points and the footprints' recorded addresses, never by the pin alone | from street-range pins the product drafted the house 6 times in 115 and another building 24; from the check's points 58 and 2 (the centre: 61 and 1); the check names another building about 1 % of the time by the pictures (2 to 3 of 228) | a building tied on 83 to 89 % of checks, refused on 7 to 10 %; nothing on record for 157 of 400 drawn houses | on: `CAPTURE_PIN_CHECK` default `move` |
 | Street view (145) | the seen wall's height over its own grade; storeys, openings; a check that the outline is the house seen | wall height 2 to 5 % of the drawings with the panorama's depth map, 9 to 23 % without it (8 houses, one labeller) | a panorama within 50 m of 83 % of houses | the lookup is kept behind `CAPTURE_STREET_LOOKUP` (off); no height in the product (it needs a click or a model) |
 | Ground photos (109, 111, 152) | one wall's openings, net siding and trim; with the lidar eave as the ruler, its length too | siding 2.9 %, openings 6.4 %, length 2.1 % (the engineer's 9 placings) | only a wall the engineer has a photo of end to end | the engineer's facade mode, `GEO_FACADE` off |
 
@@ -26825,8 +26825,12 @@ an examiner can follow, not in the split between recovery classes.
 8. Smaller, recorded where found: the datum move changes which roof is taken on one house
    (h017, 138); a courtyard's inner walls; roofs steeper than 72.5 degrees (150); the footprint
    from lidar (151.1).
-9. **Every test here pinned the building's centre**, not a typed address: sections 140 to 144
-   measure the address to the pin.
+9. **Every test here pinned the building's centre**, not a typed address. Section 140 measured
+   the address to the pin: a street-range pin lands on the house 1 time in 115 and the product
+   then drafts a neighbour one time in five; with the check (`CAPTURE_PIN_CHECK=move`) it drafts
+   what it drafts from the centre to within a few houses. Still open: houses with no address on
+   record for their footprint (157 of 400 drawn), two footprints carrying one address, apartment
+   complexes, and the product's own search measured on 29 houses only.
 
 ### 151.6 Verified, and not
 
