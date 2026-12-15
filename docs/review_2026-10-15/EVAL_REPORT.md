@@ -24046,3 +24046,151 @@ Cost: $0 (188 requests to a public layer, one a second).
 (`setups.json` and `.md`, `structures.json`: each house's footprint as the product's reader
 returned it), over the houses of `lidar_coverage/v1/lidar_coverage_2026-12-14`.
 
+## 134. Old lidar projects: the point classes they use, and the year of a project named by its work unit (2026-12-15)
+
+Section 130 left two smaller defects in the lidar read. Three of its refused houses had
+their roof in a point class the roof finder excludes (7 on a 2007 Florida project, 17 in New
+York City), and the projects published since 2021 are named without a year and rank after
+every dated project (130.5). This section takes both.
+
+**The answer first.**
+
+| | Before (section 133) | Old classes read | And the newer project ranked first |
+|---|---|---|---|
+| Houses with all three rows, of 188 with points | 143 | 145 | 144 |
+| Of 199: a draft that follows the roof | 134 | 135 (68 %, 61 to 74) | not read |
+| Of 199: a wrong draft | 2 | 2 | not read |
+| Of 199: a draft the picture does not settle | 7 | 8 | not read |
+| Of 199: refused | 45 | 43 (22 %, 16 to 28) | 44 |
+| Default | | **on** (`GEO_SHELL_OLD_CLASSES=read`) | **off** (`GEO_LIDAR_SUFFIX_YEAR=false`) |
+
+(The readings of 133, with the 7 changed houses opened again: two refused houses now follow
+the roof, and one that was counted as following is not settled by its picture.)
+
+### 134.1 The classes old projects keep real returns in
+
+**The standard, read at the source.** The ASPRS LAS tables: in LAS 1.1 to 1.3 and LAS 1.4
+point formats 0 to 5, classes 13 to 31 are reserved and 12 is "Overlap Points"; only LAS 1.4
+formats 6 to 10 make 17 bridge deck and 18 high noise. The USGS Lidar Base Specification 1.0
+(2012, LAS 1.2 or 1.3) prohibits class 12 and gives the ways to mark a swath's overlap,
+among them: "Overlap points are classified using the Standard Class values + 16". So in a
+project of that time 17 is unclassified plus 16 and 18 is ground plus 16: real returns, and
+in the overlap of two swaths most of the roof. Version 1.1 (October 2014) moved to LAS 1.4
+and its overlap flag, and from then 17 and 18 mean what the shell assumed. The Florida 2007
+baseline specification (LAS 1.1) lists class 7 as noise, and its files hold something else:
+in seven county projects class 7 is 17 to 48 % of the points with the height profile of
+class 1 and a larger scan angle, the off-nadir returns.
+
+The tools do not handle this: PDAL's LAS reader maps class 12 of an old format to the
+overlap flag and nothing for the plus-16 classes; LAStools drops classes by number.
+
+**Telling an old project.** The tiles the product reads are rewritten by Entwine as LAS 1.2
+whatever the source was, and the project's own source format is in a metadata file of
+several megabytes that 5 of this run's 122 projects do not have (New York City among them).
+So the rule reads the area's own points:
+
+| Rule | Old-format projects it finds | Modern tiles it fires on |
+|---|---|---|
+| Class 17 is 1 % or more of the area's points: 17 and 18 may be roof | 171 of the 172 that use the classes at all (337 tiles) | 0 of 149 (75 projects) |
+| Class 7 is 10 % or more, with at most 2 % of it more than 1 m below the ground: 7 may be roof | the 7 Florida 2007 projects and one 2014 Arizona one (15 tiles) | 0 of 149 (without the ground test: 1 project, a tile of noise) |
+
+(Measured on 1,026 dense tiles of 515 projects, each labelled by its source point format,
+0 to 5 or 6 to 10: the research run in the records. Class 18 alone is not a sign: 4 modern
+tiles are all class 18, sky noise; a bridge deck is under 1 % of an area.) On this run's
+own houses the rule fires on 10 with class 17 (6 projects: 5 of source format 1 and New
+York City) and on 2 with class 7 (both the 2007 Florida project), and on none of the 156
+houses whose project is format 6 or 7.
+
+**What it does.** `shell.old_scheme_classes` returns the classes; with
+`old_classes="read"` the own classification takes them out of its never-roof list. A point
+still has to be 2 m above the ground, a single or last return and on a plane with its ten
+neighbours to be roof, so overlap ground and overlap trees stay out. The project's own
+building class is still used first. The stored shell carries `old_classes`.
+
+**The 188 houses** (`evals.lidar_setups`, setups `size check` against `old classes`): 7
+change, each opened as the lidar points with the footprint on record and both outlines.
+
+| House | Project | Before | With the classes read | Reading |
+|---|---|---|---|---|
+| h067 | New York City | refused: no building | 505 m2 on the footprint (1.04 times, overlap 0.81) | follows |
+| h056 | New York City | the east half of the roof, 110 m2, refused by the size check (0.40 times) | the whole roof, 290 m2 (1.02 times, overlap 0.37 to 0.81) | follows |
+| h183 | New York City | 153 m2 with a notch | 170 m2, the notch filled (overlap 0.71 to 0.77) | follows |
+| h152 | Delaware 2013 | 144 m2 | 162 m2, straighter edges (overlap 0.83 to 0.80) | follows |
+| h110 | Virginia 2014 | 94 m2 | 102 m2, the west edge filled (overlap 0.58 to 0.62) | follows |
+| h082 | Colorado 2013 | 162 m2 | 178 m2 (overlap 0.43 to 0.42; the footprint sits 3 m west either way) | follows |
+| h180 | Delaware 2013 | 187 m2 with a lobe at the south-west | 231 m2, the lobe larger (overlap 0.50 to 0.46) | not settled |
+
+Two houses gain a draft that follows the roof; four gain the roof at the swath's edge; one
+gains more of what is probably a tree. The two Florida houses stay refused: on one the
+roof is now found and joins its neighbours to the edge of the area read (refused as cut,
+no longer as no building), on the other there are 0.4 points a m2 and no plane.
+
+A variant that also sets the project's building class aside on an old project (class 6
+holds only the non-overlap half of a roof there) changed one more house and lowered its
+overlap (0.37 to 0.32): not built.
+
+### 134.2 The year of a project named by its work unit
+
+`lidar.survey_year` reads the two digits at the end of a name like `AL_SWCentral_1_B22` as
+2022 (the rule 130.5 measured against the USGS work-unit dates), and with
+`GEO_LIDAR_SUFFIX_YEAR` both readers rank by it and the summary's `year` is that year.
+
+130.5 measured it on the setup of the time and found no gain. Measured again on today's
+(the two fixes of 131, the size check, the old classes), on the same 19 houses whose first
+project changes, from the points 130.5 stored:
+
+| The same 19 houses | As ranked today | Ranked by the suffix year |
+|---|---|---|
+| All three rows drafted | 15 | 14 |
+| Refused | 4 | 5 |
+| Gained a draft / lost a draft | | 2 / 3 |
+| Overlap with the footprint, median of the 12 drafted both ways | 0.64 | 0.62 |
+| Drafted roof within the footprint's size, median distance from 1.0 | 0.16 | 0.21 |
+| Closer overlap on | 7 | 5 |
+
+The three lost are refused for a roof that reaches the edge of the area read or is 2.6
+times the footprint: at 16 points a m2 instead of 6 more of the neighbours and trees pass
+as roof. The two gained are a house the old project has only ground points for, and one
+the size check refused on the old points. So it is still not better at drafting, twice
+measured, and it is off. What it would give is the building as it stands now (a median 5
+years newer, 12.5 % of people: 130.1). Turning it on is worth measuring again after the
+joined-roof causes are dealt with.
+
+### 134.3 Tests, cost, what is and is not verified
+
+| Test file | Tests | Covers |
+|---|---|---|
+| `tests/unit/geo/test_old_classes_and_suffix_year.py` (new) | 35 | the two rules at their thresholds; a roof classed 17, half in the overlap, classed 7; noise staying noise; houses with none of the classes unchanged; the gather and the settings; ten project names; the ranking and both readers |
+| `tests/unit/evals/test_lidar_setups.py` (changed) | 2 more | the two new setups |
+
+| Run | Result |
+|---|---|
+| Unit suite (`not integration and not slow`) | 7,787 passed, 16 skipped (7,750 before: the 35 and 2 new tests) |
+| The CI unit shard locally (integration tests included, local Postgres) | 8,047 passed, 1 skipped, 15 deselected (558 s) |
+| ruff, ruff format, plain mypy, catalogue, OpenAPI, fingerprints | clean |
+
+Cost: $0. No migration, no route change, no new code.
+
+**Verified.** The counts above from `setups.json`; the two rules on the labelled tiles,
+recomputed from the research's files; the seven changed houses opened.
+
+**Suspected, not verified.**
+
+- That overlap points are as accurate as the rest. They are the off-nadir ends of a swath,
+  kept out of a project's products for their lower accuracy; the shell's plane test (0.10 m)
+  passed them on these seven houses.
+- The class 7 rule beyond the eight projects it was drawn from: no house in this run is
+  drafted by it.
+- The readings are one reader's, on the points and the footprint, not a photograph.
+
+**Not done.** Classes 19 to 22 as vegetation and building plus 16 (2 to 5 projects each;
+already roof candidates, so only the returns rule applies). The withheld flag, which the
+tiles keep and modern noise carries (134,464 of 226,561 class-18 points on the modern
+tiles): the reader does not read it.
+
+**Records.** `$BASIS_EVAL_DATA_DIR/verification/lidar_setups/v1/old_classes_2026-12-15`
+(`setups.json` and `.md`, the seven pictures in `overlays/`, `picture_readings_classes.json`,
+`survey.json`: each house's class counts and its project's source format). The research:
+`$BASIS_EVAL_DATA_DIR/lidar_coverage/research_2026-12-15/classes` (the specifications read,
+the 1,026 tiles).
+

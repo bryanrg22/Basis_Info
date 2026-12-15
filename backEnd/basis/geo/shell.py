@@ -96,6 +96,20 @@ CELL_M: Final = lidar.CELL_M
 # Classes that are never roof: ground, the three vegetation classes, low and high noise,
 # water, bridge deck (ASPRS LAS 1.4 R15 table 17).
 NOT_ROOF: Final = frozenset({2, 3, 4, 5, 7, 9, 17, 18})
+# Old projects use three of those classes differently (EVAL_REPORT 134). Before the LAS 1.4
+# overlap flag (USGS Lidar Base Specification 1.0, 2012: "Overlap points are classified using
+# the Standard Class values + 16"), 17 and 18 are the overlap copies of classes 1 and 2: real
+# returns, and in a swath's overlap most of the roof. A group of 2007 Florida projects keeps
+# its off-nadir returns in class 7. A project is read as old from the points themselves, since
+# the tiles carry no usable format field: class 17 at this share of the area's points (171 of
+# 172 old projects that use the classes, 0 of 71 modern ones: a bridge deck or noise is never
+# this much), and class 7 at its own share with next to none of it below the ground (noise is).
+OLD_CLASSES: Final = frozenset({17, 18})
+OLD_OVERLAP_SHARE: Final = 0.01
+OLD_NOISE_CLASS: Final = 7
+OLD_NOISE_SHARE: Final = 0.10
+OLD_NOISE_BELOW_M: Final = -1.0
+OLD_NOISE_BELOW_SHARE: Final = 0.02
 GROUND_CELL_M: Final = 1.0
 MIN_HEIGHT_M: Final = 2.0  # lasclassify -ground_offset 2
 PLANAR_K: Final = 10
@@ -131,6 +145,7 @@ RETURNS: Final[Returns] = "single"
 # What the neck split returns when the pin's part comes back in more than one piece: all of
 # them, as before, or the one piece that holds the pin's eroded part (EVAL_REPORT 131.1).
 Pieces = Literal["all", "one"]
+OldClasses = Literal["off", "read"]
 
 
 # ------------------------------------------------------------------ the points
@@ -214,16 +229,18 @@ async def read_points(
     box_lonlat: tuple[float, float, float, float],
     *,
     max_nodes: int,
+    suffix_year: bool = False,
 ) -> PointsRead | None:
     """The points in the box from the newest 3DEP project that has any there, read as
     :func:`basis.geo.lidar.summarize` reads them (the same index, ranking, octree walk and
-    client), with the return numbers kept. ``None`` when no project has a point in the box."""
+    client), with the return numbers kept. ``None`` when no project has a point in the box.
+    ``suffix_year`` is :func:`basis.geo.lidar.rank_projects`'s."""
     features = await lidar.load_index(client)
     skipped: list[str] = []
     x0, y0 = to_mercator(box_lonlat[0], box_lonlat[1])
     x1, y1 = to_mercator(box_lonlat[2], box_lonlat[3])
     box = (x0, y0, x1, y1)
-    for project in lidar.rank_projects(features, lon, lat)[:MAX_PROJECTS]:
+    for project in lidar.rank_projects(features, lon, lat, suffix_year=suffix_year)[:MAX_PROJECTS]:
         props = project.get("properties", {})
         name = str(props.get("name", ""))
         ept_url = str(props.get("url", ""))
@@ -514,6 +531,24 @@ def ground_surface(
     return np.asarray(grid[ii, jj], dtype=np.float64)
 
 
+def old_scheme_classes(cls: NDArray[np.int64], hag: NDArray[np.float64]) -> frozenset[int]:
+    """The classes of ``NOT_ROOF`` that this area's project uses for real returns (the
+    constants above have the rule and its source). Empty for a project on the LAS 1.4 table."""
+    total = int(cls.size)
+    if total == 0:
+        return frozenset()
+    found: set[int] = set()
+    if int((cls == 17).sum()) >= OLD_OVERLAP_SHARE * total:
+        found |= OLD_CLASSES
+    noise = cls == OLD_NOISE_CLASS
+    count = int(noise.sum())
+    if count >= OLD_NOISE_SHARE * total:
+        below = int((hag[noise] < OLD_NOISE_BELOW_M).sum())
+        if below <= OLD_NOISE_BELOW_SHARE * count:
+            found.add(OLD_NOISE_CLASS)
+    return frozenset(found)
+
+
 @dataclass(frozen=True, slots=True)
 class OwnClasses:
     """The own classification of every point: ``roof`` (planar, the returns rule met),
@@ -539,9 +574,11 @@ def own_roof_points(
     height: float,
     planar_std_m: float = PLANAR_STD_M,
     returns: Returns = RETURNS,
+    old_classes: OldClasses = "off",
 ) -> OwnClasses | None:
     """The points classified roof here (step 1 of the module docstring), or ``None`` when the
-    project has no ground class to measure heights from."""
+    project has no ground class to measure heights from. ``old_classes="read"`` lets the
+    classes an old project uses for real returns be roof (:func:`old_scheme_classes`)."""
     is_g = cls == lidar.GROUND
     if not is_g.any():
         return None
@@ -551,7 +588,8 @@ def own_roof_points(
     gi = np.clip(((e - west) / GROUND_CELL_M).astype(np.int64), 0, gx - 1)
     gj = np.clip(((n - south) / GROUND_CELL_M).astype(np.int64), 0, gy - 1)
     hag = z - ground[gi, gj]
-    above = ~np.isin(cls, list(NOT_ROOF)) & (hag >= MIN_HEIGHT_M)
+    not_roof = NOT_ROOF - old_scheme_classes(cls, hag) if old_classes != "off" else NOT_ROOF
+    above = ~np.isin(cls, sorted(not_roof)) & (hag >= MIN_HEIGHT_M)
     candidate = above.copy()
     if (
         returns != "any"
@@ -745,6 +783,7 @@ def derive(
     shift_m: tuple[float, float] = lidar.NO_SHIFT,
     outline: lidar.OutlineMethod = "grid",
     pieces: Pieces = "all",
+    old_classes: OldClasses = "off",
 ) -> Shell:
     """The shell of the building under the pin (the module docstring has the steps).
 
@@ -757,7 +796,9 @@ def derive(
     metres east and north that put the tiles' points on the pin's datum
     (:func:`basis.geo.datum.lidar_shift_m`), and how the roof outline is drawn. ``pieces``
     (EVAL_REPORT 131.1; the default is the shell as it was): ``one`` keeps the roof to one
-    connected piece after the neck split (:func:`split_necks`)."""
+    connected piece after the neck split (:func:`split_necks`). ``old_classes`` (EVAL_REPORT
+    134; the default is the shell as it was): ``read`` lets the own classification take a roof
+    from the classes an old project keeps real returns in (:func:`old_scheme_classes`)."""
     from scipy import ndimage
 
     if overhang_m < 0:
@@ -827,6 +868,7 @@ def derive(
             height=height,
             planar_std_m=planar_std_m,
             returns=returns,
+            old_classes=old_classes,
         )
         if own is None:
             return refuse(
