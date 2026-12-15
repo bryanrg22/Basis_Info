@@ -103,6 +103,8 @@ class CaptureOptions:
     history_max_steps: int = 40
     street_view: bool = False
     street_origin: str = street.MAPS_ORIGIN
+    # EVAL_REPORT 145.3: a visitor's photo sphere told by its id's shape, not only its prefix.
+    street_visitor_rule: street.VisitorRule = "prefixes"
     # EVAL_REPORT 129.3: aim the cameras at the viewer's terrain, not the search's altitude.
     terrain_altitude: bool = False
 
@@ -121,6 +123,7 @@ class CaptureOptions:
             history_max_views=settings.capture_history_max_views,
             history_max_steps=settings.capture_history_max_steps,
             street_view=settings.capture_street_view,
+            street_visitor_rule=settings.street_view_visitor_rule,
             terrain_altitude=settings.capture_terrain_altitude,
         )
 
@@ -658,7 +661,7 @@ class CaptureRunner:
                 page=landed,
             )
             return 0
-        if street.contributed(pano.pano_id):
+        if street.contributed(pano.pano_id, options.street_visitor_rule):
             await self._part_failed(
                 row,
                 "street",

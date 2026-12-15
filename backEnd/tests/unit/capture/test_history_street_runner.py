@@ -64,6 +64,8 @@ LANDING = (
 )
 # EVAL_REPORT 99.1: the panorama nearest a pin can be a visitor's photo (id CIHM0og...).
 CONTRIBUTED = LANDING.replace(PANO, "CIHM0ogKEICAgIDextra12")
+# EVAL_REPORT 145.3: a visitor's photo whose id no prefix names, only its shape.
+VISITOR_SHAPE = LANDING.replace(PANO, "CIABIhAlMF5MWkOFG4uKRW_e9Nku")
 NO_PANO = (
     "https://www.google.com/maps/@43.8500000,-103.2000000,0a,90y,90t/data=!3m3!1e1!3m1!6shttps:"
     "%2F%2Fstreetviewpixels-pa.clients6.google.com%2Fv1%2Fthumbnail%3Fpanoid%26yaw%3D0"
@@ -361,6 +363,21 @@ async def test_no_panorama_is_its_own_code_without_retry(
     assert rig.store.incidents[code].last_detail == detail
     assert len(rig.browser.loads) == 2 and len(rig.browser.moves) == 6  # no retry, no aim
     assert rig.store.state.trips == 0
+
+
+async def test_a_visitors_photo_told_by_its_id_shape_is_refused_as_no_coverage() -> None:
+    rig = Rig(
+        FakeBrowser(street_landing=VISITOR_SHAPE), street_view=True, street_visitor_rule="id_shape"
+    )
+    assert await rig.run() == Done(6)
+    assert [n["code"] for n in rig.row.notes] == [E.CAPTURE_STREET_NO_COVERAGE]
+    assert len(rig.browser.loads) == 2 and len(rig.browser.moves) == 6  # not aimed
+    # The prefix rule (the options' default, section 99.1's capture) takes it as street imagery.
+    rig = Rig(
+        FakeBrowser(street_landing=VISITOR_SHAPE, street_png=map_png(seed=9)), street_view=True
+    )
+    assert await rig.run() == Done(7)
+    assert [v.pano_id for v in rig.views("street")] == ["CIABIhAlMF5MWkOFG4uKRW_e9Nku"]
 
 
 async def test_refused_tiles_are_recorded_with_the_black_screenshot() -> None:

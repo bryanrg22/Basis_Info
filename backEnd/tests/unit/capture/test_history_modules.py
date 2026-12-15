@@ -330,6 +330,18 @@ def test_visitor_panoramas_and_the_interface_band() -> None:
     assert street.contributed("CIHM0ogKEICAgIDextra12")
     assert street.contributed("AF1QipMabcdefghijklmnopqrstuvwxyz")
     assert not street.contributed("j3NpyuT5TDM1Ksv_fDsy5A")
+    # EVAL_REPORT 145.3: the id's shape. The service's own ids are 22 URL-safe base-64
+    # characters; a visitor's from the page (28, CIABIhAl...) or the lookup (36 or 44, CAoS...)
+    # are not. The prefix rule alone lets them through (the regression).
+    for visitor in ("CIABIhAlMF5MWkOFG4uKRW_e9Nku", "CAoSLEFGMVFpcE1" + "x" * 22):
+        assert street.contributed(visitor, "id_shape")
+        assert not street.contributed(visitor, "prefixes")
+        assert not street.contributed(visitor)
+    for own in ("j3NpyuT5TDM1Ksv_fDsy5A", "42-LPqfFYyBWGKBbT4TxZA", "Dz29VhFbmXMMV06fzYvFjg"):
+        assert not street.contributed(own, "id_shape")
+    assert street.contributed("CIHM0ogKEICAgIDextra12", "id_shape")  # a 22-long visitor id
+    for odd in ("j3NpyuT5TDM1Ksv_fDsy5", "j3NpyuT5TDM1Ksv_fDsy5A1", "j3NpyuT5TDM1Ksv.fDsy5A", ""):
+        assert street.contributed(odd, "id_shape")
     for height in (1240, 900):
         png, width, kept = street.crop_street(map_png(1440, height, seed=3))
         assert (width, kept) == (1440, height - 230 - 180)

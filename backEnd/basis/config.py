@@ -937,9 +937,16 @@ class Settings(BaseSettings):
     # origins by HTTP referrer and to the two APIs it needs (section 126 has the steps).
     # Every panorama the engineer opens is a billed load beyond the provider's free monthly
     # allowance (section 126). STREET_VIEW_MAX_SAVED (20): saved views per study.
+    # STREET_VIEW_VISITOR_RULE (id_shape; EVAL_REPORT 145.3): how a visitor's photo sphere is told
+    # from the service's street imagery, here (a save is 422) and in the capture worker (no
+    # coverage). id_shape: an id that is not the service's 22 URL-safe base-64 characters, or one
+    # that starts with a known visitor prefix (all 362 official panoramas looked up for 199
+    # houses had the shape; visitor ids were 28 to 44 long, and one, CIABIhAl..., had passed the
+    # prefix list as a HABS house's street picture, section 103). prefixes: the prefixes only.
     street_view_panel: bool = False
     street_view_browser_key: SecretStr | None = None
     street_view_max_saved: int = Field(default=20, ge=1, le=200)
+    street_view_visitor_rule: Literal["prefixes", "id_shape"] = "id_shape"
     # Public geographic sources (docs/api/PUBLIC_GEO.md, PROPERTY_CAPTURE.md section 10,
     # EVAL_REPORT section 101): a worker of its own (`python -m basis.geo`) gathers government
     # imagery (the best current view and one per year), the state's open parcel layer and the

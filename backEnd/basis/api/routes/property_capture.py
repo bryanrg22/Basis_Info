@@ -66,7 +66,7 @@ from basis.api.users import (
 from basis.capture import messages
 from basis.capture.leaf import Dated, measure_on
 from basis.capture.starter import CaptureStarter, CaptureStartError
-from basis.capture.street import CONTRIBUTED_PREFIXES
+from basis.capture.street import contributed
 from basis.config import Settings
 from basis.db.enums import OrgRole
 from basis.db.errors import PreconditionFailedError
@@ -461,7 +461,7 @@ async def save_street_view(
             type_suffix="street-view-off",
             code=E.STREET_VIEW_OFF,
         )
-    if body.pano_id.startswith(CONTRIBUTED_PREFIXES):
+    if contributed(body.pano_id, settings.street_view_visitor_rule):
         raise Unprocessable(
             "This panorama is a visitor's own photo, not street-level imagery; step to a "
             "panorama taken from the street and save that one.",
