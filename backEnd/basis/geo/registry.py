@@ -1,7 +1,8 @@
 """The registry of public geographic sources (``sources.json``; EVAL_REPORT 101 has the live
 re-test of every entry).
 
-One entry per source: its ``kind`` (``imagery`` or ``parcels``), the box it covers
+One entry per source: its ``kind`` (``imagery``, ``parcels``, or ``address-points`` for the
+placement check's address points, EVAL_REPORT 140), the box it covers
 (``bbox``, lon/lat; for ArcGIS services the service's own full extent, read at the re-test), how
 to ask it (``protocol``, ``url``, ``params``), the imagery's native pixel size, year and
 season, the terms as the provider states them (``terms_class``, a short ``terms_quote`` and
@@ -43,7 +44,7 @@ SHARP_M: Final = 0.1525
 FAIR_M: Final = 0.35
 LEAF_OFF_YEARS: Final = 4
 
-Kind = Literal["imagery", "parcels"]
+Kind = Literal["imagery", "parcels", "address-points"]
 Protocol = Literal[
     "arcgis-imageserver", "arcgis-mapserver", "wms", "tiles", "arcgis-feature", "unsupported"
 ]

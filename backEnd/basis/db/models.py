@@ -1913,6 +1913,10 @@ class PropertyPin(Base):
     source: Mapped[str]
     # The place the search matched (its name and address as the page showed it).
     place_label: Mapped[str | None]
+    # Which building the typed address names near the search's point (migration 0043,
+    # ``CAPTURE_PIN_CHECK``, EVAL_REPORT 140): ``basis.geo.pin_check.check_pin``'s record, or
+    # NULL when nothing checked this point (the engineer placed it, or the check is off).
+    placement_check: Mapped[dict[str, Any] | None] = mapped_column(JSON_DOC)
     confirmed: Mapped[bool] = mapped_column(server_default=text("false"), default=False)
     confirmed_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     confirmed_at: Mapped[datetime | None]

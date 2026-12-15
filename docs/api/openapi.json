@@ -26811,6 +26811,17 @@
             "title": "Place Label",
             "description": "What the search matched, as shown."
           },
+          "placement_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlacementCheckOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Which building the typed address names near the search's point (EVAL_REPORT 140). Show the building's outline with the pin, and say so plainly when the pin is not on it."
+          },
           "confirmed": {
             "type": "boolean",
             "title": "Confirmed"
@@ -26851,6 +26862,238 @@
           "updated_at"
         ],
         "title": "PinOut"
+      },
+      "PlacementAddressPointOut": {
+        "properties": {
+          "found": {
+            "type": "boolean",
+            "title": "Found",
+            "description": "The address points hold the typed number and street."
+          },
+          "to_search_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Search M",
+            "description": "From the search's point to the address point, metres."
+          },
+          "placement": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Placement",
+            "description": "Where the address point was put, as its source records it (`Structure - Rooftop`, `Site`, `Unknown` ...)."
+          },
+          "places": {
+            "type": "integer",
+            "title": "Places",
+            "description": "Places near the search carrying the address."
+          },
+          "direction_dropped": {
+            "type": "boolean",
+            "title": "Direction Dropped",
+            "description": "Matched only with the street's direction (East, West ...) ignored."
+          },
+          "spelling_close": {
+            "type": "boolean",
+            "title": "Spelling Close",
+            "description": "Matched only one letter away from the street as typed (a letter changed, added, dropped or two swapped), at the one place carrying it (EVAL_REPORT 140).",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "found",
+          "to_search_m",
+          "placement",
+          "places",
+          "direction_dropped"
+        ],
+        "title": "PlacementAddressPointOut"
+      },
+      "PlacementBuildingOut": {
+        "properties": {
+          "outline": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Outline",
+            "description": "The building's footprint on record, `[lon, lat]` corners (open ring)."
+          },
+          "area_m2": {
+            "type": "number",
+            "title": "Area M2"
+          },
+          "address_on_record": {
+            "type": "boolean",
+            "title": "Address On Record",
+            "description": "The footprint layer records the typed house number and street for it."
+          }
+        },
+        "type": "object",
+        "required": [
+          "outline",
+          "area_m2",
+          "address_on_record"
+        ],
+        "title": "PlacementBuildingOut"
+      },
+      "PlacementCheckOut": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "on_building",
+              "moved",
+              "refused",
+              "unchecked"
+            ],
+            "title": "Status",
+            "description": "`on_building`: the search's point is on the building the address names. `moved`: the address names a building the search's point is not on (`applied` says whether the pin was put on it). `refused`: no single building could be tied to the address; the pin is where the search put it (`why`). `unchecked`: the footprints could not be read."
+          },
+          "by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "address_point",
+                  "recorded_address",
+                  "pin"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By",
+            "description": "What tied the address to the building: the address point for the typed number and street, or the footprint's recorded address. `pin` (the point's position alone) is never produced by the product's check, which refuses instead (EVAL_REPORT 140.4); null when refused or unchecked."
+          },
+          "applied": {
+            "type": "boolean",
+            "title": "Applied",
+            "description": "The pin was moved onto `building` (`CAPTURE_PIN_CHECK=move`)."
+          },
+          "searched": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Searched",
+            "description": "Where the search put the point, `[lon, lat]`."
+          },
+          "point": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Point",
+            "description": "A point on `building`, `[lon, lat]`."
+          },
+          "moved_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moved M",
+            "description": "From `searched` to `point`, metres."
+          },
+          "building": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlacementBuildingOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "address_point": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlacementAddressPointOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code",
+            "description": "The error code (docs/ERROR_CODES.md) when refused or unchecked."
+          },
+          "disagreement": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disagreement",
+            "description": "Set when the search's point is on one building and the records tie the address to another."
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "by",
+          "applied",
+          "searched",
+          "point",
+          "moved_m",
+          "building",
+          "address_point",
+          "why",
+          "code",
+          "disagreement"
+        ],
+        "title": "PlacementCheckOut",
+        "description": "Which building the typed address names near the search's point (EVAL_REPORT 140,\n`CAPTURE_PIN_CHECK`). Null when nothing checked the point: the engineer placed it, the\ncheck is off, or the pin predates it."
       },
       "PointIn": {
         "properties": {

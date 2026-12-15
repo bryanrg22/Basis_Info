@@ -893,6 +893,16 @@ class Settings(BaseSettings):
     # moves a capture (the straight-down view and the tool, 5 s), no page load; read live, headless,
     # on one house (section 129.3). A reading that is absent or cannot be the ground there leaves a
     # note (`E.CAPTURE_TERRAIN_UNREAD`) and the capture goes on with the search's altitude.
+    # CAPTURE_PIN_CHECK (move; EVAL_REPORT 140): after the search places a pin from the typed
+    # address, ask which building that address names near the point (the national address
+    # points, then the building footprints' recorded addresses; basis.geo.pin_check) and store
+    # the answer on the pin. move: a check that tied the address to a building the point is not
+    # on puts the pin on that building before the views are taken; record: store the answer
+    # and leave the point; off: no check (the path before section 140). Section 140.5: from
+    # street-range pins (Census) the product drafted the right house 6 times in 115 and another
+    # building 24 times; from the check's points 58 and 2 (the building's own centre: 66 of
+    # 124 and 1). Nothing ties a building by the pin alone: with no record the check refuses
+    # and the pin stays where the search put it, unconfirmed, for the engineer to place.
     property_capture: bool = False
     capture_task_queue: str = "basis-capture"
     capture_spacing_min_s: float = Field(default=8.0, ge=0, le=600)
@@ -926,6 +936,7 @@ class Settings(BaseSettings):
     capture_street_lookup: bool = False
     capture_headless: bool = True
     capture_terrain_altitude: bool = True
+    capture_pin_check: Literal["off", "record", "move"] = "move"
     capture_clean_views: bool = True
     capture_frame_margin_px: int = Field(default=170, ge=0, le=600)
     capture_tesseract: str | None = None

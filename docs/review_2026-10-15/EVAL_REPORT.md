@@ -25722,6 +25722,291 @@ Temporal suites were not run.
 Records: `dev/after_merge/` in the run's folder (`keep/` and `drop/`: `shape.json`,
 `product_*`, the logs; `rings/`: the direct comparison; `compare.txt` and the scripts that made it).
 
+## 140. A pin from a typed address instead of the building's centre (2026-12-15)
+
+Every measuring section before this one (105, 128 to 139) put the pin at the centre of the
+house's footprint. In the product the pin comes from the address the engineer types: the
+capture's search places it, and the parcel, the lidar and the shell are read round wherever it
+lands. This section measures that link on the houses of section 130, with three free
+geocoders and the product's own search, and builds the check the numbers support: which
+building the typed address names near the searched point, decided by the national address
+points and the building footprints' recorded addresses, never by the point alone. With
+`CAPTURE_PIN_CHECK=move` (now the default) the pin is put on that building before the views
+are taken.
+
+**The answer in one table** (first run: the 124 labelled houses of section 130's 199; what the
+product drafted from each pin, scored by the roof's overlap with the house's footprint).
+
+| Pin from | Pins | Drafted the house | Drafted another building | Drafted, no footprint matches | Nothing drafted |
+|---|---|---|---|---|---|
+| The house's centre (every earlier section), same houses as the Census pins | 115 | 61 | 1 | 19 | 34 |
+| The Census geocoder (street ranges) | 115 | 6 (5 %) | 24 (21 %) | 8 | 77 |
+| The Census pin after the check (`move`) | 115 | 58 (50 %) | 2 (2 %) | 17 | 38 |
+| The centre, same houses as the Nominatim pins | 85 | 42 | 0 | 16 | 27 |
+| Nominatim | 85 | 24 (28 %) | 11 (13 %) | 16 | 34 |
+| The Nominatim pin after the check | 85 | 40 (47 %) | 1 (1 %) | 16 | 28 |
+| The centre, same houses as the product's search | 29 | 16 | 1 | 6 | 6 |
+| The product's own search (29-house sample) | 29 | 13 | 1 | 8 | 7 |
+| The product's search after the check | 29 | 14 | 1 | 8 | 6 |
+
+A street-range pin lands on the house 1 time in 115 and the product then measures a neighbour
+one time in five. After the check, the product measures what it measures from the centre to
+within a few houses. The product's own search already lands on the house 22 times in 29 (76 %);
+the check moved 4 of its pins and changed one draft for the better (h126: the search put the
+pin on another house 400 m away). The remaining "another building" rows after the check are
+h019 (a new subdivision: the centre drafts the same wrong roof), h076 (the label is an
+outbuilding; the picture shows the check and the draft are right) and h195 (refused; Nominatim's
+pin stays on a house the picture shows is probably the dwelling, the label a barn).
+
+On the second run (all 242 labelled houses of the 400 drawn), the check from the Census pin
+named the house 190 times in 228 (83 %, 78 to 88), another building 15 times (7 %), and
+refused 23 times (10 %); from Nominatim 144, 11 and 16 of 171. Of the 16 houses where it named
+another building, the pictures show the label was an outbuilding and the check named the house
+in 5 (2 more probably), the check was wrong in 2 (1 more probably), and 6 are undecided
+(140.6). Every one of those 16 labels came from the footprint layer's recorded address alone;
+where the address points agree with it, the check named the house every time (121 of 121 from
+Census, 93 of 95 from Nominatim with 2 refused).
+
+### 140.1 How a typed address becomes the building that is measured (main 3765f3f0)
+
+| Step | Where | What it does |
+|---|---|---|
+| The address is stored | `put_pin`, `repositories/property.py` `write_pin` | stores the address, an optional point and `confirmed`; a point sent by the engineer is `source: engineer` |
+| The search | `capture/runner.py` `_locate`, `camera.search_address` | with no point on the pin, loads the viewer's search for the address and reads the camera it lands on; `place_pin` stores that point as `source: search`, unconfirmed, never over an engineer's point |
+| What `confirmed` gates | `activities/draft_inputs.py` `exterior_source` | the drafts only; captures and gathers run from the point before anyone confirms it |
+| The parcel | `geo/gather.py` `_parcels` | the parcel layers covering the point (11 states) |
+| The area read | `gather.py` `_lidar` | the parcel under the point plus 10 m, else an 80 m square centred on the point |
+| The building | `geo/shell.py` `_grid_component` | the building under the point, else the nearest within 15 m, else refused |
+| The size check | `gather.py` `_structure` | the footprint on record holding the point, else the nearest within 10 m |
+
+Nothing between the search and the measurement asks whether the building is the typed
+address's. The one guard is the engineer's "Yes, this is the house" on a picture centred on
+the point.
+
+### 140.2 The standard
+
+**Match levels.** Geocoders say how they placed a point: an address point (Esri
+`PointAddress`, Google `ROOFTOP`) or a number interpolated along a street's range (Esri
+`StreetAddress`, Google `RANGE_INTERPOLATED`, "usually on a road"). The US Census geocoder
+only interpolates. Nominatim returns a building, an address node, an interpolation or only the
+street.
+
+**Published error of street interpolation** (distance to the house): median 38 m urban,
+78 m suburban, 201 m rural (Cayo and Talbot 2003, 3,000 addresses); median 41 m, 95th
+percentile 137 m (Zandbergen 2007, 104,865 addresses); median 59 m (Zimmerman and Li 2010).
+Parcel centroids: median 8 to 15 m, but 195 m at the 95th percentile on rural lots (Cayo and
+Talbot). The comparisons report the distance distribution and the match rate side by side,
+because a method can buy accuracy with refusals (Zandbergen 2007: parcel matching 66 %
+against 95 % by street).
+
+**Tying an address to a building.** Property and insurance pipelines resolve the address to
+a building footprint, a "rooftop match": the point must fall inside the building. The federal
+footprint layer (USA Structures, ORNL/TM-2023/3047) gives a footprint the address of the
+address point inside it, else the nearest point on the same parcel within 350 ft. Smarty
+warns that some "rooftop" products return parcel centroids, and to test on farms, large lots
+and lots with several buildings, where a centroid leaves the roof.
+
+**Free sources.** The USDOT National Address Database (address points; federal work, not
+under copyright; `Placement` says structure, site or unknown; state-wide in 38 states, none
+or few in about ten), the federal footprints with their recorded address (CC BY 4.0), the
+Census geocoder and Nominatim (1 request a second). A commercial world geocoder that
+answered without a key forbids storing its results without a paid licence, so it is not
+used.
+
+### 140.3 The harness
+
+`evals/address_pins.py` (new), stages that each run alone and keep their files under
+`$BASIS_EVAL_DATA_DIR/verification/address_pins/v1/` (two runs: the 199 houses of section 130,
+and all 400 houses drawn for the coverage run's extension). Nothing paid; every request carries a
+generic User-Agent and keeps the service's stated rate (Nominatim one a second; the product's own
+search six page loads an hour, the capture's caps).
+
+| Stage | What it does |
+|---|---|
+| `label` | The truth: the house is its USA Structures footprint (section 130's), its address the one on record for that footprint: the national address points inside it (`nad`), the footprint's own recorded address (`structures`), or both agreeing (`nad+structures`). A house with neither is not labelled; that share is a result. Where an open parcel layer covers the house, the county roll's site address is read as an independent cross-check (owner names are never kept). |
+| `geocode` | Each free geocoder's pin for the typed line `<number> <street>, <city>, <state> <zip>`: the Census geocoder (street ranges), Nominatim, and the address point found for the typed number and street near the Census pin. |
+| `earth` | The product's own search (the capture's search page, read as `CaptureRunner._locate` reads it), on a seeded 29-house sample at the capture's six loads an hour. |
+| `product` | From every pin, the centre pin as the baseline: the gather's parcel and lidar read, the shell and the size check with the product's defaults, and the rows `exterior_drafts` drafts. The drafted roof is named the house (overlap 0.5 or more with its footprint), another building, or none. `--check-pins` runs the same from the points the check moved each pin to. |
+| `fixes` | Every way of tying the typed address to one building, from the same pins, scored against the house (140.5). |
+| `variants` | The typed line changed one way at a time: suffix form, one wrong letter, no direction, a unit, no ZIP, a rural route, a PO box. |
+| `checks` | `basis.geo.pin_check.check_pin`, the product's check, end to end from every pin with the product's settings. |
+| `pictures`, `report` | Each wrong or refused house and a seeded sample of the rest drawn over the public aerial image; the tables and an eval-run record. |
+
+### 140.4 Where each geocoder's pin lands
+
+| Pin from | Answered | On the house | Within 10 m | On another building | On no building | In the house's parcel | Distance to the outline: median / p90 / max | Seconds (median) |
+|---|---|---|---|---|---|---|---|---|
+| Census, 400 run | 228 of 242 (94 %) | 1 (0 %) | 32 (14 %) | 1 | 226 (99 %) | 8 of 80 (10 %) | 31.8 / 175.7 / 3,558 m | batch |
+| Nominatim, 400 run | 171 of 242 (71 %) | 69 (40 %) | 96 (56 %) | 6 (4 %) | 96 (56 %) | 33 of 57 | 6.1 / 95.1 / 149,555 m | 0.6 |
+| Address point for the typed line, 400 run | 194 of 242 (80 %) | 149 (77 %) | 174 (90 %) | 9 (5 %) | 36 (19 %) | 50 of 53 | 0 / 10.2 / 93.2 m | 0.8 |
+| The product's search, first run sample | 29 of 29 | 22 (76 %) | 24 (83 %) | 2 (7 %) | 5 (17 %) | 12 of 13 | 0 / 28.9 / 1,230 m | 17.3 |
+
+The Census geocoder only interpolates street ranges, so its point is on the road (median
+32 m from the outline, inside the published 38 to 59 m medians of 140.2); it answers nearly
+everything. Nominatim answers less often but, where an address node exists, on the house; it
+answered three times in another town (84 km, 22.6 km and 150 km away: h009, h063, h088). The
+address point is on the building three times in four; where it is not, it is in the yard
+(placement "Site", "Parcel", unknown). The product's search lands on the house three times in
+four, and when it misses it misses far (h198 1.2 km, h126 400 m on another house).
+
+### 140.5 The fixes, side by side
+
+Every way to tie a typed address to one building, from the same pins, scored against the
+house (400 run, 242 labelled houses; the first run's numbers have the same order). Baseline
+first: the pin as geocoded.
+
+| Fix | From the Census pin: house / another / refused or off | From the Nominatim pin |
+|---|---|---|
+| The pin as geocoded | 1 / 1 / 226 | 69 / 7 / 95 |
+| Snap to the building holding the pin or nearest within 10 m (3 m margin) | 26 / 44 / 158 | 89 / 34 / 48 |
+| Snap within 30 m, no margin | 68 / 135 / 25 | 104 / 59 / 8 |
+| The footprint whose recorded address is the typed one | 139 / 2 / 87 | 116 / 0 / 55 |
+| Through the parcel whose site address is the typed one | 3 / 2 / 223 | 26 / 4 / 141 |
+| The address point's building (inside, or nearest within 10 m) | 169 / 15 / 44 | 130 / 11 / 30 |
+| The address point's building, point inside only | 150 / 8 / 70 | 113 / 5 / 53 |
+| **Records only: the address point, else the recorded address (the product's rule)** | **190 / 15 / 23** | **144 / 11 / 16** |
+| Records only, point inside only | 189 / 8 / 31 | 143 / 5 / 23 |
+| Records, then the pin's own building | 190 / 17 / 21 | 145 / 16 / 10 |
+
+(14 Census and 71 Nominatim lines had no answer; they are not in the counts. Times: one
+footprint query and one address-point query per check, a second footprint query when the
+address point is more than 90 m from the pin; median 1.2 to 1.6 s, p90 3 to 5 s. Every source is
+free and keyless.)
+
+* **Snapping by position does not work.** Every radius buys right houses with wrong ones; at
+  30 m the Census pin names another building twice as often as the house.
+* **The pin alone never decides.** "Records, then the pin's building" adds no right house and
+  2 wrong ones from Census, 1 right and 5 wrong from Nominatim; on the first run the pin alone named a
+  building 2 times and both were wrong. `PIN_DECIDES` is false: with no record the check
+  refuses, and the pin stays where the search put it for the engineer to place.
+* **The address point keeps its 10 m reach.** Requiring the point inside its building
+  removes 7 "another building" answers from Census and 6 from Nominatim, and loses 1 house.
+  The pictures change the count: of the Census answers that change, h054, h076 and h303 (the
+  check named the house; the label is an outbuilding) and h170 (the house) are lost, h308 (a
+  garage) is rightly refused, and h246, h247 and h274 are undecided. Four right answers are lost
+  for one wrong one removed, so the reach stays.
+* **The parcel is no route to the building.** Only 11 states have open parcel layers; where
+  they do, the parcel under a street pin is rarely the house's (10 % for Census), and a parcel
+  names a lot, not a building. It stays the cross-check (below), not a fix.
+
+**Two defects the pictures found, fixed and re-run.** (1) When the address point is far from
+the pin, the check reads the footprints a second time round it, and the house came back twice:
+listed twice it was its own runner-up "as near", and the address point's building was refused
+as ambiguous (h021, h330; the harness's fix rows had the same merge).
+`pin_check.merge_footprints` keeps each footprint once. (2) A hyphenated house number (Queens'
+"101-34") is stored in the address points as the prefix "101-" and the number 34; the check
+asked for 101 and found nothing (h252, h348). `number_where` asks for every run of digits and
+the full number picks the record. Both have tests that fail without the fix. On the 400 run
+they moved 4 refusals to the house and 1 refusal to another building (h246, undecided).
+
+**One more tier, measured on the variants.** A typed street one letter from the recorded one
+matched nothing: from the misspelled Census lines the check named the house 6 times in 59.
+The check now accepts the one place near carrying a street one typing slip apart (an
+optimal-string-alignment distance of 1, the typed street 8 letters or longer, two such places
+refused): 39 of 59, none on another building, and it fired on no correctly spelled line
+(`address_point.spelling_close` says so on the pin).
+
+### 140.6 The check end to end, and the cross-check
+
+`check_pin` from every pin with the product's settings (the harness's `checks` stage).
+
+| Run, pin from | Checked | Named the house | Named another building | Refused | Named a building on the house's county parcel |
+|---|---|---|---|---|---|
+| First run, the product's search | 29 | 26 | 1 | 2 | 11 of 11 |
+| First run, Census | 115 | 102 (89 %) | 5 | 8 | 37 of 37 |
+| First run, Nominatim | 85 | 74 (87 %) | 4 | 7 | 27 of 27 |
+| 400 run, Census | 228 | 190 (83 %) | 15 | 23 | 66 of 66 |
+| 400 run, Nominatim | 171 | 144 (84 %) | 11 | 16 | 49 of 49 |
+
+| 400 run, Census, by where the label came from | Houses | Named the house | Another | Refused |
+|---|---|---|---|---|
+| Address points and footprint record agree | 121 | 121 | 0 | 0 |
+| Address points only | 29 | 29 | 0 | 0 |
+| Footprint record only | 78 | 40 | 15 | 23 |
+
+The county parcel roll is the independent truth for a lot (its site address agrees with the
+label 66 times in 73, 90 %): wherever a county parcel is on record, every building the check
+named stands on the house's parcel (66 of 66 from Census, 49 of 49 from Nominatim), the wrong
+ones included. The check's "another building" is an outbuilding or a neighbouring footprint on
+the same lot, never the neighbour's house. The pictures of all 16 houses (pin, footprints,
+address point, the building named; private, `pictures/readings.md`):
+
+| Reading | Houses |
+|---|---|
+| The label is an outbuilding; the check named the house | h054, h076, h116, h277, h377 (and probably h144, h303) |
+| The check named the wrong building | h298 (a footprint over lawn), h308 (a detached garage 4 m from a back-yard address point); probably h212 (a farmstead) |
+| Undecided | h032, h057 (footprints 5 m off the roofs), h246 (two footprints of one roof), h247, h274 (two warehouses), h387 |
+
+So the check's real wrong-building rate is about 1 % of checks (2 to 3 in 228), not the 7 %
+the labels score. The 27 refused houses' pictures were read too: 21 right to refuse (pins far
+from anything, apartment and housing complexes, two footprints carrying one address), 2 the
+far-read defect and 2 the hyphen defect (both fixed above), and in 2 Florida houses two
+footprints on the lot carry the typed address (a house and an outbuilding), which the check
+refuses by rule.
+
+### 140.7 Every edge case
+
+| Edge case | How it is covered | Result |
+|---|---|---|
+| Apartment or unit | Measured: 5 houses with units (400 run); the unit-added variant; pictures of 5 complexes | Census pin on the house 1 of 5, after the check 5 of 5. With a unit typed the check names the house 66 times of the 73 lines Census answered (first run; Nominatim answers no unit line). A garden-apartment complex (h083, h122, h216, h217, h355) is refused: its address names a complex, not a building |
+| Corner lot | Test (a corner lot searched onto the side street is tied back by its address point); picture h057 | Right in the test; h057 undecided (footprints offset) |
+| Farm or large lot | Measured: `large_lot`, 20 houses | Census pin on the house 0 of 17, after the check 4 of 17, 2 on another building (the address point is often "Site" in a field: refused) |
+| Several buildings on one parcel | Measured: 23 houses | Census 0 of 21, after the check 6 of 21, 4 another (outbuildings; most are label errors, 140.6) |
+| A building across two parcels | Measured: 8 houses | Census 0 of 8, after the check 8 of 8; Nominatim 3 of 5 then 5 of 5 |
+| New subdivision | Test (refused, not guessed); picture h019 | h019: every pin, the centre included, drafts the next lot's roof because the imagery and the lidar predate or miss the house; recorded as uncovered |
+| East and West halves | Measured: 62 houses on directional streets; the no-direction variant; tests | Census 0 of 57, after the check 50 of 57 (4 another). With the direction left out: 23 of 28 named the house, 1 another; two halves carrying the number are refused |
+| Abbreviations and misspellings | Measured: the suffix variant and the one-letter variant; tests | Suffix in its other form: 57 of 63 named the house. One letter wrong: 39 of 59 with the new tier, none another |
+| Rural route or PO box | Measured: both variants; test | Census answers neither; Nominatim answered 4 box lines and the check refused each ("the address has no house number and street"). A box is never moved |
+| States with no address points | Measured: Florida (no address points in the layer), 27 Census checks | 14 named the house by the footprint's recorded address, 13 refused, none another |
+| A geocoder down or rate-limited | Tests (address points down, or 429: recorded and the check goes on through the recorded address; footprints unreadable: `unchecked`, the pin stays); measured: Census no answer 14 of 242, Nominatim 71 | A failing source never stops a capture or moves a pin; the Indiana parcel layer answered "Token Required" (BASIS-GEO-007) for 4 of 4 Indiana houses, so they have no county cross-check |
+| Two sources disagreeing by more than the building's size | Tests (both kept in `disagreement`); measured: the check's `disagreement` on 3 houses; Nominatim's three wrong-town answers | The record wins over the pin and the disagreement is stored; in the 3 measured cases the record's building was the house. A wrong-town pin finds no record near it and is refused |
+
+### 140.8 What was built
+
+* `basis/geo/pin_check.py`: the check (address points, recorded addresses, USPS Publication 28
+  spellings, the typing-slip tier, units, boxes), `PIN_DECIDES` false and `PIN_RADIUS_M` 0 (the
+  point alone never ties a building), `merge_footprints`, `number_where`.
+* `CAPTURE_PIN_CHECK` (`off` / `record` / `move`, default **`move`**): the capture runs the check
+  after the search and before the pin is stored; with `move` a check that tied the address to
+  a building the point is not on puts the pin on it and centres the views there. An engineer's
+  point is never checked. The answer is stored on the pin (`placement_check`, migration 0043)
+  and returned by `GET .../property` and `PUT .../property/pin` (docs/api/PROPERTY_CAPTURE.md).
+  Error codes BASIS-GEO-028 to -031.
+* The address points are registered in `sources.json` (`us-nad-address-points`, public
+  domain; the layer says it is not for mailing lists).
+* The engineer's "Yes, this is the house" stays the final guard: the drafts wait for it. What
+  the page should show (the building outline beside the pin; one sentence for moved, refused,
+  a dropped direction or a corrected spelling; the searched point drawn faintly) is in
+  `web/FRONTEND_BACKLOG.md` section 35; nothing is built in the app.
+* The lidar area is unchanged: with `move` the pin moves and the gather reads round the new
+  point with its own area rules (`GEO_LIDAR_AREA`, section 136).
+
+### 140.9 What stays uncovered
+
+* **No answer at all.** 157 of the 400 drawn houses have no address on record for their
+  footprint (California 48, Georgia 17, Pennsylvania 15, Michigan 13 ...): nothing can be
+  checked there, and they are not in these counts. The check refuses rather than guesses, so
+  the pin stays where the search put it.
+* **The footprint layer's own errors.** Its recorded address sits on an outbuilding at least 5
+  times in 16; footprints sit 5 to 8 m off the roofs in places (h057, h072, h103, h105); a row
+  of attached houses is one footprint (h252); a building gone or never built is still a
+  footprint (h298, h019).
+* **Two footprints carrying one address** (the parcel's address on every building, Florida
+  h224, h275) are refused; choosing the larger would be a guess by size.
+* **Complexes.** An address that names an apartment complex names no building.
+* **The product's search on more houses.** It was run on 29 houses (the capture's six page
+  loads an hour); its rates have wide intervals (76 % on the house, 58 to 88).
+* **Labels are one reader's eye** on a public aerial picture for the 16 disputed houses, and
+  the drafts' "no footprint matches" share includes misregistered footprints, so the drafted
+  shares understate what the product gets right from every pin, the centre included.
+* **Code under test.** The product stage ran on main 9153d465 plus this branch, before the
+  wall-plane drop (section 150) and the later gather settings; the drafted shares compare pins
+  with each other on that code, not with section 138.
+
+Records: `$BASIS_EVAL_DATA_DIR/verification/address_pins/v1/address_pins_2026-12-15/` (first
+run) and `..._ext/` (400 run): labels, pins, checks, fixes, the product per house, the pictures
+with `readings.md`, `address_pins.md` / `.json` and the eval-run record.
+
 ## 145. Street View as a measuring surface: what a street picture can measure for the report (2026-12-15)
 
 **The question.** The exterior quantities (siding, trim, openings, storeys) come from the lidar
@@ -26482,7 +26767,7 @@ The run was made twice; the scores are identical.
 | A second lidar source (137) | the same, where the federal index has no lidar | its points land 0.14 m from the federal ones | a roof drafted on 55 % of houses with no federal lidar | on |
 | The footprint on record (133, 136) | a second opinion on the draft's size; the area to read for a large building | wrong drafts from 13 to 2 of 199, one fitting draft refused; 44 of 53 large buildings drafted | wherever the federal layer has the building | on |
 | The fitted outline (139) | a squarer outline to show and to edit | overlap with county outlines 0.829 against 0.805; 96 % right angles against 12 %; not steadier | wherever there is a shell | off |
-| A typed address to the right building (140 to 144) | the pin the lidar is read at | not in this section: sections 140 to 144 measure it and land with their own change | | not on main when this was written |
+| A typed address to the right building (140) | the pin the lidar is read at | from a street-range pin the product drafted the house 6 times in 115 and another building 24 times; after the check 58 and 2, against 61 and 1 from the building's centre on the same houses. The product's own search: 13 of 29 before, 14 after (140) | the check named the house on 190 of 228 pins, another building on 15 and refused 23 (the 400 run); 157 of 400 houses have no address on record for their footprint | on (`CAPTURE_PIN_CHECK=move`), added after this section's run; no live capture has run with it |
 | Street view (145) | the seen wall's height over its own grade; storeys, openings; a check that the outline is the house seen | wall height 2 to 5 % of the drawings with the panorama's depth map, 9 to 23 % without it (8 houses, one labeller) | a panorama within 50 m of 83 % of houses | the lookup is kept behind `CAPTURE_STREET_LOOKUP` (off); no height in the product (it needs a click or a model) |
 | Ground photos (109, 111, 152) | one wall's openings, net siding and trim; with the lidar eave as the ruler, its length too | siding 2.9 %, openings 6.4 %, length 2.1 % (the engineer's 9 placings) | only a wall the engineer has a photo of end to end | the engineer's facade mode, `GEO_FACADE` off |
 
@@ -26541,8 +26826,9 @@ an examiner can follow, not in the split between recovery classes.
 8. Smaller, recorded where found: the datum move changes which roof is taken on one house
    (h017, 138); a courtyard's inner walls; roofs steeper than 72.5 degrees (150); the footprint
    from lidar (151.1).
-9. **Every test here pinned the building's centre**, not a typed address: sections 140 to 144
-   measure the address to the pin.
+9. **Every test here pinned the building's centre**, not a typed address. Section 140 measured
+   the address to the pin afterwards and built the check; from a checked pin the product
+   drafts within a few houses of what it drafts from the centre (58 against 61 of 115).
 
 ### 151.6 Verified, and not
 
