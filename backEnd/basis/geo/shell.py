@@ -31,8 +31,10 @@ in the priced path calls it yet: the wiring into the takeoff is a later step, be
 2. *The roof outline* (as flown, eaves included): the building's cells traced and simplified
    by :func:`basis.geo.lidar.trace_outline` and :func:`basis.geo.lidar.simplify_ring`
    (EVAL_REPORT 104.2); with ``outline="alpha"`` (``GEO_LIDAR_OUTLINE``, EVAL_REPORT 129.2)
-   the alpha shape of the roof's points (:func:`basis.geo.lidar.alpha_ring`), the cells'
-   outline where it cannot be drawn. The walls, the eaves and rakes and the gutter follow the
+   the alpha shape of the roof's points (:func:`basis.geo.lidar.alpha_ring`), and with
+   ``outline="fitted"`` (EVAL_REPORT 139) squared lines along the cells' boundary, each on the
+   outermost roof points beside it (:func:`basis.geo.lidar.fitted_ring`); the cells' outline
+   where the one asked for cannot be drawn. The walls, the eaves and rakes and the gutter follow the
    outline drawn; the roof's plan area and its planes stay the cells'. ``shift_m``
    (``GEO_LIDAR_DATUM``, EVAL_REPORT 129.1) places the shell on the pin's datum: the pin is
    looked up where it is among the tiles' points and every lon/lat is on WGS 84; no length,
@@ -970,6 +972,10 @@ def derive(
         alpha = lidar.alpha_ring(east[on], north[on], plan_m2)
         if alpha:
             roof_ring, drawn_as = alpha, "alpha"
+    elif outline == "fitted":
+        fitted = lidar.fitted_ring(mask, east[on], north[on], west_m=west_m, south_m=south_m)
+        if fitted:
+            roof_ring, drawn_as = fitted, "fitted"
     if reaches_edge:
         refusals.append(
             (

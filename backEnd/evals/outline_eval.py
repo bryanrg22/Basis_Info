@@ -338,14 +338,24 @@ class Building:
 
 
 def rebuild(
-    points: shell.ShellPoints, lon: float, lat: float, box: Sequence[float]
+    points: shell.ShellPoints,
+    lon: float,
+    lat: float,
+    box: Sequence[float],
+    *,
+    pieces: shell.Pieces = "all",
+    old_classes: shell.OldClasses = "off",
+    shift_m: tuple[float, float] = lidar.NO_SHIFT,
 ) -> Building | None:
     """``shell.derive``'s step 1 (the building's points and cells) and its planes and ground,
     replayed with the shell's own helpers and defaults; ``None`` where the shell refuses the
-    building. :func:`check_rebuild` proves it matches derive's outline."""
+    building. :func:`check_rebuild` proves it matches derive's outline. ``pieces``,
+    ``old_classes`` and ``shift_m`` are ``shell.derive``'s own (the defaults are its defaults):
+    with them the building is the one the gather derives under ``GEO_SHELL_PIECES``,
+    ``GEO_SHELL_OLD_CLASSES`` and ``GEO_LIDAR_DATUM`` (EVAL_REPORT 139)."""
     from scipy import ndimage
 
-    s = shell.derive(points, lon, lat, box)
+    s = shell.derive(points, lon, lat, box, pieces=pieces, old_classes=old_classes, shift_m=shift_m)
     if not s.roof_outline_m or s.code == E.GEO_SHELL_UNDER_TREES:
         return None
     k = math.cos(math.radians(lat))
@@ -354,6 +364,7 @@ def rebuild(
     x, y, z, cls = points.x[inside], points.y[inside], points.z[inside], points.cls[inside]
     rn, nr = points.return_number[inside], points.number_of_returns[inside]
     cx, cy = to_mercator(lon, lat)
+    cx, cy = cx - shift_m[0] / k, cy - shift_m[1] / k  # the pin in the points' frame
     east, north = (x - cx) * k, (y - cy) * k
     west_m, south_m = (xmin - cx) * k, (ymin - cy) * k
     width, height = (xmax - xmin) * k, (ymax - ymin) * k
@@ -368,7 +379,14 @@ def rebuild(
         if not sel.any():
             return None
         return shell._grid_component(
-            east[sel], north[sel], west=west_m, south=south_m, nx=nx, ny=ny, neck_cells=neck_cells
+            east[sel],
+            north[sel],
+            west=west_m,
+            south=south_m,
+            nx=nx,
+            ny=ny,
+            neck_cells=neck_cells,
+            pieces=pieces,
         )
 
     is_b = cls == lidar.BUILDING
@@ -377,7 +395,17 @@ def rebuild(
     chosen = "lidar"
     if found is None:
         own = shell.own_roof_points(
-            east, north, z, cls, rn, nr, west=west_m, south=south_m, width=width, height=height
+            east,
+            north,
+            z,
+            cls,
+            rn,
+            nr,
+            west=west_m,
+            south=south_m,
+            width=width,
+            height=height,
+            old_classes=old_classes,
         )
         if own is None:
             return None
