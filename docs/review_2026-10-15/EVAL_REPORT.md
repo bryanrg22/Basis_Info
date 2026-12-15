@@ -25093,6 +25093,635 @@ and h092 re-derived on their stored points with and without the move.
 beside it `setups/` (the stored points under each earlier setup), `roof_surface.json` and its
 script, the readings and the rows they were made on.
 
+## 139. The lidar roof outline's shape and steadiness: a fitted outline behind a setting (2026-12-15)
+
+Three sections left the lidar roof outline open. Section 128: its shape is wrong in a known
+way (stair steps cut into kinks, 18 corners where the county draws 12, the area 21 % over).
+Section 129.2: the alpha shape is closer to the county's outlines but reads the walls shorter
+on the measured houses, so it stayed off. Section 135.5: the wall's outline moves when 1 % of
+the points are left out, and the re-reads of the wall height do not see it. This section reads
+how the established tools and papers draw and square a building outline, builds a harness that
+scores an outline for shape, steadiness and looks, compares fifteen outlines on the same
+houses, and builds the best of them as `GEO_LIDAR_OUTLINE=fitted`.
+
+**The answer first.** The fitted outline is more correct in shape than today's on every
+measure taken. It is **not steadier**, and on the six measured houses its gain on the walls is
+inside its interval. It is built, tested and **off**.
+
+| | Today (`grid`) | `alpha` (section 129.2) | `fitted` (new) |
+|---|---|---|---|
+| Overlap with 33 county roof outlines, mean IoU | 0.805 | 0.853 | 0.829 |
+| The same against today's, paired (95 %); houses better / worse | | +0.048 (+-0.019); 29 / 2 | +0.024 (+-0.007); 25 / 1 |
+| On the 26 houses where the cells are the house alone | 0.842 | 0.871 | 0.866 |
+| Corners a house (the county's: 11.6) | 18.4 | 15.3 | 11.8 |
+| Corners that are right angles | 12 % | 19 % | 96 % |
+| Area against the county's, mean abs | 21.4 % | 8.7 % | 15.1 % |
+| Longest side against the county's, mean abs | 15.8 % | 8.2 % | 10.8 % |
+| Six measured houses: perimeter, mean abs | 5.8 % | 7.5 % | 4.8 % |
+| Six measured houses: longest side | 13.7 % | 9.2 % | 6.9 % (-6.7 +-5.0 against today's) |
+| Six measured houses: wall face (one read of the height) | 6.4 % | 11.9 % | 5.8 % |
+| Six measured houses: main eave height | 2.3 % | 5.5 % | 1.5 % |
+| Gutter, the two measured houses with one | 6.2 % | 8.8 % | 3.7 % |
+| 16 roofs of known shape (a rectangle, L, T, U at 0, 17, 30, 45 degrees): the roof's own number of corners | 4 of 16 | 4 of 16 | 14 of 16 (every corner square on all 16) |
+| The same 16: perimeter error | -3.1 to +6.3 % | -6.6 to +4.6 % | -2.9 to -1.3 % |
+| Steadiness, 145 houses, 1 % of the points left out: the roof perimeter's median move | 0.83 % | 0.72 % | 0.32 % |
+| Houses whose roof perimeter moves over 5 % / over 10 % | 10 / 1 | 19 / 6 | 21 / 4 |
+| Houses whose wall perimeter moves over 5 % / over 10 % | 12 / 1 | 17 / 6 | 20 / 4 |
+| Houses whose gutter moves over 10 % | 51 | 42 | 38 |
+| A scan in flight lines 1.5 m apart (a synthetic roof) | drawn, perimeter -2 to +19 % | falls apart (perimeter 75 to 91 % short) | drawn, -4 to +7 % |
+| 168 coverage houses: corners a house; edges under 1 m a house | 21.3; 0 | 39.3; 22.6 | 13.0; 0 |
+| CPU for the outline, median house (worst of 168) | none of its own | 0.006 s (0.59) | 0.008 s (0.10) |
+| Default | on | off | **off** |
+
+Why off, in two lines. Steadiness was the ask and it did not improve: the typical house moves
+less (median 0.32 % against 0.83 %) and more houses jump (21 over 5 % against 10; house by
+house 39 are better by more than half a point and 36 worse; 139.7 says what jumps). And the
+walls' gain on six measured houses is not outside its interval (perimeter -1.0 +-3.6 points,
+wall face -0.6 +-2.6), while turning it on would lower every drafted roof row by a median
+6.5 % (139.5). The recommendation is to leave it off until the outline is steady; that default
+is Bryan's to change.
+
+### 139.1 The standard
+
+Read on 2026-12-15 (the pages, papers and source files themselves, except where "not
+re-read" is said).
+
+**Nobody ships a raw lidar outline, and the best-known product does not take the outline from
+lidar at all.** 3DBAG (roofer) takes the footprint from the cadastre (30 cm, eaves excluded)
+and uses the lidar for the roof planes only. Where the outline does come from points, the
+practice is two steps: trace, then regularise.
+
+| Method | What it does | Known failure cases |
+|---|---|---|
+| Raster, then regularise (Esri: LAS class 6 to raster, raster to polygon, Regularize Building Footprint) | Cells larger than the point spacing (0.5 m for 0.3 m spacing); parts under 70 m2 and holes under 50 m2 dropped; the polygon compressed to right angles (or right angles and diagonals, any angle, a circle) within a tolerance of 1.5 to 2 cells | A raster over-covers by up to a cell and no correction is made; the tolerance is the only link to the data, so a regularised edge can sit a cell and a half from the points; on failure the input is copied with a status flag; no accuracy is stated |
+| Alpha shape (Edelsbrunner 1983; Shen 2008: 1 to 2 spacings; He, Zhang, Fraser 2014: 1.5; dos Santos 2018: per building) | The Delaunay triangles under a radius, their outer boundary | One global radius fails to close on some buildings and breaks between flight lines when the spacing is uneven; every vertex is a lidar point, so the outline sits inside the roof's edge (Widyaningrum 2019: area 4.2 to 4.4 % small on plain squares; Jung 2017: "shrunken"; the ISPRS benchmark: boundary error 1 to 2 point distances); hundreds of vertices before simplification |
+| Concave hulls (k-nearest, Moreira and Santos 2007; PostGIS, Shapely, concaveman) | One polygon round the points | The same inward bias; one polygon only (a roof in pieces needs clustering first); sensitive to density and scan pattern |
+| Modified convex hull and constrained least squares (Sampath and Shan 2007) | Boundary points traced with a neighbourhood a little over two spacings, the longest segments solved first with slopes equal or perpendicular | Short right-angle jogs, inner yards, more than two directions; degrades fast with noise (Jwa 2008) |
+| Dominant direction with Douglas-Peucker (Zhang, Yan, Chen 2006) | Simplify at 1.5 point spacings; the direction is the rotation minimising the length-weighted angle of the edges to two axes; edges near it are squared, long oblique edges left alone | Douglas-Peucker removes true corners; a round wing comes out a polyline; residential error 35 % at 2 m spacing |
+| Line fitting with constraints (He 2014; Albers, Kada, Wichmann 2016) | A line per boundary run (RANSAC or Hough); runs over 20 degrees off or under 1.5 to 2 m dropped and rebuilt as connectors; parallel lines merged | Hangs on the longest line's fit; low density; small walls with no points; gaps from the scan pattern |
+| Recursive minimum bounding rectangle (Kwak and Habib 2012) | The box, then boxes cut from it | Rectangles only; the authors say lidar boundaries "do not represent the actual building boundaries due to the low sampling rate" and take the accuracy from image edges |
+| Shape regularisation libraries (CGAL contour regularisation; JOSM; iD and QGIS orthogonalise) | Rotate every edge to a principal direction, merge parallel neighbours within an offset, insert orthogonal connectors, intersect | They work on the polygon's own edges with no data term: nothing is rejected, nothing is checked against the points, and no area or perimeter is preserved |
+| Learned polygons (Microsoft US Building Footprints; Girard 2021) | A mask from imagery, polygonised (explicitly not greedy Douglas-Peucker) | Not from lidar; IoU 0.86, dominant-angle error 2.5 degrees stated for Microsoft's |
+
+**The inward bias has no standard correction.** Every source that measures it states it; none
+prescribes an outward offset (Song and Jung 2022 dilate by a kernel tuned per data set; Cai
+2023, not re-read, grow to the farthest edge point within two spacings). For a wall footprint
+the roof's overhang and the sampling bias have opposite signs.
+
+**How outlines are scored in this literature:** overlap (IoU), boundary distance both ways
+(PoLiS, Avbelj 2015), Hausdorff, area ratio, vertex-count ratio, dominant-direction error.
+The harness reports all of them.
+
+The research notes, with what was and was not obtained, are kept with the run
+(`research.md`).
+
+### 139.2 The harness
+
+`evals/outline_shape.py` (no paid call: the points and the outlines are public and cached).
+Every candidate is drawn from the same building the gather derives today (one piece, old
+classes read, the datum shift), and the three the product can draw (`grid`, `alpha`,
+`fitted`) are `shell.derive`'s own rings, corner for corner (a test holds that).
+
+| Stage | Houses | What it scores |
+|---|---|---|
+| `shape` | 33 county roof outlines (section 128's; 3 of the 36 fixtures left out: two where the shell drafts no outline, one where today's outline and the county's do not correspond) and the 6 measured houses standing unchanged | Against the county: IoU, boundary distance both ways, PoLiS, Hausdorff, the median signed edge offset, area, perimeter, longest side, corners, right angles, edges under 1 m, the building's direction. Against the drawings: perimeter, longest side, wall face, gutter, eave height, roof plan |
+| `sweep` | the same | Every setting of the fitted outline, one changed at a time |
+| `steady` | the 145 houses the product drafts (section 134) | Section 135.5's test with its seeds: the house and five copies each with 1 % of the points left out; a quantity "moves" by the worst change among the five. Roof perimeter, roof area, wall perimeter, gutter, the ring's own movement, the direction's turn |
+| `reads` | the same 145 | The same test with every quantity the median of nine re-reads (139.7) |
+| `drafts` | 168 coverage houses with a building | Every drafted quantity under each outline against today's; corners, right angles, short edges; overlap with the footprint on record |
+| `product` | all 188 coverage houses with stored points, and the 6 measured | The product's own rows (the shell, nine re-reads of the wall height, the cut-roof and size refusals, `exterior_drafts`) under `grid` and under `fitted` |
+| `pictures` | any | One sheet a house: the points by height, the roof's own points bright, the reference in yellow, a panel for each outline |
+| `report` | | The tables, the run record and its link in the verification tree |
+
+Two views of steadiness are reported. On 6 of the 145 houses, 11 of the copies are not the
+same building at all (the cells under the pin are another set: the plan area differs by over
+5 %); no outline of other cells can be steady, and that is the mask's doing. "Every copy"
+counts them (section 135.5's view); "the same cells" leaves them out. The baseline
+reproduces section 135.5: today's wall perimeter moves over 5 % on 15 houses and over 10 % on
+4 with every copy counted.
+
+**The baseline, on every measure** is the first row of each table below. The alpha shape, the
+only other outline the product could already draw, is the second.
+
+### 139.3 Fifteen outlines on the same houses
+
+**County roof outlines, 33 houses.** IoU against today's is the paired mean with its 95 %
+interval; better and worse are houses that move by more than 0.01.
+
+| Outline | IoU mean / median / worst | Edge offset, median (m) | Area signed / abs % | Perimeter signed / abs % | Longest side signed / abs % | Corners (county 11.6) | Right angles | IoU against today's | Better / worse | CPU s |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `grid`: today's, 0.5 m cells traced, simplified at 0.71 m | 0.805 / 0.820 / 0.598 | +0.45 | +21.2 / 21.4 | +12.7 / 13.0 | +15.7 / 15.8 | 18.4 | 12 % | | | 0 |
+| `alpha`: alpha shape at 1.5 spacings, simplified | 0.853 / 0.864 / 0.704 | +0.07 | +6.9 / 8.7 | +7.0 / 9.3 | +6.4 / 8.2 | 15.3 | 19 % | +0.048 (+-0.019) | 29 / 2 | 0.027 |
+| `grid-raw`: the cells' boundary, every stair step | 0.809 / 0.835 / 0.597 | +0.40 | +20.7 / 20.8 | +41.5 / 41.5 | +16.8 / 16.9 | 113.2 | 100 % | +0.004 (+-0.003) | 9 / 1 | 0.001 |
+| `grid+square`: today's, every edge squared (section 128) | 0.803 / 0.816 / 0.603 | +0.44 | +20.9 / 21.1 | +12.6 / 12.7 | +10.2 / 11.0 | 11.6 | 100 % | -0.001 (+-0.005) | 3 / 2 | 0.026 |
+| `alpha-raw`: alpha shape, every boundary point | 0.854 / 0.861 / 0.709 | +0.06 | +6.6 / 8.2 | +18.0 / 18.0 | +7.7 / 8.8 | 242.4 | 1 % | +0.050 (+-0.019) | 28 / 1 | 0.027 |
+| `alpha+edge`: alpha shape moved out half a point spacing | 0.847 / 0.865 / 0.685 | +0.20 | +10.9 / 11.6 | +8.7 / 9.8 | +8.1 / 9.4 | 15.3 | 19 % | +0.043 (+-0.017) | 27 / 1 | 0.030 |
+| `alpha+square`: alpha shape, every edge squared | 0.848 / 0.855 / 0.709 | +0.09 | +6.8 / 8.6 | +6.7 / 8.1 | +3.1 / 6.1 | 11.1 | 100 % | +0.043 (+-0.020) | 26 / 3 | 0.054 |
+| `alpha+square+edge`: the same, moved out half a spacing | 0.842 / 0.849 / 0.685 | +0.21 | +10.8 / 11.5 | +8.2 / 8.9 | +4.5 / 6.6 | 11.1 | 100 % | +0.038 (+-0.019) | 25 / 3 | 0.062 |
+| `alpha+lines`: free lines fitted to the alpha boundary (section 128) | 0.855 / 0.869 / 0.704 | +0.09 | +6.9 / 8.7 | +7.1 / 9.4 | +6.4 / 8.1 | 14.6 | 22 % | +0.050 (+-0.018) | 27 / 1 | 0.059 |
+| `alpha+fit`: squared lines fitted to the alpha boundary | 0.856 / 0.870 / 0.707 | +0.05 | +6.7 / 8.2 | +8.1 / 9.6 | +5.2 / 7.3 | 12.8 | 69 % | +0.051 (+-0.019) | 27 / 1 | 0.057 |
+| `alpha+fit+edge`: the same, moved out half a spacing | 0.850 / 0.866 / 0.692 | +0.17 | +10.7 / 11.5 | +9.8 / 10.5 | +7.1 / 8.5 | 12.8 | 69 % | +0.046 (+-0.018) | 26 / 1 | 0.059 |
+| `fitted-cells`: squared lines fitted to the cells' boundary, left on the cells | 0.812 / 0.832 / 0.599 | +0.36 | +20.5 / 20.7 | +12.5 / 13.0 | +11.1 / 11.4 | 11.5 | 95 % | +0.007 (+-0.003) | 14 / 0 | 0.003 |
+| **`fitted`**: the same lines, each on the outermost roof point of every metre beside it | 0.829 / 0.852 / 0.628 | +0.21 | +14.3 / 15.1 | +10.5 / 11.4 | +8.9 / 10.8 | 11.8 | 96 % | +0.024 (+-0.007) | 25 / 1 | 0.011 |
+| `fitted+edge`: the same, moved out half a point spacing | 0.819 / 0.830 / 0.610 | +0.32 | +18.4 / 18.7 | +12.1 / 12.5 | +10.5 / 11.9 | 12.1 | 93 % | +0.015 (+-0.005) | 18 / 1 | 0.012 |
+| `box`: the smallest rectangle round the roof points (the floor) | 0.653 / 0.677 / 0.363 | +1.35 | +60.4 / 60.4 | +13.0 / 13.5 | +12.6 / 13.1 | 4.0 | 100 % | -0.152 (+-0.036) | 2 / 30 | 0.002 |
+
+Which houses each makes worse: `fitted` one (ffx15, a house at 45 degrees whose west jog it
+draws narrower than the county does); `alpha` two (ffx15, ffx25); `alpha+square` three;
+`grid+square` two (ffx33, ffx34); the box thirty. The worst house under every outline is
+ffx27, where the cells take in more than the house.
+
+**The alpha shape's lead is the mask, not the outline.** On 7 of the 33 houses the cells under
+the pin cover over 30 % more than the county's outline (a neighbour's roof, a tree against the
+eave, a deck). The fitted outline follows the cells; the alpha shape, drawn on the points, lets
+some of it go.
+
+| Houses | Outline | IoU | Area signed % | Perimeter signed % | Longest side signed % | Corners (county) |
+|---|---|---|---|---|---|---|
+| The 26 where the cells are the house | `grid` | 0.842 | +13.8 | +5.1 | +8.6 | 16.5 (11.8) |
+| | `alpha` | 0.871 | +3.1 | +0.4 | +1.9 | 13.3 |
+| | `fitted` | 0.866 | +7.2 | +2.4 | +1.6 | 10.4 |
+| The 7 where the cells take in more | `grid` | 0.666 | +48.9 | +41.1 | +41.9 | 25.1 (10.7) |
+| | `alpha` | 0.785 | +21.0 | +31.5 | +22.8 | 22.7 |
+| | `fitted` | 0.691 | +40.8 | +40.4 | +36.0 | 17.1 |
+
+**The six measured houses** (drawings; mean signed / mean abs %; the difference of the abs
+error against today's with its 95 % interval, negative is better; gutter and roof plan on the
+two houses that have them).
+
+| Outline | Perimeter | Longest side | Wall face | Gutter (2) | Eave height | Roof plan (2) |
+|---|---|---|---|---|---|---|
+| `grid` | +3.3 / 5.8 | +13.7 / 13.7 | +1.3 / 6.4 | -6.2 / 6.2 | -1.9 / 2.3 | +2.2 / 8.6 |
+| `alpha` | -2.7 / 7.5 (+1.7 +-5.6) | +8.9 / 9.2 (-4.4 +-1.9) | -7.2 / 11.9 (+5.5 +-10.8) | -8.8 / 8.8 | -4.7 / 5.5 (+3.2 +-10.1) | -5.5 / 5.7 |
+| `grid+square` | +4.8 / 6.0 (+0.3 +-3.7) | +8.9 / 10.4 (-3.3 +-3.5) | +2.4 / 5.7 (-0.7 +-3.5) | -1.1 / 1.1 | -2.3 / 2.6 (+0.3 +-0.8) | +2.2 / 8.6 |
+| `alpha+square` | +1.0 / 4.8 (-0.9 +-3.9) | +5.3 / 7.3 (-6.3 +-6.0) | -3.9 / 8.8 (+2.4 +-9.2) | -4.8 / 4.8 | -4.9 / 5.2 (+2.9 +-10.3) | -5.5 / 5.8 |
+| `alpha+fit` | -2.5 / 6.8 (+1.0 +-6.3) | +6.1 / 7.1 (-6.5 +-3.9) | -6.4 / 10.9 (+4.5 +-11.1) | -7.8 / 7.8 | -4.1 / 5.4 (+3.1 +-9.8) | -6.2 / 6.9 |
+| `fitted-cells` | +4.6 / 6.1 (+0.4 +-2.9) | +8.7 / 8.9 (-4.7 +-3.1) | +1.4 / 6.3 (-0.1 +-4.2) | -0.7 / 0.8 | -3.0 / 3.0 (+0.7 +-1.3) | +3.1 / 7.6 |
+| **`fitted`** | +1.3 / 4.8 (-1.0 +-3.6) | +5.6 / 6.9 (-6.7 +-5.0) | +1.2 / 5.8 (-0.6 +-2.6) | -3.7 / 3.7 | -0.1 / 1.5 (-0.8 +-1.8) | -3.9 / 6.2 |
+| `fitted+edge` | +4.6 / 5.9 (+0.1 +-2.6) | +8.4 / 8.8 (-4.8 +-3.2) | +2.1 / 5.7 (-0.7 +-3.6) | -0.6 / 0.6 | -2.3 / 2.3 (+0.0 +-1.2) | +3.0 / 5.9 |
+| `box` | +5.1 / 5.9 (+0.1 +-3.2) | +9.3 / 9.6 (-4.1 +-1.6) | +1.9 / 5.1 (-1.2 +-3.1) | +0.6 / 1.5 | -3.0 / 3.0 (+0.7 +-1.6) | +4.8 / 8.0 |
+
+Which houses the fitted outline makes worse by over a point: the perimeter on two (mo1223,
+va1914), the longest side on one (mo1224), the wall face on two (mo1857, va1914), the eave
+height on one (mo1857). The alpha shape makes the perimeter and the wall face worse on four
+of the six, and on mo1857 reads the main eave from another edge (-24 %), as section 129.2
+found. One house (mo1222) reads 12 to 21 % long on perimeter under every outline: its cells
+take in more than the drawn building. Six houses do not separate the squared outlines from
+each other; they do say the alpha shape is not the wall's outline.
+
+**Steadiness, 145 houses, the copies of the same cells** (the worst move among the copies;
+the count of houses over each mark; the mean worst move of the roof perimeter with today's
+and the paired difference; the houses over 5 % under this outline only, under today's only,
+under both).
+
+| Outline | Roof perimeter: median % / over 2 % / 5 % / 10 % | Roof area | Wall perimeter | Gutter | Mean worst move (today's 1.46) | Over 5 %: only this / only today's / both |
+|---|---|---|---|---|---|---|
+| `grid` | 0.83 / 37 / 10 / 1 | 0.67 / 33 / 7 / 0 | 0.80 / 40 / 12 / 1 | 5.70 / 90 / 75 / 51 | 1.46 | |
+| `alpha` | 0.72 / 42 / 19 / 6 | 0.71 / 39 / 7 / 1 | 0.63 / 40 / 17 / 6 | 4.38 / 94 / 71 / 42 | 2.04 (+0.58 +-0.50) | 14 / 5 / 5 |
+| `grid-raw` | 0.00 / 31 / 12 / 2 | 0.39 / 17 / 0 / 0 | 0.63 / 25 / 6 / 1 | 3.33 / 88 / 55 / 31 | 1.30 (-0.16 +-0.17) | 4 / 2 / 8 |
+| `grid+square` | 0.56 / 35 / 14 / 1 | 0.77 / 36 / 10 / 0 | 0.58 / 35 / 14 / 2 | 2.41 / 76 / 55 / 36 | 1.51 (+0.05 +-0.29) | 11 / 7 / 3 |
+| `alpha+square` | 0.68 / 43 / 18 / 6 | 0.91 / 39 / 9 / 1 | 0.72 / 43 / 19 / 6 | 2.15 / 73 / 55 / 36 | 2.41 (+0.95 +-0.80) | 14 / 6 / 4 |
+| `alpha+lines` | 0.88 / 42 / 27 / 5 | 0.58 / 30 / 7 / 1 | 0.73 / 38 / 21 / 8 | 4.01 / 89 / 67 / 44 | 2.51 (+1.05 +-0.66) | 21 / 4 / 6 |
+| `alpha+fit` | 0.92 / 51 / 27 / 6 | 0.43 / 17 / 3 / 1 | 0.67 / 49 / 26 / 8 | 3.87 / 88 / 61 / 36 | 4.44 (+2.98 +-4.11) | 20 / 3 / 7 |
+| `fitted-cells` | 0.26 / 31 / 16 / 2 | 0.42 / 23 / 0 / 0 | 0.29 / 32 / 16 / 1 | 1.52 / 70 / 56 / 41 | 1.41 (-0.05 +-0.28) | 9 / 3 / 7 |
+| **`fitted`** | 0.32 / 42 / 21 / 4 | 0.63 / 36 / 4 / 0 | 0.34 / 44 / 20 / 4 | 2.38 / 75 / 60 / 38 | 1.78 (+0.32 +-0.35) | 16 / 5 / 5 |
+| `fitted+edge` | 0.34 / 38 / 11 / 3 | 0.60 / 35 / 5 / 0 | 0.35 / 40 / 13 / 3 | 2.34 / 78 / 62 / 44 | 1.50 (+0.04 +-0.29) | 8 / 7 / 3 |
+| `box` | 0.00 / 8 / 3 / 0 | 0.00 / 19 / 6 / 3 | 0.00 / 9 / 3 / 0 | 0.03 / 39 / 38 / 37 | 0.49 (-0.97 +-0.25) | 0 / 7 / 3 |
+
+With every copy counted (section 135.5's view) the order is the same: today's wall perimeter
+0.85 % at the median, 15 houses over 5 %, 4 over 10 %; the fitted outline 0.36 %, 25 and 5;
+the alpha shape 0.66 %, 20 and 8. CPU a house for the outline alone: fitted 0.007 s at the
+median and 0.03 s at the worst of the 145; the alpha shape 0.005 and 0.17.
+
+No outline but the box has fewer houses over 5 % than today's, and the box is not an
+outline (IoU 0.653). Leaving out the raw stair steps (a perimeter 41 % long), the only family
+that halves the typical move is the lines fitted to the cells
+(`fitted-cells`, `fitted`); 139.7 takes the tail apart.
+
+### 139.4 The fitted outline
+
+The research says what to combine. The raster's boundary is the robust tracer (one connected,
+hole-filled building, whatever the scan pattern), and its faults are the stair steps and the
+position (a cell's edge is anywhere up to a cell outside the last point). The line-fitting
+papers fix both: a line per run of the boundary, squared to the building's direction, with its
+position taken from the points. So (`basis.geo.outline.fitted_outline`, pure, deterministic):
+
+1. **The edges are the cells'.** The shell's own mask is traced, as today, and its boundary
+   sampled every 0.25 m; Douglas-Peucker at today's 0.71 m splits it into runs. A run is an
+   edge of the building; no edge is invented.
+2. **The building's direction** is read from chords 3 m long along that boundary (Zhang's
+   search on their directions), because the stair steps of a turned building all point north
+   or east and their edges say 0 at every angle. It is then turned by up to 5 degrees to the
+   angle at which the roof's outermost points lie straightest.
+3. **Each run is a line** in that direction or its perpendicular if it is within 20 degrees of
+   one (He 2014's limit) or shorter than 5 m; a longer run farther off keeps its own direction
+   (Zhang: long oblique edges are left alone).
+4. **Each line is placed on the points**: the roof's own points within two cells of the run
+   are cut into 1 m bins along it, and the line sits on the median of the outermost point of
+   each bin. A stray point moves one bin, not the line.
+5. Neighbouring lines of one direction closer than 1 m are one line; parallel neighbours
+   farther apart get a perpendicular connector; two lines facing each other closer than 1 m
+   are a spike, and the shorter goes; an edge under 1 m is removed. The corners are the
+   lines' intersections.
+6. Where that gives no simple ring (too few points, every point on a line, a corner far from
+   the boundary it was fitted to), nothing is drawn and the caller keeps the cells' outline:
+   the shell then stores no `outline_method`, as today.
+
+**The direction, the step everything hangs on.** Against the county outline's own direction
+on the 33 houses, and how far it turns between the 145 houses' copies:
+
+| The building's direction from | Mean error (deg) | Median | Worst | Within 2 deg, of 33 | Worst turn between copies: median (deg) | Houses turning over 2 / 5 / 10 deg, of 145 |
+|---|---|---|---|---|---|---|
+| today's outline's edges (section 128's squaring) | 3.0 | 1.9 | 12.4 | 17 | 0.54 | 32 / 15 / 7 |
+| the smallest rectangle | 4.3 | 1.8 | 30.9 | 17 | 0.00 | 17 / 5 / 3 |
+| free lines on the alpha boundary (section 128) | 1.6 | 1.2 | 6.4 | 25 | 0.53 | 28 / 6 / 1 |
+| the roof planes' normals | 1.7 | 0.8 | 26.9 | 29 | 0.23 | 10 / 5 / 4 (141 houses) |
+| the simplified runs of the cells' boundary | 2.2 | 1.2 | 13.4 | 22 | 0.62 | 31 / 11 / 6 |
+| the same, refined on the roof points | 1.1 | 0.8 | 9.8 | 29 | 0.24 | 25 / 9 / 6 |
+| 3 m chords of the cells' boundary | 2.6 | 1.5 | 13.3 | 17 | 0.19 | 16 / 8 / 0 |
+| **3 m chords, refined on the roof points (built)** | 1.2 | 0.8 | 7.8 | 28 | 0.27 | 26 / 2 / 0 |
+
+The chords are the one estimate that never turns over 10 degrees between copies (a flip of
+the direction redraws the whole building); refining on the points brings its error to the
+best of the eight. The roof planes are as accurate at the median and wrong by 27 degrees on a
+house whose planes are not its walls' direction.
+
+**The settings, one changed at a time** (33 county houses; the six measured; 145 houses'
+copies of the same cells). The built value is first.
+
+| Setting | IoU | Corners | Right angles | Measured perimeter / longest side / wall face, mean abs % | Roof perimeter: median move % / over 5 % / over 10 % |
+|---|---|---|---|---|---|
+| **as built** | 0.829 | 11.8 | 96 % | 4.8 / 6.9 / 5.8 | 0.32 / 21 / 4 |
+| moved out 0.25 point spacings | 0.825 | 11.9 | 96 % | 5.0 / 7.8 / 5.7 | 0.33 / 14 / 5 |
+| moved out 0.5 | 0.819 | 12.1 | 93 % | 5.9 / 8.8 / 5.7 | 0.34 / 11 / 3 |
+| moved out 1 | 0.805 | 12.3 | 93 % | 8.5 / 11.1 / 6.4 | 0.40 / 14 / 4 |
+| the outermost point of every 0.5 m (built: 1 m) | 0.834 | 12.0 | 93 % | 4.7 / 7.1 / 4.8 | 0.39 / 15 / 7 |
+| of every 2 m | 0.819 | 12.0 | 96 % | 5.7 / 8.6 / 14.0 | 0.42 / 11 / 4 |
+| each line from its points' 10th and 40th percentiles instead | 0.805 | 13.6 | 86 % | 5.8 / 8.6 / 5.9 | 0.49 / 15 / 4 |
+| roof points within 0.75 m of the cells' edge (built: 1 m) | 0.829 | 11.8 | 96 % | 4.3 / 7.6 / 5.7 | 0.33 / 17 / 3 |
+| within 1.5 m | 0.825 | 12.0 | 96 % | 4.8 / 6.9 / 5.7 | 0.43 / 20 / 4 |
+| squared within 10 degrees (built: 20) | 0.831 | 12.2 | 90 % | 4.9 / 7.9 / 5.8 | 0.34 / 18 / 4 |
+| within 30 degrees | 0.830 | 11.9 | 96 % | 4.8 / 6.9 / 5.8 | 0.32 / 17 / 4 |
+| runs split at 0.5 m (built: 0.71) | 0.830 | 12.8 | 95 % | 4.9 / 7.0 / 5.9 | 0.52 / 17 / 4 |
+| runs split at 1 m | 0.826 | 10.3 | 90 % | 5.2 / 8.5 / 6.4 | 0.26 / 12 / 3 |
+| edges under 0.5 m taken out (built: 1 m) | 0.829 | 15.1 | 97 % | 5.5 / 7.8 / 5.8 | 0.60 / 16 / 3 |
+| under 1.5 m | 0.828 | 9.2 | 95 % | 5.5 / 6.9 / 13.6 | 0.29 / 20 / 3 |
+| under 2 m | 0.823 | 8.2 | 94 % | 5.4 / 6.9 / 13.6 | 0.26 / 14 / 7 |
+| the direction not refined on the points | 0.826 | 12.5 | 92 % | 4.2 / 7.8 / 5.9 | 0.28 / 17 / 6 |
+| the cells first cleared of what is under three cells wide | 0.826 | 11.6 | 93 % | 4.6 / 7.3 / 6.1 | 0.42 / 10 / 3 |
+| every run keeps its own direction (built: runs of 5 m or more) | 0.827 | 14.7 | 44 % | 5.1 / 6.9 / 5.2 | 1.02 / 15 / 4 |
+| runs of 2 m or more | 0.829 | 13.6 | 57 % | 5.1 / 7.0 / 4.6 | 0.70 / 17 / 4 |
+| runs of 3 m or more | 0.829 | 13.0 | 75 % | 5.3 / 7.0 / 5.3 | 0.36 / 15 / 4 |
+| runs of 8 m or more | 0.829 | 12.0 | 96 % | 4.8 / 6.9 / 5.8 | 0.32 / 20 / 3 |
+
+Accuracy is flat across the settings (IoU 0.819 to 0.834 for all but moving the line out a
+whole spacing and the percentile reading), so the built values are the papers' where one is
+given and the middle of the flat elsewhere. The count of houses over 5 % runs from 10 to 21
+across them and is not a reason to pick one: an earlier run of the same sweep, before the
+bins were counted from each run's own start (a change that moved the lines by about 2 cm),
+put the setting now built at 15 and "runs of 3 m" at 14 where this run puts them at 21 and
+15. That count moves by five houses with a detail that does not matter, which is itself the
+finding of 139.7.
+
+**Tried and not built** (each measured above or in the run's files):
+
+- *Moving the line out for the sampling bias.* The outermost point of a 1 m bin sits about
+  0.1 m inside the true edge at 6 points a square metre (139.6), but against the county's
+  outlines the fitted line is already 0.21 m outside (the roof has eaves, the county draws
+  near the walls), and every step out lowers the overlap and lengthens the measured
+  perimeter. The standard prescribes no offset; none is applied.
+- *Percentiles of the points across the line* instead of the outermost point of each metre:
+  IoU 0.805, no better than the cells.
+- *The alpha boundary as the tracer* (`alpha+fit`): the best overlap of all (0.856) and the
+  least steady (27 houses over 5 %, a mean worst move of 4.4 %), and it inherits the alpha
+  shape's collapse on a striped scan.
+- *Squaring today's outline's own edges* (`grid+square`, section 128): the corners come right
+  (11.6) and nothing else moves (IoU 0.803): squaring without a data term is cosmetic.
+- *Runs of 3 m keeping their own direction*: on roofs of known shape an inside corner of a
+  turned building is then cut by a diagonal (the closing of the cells fills it with up to
+  1.5 m). Of the 14 oblique edges in the 33 county outlines one is between 3 and 5 m long.
+
+### 139.5 What follows the outline: the drafts
+
+The shell's walls are the outline less the overhang, the gutters its eave edges, and the
+drafted roof row is the outline's plan area times the planes' slope factor
+(`measure_drafts.exterior_drafts`), so all three rows follow the outline.
+
+**The product's own rows, `grid` against `fitted`, 188 coverage houses** (the shell, nine
+re-reads of the wall height, the cut-roof and size refusals, the drafts; the same code the
+worker runs).
+
+| Row | Drafted today | With `fitted` | Lost | Gained | On both | Change: median % | Median abs % | Over 5 % | Over 10 % | Over 20 % |
+|---|---|---|---|---|---|---|---|---|---|---|
+| siding | 138 | 138 | 5 (h001, h054, h145, h172, h199) | 5 (h014, h052, h153, h181, h190) | 133 | -1.3 | 3.3 | 46 | 17 | 5 (h042, h062, h082, h105, h160) |
+| roof | 145 | 145 | 1 (h145) | 1 (h181) | 144 | -6.5 | 6.5 | 104 | 17 | 0 |
+| gutter | 145 | 145 | 1 (h145) | 1 (h181) | 144 | -1.6 | 5.8 | 78 | 45 | 15 |
+
+No row count changes. Four of the five lost sidings are the wall-height re-reads no longer
+agreeing (the height is read at the outline's eave edges, and they changed), and four of the
+five gained are the same rule the other way; h145's three rows are refused by the size check
+(its fitted roof is 0.41 of the footprint on record, under the 0.5 limit; the cells' was
+just over it) and h181's three pass it (2.06 times the footprint with the cells' ring, over
+the limit of 2; under it fitted). The roof row is smaller on nearly every house
+because the fitted ring sits on the points rather than on the cells' outer edge: about a
+quarter of a metre all round.
+
+**Is the smaller roof right?** The evidence is thin and points one way: against the county's
+roof outlines the ring's area is +14.3 % with `fitted` and +21.2 % with `grid` (on the 26
+clean houses +7.2 against +13.8); on roofs of known shape the cells' ring is within a few
+percent and the fitted ring 4 to 8 % small (139.6); on the two measured houses with a roof
+area the product's roof row is off by 15.1 and 7.1 % today and by 6.3 and 10.8 % fitted. Two
+houses do not decide a 6.5 % change to a priced row.
+
+**The product's rows against the drawings, six measured houses.**
+
+| Row (measured as) | Outline | Houses | Mean error % | Mean abs % | Abs error against today's (95 %) |
+|---|---|---|---|---|---|
+| siding (gross wall area) | `grid` | 6 | -13.4 | 13.8 | |
+| | `fitted` | 6 | -14.3 | 14.3 | +0.5 (+-2.6) |
+| roof (roof area) | `grid` | 2 | +4.0 | 11.1 | |
+| | `fitted` | 2 | -2.3 | 8.5 | -2.6 (+-79.7) |
+| gutter | `grid` | 2 | -6.3 | 6.3 | |
+| | `fitted` | 2 | -3.8 | 3.8 | -2.4 (+-7.0) |
+
+The siding row is not better. (Both read about 14 % under because the row is net of the
+standing 15 % openings share and the drawings' figure is the gross wall; with the share put
+back the two are 1.9 and 0.8 % over at the mean.) **Nothing here gets worse by more than
+its interval, and the walls do not get better.**
+
+**Every outline's quantities against today's, 168 coverage houses** (one read of the wall
+height; median signed / abs %, houses over 10 % / 20 %).
+
+| Outline | Roof row | Wall length | Wall face | Gutter | Corners | Edges under 1 m | Overlap with the footprint on record (against today's 0.547) |
+|---|---|---|---|---|---|---|---|
+| `alpha` | -9.2 / 9.2, 69 / 13 | -6.5 / 6.6, 31 / 8 | -4.6 / 5.9, 37 / 17 | -5.5 / 7.9, 64 / 23 | 39.3 | 22.6 | 0.549 (+0.003 +-0.008) |
+| `alpha+square` | -9.3 / 9.3, 72 / 13 | -5.2 / 5.3, 34 / 8 | -3.4 / 5.0, 41 / 18 | -3.3 / 7.4, 67 / 32 | 27.8 | 16.2 | 0.549 (+0.003 +-0.009) |
+| `grid+square` | -0.2 / 0.2, 0 / 0 | -0.1 / 2.4, 2 / 0 | -1.1 / 3.2, 19 / 5 | -0.0 / 6.8, 62 / 25 | 12.6 | 0 | 0.548 (+0.001 +-0.001) |
+| `fitted-cells` | -0.6 / 1.0, 0 / 0 | -0.9 / 2.4, 3 / 0 | -1.2 / 3.0, 17 / 9 | +0.7 / 5.7, 55 / 27 | 12.6 | 0 | 0.548 (+0.001 +-0.002) |
+| **`fitted`** | -6.3 / 6.3, 19 / 2 | -3.0 / 3.2, 9 / 1 | -1.6 / 3.6, 23 / 8 | -1.5 / 5.6, 53 / 17 | 13.0 | 0 | 0.544 (-0.003 +-0.003) |
+| `fitted+edge` | +0.7 / 2.2, 3 / 0 | +0.0 / 2.0, 3 / 0 | -0.3 / 3.4, 17 / 10 | +0.9 / 5.4, 54 / 22 | 13.2 | 0 | 0.548 (+0.001 +-0.002) |
+| `box` | +23.3 / 23.3, 134 / 98 | +0.1 / 2.8, 15 / 5 | -2.6 / 4.6, 50 / 25 | +0.1 / 11.6, 94 / 61 | 4.0 | 0 | 0.515 (-0.031 +-0.011) |
+
+No outline loses or gains a wall or gutter row here. The alpha shape gives the product 39
+corners a house and 23 edges under a metre, which an engineer would have to drag; the fitted
+outline gives 13 and none. The footprint on record (a coarse national layer, section 133)
+does not tell the outlines apart.
+
+### 139.6 Roofs of known shape, and the edge cases
+
+`tests/unit/geo/roofs.py` scatters points on a flat roof of known outline (6 points a square
+metre unless said), so corner counts, area and perimeter have a truth. "Moves" is the worst
+change of the perimeter among five copies with 1 % left out.
+
+| Roof | Turned | `grid`: corners (right), area %, perimeter %, moves % | `alpha` | `fitted` |
+|---|---|---|---|---|
+| Rectangle 16 x 10 m (4 corners) | 0 | 4 (4), +0.0, +0.0, 0.00 | 4 (3), -5.9, -2.8, 0.00 | 4 (4), -3.8, -1.8, 0.03 |
+| | 17 | 9 (1), +2.0, +2.3, 0.00 | 7 (1), -9.2, -4.1, 3.51 | 4 (4), -4.0, -1.9, 0.24 |
+| | 30 | 18 (1), -0.1, +6.3, 1.60 | 7 (0), -7.3, -2.8, 3.61 | 4 (4), -5.3, -2.7, 0.92 |
+| | 45 | 6 (0), +1.0, -1.8, 0.14 | 8 (2), -6.2, -1.9, 0.00 | 4 (4), -3.5, -1.6, 0.06 |
+| L (6) | 0 | 6 (6), +0.0, +0.0, 0.00 | 6 (1), -7.2, -3.8, 0.00 | 6 (6), -4.8, -1.7, 0.05 |
+| | 17 | 9 (0), +6.0, -0.2, 0.52 | 8 (0), -11.7, -5.2, 3.55 | 6 (6), -4.9, -2.2, 0.39 |
+| | 30 | 20 (1), +1.1, +5.4, 1.76 | 6 (1), -9.9, -4.9, 3.69 | 8 (8), -7.8, -2.9, 0.24 |
+| | 45 | 9 (0), +2.6, -1.7, 0.14 | 7 (4), -8.2, -3.9, 0.00 | 6 (6), -4.3, -1.6, 0.12 |
+| T (8) | 0 | 8 (6), -1.0, +0.9, 0.00 | 8 (1), -6.9, -2.5, 0.38 | 8 (8), -4.7, -1.5, 0.00 |
+| | 17 | 12 (0), +1.2, -1.4, 0.00 | 12 (0), -10.3, -6.6, 0.00 | 8 (8), -6.4, -1.6, 0.13 |
+| | 30 | 10 (1), +1.2, -1.8, 0.00 | 102 (1), -10.5, +4.6, 9.09 | 8 (8), -6.6, -2.9, 0.00 |
+| | 45 | 10 (0), -4.1, -3.1, 0.00 | 12 (3), -7.0, -2.6, 0.00 | 10 (10), -5.1, -2.0, 0.20 |
+| U (8) | 0 | 8 (4), -2.9, -1.4, 0.71 | 13 (1), -13.5, -2.4, 0.63 | 8 (8), -6.5, -1.4, 0.00 |
+| | 17 | 11 (3), +4.3, -0.4, 0.00 | 10 (2), -9.4, -3.5, 2.64 | 8 (8), -5.5, -2.0, 0.23 |
+| | 30 | 15 (1), -0.4, -0.5, 1.49 | 11 (0), -14.7, -5.6, 3.38 | 8 (8), -5.3, -1.4, 0.20 |
+| | 45 | 13 (1), +1.7, -1.7, 0.41 | 16 (3), -12.5, -0.1, 0.05 | 8 (8), -4.6, -1.3, 0.40 |
+
+Three things this table settles that the houses cannot.
+
+- **Today's outline's error depends on which way the house faces.** The same rectangle reads
+  0.0, +2.3, +6.3 and -1.8 % on perimeter at four angles, with 4 to 18 corners. The fitted
+  outline reads -1.6 to -2.7 % with 4 corners at every angle: a lot that is not laid north
+  and south is the common case, not the edge case.
+- **The fitted outline is biased inward by a known amount.** With points scattered at
+  density d, the outermost point of a bin 1 m long is on average 1 / d inside the edge and at
+  the median 0.69 / d: 0.115 m at 6 points a square metre, which is the -1.3 to -2.9 % on
+  perimeter and -3.5 to -7.8 % on area above. On real houses the sign is the other way
+  against the county's outlines (+0.21 m), because a roof has eaves and scattered returns
+  beyond its edge; so no correction is applied (139.4).
+- **Two of the sixteen have a step too many** (the L at 30 degrees, the T at 45): the closing
+  of the cells fills an inside corner of a turned building, and the run that takes it in
+  becomes a short edge of its own. The perimeter is the same with or without it.
+
+**The edge cases the brief names**, each a test in `tests/unit/geo/test_fitted_outline.py`:
+
+| Case | What the fitted outline does | Today's, for comparison |
+|---|---|---|
+| L, T and U shapes; walls at 17, 30 and 45 degrees to the grid | the table above | the table above |
+| A wing at 45 degrees to the block (walls 12 m long) | the wing keeps its own direction: 9 to 14 corners, not all square; area within 8 % of the cells' | 9 to 14 corners |
+| A half-round end | drawn as steps (its chords are under 5 m and are squared): area within 3 %, perimeter +2 to +5 % | 7 to 9 corners, perimeter 0 to +2 % |
+| A roof in two pieces 3 m apart (house and garage) | the piece under the pin, 4 square corners, with pieces `one` or `all` | the same piece, 4 to 9 corners |
+| A roof under a tree (the shell's own classification) | refused or drawn exactly where today's is; the same refusals, the same plan area | |
+| A roof cut by the edge of the area read | the walls refused as today (`BASIS-GEO-017`), under either outline | |
+| A shed 5 x 4 m; a hall 60 x 40 m at 5 points a square metre | 4 square corners; the hall within 1 % on perimeter and 2 % on area | |
+| A shed 3 x 3 m | under the shell's smallest building with either outline (`BASIS-GEO-018`); the lidar summary still draws its 4 corners | |
+| A scan in flight lines 1.5 m apart | one ring of 4 to 16 square corners, perimeter -4 to +7 % (the rectangle on the grid: 4 corners, within 6 %) | 4 to 26 corners, -2 to +19 %; the alpha shape falls apart (perimeter 75 to 91 % short, the walls refused `BASIS-GEO-020` on two of three) |
+| A sparse scan (2, 1 and 0.7 points a square metre) | a simple ring, 10 to 22 corners for the rectangle's 4; **not the roof's shape**: under about 3 points a square metre the 0.5 m cells themselves lose bays of the roof (the 16 x 10 m rectangle's plan reads 14 to 69 % small), and every outline of them is ragged. The 60 m hall at 2 points: perimeter -0.1 and +12.5 % | the same cells: 18 to 72 corners, perimeter +12 to +58 %; the hall +6 and +28 % |
+| A courtyard (18 m square round a 6 m court) | the outer wall, 4 square corners: the cells are hole-filled, as they always were | the same, 4 to 14 corners |
+| A terrace of four houses, each 2 m forward or back of the next | 16 square corners at 0 and 17 degrees; at 30 degrees 16 corners, 14 of them square | 16 to 27 corners |
+| Too few points to square; a roof no line fits | nothing fitted, the cells' outline kept, `outline_method` not stored | |
+| The setting off | the fit is never called (it raises in the test if it is); the shell, the summary and the stored record are the same bytes with the outline spelled out or left out | |
+| The datum shift | moves the fitted ring by exactly the shift and changes no quantity (the bins are counted from each run's own start: the first version of this test failed by 2 cm and found that) | |
+
+### 139.7 Why it is not steadier, and what would make it so
+
+House by house, on the 145 (the roof perimeter's worst move among the copies of the same
+cells):
+
+| | Today | `fitted` |
+|---|---|---|
+| Houses that do not move at all | 42 | 9 |
+| 25th percentile / median / 75th / 90th / 95th of the move, % | 0.00 / 0.83 / 2.01 / 3.71 / 5.42 | 0.08 / 0.32 / 2.45 / 5.73 / 8.44 |
+| Houses better than the other by more than half a point | 36 | 39 |
+| Over 5 % under this outline only | 5 | 16 |
+
+Today's outline does not move at all on 42 houses (the same cells give the same ring), and
+where the cells change it moves in small steps. The fitted outline moves a little on every
+house (a line's position is a median of points) and on about one house in seven it jumps.
+
+**What jumps.** All 21 houses over 5 % were drawn again with their copies. The direction
+held (it turned over 5 degrees on one copy of one house). On 19 of the 21 the corner count
+changed: 6 corners in the house's own read and 10 in a copy, 4 and 6, 12 and 8; on the other
+two one edge moved. A jog 1 to 1.5 m deep (two or three
+cells) is two lines 1 m apart in one read and one line in the next, and a square jog of depth
+d adds 2 d to the perimeter: on a house of 34 m, one jog of 1.45 m is 8.5 %. Today's outline
+draws the same jog as a diagonal, wrong every time by about the same amount; the fitted
+outline draws it right or leaves it out. No setting in 139.4 removes this without giving up
+accuracy: a larger smallest edge (1.5 or 2 m) takes real jogs out and moves the count to 20
+and 14 with 3 and 7 over 10 %; the jog is at the limit of what 0.5 m cells and 0.4 m point
+spacing resolve.
+
+**The median of nine re-reads, measured and not built.** The product already derives nine
+more shells a gather for the wall height (section 135), each with 1 % of the points left out.
+Taking each quantity as the median of those nine would cost nothing more. The same test, with
+every quantity the median of nine re-reads of the house and of each copy:
+
+| Outline | Roof perimeter, one read: median % / over 5 % / over 10 % | The median of nine | Wall perimeter, one read | The median of nine | Gutter over 10 %, one read | The median of nine |
+|---|---|---|---|---|---|---|
+| `grid` | 0.83 / 10 / 1 | 0.67 / 7 / 0 | 0.80 / 12 / 1 | 0.70 / 8 / 1 | 51 | 27 |
+| `alpha` | 0.72 / 19 / 6 | 0.66 / 10 / 3 | 0.63 / 17 / 6 | 0.63 / 9 / 2 | 42 | 21 |
+| `fitted-cells` | 0.26 / 16 / 2 | 0.28 / 12 / 1 | 0.29 / 16 / 1 | 0.29 / 11 / 1 | 41 | 26 |
+| `fitted` | 0.32 / 21 / 4 | 0.29 / 15 / 3 | 0.34 / 20 / 4 | 0.31 / 14 / 2 | 38 | 29 |
+
+The median of nine steadies every outline by about a third in the tail and does not close
+the gap: the fitted outline still has 15 houses over 5 % against 7 (11 under it only, 3
+under today's only; mean worst move 1.46 % against 1.15, +0.32 +-0.31). A jog that shows in
+four or five of nine reads is as much a coin toss as one that shows in one read of one. What
+the re-reads do buy is for **today's outline**: the gutter moves over 10 % on 27 houses
+instead of 51 and the wall perimeter over 5 % on 8 instead of 12, from shells the gather
+already derives. With every copy counted the wall perimeter is 11 houses over 5 % and 4 over
+10 % (section 135.5's 15 and 4).
+
+### 139.8 What was built, tests, and what is and is not verified
+
+**Built.** `GEO_LIDAR_OUTLINE` takes a third value, `fitted` (default still `grid`):
+`basis.geo.outline.fitted_outline` and `fit_square`; `lidar.fitted_ring`, drawn by the lidar
+summary (`lidar.measure_drawn`) and the shell (`shell.derive`, the outline step only) where
+the setting asks, the cells' outline kept where no ring can be fitted. The gather passes the
+setting as it passes `alpha` and stores `outline_method` on the summary and the shell; no
+route, migration or error code changes, and with the setting off no new code runs. The
+harness is `evals/outline_shape.py`; `evals/outline_eval.rebuild` now takes the gather's
+settings (its defaults are the old ones). `docs/api/PUBLIC_GEO.md`, `config.py`'s header,
+`.env.example` and `web/FRONTEND_BACKLOG.md` say what the setting does and why it is off.
+
+| Test file | Tests | Covers |
+|---|---|---|
+| `tests/unit/geo/test_fitted_outline.py` (new) | 67 | the pieces; the 16 roofs of known shape; the copies; every edge case in 139.6; the setting off is the same bytes; only the outline and what follows it change; the datum shift; the setting through the gather to the stored record |
+| `tests/unit/evals/test_outline_shape.py` (new) | 17 | the three product candidates are the shell's own rings; the measures on fabricated rows; the median of nine re-reads; every stage through `main` on a synthetic house, the report, the record and its tree link; `--wall-planes` (139.9) |
+| `tests/unit/geo/roofs.py` (new, a helper) | | the roofs of known shape |
+
+Gates, on the branch rebased onto main at `715c3275`, provider keys unset: `ruff check .`
+pass; `ruff format --check .` pass (1,174 files); plain `mypy` pass (552 files); the
+catalogue, OpenAPI and fingerprint checks up to date; the CI unit shard 8,193 passed, 1
+skipped (the private HABS point cache is not in the worktree), 15 deselected, in 9 min 52 s;
+the web tests 691 pass; the client-data guard 2,187 files, no problems. The Postgres and
+Temporal suites were not run: nothing they cover changes. The numbers were measured on main
+at `9153d465`; after the rebase the `shape` stage and a sixth of the `product` stage were run
+again and every score and every drafted row is the same (only CPU times differ). Main then
+gained sections 137, 138 and 150 and was merged in: 139.9 has what was run again and the
+gates on the merged tree.
+
+Cost: $0 (no paid call). CPU: 0.008 s a house at the median for the outline, 0.10 s at the
+worst of 168, inside the shell's thread.
+
+**Pictures.** Every house with a building has a sheet (34 county houses, the 6 measured,
+168 coverage houses). Sixteen of the final sheets were opened and read (ffx01, ffx09,
+ffx15, ffx23, ffx27, ffx33; il0491, mo1222, mo1857, va1914; h020, h056, h082, h112, h168,
+h193), and about nineteen more during development. What they show: on a plain house the
+fitted outline is the house (4 to 8 square corners where today's has 10 to 20 with spikes at
+stray points); where the cells
+take in a tree or a neighbour (ffx23, ffx27, h020) every outline takes it in and the fitted
+one squares it into a box, which looks more certain than it is; on a scan in rows a metre
+apart (h168) every outline is ragged and the fitted one is 28 right angles of noise; a house
+of two wings at 120 degrees (ffx33) keeps both directions, with one end a few degrees off.
+
+**Verified.** Every number above is from the run's files. The candidates scored are the
+product's rings (a test). The baseline reproduces section 135.5's counts. The setting off
+changes no byte of the shell or the stored record (a test that fails if the fit is called).
+The edge cases, on roofs of known shape.
+
+**Suspected, not verified.**
+
+- That the smaller roof row is the right one. County outlines say so on 33 houses (they are
+  drawn near the walls on a photograph, so they are not the roof's edge either); two measured
+  roofs do not decide it.
+- That the fitted outline's walls are better. Every measured-house error is lower and only
+  the longest side's interval excludes zero; six houses.
+- That the inward bias on real roofs is the synthetic one. It was derived and checked on
+  scattered points; real scans are in rows.
+- Whether a jog that appears in some reads is a real jog. The drawings were not read for it.
+- Large buildings: the largest roof read is the 60 m hall of the tests.
+
+**Follow-ups, not built here.**
+
+- The cells under the pin take in more than the house on 7 of 33 county houses (a tree
+  against the eave, a neighbour, a deck: the closing bridges gaps up to 1 m), and that, not
+  the outline, is most of what is left of the area error (+41 % on those 7 against +7 % on the
+  rest). It is also why the alpha shape leads on overlap.
+- Scans sparser than the 0.5 m cell lose bays of the roof before any outline is drawn.
+- The gutter still moves over 10 % on 38 to 51 of 145 houses under every outline: which
+  edges are eaves flips with the planes, not with the outline.
+- **Take the perimeter, the gutter and the outline-derived quantities as the median of the
+  nine re-reads** the gather already makes for the wall height (139.7: today's gutter over
+  10 % on 27 houses instead of 51; free). That is the re-read code of section 135, not
+  touched here.
+- A jog that is in some reads and not in others could be kept or dropped by a rule on the
+  re-reads (drawn only if most reads have it) instead of by one read; that needs the rings
+  of the re-reads matched edge to edge, which is not built.
+
+**Records.** `$BASIS_EVAL_DATA_DIR/verification/outline_shape/v1/outline_shape_2026-12-15`
+(`shape.json` and `.md`, `sweep.json` and `.md`, `steady_*`, `settings_steady_*`, `reads_*`,
+`drafts_*`, `product_*`, `summary.json` and `.md`, `pictures/`, `research.md`, the logs, and
+`dev/`: the earlier runs, among them the whole run with runs of 3 m keeping their direction).
+
+### 139.9 After section 150: the same outlines with wall planes dropped
+
+Every number above was made before `GEO_SHELL_WALL_PLANES` existed, which is the shell as
+`keep` leaves it; the product's default is now `drop` (section 150: a fitted plane steeper
+than 72.5 degrees is a wall, not roof). The outline is drawn from the cells before the planes
+are read, so the setting should not move it, with one path that could: an own-classified
+roof's edge is grown on a first plane fit, and `shell.derive` gives that fit the setting too.
+So it was measured, on main at `8ba68490` merged into the branch, the cached points, $0.
+
+| Check | Houses | Result |
+|---|---|---|
+| `shape` stage under `drop` against the recorded run | 33 county, 6 measured; 15 outlines | every score the same |
+| The roof ring, the walls' ring, the cells' plan area and the refusal code, `keep` against `drop`, straight from `shell.derive` | 188 coverage houses (173 with a ring, 126 of them own-classified), `grid` and `fitted` | the same on every house, both outlines |
+| The planes, `keep` against `drop` | the same 188 | fewer planes on 13 houses (the 9 below, and h045, h070, h087, h147, which draft nothing) |
+| `product` stage under `keep` against the recorded run | 188 coverage, 6 measured | every recorded field the same (section 150 added two fields to a row) |
+| `product` stage under `drop` against `keep` | 188 coverage, 6 measured | the rows below; nothing on the six measured houses |
+
+**What `drop` changes in the product's rows**, by outline:
+
+| Row | `grid` | `fitted` |
+|---|---|---|
+| roof | 9 houses: h011 -30.2 %, h030 -5.9 %, h040 -80.6 %, h062 -69.2 %, h092 -67.0 %, h120 -95.4 %, h157 -67.8 %, h183 -26.8 %, h199 -14.2 % | the same 9 houses by the same factors (the slope factor is the planes', the plan area the outline's) |
+| gutter | 2 houses: h011 -8.5 %, h183 +6.7 % (a wall plane had made an edge an eave or a rake) | none |
+| siding | 1 house: h011 +0.1 % (the re-reads' median height) | 2 houses: h040 +0.05 %, h062 +0.2 %; and h157 is drafted where it was not (its nine re-reads agree without the wall plane) |
+
+**`fitted` against `grid` under `drop`** (139.5's first table again; a figure that differs
+from it is in bold):
+
+| Row | Drafted today | With `fitted` | Lost | Gained | On both | Change: median % | Median abs % | Over 5 % | Over 10 % | Over 20 % |
+|---|---|---|---|---|---|---|---|---|---|---|
+| siding | 138 | **139** | 5 (the same) | **6** (the same, and h157) | 133 | -1.3 | 3.3 | **45** | 17 | 5 (the same) |
+| roof | 145 | 145 | 1 (h145) | 1 (h181) | 144 | -6.5 | 6.5 | 104 | 17 | 0 |
+| gutter | 145 | 145 | 1 (h145) | 1 (h181) | 144 | **-1.7** | 5.8 | **79** | **46** | 15 (the same) |
+
+Against the drawings (139.5's second table) nothing changes: none of the six measured houses
+has a wall plane. So the comparison between the two outlines, and the decision, stand as
+written under the product's setting; what `drop` moves is the roof row on 9 houses, by the
+same factor whichever outline is drawn.
+
+**Not run again under `drop`:** the `sweep`, `steady`, `reads` and `drafts` stages and the
+pictures. Their outlines are the ones compared above. Their gutter figures (which edges are
+eaves is the planes' decision) and the roof row of `drafts` can differ on the 13 houses whose
+planes change; the counts in 139.3, 139.5's third table and 139.7 are `keep`'s.
+
+**The harness.** `evals/outline_eval.rebuild` takes derive's `wall_planes` and gives it to
+derive and to both plane fits it replays (its default is derive's, the shell as it was);
+`evals/outline_shape.py` takes `--wall-planes`, the product's `drop` by default, and `keep`
+reproduces this section's recorded run; under `drop` the `product` stage's base setup is
+section 150's `wall planes`. Tests: `tests/unit/evals/test_outline_eval.py` (5 added: the
+rebuilt planes are derive's with a wall's face under each value; both fits of an
+own-classified roof get the setting; the default) and `tests/unit/evals/test_outline_shape.py`
+(1 added, 17: the command line's default is the setting's, it reaches the rebuilt building,
+and it picks the product's setups).
+
+Gates on the merged tree, provider keys unset: `ruff check .` pass; `ruff format --check .`
+pass (1,184 files); plain `mypy` pass (556 files); the catalogue, OpenAPI and fingerprint
+checks up to date; the CI unit shard 8,305 passed, 1 skipped, 15 deselected, in 10 min 8 s;
+the web tests 691 pass; the client-data guard 2,198 files, no problems. The Postgres and
+Temporal suites were not run.
+
+Records: `dev/after_merge/` in the run's folder (`keep/` and `drop/`: `shape.json`,
+`product_*`, the logs; `rings/`: the direct comparison; `compare.txt` and the scripts that made it).
+
 ## 145. Street View as a measuring surface: what a street picture can measure for the report (2026-12-15)
 
 **The question.** The exterior quantities (siding, trim, openings, storeys) come from the lidar
@@ -25582,3 +26211,185 @@ stage away. Every call would go in `llm_calls` (model, prompt version, tokens, c
 its files under `verification/street_measure/`.
 
 To approve: Bryan says "approve street measure paid, cap $50", or a lower cap, or which rows.
+
+## 150. A fitted plane steeper than a wall's angle is not roof (2026-12-15)
+
+Section 138.5 found that the roof row is inflated where the shell fits a plane to points on a
+wall, a dormer's cheek or the edge of a tree: the row is each roof cell's plan area over the
+cosine of its plane's slope, nothing limited the slope, and a cell on a plane at 89 degrees
+counted 57 times. This section fixes it behind a setting, `GEO_SHELL_WALL_PLANES`, and turns it
+on. (Sections 139 to 149 are other open work: the outline's shape, typed addresses, the street
+view.)
+
+| | Before (`keep`) | Now (`drop`, the default) |
+|---|---|---|
+| Roofs drafted from the 188 houses' stored points | 145 | 145 |
+| Largest roof row against its own plan area | 27.9 times | 1.29 times |
+| Roof rows over twice their plan area (steeper than 60 degrees overall) | 5 | 0 |
+| Roof rows over 1.41 times (steeper than 45 degrees overall) | 7 | 0 |
+| The median roof | 1.079 times | 1.078 times |
+| All the roof drafted | 39,955 m2 | 34,884 m2 (12.7 % less) |
+| Roof rows that change | | 9 of 145, by 6 to 95 % |
+| Outlines, plan areas and rows drafted that change | | none |
+| Siding rows that change by over 0.5 % | | none |
+| Gutter rows that change | | 2 (one short edge each) |
+| The 10 houses with measured drawings | | every quantity the same |
+
+### 150.1 The standard
+
+Read for section 138.5 (the notes are kept with the run): established work classes a plane by
+its angle before it uses it, and a wall's plane and its points are not roof.
+
+| Source | The line between a roof plane and a wall |
+|---|---|
+| 3D BAG's `roofer` (TU Delft), the code | 72.542397 degrees (`wall_angle_threshold`) |
+| `geoflow`, its predecessor, the code | a normal whose vertical part is under 0.3: the same angle |
+| The 3D BAG paper | "Points that are on a wall plane (facade) or not part of any plane are removed" |
+| Older papers (Dorninger and Pfeifer 2008; an ISPRS 2004 paper), through summaries | 75 to 80 degrees |
+| The building code (IBC, through a state council's opinion) | an exterior wall is 60 degrees or more from the horizontal |
+| Shingle practice (ARMA's bulletin, read) | 21 in 12 (60.3 degrees) is the steepest slope for normal application; steeper is a mansard |
+
+Nobody divides a wall's plan area by its cosine. Not found: a vendor's own maximum pitch, or
+typical mansard angles.
+
+### 150.2 What was built
+
+`shell.drop_wall_planes`: after the plane fit, a plane steeper than `shell.WALL_ANGLE_DEG`
+(72.5) is left out and its points belong to no plane, exactly as points no plane was fitted
+to. So a cell that held mostly such points takes the plane of the nearest cell that has one
+(the rule the shell already had for a cell with no plane), and those points cast no vote on
+whether an edge is an eave or a rake. The outline, the plan area and the wall outline are read
+before the planes and do not change. The rule applies in both places the shell fits planes
+(growing the roof's edge, and the area, pitch and eaves), and in the nine re-reads of the wall
+height. With no such plane the function returns the planes it was given, the same objects.
+
+`GEO_SHELL_WALL_PLANES` (`keep` or `drop`); the stored shell carries `wall_planes` when it is
+not `keep`. The angle is an argument of `shell.derive` that the product never passes; the
+harness uses it to compare.
+
+### 150.3 Synthetic roofs, where the surface is known
+
+A 16 m by 10 m house, 0.5 m overhang, 30 degree gable: plan 187 m2, surface 215.9 m2.
+Building-class points were added on a wall's face.
+
+| Wall points on | Roof surface, `keep` | `drop` | True | Gutter, `keep` | `drop` | True |
+|---|---|---|---|---|---|---|
+| none | 215.4 | 215.4 | 215.9 | 34.0 | 34.0 | 34.0 |
+| the wall under the south eave | 4,039 | 221.9 | 215.9 | 34.0 | 34.0 | 34.0 |
+| a gable end | 4,139 | 215.9 | 215.9 | 34.0 | 34.0 | 34.0 |
+| both | 12,410 | 217.3 | 215.9 | 45.0 (the gable end counted as an eave) | 34.0 | 34.0 |
+
+Under the south eave one small plane fitted across the wall's top and the roof's edge lies at
+70 degrees, under the angle, and stays: 2.8 % over.
+
+A steep roof (16 m by 5 m walls, a gable at the pitch given) tells the candidate angles apart:
+
+| Pitch | True surface | `keep` | `drop` at 72.5 | drop at 60 |
+|---|---|---|---|---|
+| 60 degrees (an A-frame) | 204.0 | 203.9 | 203.9 | 185.6, one eave lost |
+| 68 | 272.3 | 272.1 | 272.1 | refused: no plane left |
+| 70 (a mansard's lower slope) | 298.2 | 297.7 | 297.7 | 192.0, no gutter |
+| 75 | 394.1 | 392.6 | 220.7, no gutter | 190.3, no gutter |
+
+At 60 degrees the rule breaks real steep roofs; at 72.5 it reads them. A roof steeper than
+72.5 degrees is read short under the rule: that is its cost (a spire; none of the 1,016 planes
+on the 145 roofs lies between 72.5 and 80 degrees).
+
+### 150.4 The 188 houses with stored points
+
+`evals.lidar_setups`, three new setups on top of `wall height` (every setting of sections 131
+to 135 on); a new table gives each setup's roof rows against their plan areas.
+
+| Setup | Roofs | Row / plan, median | 90th percentile | Largest | Over 1.41 | Over 2 | Roofs with a plane over 60 degrees | Roof drafted, m2 | Its plan, m2 | Houses changed |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `keep` (wall height) | 145 | 1.079 | 1.216 | 27.93 | 7 | 5 | 10 | 39,955 | 32,048 | |
+| drop at 60 | 145 | 1.078 | 1.197 | 1.29 | 0 | 0 | 0 | 34,876 | 32,048 | 10 |
+| `drop` (72.5) | 145 | 1.078 | 1.197 | 1.29 | 0 | 0 | 3 | 34,884 | 32,048 | 9 |
+| drop at 80 | 145 | 1.078 | 1.197 | 1.29 | 0 | 0 | 3 | 34,884 | 32,048 | 9 |
+
+Outcomes and rows are the same under all four (138 with all three rows, 7 with some, 43
+refused; siding 138, roof 145, gutter 145).
+
+The 9 roof rows that change under `drop`: h120 -95.4 %, h040 -80.6 %, h062 -69.2 %, h157
+-67.8 %, h092 -67.0 %, h011 -30.2 %, h183 -26.8 %, h199 -14.2 %, h030 -5.9 %. Dropping at 60
+also moves h197 by -1.1 %. The four planes between 60 and 72.5 degrees (on h092, h183 and
+h197) cover 1 to 2 m2 each: too small to be a mansard's slope, and the angle chosen moves the
+total by 8 m2 in 34,884.
+
+What else moves under `drop`: the gutter on 2 houses (h011 -8.5 %: a 3.5 m edge was an eave
+and is a rake; h183 +6.7 %: a 2.5 m edge was neither and is an eave), because the wall plane's
+points no longer vote on the edge; the wall height by under 1 cm on h011 (siding +0.14 %). No
+siding row moves by 0.5 %, and the houses whose wall height is not steady are the same 7.
+
+A private script ran the same comparison before the setups existed, and also dropped the wall
+planes only where the area is read (not where the roof's edge is grown): the same rows on
+every house, so the rule is applied in both places and the code has one path.
+
+### 150.5 The houses with measured drawings
+
+The 10 HABS houses of section 105, the shell with `keep` and with `drop`: the steepest plane
+on any of them is 43.8 degrees, so every quantity is identical (roof surface against the
+drawings on the two that have one: +15.5 % and -5.3 % either way). This shows the rule leaves
+ordinary roofs alone; it cannot show the rule is right, because no measured house has a wall
+plane. That evidence is section 150.3 and the arithmetic: a roof cannot be 27.9 times its plan.
+
+### 150.6 Through the product's gather, live
+
+15 houses gathered again with the setting on (`evals.lidar_gathers run`, as section 138): the
+10 that hold a plane over 60 degrees, 3 that do not (h001 to h003), and 2 refused houses (h017,
+h045).
+
+| House | Roof row in section 138 | Now | Its plan area |
+|---|---|---|---|
+| h120 | 31,207 SF | 1,442 SF | 1,074 SF |
+| h157 | 11,861 SF | 3,820 SF | 3,288 SF |
+| h040 | 10,118 SF | 1,962 SF | 1,757 SF |
+| h062 | 6,846 SF | 2,110 SF | 1,679 SF |
+| h011 | 4,683 SF | 3,267 SF | 2,616 SF |
+| h092 | 3,467 SF | 1,001 SF | 988 SF |
+| h030 | 3,448 SF | 3,246 SF | 3,062 SF |
+| h183 | 2,731 SF | 1,999 SF | 1,830 SF |
+| h199 | 2,681 SF | 2,301 SF | 2,007 SF |
+| h197 | 3,012 SF | 3,012 SF | 2,920 SF |
+| h001, h002, h003 | | the same rows, to the hundredth | |
+| h017, h045 | refused | refused | |
+
+h092 is the house whose roof row moved 15 % with where the grid falls (section 138.4: 3,013 SF
+on the stored points without the datum move, 3,467 SF with it). With the rule the two are
+1,027 SF and 1,001 SF: 2.6 % apart.
+
+### 150.7 The default
+
+`drop`. A wrong roof row is priced: on these 145 roofs 12.7 % of the roof area drafted was
+not roof, concentrated on 9 houses that no check caught (the pictures show the outline and the
+size check compares plan area). The rule changes nothing where no plane is steeper than 72.5
+degrees, which is 136 of 145 roofs and every measured house. 72.5 and not 60: section 150.3
+(a real 60 to 70 degree roof is read right at 72.5 and wrong at 60), and it is the published
+angle of the one open pipeline that states one. `keep` is the shell as it was.
+
+### 150.8 Tests, what is and is not verified
+
+| File | What it covers |
+|---|---|
+| `tests/unit/geo/test_wall_planes.py` (new, 32) | A plane's slope from its normal; the angle is roofer's; a wall plane left out and its points unlabelled, the input not written to; no wall plane: the same objects back; the line at the angle; the angle given; wall points under an eave, on a gable end and both: the row over ten times the surface with `keep` and within 3 % of it with `drop`, with the outline, plan, wall outline and wall height the same and the gutter the two eaves; a gable end counted as an eave with `keep`; eight roofs with no wall plane (hip, flat, 45, 60 and 70 degrees among them) the same shell either way; steep roofs read at 72.5 and not at 60; a 75 degree roof read short; a roof whose every plane is dropped; the re-reads use the rule; the gather passes and records it; the setting, its default and `.env.example` |
+| `tests/unit/evals/test_lidar_setups.py` (changed, +3) | The three setups; a wall plane inflating the row under `wall height` and not under `wall planes`, the row the same with no wall plane; the roof surface summary on fabricated rows; the run's table |
+
+| Run | Result |
+|---|---|
+| The CI unit shard locally (local Postgres) | 8,216 passed, 1 skipped, 15 deselected (497 s) |
+| ruff, ruff format, plain mypy (555 files), catalogue, OpenAPI, fingerprints | clean |
+
+Verified: the arithmetic on synthetic roofs of known surface; that nothing but the roof row
+(and one short edge's kind on 2 houses) changes on 188 houses' stored points; that ordinary
+roofs, the measured houses included, are untouched; the product's gather live on 15 houses.
+
+Not verified: that the 9 corrected roof rows are right (none of those houses has a measured
+roof; they are now 1.04 to 1.29 times their plan, as roofs are); which of the two readings of
+the 2 changed gutter edges is the roof's; roofs with a real slope over 72.5 degrees (none in
+the data); the 43 refused houses, which have no roof row to check. The remaining spread in the
+roof row is the plan area's own (the outline, section 139) and the pitch of small planes.
+
+**Records.** `$BASIS_EVAL_DATA_DIR/verification/lidar_setups/v1/wall_planes_2026-12-15`
+(`setups.json`, `setups.md`); beside it in `lidar_coverage/roof_planes_2026-12-15/`: the first
+comparison (`variants.py`, `variants.json`), the measured houses (`truth.py`, `truth.json`),
+the synthetic trial, the changed edges, `gathers/` (the 15 live gathers) and the research notes.

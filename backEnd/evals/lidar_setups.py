@@ -40,6 +40,8 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import math
+import statistics
 import sys
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -123,6 +125,28 @@ SETUPS: Final[dict[str, Setup]] = {
             height_reads=9,
             wall_height="reread",
         ),
+        *(
+            Setup(
+                name,
+                f"as wall height, and GEO_SHELL_WALL_PLANES drop: a fitted plane steeper than "
+                f"{angle:g} degrees is a wall, not roof (section 150{note})",
+                {
+                    "pieces": "one",
+                    "old_classes": "read",
+                    "wall_planes": "drop",
+                    **({} if angle == shell.WALL_ANGLE_DEG else {"wall_angle_deg": angle}),
+                },
+                "refuse",
+                "refuse",
+                height_reads=9,
+                wall_height="reread",
+            )
+            for name, angle, note in (
+                ("wall planes", shell.WALL_ANGLE_DEG, ""),
+                ("wall planes at 60", 60.0, "; the angle is not a product setting"),
+                ("wall planes at 80", 80.0, "; the angle is not a product setting"),
+            )
+        ),
     )
 }
 
@@ -184,6 +208,8 @@ def score(
             "shell_code": drafted.code,
             "reaches_box_edge": drafted.reaches_box_edge,
             "roof_plan_m2": drafted.roof_plan_m2,
+            "roof_area_m2": drafted.roof_area_m2,
+            "steepest_plane_deg": max((p.slope_deg for p in drafted.planes), default=None),
             "eave_main_m": drafted.eave_main_m,
             **({"wall_height": stored["wall_height"]} if "wall_height" in stored else {}),
             "quantities": {
@@ -221,6 +247,31 @@ async def fetch_structures(
 
 
 # ------------------------------------------------------------------ the summary
+
+
+def roof_surface(rows: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
+    """The drafted roofs' sloped area against their plan area (section 150): a roof's surface
+    is its plan over the cosine of its pitch, 1.41 times at 45 degrees and 2 times at 60, so a
+    ratio far over that is not a roof's. ``steep`` are the roofs that hold a fitted plane
+    steeper than the code's line between a roof and a wall (60 degrees)."""
+    roofs = {
+        h: r
+        for h, r in rows.items()
+        if "roof" in r["labels"] and r.get("roof_area_m2") and r.get("roof_plan_m2")
+    }
+    ratio = {h: r["roof_area_m2"] / r["roof_plan_m2"] for h, r in roofs.items()}
+    values = sorted(ratio.values())
+    return {
+        "roofs": len(roofs),
+        "median": round(statistics.median(values), 3) if values else None,
+        "p90": round(values[min(len(values) - 1, int(0.9 * len(values)))], 3) if values else None,
+        "max": round(values[-1], 2) if values else None,
+        "over_1_41": sorted(h for h, v in ratio.items() if v > math.sqrt(2)),
+        "over_2": sorted(h for h, v in ratio.items() if v > 2),
+        "steep": sorted(h for h, r in roofs.items() if (r.get("steepest_plane_deg") or 0) > 60),
+        "area_m2": round(sum(r["roof_area_m2"] for r in roofs.values()), 1),
+        "plan_m2": round(sum(r["roof_plan_m2"] for r in roofs.values()), 1),
+    }
 
 
 def reading_of(
@@ -264,6 +315,7 @@ def summarize(
                 label: sum(label in r["labels"] for r in rows.values()) for label in lc.LABELS
             },
             "houses_with_a_draft": len(drafted),
+            "roof_surface": roof_surface(rows),
             "changed_from_baseline": sorted(
                 h
                 for h, r in rows.items()
@@ -383,6 +435,36 @@ def markdown(doc: Mapping[str, Any], what: Mapping[str, str]) -> str:
             ["Setup", "read as fitting, and no longer drafted as in the baseline"],
             ([name, ", ".join(setups[name]["read_fits_and_lost"]) or "none"] for name in names),
         )
+    lines += lc._table(
+        [
+            "Setup",
+            "roofs drafted",
+            "roof row / plan area, median",
+            "90th percentile",
+            "largest",
+            "over 1.41 (45 degrees)",
+            "over 2 (60 degrees)",
+            "roofs with a plane over 60 degrees",
+            "roof drafted, m2",
+            "its plan, m2",
+        ],
+        (
+            [
+                name,
+                str(rs["roofs"]),
+                str(rs["median"]),
+                str(rs["p90"]),
+                str(rs["max"]),
+                str(len(rs["over_1_41"])),
+                str(len(rs["over_2"])),
+                str(len(rs["steep"])),
+                f"{rs['area_m2']:,.0f}",
+                f"{rs['plan_m2']:,.0f}",
+            ]
+            for name in names
+            for rs in [setups[name]["roof_surface"]]
+        ),
+    )
     for name in names[1:]:
         changed = setups[name]["changed_from_baseline"]
         lines.append(f"{name}: changed {', '.join(changed) or 'none'}")
