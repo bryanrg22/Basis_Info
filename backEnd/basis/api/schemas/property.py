@@ -60,6 +60,11 @@ class PlacementAddressPointOut(ResponseModel):
     direction_dropped: bool = Field(
         description="Matched only with the street's direction (East, West ...) ignored."
     )
+    spelling_close: bool = Field(
+        default=False,
+        description="Matched only one letter away from the street as typed (a letter changed, "
+        "added, dropped or two swapped), at the one place carrying it (EVAL_REPORT 140).",
+    )
 
 
 class PlacementCheckOut(ResponseModel):
@@ -76,7 +81,9 @@ class PlacementCheckOut(ResponseModel):
     )
     by: Literal["address_point", "recorded_address", "pin"] | None = Field(
         description="What tied the address to the building: the address point for the typed "
-        "number and street, the footprint's recorded address, or only the pin's position."
+        "number and street, or the footprint's recorded address. `pin` (the point's position "
+        "alone) is never produced by the product's check, which refuses instead (EVAL_REPORT "
+        "140.4); null when refused or unchecked."
     )
     applied: bool = Field(
         description="The pin was moved onto `building` (`CAPTURE_PIN_CHECK=move`)."
@@ -88,7 +95,7 @@ class PlacementCheckOut(ResponseModel):
     address_point: PlacementAddressPointOut | None
     why: str | None
     code: str | None = Field(
-        description="A `BASIS-GEO-028` to `-031` code when refused or unchecked."
+        description="The error code (docs/ERROR_CODES.md) when refused or unchecked."
     )
     disagreement: str | None = Field(
         description="Set when the search's point is on one building and the records tie the "

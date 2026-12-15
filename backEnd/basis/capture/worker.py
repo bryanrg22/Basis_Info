@@ -52,6 +52,7 @@ def pin_checker(settings: Settings) -> tuple[PinChecker | None, PoliteClient | N
             (lon, lat),
             radius_m=pin_check.PIN_RADIUS_M,
             margin_m=pin_check.PIN_MARGIN_M,
+            use_pin=pin_check.PIN_DECIDES,
         )
 
     return check, client

@@ -11,6 +11,7 @@ point a search places.
 * A checker that raises never stops the capture: the pin is placed unchecked and one log line
   carries ``BASIS-GEO-031``.
 * An engineer's point is never checked (the checker is not even called).
+* The setting's default is ``move`` (section 140.5) and reaches the runner's options.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from capturetest_support import Clock, FakeBrowser, MemoryStorage, factory
 from basis.capture.governor import GovernorConfig
 from basis.capture.runner import CaptureOptions, CaptureRunner, Done
 from basis.capture.store import MemoryCaptureStore, PinRow
+from basis.config import Settings
 from basis.errors.codes import E
 
 BUCKET = "bucket"
@@ -55,6 +57,7 @@ def point_pin() -> PinRow:
         version=3,
         confirmed=True,
     )
+
 
 SEARCHED = (41.600000, -93.600000)  # where the scripted search lands (lat, lon)
 BUILDING = [-93.60021, 41.60008]  # a point on the building the address names (lon, lat)
@@ -186,3 +189,11 @@ async def test_an_engineers_point_is_never_checked() -> None:
     assert checker.calls == []
     assert store.pins[STUDY] == point_pin()
     assert STUDY not in store.placement_checks
+
+
+def test_the_default_moves_the_pin_and_reaches_the_runner() -> None:
+    settings = Settings(_env_file=None)  # type: ignore[call-arg]
+    assert settings.capture_pin_check == "move"
+    assert CaptureOptions.of(settings).pin_check == "move"
+    off = Settings(_env_file=None, capture_pin_check="off")  # type: ignore[call-arg]
+    assert CaptureOptions.of(off).pin_check == "off"

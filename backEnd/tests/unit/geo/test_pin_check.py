@@ -197,6 +197,49 @@ def test_a_dropped_direction_matches_a_single_half_and_refuses_two() -> None:
     assert typed.point == pytest.approx(at(0, 0)) and not typed.direction_dropped
 
 
+@pytest.mark.parametrize(
+    ("a", "b", "apart"),
+    [
+        ("LAKEVIEW RD", "LAKVEIEW RD", True),  # two neighbours swapped
+        ("LAKEVIEW RD", "LAKEVEW RD", True),  # one dropped
+        ("LAKEVIEW RD", "LAKEVIIEW RD", True),  # one added
+        ("LAKEVIEW RD", "LAKEVIEX RD", True),  # one changed
+        ("LAKEVIEW RD", "LAKEVIEW RD", False),  # the same
+        ("LAKEVIEW RD", "LKAEVEIW RD", False),  # two slips
+        ("LAKEVIEW RD", "LAKEVIEW RDXX", False),
+        ("AB", "BA", True),
+    ],
+)
+def test_one_typing_slip_apart(a: str, b: str, apart: bool) -> None:
+    assert pc.one_edit_apart(a, b) is apart and pc.one_edit_apart(b, a) is apart
+
+
+def test_a_typing_slip_in_the_street_matches_the_one_place_near_carrying_it() -> None:
+    """Section 140.5: a swapped letter (59 lines answered by the Census) was refused 53 times
+    before; one slip is forgiven where a single place near carries the number."""
+    slip = pc.pick_address_point([nad("56", "Lakeview Road", 0, 0)], "56", "Lakveiew Road")
+    assert slip.point == pytest.approx(at(0, 0)) and slip.spelling_close
+    assert not slip.direction_dropped
+    two = pc.pick_address_point(
+        [nad("56", "Hillcrest Road", 0, 0), nad("56", "Hillcress Road", 300, 0)],
+        "56",
+        "Hillcresf Road",  # one slip from each
+    )
+    assert two.point is None and two.code == E.GEO_PIN_AMBIGUOUS and two.spelling_close
+    # The street as typed wins over a near spelling.
+    exact = pc.pick_address_point(
+        [nad("56", "Lakeview Road", 0, 0), nad("56", "Lakevie Road", 300, 0)],
+        "56",
+        "Lakeview Road",
+    )
+    assert exact.point == pytest.approx(at(0, 0)) and not exact.spelling_close
+    # A short name is not forgiven (Oak St and Oat St are two streets), nor another number.
+    short = pc.pick_address_point([nad("5", "Oat St", 0, 0)], "5", "Oak St")
+    assert short.point is None and short.code == E.GEO_PIN_NO_ADDRESS_POINT
+    other = pc.pick_address_point([nad("57", "Lakeview Road", 0, 0)], "56", "Lakveiew Road")
+    assert other.point is None
+
+
 def test_nothing_carrying_the_address_and_malformed_features() -> None:
     got = pc.pick_address_point(
         [
@@ -373,6 +416,40 @@ def test_with_nothing_on_record_the_pin_snaps_only_to_a_lone_near_building() -> 
     assert on.status == "on_building" and on.by == "pin" and on.point == at(25, 0)
 
 
+def test_the_product_never_ties_a_building_by_the_pin_alone() -> None:
+    """Section 140.4: by position alone the pin named the house 0 times and another building
+    2 times (inside one) and 5 times (within 10 m), so the product refuses instead."""
+    assert pc.PIN_DECIDES is False and pc.PIN_RADIUS_M == 0.0
+    on = pc.decide(at(25, 0), [HOUSE], None, None, radius_m=0, margin_m=3, use_pin=False)
+    assert on.status == "refused" and on.code == E.GEO_PIN_NO_ADDRESS_POINT
+    assert on.point is None and on.footprint is None
+    off = pc.decide(at(0, 0), [HOUSE], None, None, radius_m=0, margin_m=3, use_pin=False)
+    assert off.status == "refused" and off.code == E.GEO_PIN_OFF_BUILDING
+    # A record still ties the building, whatever the pin is on.
+    tied = pc.decide(
+        at(22, 0), [HOUSE, NEIGHBOUR], KEY, point_at(26, 1), radius_m=0, margin_m=3, use_pin=False
+    )
+    assert tied.status == "on_building" and tied.by == "address_point"
+
+
+def test_an_address_point_in_the_yard_reaches_its_building_only_with_the_radius() -> None:
+    yard = point_at(35, 1)  # 3 m east of the house, in its yard
+    reach = pc.decide(at(0, 0), [HOUSE, NEIGHBOUR], None, yard, radius_m=0, margin_m=3)
+    assert reach.by == "address_point" and reach.footprint is HOUSE
+    strict = pc.decide(
+        at(0, 0),
+        [HOUSE, NEIGHBOUR],
+        None,
+        yard,
+        radius_m=0,
+        margin_m=3,
+        use_pin=False,
+        point_radius_m=0,
+        point_margin_m=0,
+    )
+    assert strict.status == "refused" and strict.footprint is None
+
+
 def test_the_records_can_be_switched_off() -> None:
     got = pc.decide(
         at(0, 0),
@@ -426,16 +503,24 @@ class Service:
 
 
 async def run_check(
-    service: Service, address: str | None, pin: tuple[float, float]
+    service: Service, address: str | None, pin: tuple[float, float], **kw: Any
 ) -> dict[str, Any]:
+    """The check end to end on the mock services, with the product's settings unless given."""
+
     async def no_wait(_s: float) -> None:
         return None
 
     client = PoliteClient(
         host_interval_s=0, retries=1, sleep=no_wait, transport=httpx.MockTransport(service)
     )
+    options: dict[str, Any] = {
+        "radius_m": pc.PIN_RADIUS_M,
+        "margin_m": pc.PIN_MARGIN_M,
+        "use_pin": pc.PIN_DECIDES,
+    }
+    options.update(kw)
     try:
-        return await pc.check_pin(client, address, pin, radius_m=10, margin_m=3)
+        return await pc.check_pin(client, address, pin, **options)
     finally:
         await client.aclose()
 
@@ -445,7 +530,9 @@ POINTS = [nad("805", "Example Drive", 26, 1), nad("807", "Example Drive", -8, 1)
 
 
 async def test_end_to_end_a_street_pin_is_tied_to_the_house_by_its_address_point() -> None:
-    got = await run_check(Service(FEATURES, POINTS), "805 Example Dr, Springfield, NC 00000", at(0, 0))
+    got = await run_check(
+        Service(FEATURES, POINTS), "805 Example Dr, Springfield, NC 00000", at(0, 0)
+    )
     assert got["status"] == "moved" and got["by"] == "address_point"
     assert got["building"]["address_on_record"] is True
     assert got["building"]["area_m2"] == pytest.approx(144, rel=0.01)
@@ -479,10 +566,15 @@ async def test_end_to_end_a_po_box_asks_no_address_point_and_says_why() -> None:
     service = Service(FEATURES, POINTS)
     got = await run_check(service, "PO Box 12, Springfield, NC", at(0, 0))
     assert httpx.URL(pc.NAD_URL).host not in service.asked
-    # Only the pin's own nearest building is left, and the reason says why.
-    assert got["by"] == "pin" and "box" in got["why"]
-    far = await run_check(service, "PO Box 12, Springfield, NC", at(0, 60))
-    assert far["status"] == "refused" and far["code"] == E.GEO_PIN_OFF_BUILDING
+    # Nothing on record can name a building for a box: refused, and the reason says why.
+    assert got["status"] == "refused" and "box" in got["why"] and got["point"] is None
+    on_house = await run_check(service, "PO Box 12, Springfield, NC", at(25, 0))
+    assert on_house["status"] == "refused" and on_house["code"] == E.GEO_PIN_NO_ADDRESS_POINT
+    # The measured alternative (a 10 m snap by position) would take the pin's nearest building.
+    snap = await run_check(
+        service, "PO Box 12, Springfield, NC", at(0, 0), radius_m=10, margin_m=3, use_pin=True
+    )
+    assert snap["by"] == "pin" and "box" in snap["why"]
 
 
 async def test_end_to_end_a_far_address_point_reads_the_footprints_round_it() -> None:

@@ -298,7 +298,7 @@ def choose_label(
 
 
 def nice(text: str | None) -> str:
-    """A recorded name as a person types it: ``BEAMINSTER Place`` -> ``Beaminster Place``,
+    """A recorded name as a person types it: ``EXAMPLE Place`` -> ``Example Place``,
     ``26TH`` -> ``26th``."""
     if not text:
         return ""
@@ -1058,6 +1058,22 @@ def fix_pins(out: Path) -> dict[str, dict[str, LonLat]]:
     return got
 
 
+def check_pins(out: Path) -> dict[str, dict[str, LonLat]]:
+    """The points the product's check moved each geocoder's pin to (``checks.json``, status
+    ``moved``), by house, named ``check:<start>``: what ``CAPTURE_PIN_CHECK=move`` measures
+    from."""
+    checks = _read(out / "checks.json") if (out / "checks.json").is_file() else {}
+    got: dict[str, dict[str, LonLat]] = {}
+    for hid, per in checks.items():
+        for start, row in per.items():
+            if row.get("status") == "moved" and row.get("point"):
+                got.setdefault(hid, {})[f"check:{start}"] = (
+                    float(row["point"][0]),
+                    float(row["point"][1]),
+                )
+    return got
+
+
 async def run_product(
     args: argparse.Namespace, extra: Mapping[str, Mapping[str, LonLat]] | None = None
 ) -> int:
@@ -1121,6 +1137,17 @@ MARGINS: Final = (0.0, 3.0)
 NEAR_QUERY_M: Final = 100
 #: The decision rule (:func:`basis.geo.pin_check.decide`) with each record on or off.
 RULES: Final[dict[str, dict[str, Any]]] = {
+    # The product's rule (``pin_check.PIN_DECIDES`` false): only a record ties a building.
+    "rule_records_only": {"radius_m": 0.0, "margin_m": 3.0, "use_pin": False},
+    # The same with the address point inside its building (no 10 m reach off it).
+    "rule_records_only_point_inside": {
+        "radius_m": 0.0,
+        "margin_m": 3.0,
+        "use_pin": False,
+        "point_radius_m": 0.0,
+        "point_margin_m": 0.0,
+    },
+    "rule_point_record": {"radius_m": 0.0, "margin_m": 3.0},
     "rule_point_record_pin": {"radius_m": 10.0, "margin_m": 3.0},
     "rule_point_pin": {"radius_m": 10.0, "margin_m": 3.0, "use_recorded_address": False},
     "rule_record_pin": {"radius_m": 10.0, "margin_m": 3.0, "use_address_point": False},
@@ -1333,11 +1360,16 @@ async def run_fixes(args: argparse.Namespace) -> int:
                         "placement": address.placement,
                         "to_pin_m": round(ground_m(pin, address.point), 1),
                     }
+                    res["nad_point_inside"] = _fix_row(
+                        pc.pick_building(union, address.point, radius_m=0.0, margin_m=0.0),
+                        house,
+                    )
                 else:
                     res["nad_point"] = {
                         "result": "refused",
                         "why": apr.get("why") or apr.get("failed"),
                     }
+                    res["nad_point_inside"] = dict(res["nad_point"])
                 res["address_point_seconds"] = apr.get("seconds")
                 for name, kwargs in RULES.items():
                     decision = pc.decide(pin, union, key, address, **kwargs)
@@ -1387,7 +1419,8 @@ def _fix_row(pick: pc.BuildingPick, house: Sequence[Sequence[float]]) -> dict[st
     return out
 
 
-# ------------------------------------------------------------------ variants (the typed line's edge cases)
+# ------------------------------------------------------------------ variants
+# The typed line's edge cases.
 
 VARIANT_HOUSES: Final = 60
 
@@ -1515,7 +1548,8 @@ def _variant_score(got: Mapping[str, Any], ring: Sequence[Sequence[float]]) -> d
     }
 
 
-# ------------------------------------------------------------------ checks (the product's own check, end to end)
+# ------------------------------------------------------------------ checks
+# The product's own check, end to end.
 
 
 def judge_check(check: Mapping[str, Any], house: Sequence[Sequence[float]]) -> str:
@@ -1532,7 +1566,12 @@ async def _check(
 ) -> dict[str, Any]:
     started = time.monotonic()
     check = await pc.check_pin(
-        client, line, pin, radius_m=pc.PIN_RADIUS_M, margin_m=pc.PIN_MARGIN_M
+        client,
+        line,
+        pin,
+        radius_m=pc.PIN_RADIUS_M,
+        margin_m=pc.PIN_MARGIN_M,
+        use_pin=pc.PIN_DECIDES,
     )
     seconds = round(time.monotonic() - started, 2)
     final = check["point"] if check["status"] == "moved" else list(pin)
@@ -1554,6 +1593,17 @@ async def _check(
     }
 
 
+def ask_again(stored: Mapping[str, Any] | None, args: argparse.Namespace) -> bool:
+    """Whether a stored check is asked again: ``--again`` asks every one, ``--again-unmatched``
+    those whose typed address matched no address point (what a change to the matching can
+    change), and a row never asked is always asked."""
+    if stored is None or args.again:
+        return True
+    if getattr(args, "again_unmatched", False):
+        return not ((stored.get("address_point") or {}).get("found"))
+    return False
+
+
 async def run_checks(args: argparse.Namespace) -> int:
     """:func:`basis.geo.pin_check.check_pin` from every geocoder's pin with the typed line
     (``checks.json``) and from every variant line's pins (``variant_checks.json``)."""
@@ -1569,7 +1619,7 @@ async def run_checks(args: argparse.Namespace) -> int:
             row = done.setdefault(hid, {})
             for start in STARTS:
                 got = (pins_doc.get(hid) or {}).get(start) or {}
-                if not got.get("match") or (start in row and not args.again):
+                if not got.get("match") or not ask_again(row.get(start), args):
                     continue
                 pin = (float(got["lonlat"][0]), float(got["lonlat"][1]))
                 try:
@@ -1587,7 +1637,7 @@ async def run_checks(args: argparse.Namespace) -> int:
             for start in ("census", "nominatim"):
                 got = v.get(start) or {}
                 k = f"{key}:{start}"
-                if not got.get("match") or (k in vdone and not args.again):
+                if not got.get("match") or not ask_again(vdone.get(k), args):
                     continue
                 pin = (float(got["lonlat"][0]), float(got["lonlat"][1]))
                 try:
@@ -1613,144 +1663,186 @@ COLOURS: Final[dict[str, tuple[int, int, int]]] = {
 }
 
 
-def draw_house(
-    hid: str,
-    house: Mapping[str, Any],
-    label_doc: Mapping[str, Any],
-    product: Mapping[str, Any],
-    fix_pins: Mapping[str, Sequence[float]],
-    path: Path,
-    *,
-    points: shell.ShellPoints | None = None,
-    focus: str | None = None,
-) -> None:
-    """One picture: every footprint on record (grey), the house's (yellow), each source's pin
-    (a cross in its colour) and drafted roof (its outline), north up, 900 px across; with
-    ``points``, the lidar points of ``focus``'s read behind them (ground grey, building red,
-    high green, the rest by height)."""
-    from PIL import Image, ImageDraw
+async def background(
+    client: PoliteClient, sources: Sequence[registry.Source], centre: LonLat, extent_m: float
+) -> tuple[Any, Any] | None:
+    """The best-ranked public aerial image of the square (the gather's own ranking), as a PIL
+    image and its view box, or ``None`` when no source answers with a picture."""
+    from PIL import Image as PILImage
 
-    centre = st.centroid(ring_of(house["ring"]))
-    pins = {name: tuple(row["pin"]) for name, row in product.items() if row.get("pin")}
-    pins.update({f"fix:{k}": tuple(v) for k, v in fix_pins.items()})
-    reach = max([30.0] + [ground_m(centre, p) + 15 for p in pins.values()])
-    half = min(reach, 300.0) if focus is None else 45.0
-    if focus is not None and focus in pins:
-        centre = pins[focus]
-    size = 900
-    scale = size / (2 * half)
-    k = math.cos(math.radians(centre[1]))
+    from basis.geo import imagery
+
+    for source in registry.rank(registry.covering(sources, centre[1], centre[0], "imagery")):
+        try:
+            got = await imagery.fetch(
+                client, source, centre[1], centre[0], extent_m=extent_m, max_px=1000
+            )
+        except SourceError:
+            continue
+        if got.blank:
+            continue
+        return PILImage.open(io.BytesIO(got.data)).convert("RGB"), got.box
+    return None
+
+
+def draw_case(
+    hid: str,
+    house: Sequence[Sequence[float]],
+    doc: Mapping[str, Any],
+    pins: Mapping[str, Any],
+    checks: Mapping[str, Any],
+    product: Mapping[str, Any],
+    picture: tuple[Any, Any] | None,
+    centre: LonLat,
+    extent_m: float,
+    path: Path,
+) -> None:
+    """One house: the aerial image (north up) with the parcel (blue), every footprint on record
+    (grey), the house's (yellow), each geocoder's pin (a cross in its colour), the address
+    point (a ring), the building the check named and its pin (orange), and each pin's drafted
+    roof (a thin outline in the pin's colour; the centre pin's in white). The caption says
+    what each pin did."""
+    from PIL import Image as PILImage
+    from PIL import ImageDraw
+
+    from basis.geo.geometry import to_mercator
+
+    size = 1000
+    if picture is not None:
+        img, box = picture
+        img = img.resize((size, size))
+        xmin, ymin, xmax, ymax = box.bbox
+    else:
+        img = PILImage.new("RGB", (size, size), (25, 25, 28))
+        cx, cy = to_mercator(centre[0], centre[1])
+        half = extent_m / 2 / math.cos(math.radians(centre[1]))
+        xmin, ymin, xmax, ymax = cx - half, cy - half, cx + half, cy + half
+    canvas = PILImage.new("RGB", (size, size + 170), (20, 20, 22))
+    canvas.paste(img, (0, 0))
+    d = ImageDraw.Draw(canvas)
 
     def xy(p: Sequence[float]) -> tuple[float, float]:
-        east = math.radians(p[0] - centre[0]) * 6_371_008.8 * k
-        north = math.radians(p[1] - centre[1]) * 6_371_008.8
-        return (size / 2 + east * scale, size / 2 - north * scale)
+        x, y = to_mercator(float(p[0]), float(p[1]))
+        return ((x - xmin) / (xmax - xmin) * size, (ymax - y) / (ymax - ymin) * size)
 
-    img = Image.new("RGB", (size, size + 120), (25, 25, 28))
-    d = ImageDraw.Draw(img)
-    if points is not None and points.x.size:
-        from basis.geo.geometry import EARTH_RADIUS_M
+    def poly(ring: Sequence[Sequence[float]], colour: tuple[int, int, int], width: int) -> None:
+        pts = [xy(p) for p in ring]
+        if len(pts) >= 3:
+            d.line([*pts, pts[0]], fill=colour, width=width)
 
-        lon = np.degrees(points.x / EARTH_RADIUS_M)
-        lat = np.degrees(2 * np.arctan(np.exp(points.y / EARTH_RADIUS_M)) - np.pi / 2)
-        ground = (
-            np.median(points.z[points.cls == 2])
-            if (points.cls == 2).any()
-            else np.percentile(points.z, 5)
-        )
-        for x, y, z, c, nr in zip(
-            lon, lat, points.z, points.cls, points.number_of_returns, strict=True
-        ):
-            px, py = xy((x, y))
-            if 0 <= px < size and 0 <= py < size:
-                h = min(max((z - ground) / 12.0, 0.0), 1.0)
-                col = (
-                    (70, 70, 70)
-                    if c == 2
-                    else (210, 60, 60)
-                    if c == 6
-                    else (40, 150, 60)
-                    if nr > 1
-                    else (int(60 + 150 * h), int(60 + 100 * h), 60)
-                )
-                d.point((px, py), fill=col)
-    for n in label_doc.get("neighbours") or []:
-        d.polygon([xy(p) for p in ring_of(n["ring"])], outline=(120, 120, 120))
-    d.polygon([xy(p) for p in ring_of(house["ring"])], outline=(255, 220, 0), width=3)
+    def cross(p: Sequence[float], colour: tuple[int, int, int], name: str) -> None:
+        x, y = xy(p)
+        d.line((x - 10, y - 10, x + 10, y + 10), fill=colour, width=3)
+        d.line((x - 10, y + 10, x + 10, y - 10), fill=colour, width=3)
+        d.text((x + 12, y - 7), name, fill=colour)
+
+    for lot in structures.outer_rings((doc.get("parcel") or {}).get("geometry")):
+        poly(lot, (80, 150, 255), 2)
+    for n in doc.get("neighbours") or []:
+        poly(ring_of(n["ring"]), (170, 170, 170), 1)
+    poly(ring_of(house), (255, 220, 0), 3)
     for name, row in product.items():
-        colour = COLOURS.get(name, (255, 255, 255))
-        if row.get("roof") and len(row["roof"]) >= 3:
-            d.polygon([xy(p) for p in row["roof"]], outline=colour, width=2)
-    for name, pin in pins.items():
-        colour = COLOURS.get(name.split(":")[0], (255, 255, 255))
-        x, y = xy(pin)
-        d.line((x - 9, y - 9, x + 9, y + 9), fill=colour, width=3)
-        d.line((x - 9, y + 9, x + 9, y - 9), fill=colour, width=3)
-        d.text((x + 10, y - 6), name, fill=colour)
-    bar = 20 * scale
-    d.line((20, size - 20, 20 + bar, size - 20), fill=(255, 255, 255), width=3)
-    d.text((20, size - 38), "20 m", fill=(255, 255, 255))
-    lines = [
-        f"{hid}  {label_doc['label'].get('line')}  (yellow: the house's footprint; grey: other footprints)"
-    ]
-    for name, row in product.items():
+        if row.get("roof") and not name.startswith("fix:"):
+            poly(row["roof"], COLOURS.get(name, (255, 255, 255)), 1)
+    lines = [f"{hid}  {doc['label'].get('line')}  [label from {doc['label'].get('source')}]"]
+    for start in STARTS:
+        got = pins.get(start) or {}
+        if not got.get("match"):
+            continue
+        pin = got["lonlat"]
+        cross(pin, COLOURS[start], start)
+        check = checks.get(start) or {}
+        if check.get("outline"):
+            poly(check["outline"], COLOURS["fix"], 2)
+        if check.get("point") and check.get("status") == "moved":
+            x, y = xy(check["point"])
+            d.ellipse((x - 6, y - 6, x + 6, y + 6), outline=COLOURS["fix"], width=3)
+            d.line((*xy(pin), x, y), fill=COLOURS["fix"], width=1)
+        ap_ = check.get("address_point") or {}
+        prod = product.get(start) or {}
         lines.append(
-            f"{name}: pin {row.get('place', {}).get('place')} {row.get('place', {}).get('to_outline_m')} m from the house; "
-            f"{row.get('outcome')}, measured {row.get('measured')} (overlap {row.get('iou_house')})"
+            f"{start}: pin {round(structures.outline_distance_m(tuple(pin), ring_of(house)), 1)} m "
+            f"from the house; measured {prod.get('measured', '-')} "
+            f"(overlap {prod.get('iou_house', '-')}); "
+            f"check named {check.get('result', '-')} by {check.get('by')}, "
+            f"moved {check.get('moved_m')} m; "
+            f"address point {ap_.get('placement') if ap_.get('found') else 'none'}"
         )
-    for i, text in enumerate(lines[:7]):
-        d.text((10, size + 6 + 16 * i), text, fill=COLOURS.get(text.split(":")[0], (230, 230, 230)))
+    nad = (pins.get("nad") or {}).get("lonlat")
+    if nad:
+        x, y = xy(nad)
+        d.ellipse((x - 8, y - 8, x + 8, y + 8), outline=COLOURS["nad"], width=3)
+        d.text((x + 10, y + 4), "address point", fill=COLOURS["nad"])
+    bar = 20 / ((xmax - xmin) * math.cos(math.radians(centre[1])) / size)
+    d.line((20, size - 20, 20 + bar, size - 20), fill=(255, 255, 255), width=4)
+    d.text((20, size - 40), "20 m", fill=(255, 255, 255))
+    lines.append(
+        "yellow: the labelled house; grey: other footprints; blue: parcel; orange: building the "
+        "check named; magenta ring: address point; thin outlines: drafted roofs"
+    )
+    for i, text in enumerate(lines[:9]):
+        d.text((10, size + 6 + 18 * i), text, fill=COLOURS.get(text.split(":")[0], (230, 230, 230)))
     path.parent.mkdir(parents=True, exist_ok=True)
-    img.save(path)
+    canvas.save(path)
 
 
-def run_pictures(args: argparse.Namespace) -> int:
-    """Every house where any source's pin measured another building or nothing, and a seeded
-    sample of the rest; for every wrong one also a close picture over that read's points."""
+def wrong_somewhere(
+    pins: Mapping[str, Any], checks: Mapping[str, Any], product: Mapping[str, Any]
+) -> list[str]:
+    """Why a house is drawn: each source whose check named another building or refused, and
+    each pin the product measured another building or nothing from."""
+    why = []
+    for start in STARTS:
+        if ((pins.get(start) or {}).get("match")) and (checks.get(start) or {}).get("result") in (
+            "other",
+            "refused",
+            "unchecked",
+            "error",
+        ):
+            why.append(f"check:{start}:{checks[start]['result']}")
+    for name, row in product.items():
+        if row.get("labels") and row.get("measured") != "house":
+            why.append(f"measured:{name}:{row.get('measured')}")
+    return why
+
+
+async def run_pictures(args: argparse.Namespace) -> int:
+    """Every house any source got wrong (the check named another building or refused, or the
+    product measured another building or nothing from a pin) and a seeded sample of the rest,
+    each drawn over the public aerial image; ``pictures/index.json`` lists why each was drawn."""
     houses = dict(houses_of(args.coverage))
-    fixes = _read(args.out / "fixes.json") if (args.out / "fixes.json").is_file() else {}
-    drawn = 0
+    pins_doc = _read(args.out / "pins.json")
+    checks_doc = _read(args.out / "checks.json") if (args.out / "checks.json").is_file() else {}
     rows = labelled(args.out)
     rng = random.Random(SEED)
     sample = {hid for hid, _ in rng.sample(rows, min(args.sample, len(rows)))}
-    for hid, doc in rows:
-        path = args.out / "houses" / hid / "product.json"
-        if not path.is_file():
-            continue
-        product = _read(path)
-        wrong = [n for n, r in product.items() if r.get("labels") and r.get("measured") != "house"]
-        off = [
-            n
-            for n, r in product.items()
-            if n != "centre" and not r.get("labels") and (product.get("centre") or {}).get("labels")
-        ]
-        if not wrong and not off and hid not in sample:
-            continue
-        fix_pins = {}
-        for start, res in (fixes.get(hid) or {}).items():
-            row = res.get(args.fix) if isinstance(res, dict) else None
-            if isinstance(row, dict) and row.get("pin") and row.get("result") == "other":
-                fix_pins[start] = row["pin"]
-        draw_house(hid, houses[hid], doc, product, fix_pins, args.out / "pictures" / f"{hid}.png")
-        drawn += 1
-        for name in wrong:
-            box = product[name]["box_lonlat"]
-            folder = args.out / "reads" / box_key(box)
-            points = (
-                measure_points.load_points(folder) if (folder / "points.npz").is_file() else None
-            )
-            draw_house(
-                hid,
-                houses[hid],
-                doc,
-                {name: product[name]},
-                {},
-                args.out / "pictures" / f"{hid}_{name}.png",
-                points=points,
-                focus=name,
-            )
-            drawn += 1
-    print(f"drew {drawn} pictures")
+    sources = registry.load()
+    client = EvalClient(host_interval_s=args.interval_s)
+    index: dict[str, Any] = {}
+    try:
+        for hid, doc in rows:
+            pins = pins_doc.get(hid) or {}
+            checks = checks_doc.get(hid) or {}
+            ppath = args.out / "houses" / hid / "product.json"
+            product = _read(ppath) if ppath.is_file() else {}
+            why = wrong_somewhere(pins, checks, product)
+            if not why and hid not in sample:
+                continue
+            ring = ring_of(houses[hid]["ring"])
+            centre = st.centroid(ring)
+            far = [ground_m(centre, tuple(p["lonlat"])) for p in pins.values() if p.get("lonlat")]
+            far += [ground_m(centre, tuple(c["point"])) for c in checks.values() if c.get("point")]
+            extent = min(max(120.0, 2 * max(far, default=0) + 40), 700.0)
+            path = args.out / "pictures" / f"{hid}.png"
+            if not path.is_file() or args.again:
+                picture = await background(client, sources, centre, extent)
+                draw_case(hid, ring, doc, pins, checks, product, picture, centre, extent, path)
+            index[hid] = {"why": why or ["sample"], "extent_m": extent}
+            print(hid, index[hid], flush=True)
+    finally:
+        await client.aclose()
+    _write(args.out / "pictures" / "index.json", index)
+    print(f"drew {len(index)} pictures")
     return 0
 
 
@@ -1889,7 +1981,14 @@ def summarize_product(out: Path) -> dict[str, Any]:
     """Per source: what the product measured from its pin."""
     result: dict[str, Any] = {}
     docs = {p.parent.name: _read(p) for p in sorted((out / "houses").glob("h*/product.json"))}
-    for name in SOURCES:
+    # After the product's check with CAPTURE_PIN_CHECK=move: the moved point's result where
+    # the check moved the pin, else the geocoder's own pin's.
+    for d in docs.values():
+        for start in STARTS:
+            if start in d:
+                d[f"after_check:{start}"] = d.get(f"check:{start}") or d[start]
+    names = [*SOURCES, *(f"after_check:{s}" for s in STARTS)]
+    for name in names:
         rows = [d[name] for d in docs.values() if name in d]
         if not rows:
             continue
@@ -1912,6 +2011,17 @@ def summarize_product(out: Path) -> dict[str, Any]:
     return result
 
 
+def on_house_parcel(doc: Mapping[str, Any], check: Mapping[str, Any]) -> bool | None:
+    """Whether the building the check named stands on the house's parcel (its interior point
+    inside the parcel); ``None`` when it named none or the house has no parcel on record."""
+    lots = structures.outer_rings((doc.get("parcel") or {}).get("geometry"))
+    outline = check.get("outline")
+    if not lots or not outline:
+        return None
+    point = pc.interior_point(tuple(ring_of(outline)))
+    return any(pc.inside(point, tuple(ring_of(lot))) for lot in lots)
+
+
 def summarize_checks(out: Path, name: str = "checks.json") -> dict[str, Any]:
     """Per starting geocoder: what :func:`basis.geo.pin_check.check_pin` named (the house,
     another building, refused, unchecked), whether the final pin is on the house (moved when
@@ -1929,6 +2039,7 @@ def summarize_checks(out: Path, name: str = "checks.json") -> dict[str, Any]:
         def block(sub: Sequence[tuple[str, Mapping[str, Any]]]) -> dict[str, Any]:
             n = len(sub)
             res = Counter(str(r.get("result")) for _, r in sub)
+            on_parcel = [on_house_parcel(labels[h], r) for h, r in sub]
             by = Counter(str(r.get("by")) for _, r in sub)
             moved = [float(r["moved_m"]) for _, r in sub if r.get("status") == "moved"]
             return {
@@ -1939,6 +2050,12 @@ def summarize_checks(out: Path, name: str = "checks.json") -> dict[str, Any]:
                 "moved_m": spread(moved),
                 "seconds": spread([float(r["seconds"]) for _, r in sub if "seconds" in r]),
                 "other": [h for h, r in sub if r.get("result") == "other"],
+                # A building on the parcel the county roll gives the typed address: on the
+                # county-confirmed houses, the one measure that reads neither record the
+                # check reads (the roll names a parcel, not a building).
+                "named_on_house_parcel": share(
+                    sum(1 for x in on_parcel if x), sum(1 for x in on_parcel if x is not None)
+                ),
             }
 
         independent = [
@@ -2164,7 +2281,8 @@ def markdown(doc: Mapping[str, Any]) -> str:
     lab = doc.get("labels") or {}
     if lab:
         out += [
-            f"Houses: {lab['houses']}; labelled {_pct(lab['labelled'])}; by source {lab['by_source']}; "
+            f"Houses: {lab['houses']}; labelled {_pct(lab['labelled'])}; "
+            f"by source {lab['by_source']}; "
             f"tags {lab['tags']}.",
             f"Label vs the county roll's site address: agrees {_pct(lab['county_roll_agrees'])}; "
             f"USA Structures' address vs NAD's: agrees {_pct(lab['structures_agrees_with_nad'])}.",
@@ -2174,26 +2292,32 @@ def markdown(doc: Mapping[str, Any]) -> str:
     pins = doc.get("pins") or {}
     if pins:
         out += [
-            "| source | answered | on the house | within 10 m | on another building | on no building | in the house's parcel | to outline median / p90 / max m | to centre median m | seconds median |",
+            "| source | answered | on the house | within 10 m | on another building | "
+            "on no building | in the house's parcel | to outline median / p90 / max m | "
+            "to centre median m | seconds median |",
             "|---|---|---|---|---|---|---|---|---|---|",
         ]
         for name, r in pins.items():
             out.append(
-                f"| {name} | {_pct(r['answered'])} | {_pct(r['on_house'])} | {_pct(r['within_10m'])} | "
-                f"{_pct(r['on_other_building'])} | {_pct(r['on_no_building'])} | {_pct(r['in_house_parcel'])} | "
-                f"{_m(r['to_outline_m'])} / {_m(r['to_outline_m'], 'p90')} / {_m(r['to_outline_m'], 'max')} | "
+                f"| {name} | {_pct(r['answered'])} | {_pct(r['on_house'])} | "
+                f"{_pct(r['within_10m'])} | {_pct(r['on_other_building'])} | "
+                f"{_pct(r['on_no_building'])} | {_pct(r['in_house_parcel'])} | "
+                f"{_m(r['to_outline_m'])} / {_m(r['to_outline_m'], 'p90')} / "
+                f"{_m(r['to_outline_m'], 'max')} | "
                 f"{_m(r['to_centre_m'])} | {_m(r['seconds'])} |"
             )
         out.append("")
     prod = doc.get("product") or {}
     if prod:
         out += [
-            "| pin from | pins | drafted, the house | drafted, another building | drafted, no footprint matches | nothing drafted |",
+            "| pin from | pins | drafted, the house | drafted, another building | "
+            "drafted, no footprint matches | nothing drafted |",
             "|---|---|---|---|---|---|",
         ]
         for name, r in prod.items():
             out.append(
-                f"| {name} | {r['pins']} | {_pct(r['drafted_house'])} | {_pct(r['drafted_other'])} | "
+                f"| {name} | {r['pins']} | {_pct(r['drafted_house'])} | "
+                f"{_pct(r['drafted_other'])} | "
                 f"{_pct(r['drafted_unnamed'])} | {_pct(r['no_draft'])} |"
             )
         out.append("")
@@ -2201,7 +2325,8 @@ def markdown(doc: Mapping[str, Any]) -> str:
         out += [
             f"### Fixes from the {start} pin",
             "",
-            "| fix | pin on the house | on another building | refused / off | measured the house | measured another | nothing drafted |",
+            "| fix | pin on the house | on another building | refused / off | "
+            "measured the house | measured another | nothing drafted |",
             "|---|---|---|---|---|---|---|",
         ]
         for name, r in per.items():
@@ -2213,11 +2338,78 @@ def markdown(doc: Mapping[str, Any]) -> str:
                 "n": r["houses"],
             }
             refused = share(refused["k"], refused["n"])
+            nothing = sum(
+                (m.get(k) or {}).get("k", 0)
+                for k in ("no_draft", "refused", "no_answer", "unnamed")
+            )
             out.append(
                 f"| {name} | {_pct(p.get('house'))} | {_pct(p.get('other'))} | {_pct(refused)} | "
                 f"{_pct(m.get('house'))} | {_pct(m.get('other'))} | "
-                f"{_pct(share(sum((m.get(k) or {}).get('k', 0) for k in ('no_draft', 'refused', 'no_answer', 'unnamed')), r['houses']))} |"
+                f"{_pct(share(nothing, r['houses']))} |"
             )
+        out.append("")
+    for start, r in (doc.get("checks") or {}).items():
+        out += [
+            f"### The product's check, end to end, from the {start} pin",
+            "",
+            "| houses | n | named the house | named another building | refused | unchecked | "
+            "final pin on the house | named a building on the house's parcel | "
+            "moved median / p90 m | seconds median / p90 |",
+            "|---|---|---|---|---|---|---|---|---|---|",
+        ]
+        groups = [("all", r.get("all"))]
+        groups.append(("county roll confirms the label", r.get("county_roll_confirms_label")))
+        groups += [(f"label from {k}", v) for k, v in (r.get("by_label_source") or {}).items()]
+        for name, g in groups:
+            if not g:
+                continue
+            named = g["named"]
+            out.append(
+                f"| {name} | {g['n']} | {_pct(named.get('house'))} | {_pct(named.get('other'))} | "
+                f"{_pct(named.get('refused'))} | {_pct(named.get('unchecked'))} | "
+                f"{_pct(g['final_on_house'])} | {_pct(g['named_on_house_parcel'])} | "
+                f"{_m(g['moved_m'])} / {_m(g['moved_m'], 'p90')} | "
+                f"{_m(g['seconds'])} / {_m(g['seconds'], 'p90')} |"
+            )
+        out.append("")
+    variants = doc.get("variant_checks") or {}
+    if variants:
+        out += [
+            "### Typed-line variants: answered, pin on the house, check's answer, final pin",
+            "",
+            "| variant | geocoder | n | answered | pin on the house | check named the house | "
+            "named another | refused | final pin on the house |",
+            "|---|---|---|---|---|---|---|---|---|",
+        ]
+        for name, per in variants.items():
+            for start, v in per.items():
+                named = v["check_named"]
+                out.append(
+                    f"| {name} | {start} | {v['n']} | {_pct(v['answered'])} | "
+                    f"{_pct(v['pin_on_house'])} | {_pct(named.get('house'))} | "
+                    f"{_pct(named.get('other'))} | {_pct(named.get('refused'))} | "
+                    f"{_pct(v['final_on_house'])} |"
+                )
+        out.append("")
+    edges = doc.get("edges") or {}
+    if edges:
+        out += [
+            "### Edge cases among the labelled houses",
+            "",
+            "| case | houses | geocoder | answered | pin on the house | after the check | "
+            "check named another |",
+            "|---|---|---|---|---|---|---|",
+        ]
+        for tag, row in edges.items():
+            for start in STARTS:
+                v = row.get(start)
+                if not v:
+                    continue
+                out.append(
+                    f"| {tag} | {row['houses']} | {start} | {v['answered']} | "
+                    f"{_pct(v['pin_on_house'])} | {_pct(v['after_check_on_house'])} | "
+                    f"{v['check_named_other']} |"
+                )
         out.append("")
     return "\n".join(out) + "\n"
 
@@ -2286,7 +2478,15 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--spacing-s", type=float, default=600.0, help="earth: between loads")
     parser.add_argument("--again", action="store_true", help="ask again for what is stored")
     parser.add_argument(
+        "--again-unmatched",
+        action="store_true",
+        help="checks: ask again where the typed address matched no address point",
+    )
+    parser.add_argument(
         "--fix-pins", action="store_true", help="product: the fixes' pins on other buildings"
+    )
+    parser.add_argument(
+        "--check-pins", action="store_true", help="product: the points the check moved pins to"
     )
     parser.add_argument("--sample", type=int, default=20, help="pictures: right houses drawn too")
     parser.add_argument("--fix", default="snap_10_3", help="pictures: the fix whose pins are drawn")
@@ -2303,13 +2503,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.stage == "earth":
         return asyncio.run(run_earth(args))
     if args.stage == "product":
-        return asyncio.run(run_product(args, fix_pins(args.out) if args.fix_pins else None))
+        extra = (
+            fix_pins(args.out)
+            if args.fix_pins
+            else check_pins(args.out)
+            if args.check_pins
+            else None
+        )
+        return asyncio.run(run_product(args, extra))
     if args.stage == "fixes":
         return asyncio.run(run_fixes(args))
     if args.stage == "variants":
         return asyncio.run(run_variants(args))
     if args.stage == "pictures":
-        return run_pictures(args)
+        return asyncio.run(run_pictures(args))
     if args.stage == "checks":
         return asyncio.run(run_checks(args))
     return run_report(args)

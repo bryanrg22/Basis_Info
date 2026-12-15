@@ -4987,11 +4987,12 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         "basis.geo.pin_check",
         "The national address points hold no point for the typed house number and street "
         "within 1 km of the search's pin (the state has none, the house is new, or the typed "
-        "street is spelled differently), so the pin was checked only against the building "
-        "footprints near it (EVAL_REPORT 140).",
-        "The pin's `placement_check` (`address_point.found` false; `code` when nothing else "
-        "tied the pin to a building).",
-        "Check that the pin is on the building before confirming it.",
+        "street is spelled differently), so only a building footprint that records the typed "
+        "address could tie it; when none does either, the check is refused even if the pin is "
+        "on a building, because the pin alone is not taken as proof (EVAL_REPORT 140).",
+        "The pin's `placement_check` (`address_point.found` false; `status` `refused` and this "
+        "`code` when nothing on record tied the address to a building).",
+        "Check that the pin is on the right building before confirming it.",
         "no",
     ),
     _e(

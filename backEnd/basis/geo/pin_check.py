@@ -193,6 +193,34 @@ class AddressPoint:
     candidates: int = 0
     direction_dropped: bool = False
     records: tuple[Mapping[str, Any], ...] = field(default=())
+    spelling_close: bool = False
+
+
+#: The shortest street name (in its one spelling, without directions) a typing slip is
+#: forgiven in: a one-letter change in a short name is another name (OAK ST, OAT ST).
+CLOSE_SPELLING_MIN: Final = 8
+
+
+def one_edit_apart(a: str, b: str) -> bool:
+    """Whether two strings differ by exactly one letter changed, added, dropped, or two
+    neighbouring letters swapped (optimal string alignment distance 1)."""
+    if a == b or abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        diff = [i for i in range(len(a)) if a[i] != b[i]]
+        if len(diff) == 1:
+            return True
+        return (
+            len(diff) == 2
+            and diff[1] == diff[0] + 1
+            and a[diff[0]] == b[diff[1]]
+            and a[diff[1]] == b[diff[0]]
+        )
+    short, long = (a, b) if len(a) < len(b) else (b, a)
+    i = 0
+    while i < len(short) and short[i] == long[i]:
+        i += 1
+    return short[i:] == long[i + 1 :]
 
 
 def pick_address_point(
@@ -200,11 +228,15 @@ def pick_address_point(
 ) -> AddressPoint:
     """The one place among NAD features (GeoJSON, NAD's fields) that carries the typed number
     and street. The street is compared with the directionals first; when none matches, without
-    them, and then only a single place is accepted (a street with East and West halves has two:
-    refused). Unit records are one place with their building when within :data:`SAME_PLACE_M`."""
+    them; when none matches either, one typing slip away (:func:`one_edit_apart`, names of
+    :data:`CLOSE_SPELLING_MIN` letters or more); and then only a single place is accepted (a
+    street with East and West halves has two: refused). Unit records are one place with their
+    building when within :data:`SAME_PLACE_M`."""
     exact = address_key(number, street)
     loose = address_key(number, street, directions=False)
-    records: list[tuple[tuple[float, float], Mapping[str, Any], bool]] = []
+    loose_street = street_key(street, directions=False)
+    # Each record with its tier: 0 the street as typed, 1 without directions, 2 one slip away.
+    records: list[tuple[tuple[float, float], Mapping[str, Any], int]] = []
     for f in features:
         props = f.get("properties") or {}
         geometry = f.get("geometry") or {}
@@ -215,20 +247,29 @@ def pick_address_point(
         s = str(props.get("StNam_Full") or "")
         if not n or not s:
             continue
+        at = (float(coords[0]), float(coords[1]))
         if address_key(n, s) == exact:
-            records.append(((float(coords[0]), float(coords[1])), props, True))
+            records.append((at, props, 0))
         elif address_key(n, s, directions=False) == loose:
-            records.append(((float(coords[0]), float(coords[1])), props, False))
+            records.append((at, props, 1))
+        elif (
+            number_key(n) == number_key(number)
+            and len(loose_street) >= CLOSE_SPELLING_MIN
+            and one_edit_apart(street_key(s, directions=False), loose_street)
+        ):
+            records.append((at, props, 2))
     if not records:
         return AddressPoint(
             None,
             "no address point carries this number and street nearby",
             E.GEO_PIN_NO_ADDRESS_POINT,
         )
-    matched = [r for r in records if r[2]] or records
-    dropped = not matched[0][2]
+    tier = min(r[2] for r in records)
+    matched = [r for r in records if r[2] == tier]
+    dropped = tier == 1
+    close = tier == 2
     # Group into places: a record joins the first place within SAME_PLACE_M.
-    places: list[list[tuple[tuple[float, float], Mapping[str, Any], bool]]] = []
+    places: list[list[tuple[tuple[float, float], Mapping[str, Any], int]]] = []
     for r in matched:
         for place in places:
             if ground_m(place[0][0], r[0]) <= SAME_PLACE_M:
@@ -240,10 +281,17 @@ def pick_address_point(
         return AddressPoint(
             None,
             f"{len(places)} places carry this number and street "
-            + ("(the direction typed matches none)" if dropped else "nearby"),
+            + (
+                "(the direction typed matches none)"
+                if dropped
+                else "(each one letter from the spelling typed)"
+                if close
+                else "nearby"
+            ),
             E.GEO_PIN_AMBIGUOUS,
             candidates=len(places),
             direction_dropped=dropped,
+            spelling_close=close,
         )
     place = places[0]
     whole = [r for r in place if not str(r[1].get("Unit") or "").strip()] or place
@@ -255,6 +303,7 @@ def pick_address_point(
         candidates=1,
         direction_dropped=dropped,
         records=tuple(r[1] for r in whole),
+        spelling_close=close,
     )
 
 
@@ -460,10 +509,13 @@ NEAR_M: Final = 100.0
 #: lot; section 140 measured how far).
 POINT_RADIUS_M: Final = 10.0
 POINT_MARGIN_M: Final = 3.0
-#: With nothing on record for the address, a pin off every building is moved to the nearest
-#: one only this close, and only when no other is within :data:`PIN_MARGIN_M` of as near
-#: (section 140 compared 0, 10, 20, 30 and 60 m and margins 0 and 3 m).
-PIN_RADIUS_M: Final = 10.0
+#: With nothing on record for the address, the building the pin is on (or, with a radius, the
+#: nearest within it) is only a guess. Section 140.4 measured it from street-range pins on the
+#: 124 labelled houses: by position alone it named the house 0 times and another building 2
+#: times inside a building, 0 and 5 within 10 m. So the product refuses rather than guesses
+#: (``PIN_DECIDES`` false): the pin stays where the search put it and the engineer places it.
+PIN_DECIDES: Final = False
+PIN_RADIUS_M: Final = 0.0
 PIN_MARGIN_M: Final = 3.0
 
 
@@ -496,6 +548,9 @@ def decide(
     margin_m: float,
     use_address_point: bool = True,
     use_recorded_address: bool = True,
+    use_pin: bool = True,
+    point_radius_m: float = POINT_RADIUS_M,
+    point_margin_m: float = POINT_MARGIN_M,
 ) -> Decision:
     """The building a typed address names near the search's pin.
 
@@ -503,12 +558,14 @@ def decide(
     else the one footprint near the pin whose recorded address is the typed one; else the
     building at the pin (:func:`pick_building` with ``radius_m`` and ``margin_m``). When a
     record ties the address to one building and the pin sits on another, the record wins and
-    the pin's building is kept as ``disagreement``."""
+    the pin's building is kept as ``disagreement``. With ``use_pin`` false nothing but a
+    record ties a building: a pin on a building no record names is refused
+    (``GEO_PIN_NO_ADDRESS_POINT``)."""
     at_pin = pick_building(footprints, pin, radius_m=radius_m, margin_m=margin_m)
     tied: tuple[str, Footprint] | None = None
     if use_address_point and address is not None and address.point is not None:
         by_point = pick_building(
-            footprints, address.point, radius_m=POINT_RADIUS_M, margin_m=POINT_MARGIN_M
+            footprints, address.point, radius_m=point_radius_m, margin_m=point_margin_m
         )
         if by_point.footprint is not None:
             tied = ("address_point", by_point.footprint)
@@ -539,6 +596,16 @@ def decide(
         )
     if at_pin.footprint is None:
         return Decision("refused", None, None, None, None, at_pin.why, at_pin.code)
+    if not use_pin:
+        return Decision(
+            "refused",
+            None,
+            None,
+            None,
+            None,
+            "nothing on record ties the typed address to a building near the point",
+            E.GEO_PIN_NO_ADDRESS_POINT,
+        )
     if at_pin.distance_m == 0.0:
         return Decision("on_building", "pin", at_pin.footprint, pin, 0.0)
     point = interior_point(at_pin.footprint.ring)
@@ -614,6 +681,7 @@ async def check_pin(
     radius_m: float,
     margin_m: float,
     use_address_point: bool = True,
+    use_pin: bool = True,
 ) -> dict[str, Any]:
     """Which building the typed ``address`` names near the search's ``pin`` (lon, lat): the
     record stored on the pin as ``check`` (docs/api/PROPERTY_CAPTURE.md, EVAL_REPORT 140).
@@ -664,7 +732,9 @@ async def check_pin(
                     sources.append(_outcome(structures.SOURCE, started, "failed", exc.code))
                 else:
                     sources.append(_outcome(structures.SOURCE, started, "ok"))
-    decision = decide(pin, footprints, key, found, radius_m=radius_m, margin_m=margin_m)
+    decision = decide(
+        pin, footprints, key, found, radius_m=radius_m, margin_m=margin_m, use_pin=use_pin
+    )
     building = None
     if decision.footprint is not None:
         building = {
@@ -675,7 +745,8 @@ async def check_pin(
         }
     why, code = decision.why, decision.code
     if parts is None and decision.status != "on_building":
-        why = why or "the address has no house number and street (a box or a route)"
+        box = "the address has no house number and street (a box or a route)"
+        why = f"{box}; {why}" if why else box
     return {
         "status": decision.status,
         "by": decision.by,
@@ -691,6 +762,7 @@ async def check_pin(
             "placement": found.placement,
             "places": found.candidates,
             "direction_dropped": found.direction_dropped,
+            "spelling_close": found.spelling_close,
         },
         "why": why,
         "code": code,
