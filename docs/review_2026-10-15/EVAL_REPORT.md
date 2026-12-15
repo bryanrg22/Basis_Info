@@ -24827,7 +24827,8 @@ and drafts 5.
 
 - **22 of 71 houses still have no lidar** (31 %): no NOAA survey in Idaho, Montana, most of
   Texas and inland Washington. The new USGS work units cover most of them, as whole tiles of
-  54 to 90 MB; reading those is not built.
+  54 to 90 MB; reading those is not built. Built in section 155, off by default; measured on
+  one house of the 22 before the run stopped.
 - **Old surveys.** A survey flown before the building was built drafts a neighbour's roof or
   nothing. Nothing compares the survey's year with the year built on the appraisal. The draft
   shows the survey's year. One of the two wrong drafts is this, and its outline does not touch
@@ -27598,6 +27599,212 @@ Not verified:
 `product_no_move/` (footprint as drawn), `pictures/` and `pictures_two/`, the two readers'
 files and `readings_built_rule.json`. The 19 houses of 154.8: `suffix_year_keep.json` and its
 script in the folder above the run (`lidar_coverage/keep_2026-12-15`).
+
+## 155. A third lidar source: USGS work-unit tiles where neither index has lidar (2026-12-15)
+
+**What this section is.** Section 137 left 22 of 71 houses with no lidar: no federal project
+at the pin and no NOAA survey either, most in Idaho, Montana, Texas and inland Washington. It
+named the reason for most of them: USGS has flown those places and published the points as
+plain LAZ tiles ("work units"), not yet converted to the Entwine tiles the product reads. This
+section builds a reader for those tiles behind `GEO_LIDAR_FALLBACK=noaa+usgs` (`off` and `noaa`
+mean what they meant), and began to measure it on those 22 houses; the measurement stopped at one house when this
+computer's disk filled (155.3).
+
+### 155.1 The standard
+
+- **Where USGS publishes a work unit.** Every work unit's points are on USGS's download server
+  (`rockyweb.usgs.gov/vdelivery/Datasets/Staged/Elevation/LPC/Projects/<project>/<workunit>/LAZ/`),
+  one LAZ file a tile, about 1 km square (some 1,500 m, some 3 km), with no spatial index
+  inside. The public bucket behind The National Map holds only the browse pictures and the
+  metadata, not the LAZ. A tile is read whole: its points are stored in flight order, so the
+  area's points can sit in any of its compressed chunks, and no range read picks them out.
+- **The work units over a point.** The 3DEP elevation index map service
+  (`index.nationalmap.gov/arcgis/rest/services/3DEPElevationIndex/MapServer`, layer 24, "Lidar
+  Point Cloud") holds one outline a work unit with the Work Unit Extent Spatial Metadata's
+  fields: `workunit`, `project`, `lpc_link` (the folder of its tiles), `collect_start`, `ql`,
+  `lpc_category`, `horiz_crs`, `vert_crs`. It answered at every one of the 22 pins; 15 have a
+  work unit (the other 7: Texas 4, Montana 2, South Dakota 1, no lidar of any kind).
+- **The tiles over an area.** Two published lookups. The National Map's products API
+  (`tnmaccess.nationalmap.gov/api/v1/products`, dataset "Lidar Point Cloud (LPC)", a box) gives
+  each tile's address, size and outline. It is known to time out: the research of
+  2026-12-15 had a 504 at 4 of 11 points; today it answered at every point tried, in 0.3 to 0.8
+  s. The second is the work unit's own virtual point cloud (`<lpc_link>/<workunit>.vpc`, the
+  PDAL/QGIS virtual point cloud format: a STAC feature collection with every tile's outline in
+  longitude and latitude and its projected box), 2 to 25 MB, present for most units and absent
+  (404) for the older layouts. The reader asks the products API once and, where it fails, reads
+  each unit's virtual point cloud instead. If the index itself fails, the read fails with its
+  code; the gather records the incident and goes on with no lidar, as it does for the other
+  two sources.
+- **Tile names are not parsed.** They follow three or more schemes (USNG cells, the north-west
+  corner in hectometres, sequence numbers) and say nothing reliable about the area.
+- **Coordinates and units.** LAS 1.4 tiles state their system as well-known text, in a record
+  before the points or, on many USGS tiles, an extended record after them. At the 15 houses the
+  index names UTM zones of NAD 83(2011) (EPSG 6333, 6340, 6342, 6343, 6345, 6348) and NAD 83
+  (26912), and three State Plane zones: Montana (6514, metres), Washington South (2927, US survey
+  feet) and Tennessee (6576, US survey feet). State Plane is Lambert Conformal Conic 2SP (EPSG
+  method 9802), written out in `basis/geo/lcc.py` from EPSG Guidance Note 7-2 and checked against
+  its worked example (Texas South Central, to 0.01 ftUS both ways); UTM is section 137's
+  `basis/geo/tm.py`. Heights: NAVD88 in metres (EPSG 5703) or US survey feet (6360), or
+  international feet (8228); where the text has no vertical system the index's `vert_crs` is
+  used; a tile in any other system or height unit is refused, never guessed at.
+- **What it costs.** A tile is 20 to 385 MB at these houses (17 tiles listed, median 81 MB; a pin near a
+  tile edge needs 2, near a corner 4). From this machine one download ran at 113 to 130 KB/s
+  (10 to 50 minutes a tile); a second at the same time ran at the same speed, so the limit is a
+  connection's, not the line's.
+
+### 155.2 What was built
+
+- `basis/geo/usgs_tiles.py`: finds the work units at the pin (newest flight first, one that
+  meets the base specification before one that does not, at most three tried), lists the tiles
+  over the area, checks the listed sizes against `GEO_LIDAR_TILE_MAX_MB` before downloading
+  anything, downloads each tile whole through `PoliteClient` (capped as it streams, a heartbeat
+  for every chunk), decodes it on a thread in chunks of two million points, cuts each chunk to
+  the area in the tile's own coordinates, and returns the points in the frame the other two
+  readers return, so the shell, the re-reads, the size check and the drafts are the same code.
+  A pin near a tile edge reads every tile the area touches (two, or four at a corner).
+- `basis/geo/lcc.py`: Lambert Conformal Conic 2SP, forward and inverse, and the zone read from
+  a tile's text in the older, the 2019 and the ESRI forms.
+- `PoliteClient.get` takes `max_bytes` and `progress`: with neither, the request is the one it
+  was. Over the cap it stops with `BASIS-GEO-032` (new; a refusal, never retried), from the
+  stated length before the body where the server states one, else as the bytes arrive.
+- The gather (`GEO_LIDAR_FALLBACK=noaa+usgs`, with `GEO_SHELL`): after NOAA has no survey, or
+  after NOAA fails (its incident recorded first), the tiles are read once for the summary and
+  the shell, within `GEO_LIDAR_TILE_DEADLINE_S` (`BASIS-GEO-006` past it). The stored record
+  names them: `source` `us-usgs-3dep-lidar-tiles`, `source_name`, the work unit as `project`,
+  its year, the federal credit and terms (public domain), and `tile_lookup`. A draft reads
+  "USGS 3DEP lidar work-unit tiles, <work unit> (<year>)". `off` and `noaa` never call the new
+  reader and store the same record as before (tested).
+- The harness `evals.lidar_third_source` (`collect`, `score`, `positions`): the houses section
+  137's run left with no lidar, tiles cached by file name, a download budget, the draft rules
+  of today and of section 137 side by side.
+
+### 155.3 What was measured, and why it stopped
+
+The plan was all 15 houses with a work unit, in house-id order, under a 1.75 GB download
+budget (12 fit: every house but g0621, h044 and h102), and three pins where the federal index
+and a work unit's tiles are the same project, for positions. The downloads ran in two lanes in
+the background. After 40 minutes the computer's disk filled (1.6 GB free of 460 GB, almost all
+of it used by other files; this run had written 0.4 GB) and both downloads failed. Every
+download was stopped there. One house was measured:
+
+| House | Work unit (flown) | Tiles | Bytes | Download | Decode and cut | Points per m2 | Rows drafted | Roof / footprint | Overlap | One reader's reading |
+|---|---|---|---|---|---|---|---|---|---|---|
+| g0072 (ID) | ID_SouthernGaps_2_D23 (2023) | 1 | 76 MB | 622 s | 0.7 s | 13.9 | roof, gutter | 1.10 | 0.62 | unclear: the outline runs into the trees to the east and south |
+
+The tile states UTM zone 11N of NAD 83(2011) in a record before its points and has no building
+class (classes 1, 2, 7, 18); the shell classified the roof itself. The process peaked at 499 MB
+of memory for the 76 MB tile (the body is held whole, then decoded). A second tile, the 351 MB
+Alabama one, reached 284 MB before the disk filled; its first 152 MB showed a header with no
+system record before the points, and the test of a system stated after the points was added
+for it (the full tile was never read).
+
+Not measured in this run (155.7 adds six houses, read later): the other 11 houses of the plan, the positions check (none of h068, h125, h308
+was downloaded), any State Plane tile, any tile in feet, any pin across two or four tiles, the
+virtual point cloud lookup on a real unit, a real cap or deadline refusal.
+
+### 155.4 What a house would cost
+
+From the 17 tiles the products API lists at the 15 houses (sizes, not downloads): 20 to 385 MB,
+median 81 MB; per house 20 to 385 MB. One connection to USGS's download server ran at 113 to
+130 KB/s in every download today, and a third connection at the same time ran at 121
+KB/s while a download from NOAA's bucket on the same line ran at 900 KB/s: the limit is the
+server's, a connection, so a server link would not obviously make it faster. The server accepts
+range requests, so a tile could be fetched in parallel parts; that is not built and was not
+tried at any scale. At 120 KB/s a house costs 3 to 53 minutes; under the default deadline of
+600 s only tiles up to about 70 MB finish, which is 4 of the 15 houses (g0212, g0415, g0702,
+g0781 by listed size). No money is spent: the source is free and needs no key.
+
+### 155.5 The default
+
+`noaa`, unchanged: the third source is off (155.7 measures six more houses and keeps this
+default). It is built and tested, and on the one house read
+it drafted a roof that one reader could not call right or wrong. Turning it on needs the
+measurement this section did not finish (at least ten houses and the positions check, on a
+machine with room for 2 GB of tiles) and an answer to the download speed: a read that takes up
+to an hour is not a gather step as the gather runs today.
+
+### 155.6 Tests, planted mistakes, what is and is not verified
+
+| Test file | Tests | Covers |
+|---|---|---|
+| `tests/unit/geo/test_lcc.py` (new) | 6 | the Guidance Note's worked example, a round trip, the false origin, scale on a standard parallel, the zone text in three forms, refusals |
+| `tests/unit/geo/test_usgs_tiles.py` (new) | 30 | the reader on scripted servers and synthetic LAZ 1.4 tiles: every edge case of 155.2, and the capped client |
+| `tests/unit/geo/test_lidar_third_source.py` (new) | 14 | the gather wiring; `off` and `noaa` unchanged; federal lidar unchanged under all three values |
+| `tests/unit/evals/test_lidar_third_source.py` (new) | 7 | the harness |
+
+Planted mistakes, each made alone, the four new files and section 137's gather tests run, then
+restored: 18 planted, 18 caught. The Lambert inverse's sign; the Lambert unit ignored; the
+heights' unit ignored; the index's vertical code used over the text's; another unit's folder
+accepted as a tile; the ranking reversed; the area cut on one axis only; no size check before
+downloading; a failed tile list not replaced by the unit's own; only the first tile read; the
+points not cut to the box; `noaa` also reading the tiles; a NOAA failure ending the fallback;
+the record crediting NOAA for the tiles; the client's cap not enforced while streaming; the
+stated length not checked; progress not reported; a cached tile fetched again. Two were missed
+at first (the one-axis cut and the stated length) and a test was added for each.
+
+**Verified.** The reader, the gather and the harness on synthetic tiles; one real tile read
+through the harness and the product's shell; the gates in the commit.
+
+**Not verified.** Everything in the "Not measured" list of 155.3; that the positions agree
+with the federal tiles; the share of tiles with a system the reader accepts; the speed from a
+server.
+
+**Records.** `$BASIS_EVAL_DATA_DIR/lidar_coverage/usgs_tiles_2026-12-15/`: `run1/` (the one
+house, `third_source.json` and `.md`, `readings.json`, the picture), `probe/` (the work units
+and tile listings at the 22 houses, the download logs), the cached tile, and the scripts.
+
+### 155.7 Six more houses, read later the same day
+
+Run by the reviewer of this branch, after the section above was written, to add evidence
+before the branch was offered for merging. Six more of the 15 houses were chosen by listed tile
+size (the smallest, so the disk would hold them: 20 to 118 MB a house), read through the same
+harness and the product's reader, shell and drafts with today's settings, one house at a time
+in two lanes. All six were read; with g0072 that is 7 of the 15.
+
+| House | Work unit (flown) | System the tile states | Tiles | Bytes | Download | Decode and cut | Peak memory | Points per m2 | Rows drafted | Roof / footprint | Overlap | Reading |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| g0072 (ID) | ID_SouthernGaps_2_D23 (2023) | UTM zone 11N | 1 | 76 MB | 622 s | 0.7 s | 499 MB | 13.9 | roof, gutter | 1.10 | 0.62 | unclear (155.3) |
+| g0212 (MT) | MT_StatewideP6_3_D24 (2024) | Montana State Plane (Lambert) | 1 | 27 MB | 225 s | 0.3 s | 443 MB | 4.4 | siding, roof, gutter | 1.01 | 0.68 | fits |
+| g0348 (ID) | ID_SouthernGaps_2_D23 (2023) | UTM zone 11N | 1 | 80 MB | 687 s | 0.6 s | 552 MB | 14.2 | siding, roof, gutter | 1.44 | 0.68 | fits: the roof patch is larger than the footprint on record to the south |
+| g0415 (WA) | WA_ColumbiaValley_4_2018 (2019) | UTM zone 11N | 1 | 57 MB | 459 s | 0.4 s | 618 MB | 17.5 | siding, roof, gutter | 1.22 | 0.63 | fits, loosely: a part to the north the footprint leaves out |
+| g0656 (ME) | ME_Eastern_B2_2017 (2017) | UTM zone 19N | 2 | 118 MB | 985 s | 0.8 s | 559 MB | 7.3 | siding, roof, gutter | 1.47 | 0.16 | unclear: under tree crowns, and the footprint sits beside it |
+| g0702 (TX) | TX_Hurricane_B2_2018 (2019) | UTM zone 14N | 1 | 70 MB | 577 s | 0.4 s | 560 MB | 6.8 | siding, roof, gutter | 0.91 | 0.26 | unclear: tree crowns over the west of the roof |
+| g0781 (MT) | MT_Statewide_P5_5_D23 (2023) | Montana State Plane (Lambert) | 1 | 20 MB | 160 s | 0.4 s | 560 MB | 5.1 | siding, roof, gutter | 0.92 | 0.71 | fits: the footprint on record sits about 2 m west |
+
+What the seven show.
+
+- **Every tile was read.** Seven tiles lists from the products API, eight tiles, five work
+  units, two kinds of system: UTM, and a State Plane Lambert zone (both Montana houses), which
+  is the path `basis/geo/lcc.py` was written for and had only been run on synthetic tiles. The
+  pin across two tiles (g0656) was read and joined.
+- **Every house drafted a roof** (7 of 7), a gutter (7) and siding on 6; g0072's siding is
+  refused because its wall height did not hold across the nine reads (section 135). Every
+  drafted roof is inside the size check's range (0.91 to 1.47 of the footprint on record).
+- **One reader's readings, one pass: 4 fit, 3 unclear, 0 wrong.** The reader is the reviewer,
+  on the harness's pictures; the three unclear ones are roofs under or beside tree crowns.
+- **Position.** On the five houses where the roof patch is clear in the points, the patch lies
+  on the federal footprint on record to within about 2 m (overlap 0.62 to 0.71 on four, and
+  the fifth is g0072). That is an independent check that the tiles' coordinates are converted
+  correctly, Lambert included: a wrong zone or unit would put the points tens of metres or more
+  away. It is not the positions check of 155.3 (the same pin read from both sources), which is
+  still not run.
+- **No tile has a building class** (0 of 7): the shell classified every roof itself.
+- **Speed is as 155.4 predicted.** Every download ran at 116 to 124 KB/s. The harness allows a
+  long download; under the product's default deadline of 600 s, four of the seven finish
+  (g0212, g0415, g0702, g0781: the four 155.4 named from the listed sizes) and three would be
+  refused with the deadline's code.
+- **Memory.** 443 to 618 MB at the peak for 20 to 118 MB of tiles.
+
+Still not measured: the other 8 houses (tiles of 81 to 385 MB), a tile in feet, the virtual
+point cloud lookup on a real unit, a real cap or deadline refusal, the positions check, and a
+second reader. The default stays `noaa`: the reads work and the drafts are sound on the houses
+that could be read, but a read that takes 3 to 16 minutes, and is refused for 3 houses in 7 at
+the default deadline, is not a gather step as the gather runs today. What would change that is
+fetching a tile in parallel parts (the server accepts range requests; not built).
+
+**Records.** `usgs_tiles_2026-12-15/run2/` (the seven houses, `third_source.json` and `.md`,
+`readings.json`, the pictures and the sheet), with the two lanes as run in `run2a/` and
+`run2b/`.
 
 ## 156. The lidar shell against measured drawings of buildings that are not houses (2026-12-15)
 

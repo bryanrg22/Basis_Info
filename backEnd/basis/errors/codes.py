@@ -485,6 +485,7 @@ class E:
     GEO_PIN_AMBIGUOUS = "BASIS-GEO-029"
     GEO_PIN_OFF_BUILDING = "BASIS-GEO-030"
     GEO_PIN_UNCHECKED = "BASIS-GEO-031"
+    GEO_SOURCE_TOO_LARGE = "BASIS-GEO-032"
 
     # SITE: AI-drafted site-item outlines on a top-down view (basis.vision.site_items)
     SITE_NOT_TOP_DOWN = "BASIS-SITE-001"
