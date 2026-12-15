@@ -27012,6 +27012,8 @@ Verified:
   harness's rule): the first round caught 11, two tests were added, and all 15 are caught.
 * 9 tests of the harness (`tests/unit/evals/test_wall_grades.py`), with a run end to end on
   stored synthetic houses that leaves its sources byte for byte.
+* The route on Postgres (`tests/api/test_public_geo.py`, 1 added): a stored shell with the
+  sides' ground is served with both members, one without is served with both null.
 
 Not verified, or open:
 

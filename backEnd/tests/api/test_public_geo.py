@@ -396,6 +396,58 @@ async def test_the_records_the_site_check_the_image_and_staleness(
     assert (await on.post("alice", path, {})).status_code == 202
 
 
+async def test_the_shells_sides_carry_their_own_wall_height_when_the_ground_was_read(
+    on: Api, storage: LocalStorage, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    """``GEO_SHELL_SIDE_GRADES`` (EVAL_REPORT 153): a stored shell with each side's ground is
+    served with ``grade_m`` and ``wall_height_m`` on its sides; one stored without is served
+    with both null, as before."""
+    from basis.geo import shell
+    from basis.geo.geometry import from_mercator, to_mercator
+
+    sid = (await on.create_study("alice"))["id"]
+    await put_pin(on, "alice", sid, {"lat": LAT, "lon": LON})
+    path = f"/v1/studies/{sid}/property/public"
+    gid = (await on.post("alice", path, {})).json()["id"]
+    await finish_with_records(sessionmaker, storage, sid, gid)
+    k = math.cos(math.radians(LAT))
+    cx, cy = to_mercator(LON, LAT)
+    ring = [
+        list(from_mercator(cx + e / k, cy + n / k)) for e, n in ((-6, -4), (6, -4), (6, 4), (-6, 4))
+    ]
+    kept = shell.side_grades_record(
+        (
+            shell.SideGrade("north", 0.0, 0.1, 80),
+            shell.SideGrade("east", 90.0, -1.5, 60),
+            shell.SideGrade("south", 180.0, None, 2),
+            shell.SideGrade("west", 270.0, 0.8, 70),
+        )
+    )
+    plain = {"code": None, "wall_outline": ring, "overhang_m": 0.4572, "eave_main_m": 3.0}
+
+    async def serve(record: dict[str, Any]) -> dict[str, Any]:
+        async with session_scope(sessionmaker) as session:
+            row = await session.get(GeoGather, uuid.UUID(gid))
+            assert row is not None
+            row.lidar = {**row.lidar, "shell": record}
+        got = await on.get("alice", path)
+        assert got.status_code == 200
+        return {s["side"]: s for s in got.json()["lidar"]["shell"]["sides"]}
+
+    before = await serve(plain)
+    assert set(before) == {"north", "east", "south", "west"}
+    assert all(s["grade_m"] is None and s["wall_height_m"] is None for s in before.values())
+    sides = await serve({**plain, "side_grades": kept})
+    assert (sides["north"]["grade_m"], sides["north"]["wall_height_m"]) == (0.1, 3.0)
+    assert (sides["east"]["grade_m"], sides["east"]["wall_height_m"]) == (-1.5, 4.5)
+    assert (sides["south"]["grade_m"], sides["south"]["wall_height_m"]) == (None, 3.0)
+    assert sides["west"]["grade_m"] == 0.8
+    assert sides["west"]["wall_height_m"] == pytest.approx(2.2)
+    assert {k: v for k, v in sides["east"].items() if k not in ("grade_m", "wall_height_m")} == {
+        k: v for k, v in before["east"].items() if k not in ("grade_m", "wall_height_m")
+    }
+
+
 async def test_a_capture_also_queues_a_gather_and_never_fails_for_it(
     on: Api,
     geo_starter: FakeStarter,
