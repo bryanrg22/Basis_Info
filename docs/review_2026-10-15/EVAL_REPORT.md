@@ -25106,7 +25106,8 @@ lidar's wall height, but only with the panorama's own depth map for the camera's
 lidar or the picture's own foot for the datum; on the road with a fixed camera it is 9 to 23 %
 off (145.5). Today's 9 ft x storeys is 17 to 32 % low. The product now keeps the depth map
 when asked (`CAPTURE_STREET_LOOKUP`, off, 145.7); reading the eave needs an engineer's click or
-a model, neither built. Eight houses, one labeller: directions, not defaults (145.10).
+a model, neither built. Eight houses, one labeller: directions, not defaults (145.10). The
+model comparison is not run: it needs Bryan's approval (145.11).
 
 ### 145.1 The standard
 
@@ -25315,7 +25316,7 @@ labeller's reading of the rendered views on gridded crops (5 to 10 px grid, zoom
 method below costs $0 and 0 tokens; its latency is the capture (65 to 79 s a house, median
 74 s: one page load, the settles, one step to the neighbouring panorama) plus under a second of
 arithmetic. The paid candidate (a model reading the eave and foot instead of the labeller) was
-not run: it waits on Bryan's approval of the paid request.
+not run: it needs Bryan's approval (145.11 gives what it would compare and cost).
 
 **Against the lidar, the wall's own height** (the eave above the grade in front of the seen
 wall; 7 houses with lidar and a labelled eave, fewer where a method has no input). Error is the
@@ -25524,8 +25525,9 @@ records).
 - **Eight houses measured, one labeller.** The capture is held to 6 page loads an hour and 30 a
   day; 19 more houses are queued. Every share above is small-sample and the HABS rows are
   three houses. These are directions, not defaults.
-- **No model was run.** The paid request (about $38, cap $50: a model reading the eave, foot,
-  storeys, openings and materials on the same views, three models, three repeats) waits on Bryan.
+- **No model was run.** The paid comparison (145.11: four models reading the eave, foot,
+  storeys, openings, materials and site items on the same views, three repeats) is not run: it
+  needs Bryan's approval.
 - **The lidar wall truth is a model** (2.3 % on six measured houses, section 105), and on h004
   it may be of a house that has since changed.
 - **Attached rows and commercial fronts** were not captured or measured: 145.9 gives their share and coverage from the occupancy and tests the party-wall and no-eave refusals; the population sample holds no commercial building.
@@ -25534,3 +25536,49 @@ records).
 
 Run records: `verification/street_measure/v1/` (coverage; the measuring run's cases, scores,
 labels, drawn views and summary).
+
+### 145.11 The paid comparison: not run, needs Bryan's approval
+
+Nothing in this section was paid. Everything above uses one labeller's reading of the views, and
+it measures what the geometry can do at best. A product feature has to place the eave and the
+wall's foot without a person, so the next measurement is a model doing the labeller's job on the
+same pictures, scored by the same `score` stage against the same truth. That run costs money and
+was not made: it needs Bryan's approval.
+
+**What it would compare.** Every model reads every view and writes a label file in the format
+the labeller's has, with `by` set to the model. A label file holds the eave points, the
+wall-foot points, the storeys, the wall and roof materials, the windows, doors and garage doors
+on the seen wall, and the site items. The labeller's files are the baseline the models are
+scored against, and so is the lidar truth.
+
+| | What |
+|---|---|
+| Models | `gpt-6.1-sol`, `claude-opus-5-5`, `claude-sonnet-5-5`, `gpt-6-luna` (effort and temperature written in each call's record) |
+| Views today | the 18 rendered views (two panoramas each) of the 9 captured houses h000, h001, h002, h004, h005, md1464, mo1222, mo1223 and va1914. h000 is in on purpose: its house is blurred, and the model has to refuse it the way the labeller did |
+| Passes | one call reading the whole view, then one zoomed call refining the eave and foot points on a gridded crop (the way section 109 placed corners) |
+| Repeats | three of each, for the noise |
+| Openings | SAM 3 masks of windows and doors on each view (section 109's path), against the labeller's counts |
+| Scored | each model's eave height by every method of 145.5 against `lidar_wall_m` and `habs_wall_m`; storeys, materials, openings and site items against the labeller's; cost, tokens in and out, and latency per call from `llm_calls` |
+
+**What it would cost** (list prices in `basis/llm/cost.py`; about 3,000 tokens in and 2,000 out
+a call, assumed, not measured):
+
+| Scope | Calls per model | Model calls | SAM 3 | Expected |
+|---|---|---|---|---|
+| The 18 views on hand | 108 (18 x 2 passes x 3 repeats) | 432 | 18 | about $11 (sol $2.81, opus $5.62, sonnet $2.81, luna $0.14, SAM 3 $0.05) |
+| About 30 houses x 2 views, once the queued captures land | 360 | 1,440 | 60 | about $38, stopped at $50 |
+
+No Street View Static images, no new key, no API enabled and no cloud change: the views are the
+browser captures already on disk.
+
+**How it would run.** The `score` stage already reads label files from any reader:
+
+    uv run python -m evals.street_measure score --run "$RUN" --labels "$RUN/labels_<model>_r<n>"
+
+The reader is not built: a `read` stage that sends each view to a model and writes
+`labels_<model>_r<n>/<house>.json`, with its prompt as a versioned file. It would be written and
+tested on scripted answers, at no cost, before the paid run. So the run is one approval and that
+stage away. Every call would go in `llm_calls` (model, prompt version, tokens, cost, latency) and
+its files under `verification/street_measure/`.
+
+To approve: Bryan says "approve street measure paid, cap $50", or a lower cap, or which rows.
