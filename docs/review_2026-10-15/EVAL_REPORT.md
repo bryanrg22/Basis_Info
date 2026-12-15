@@ -27790,6 +27790,24 @@ Not verified:
 * **Not fixed:** the store block's whole-block draft. The fix belongs with the attached-block
   work of section 136.5 (a unit's lot or a footprint for each unit), not in this measurement.
 
+### 156.7 Checked again before merging
+
+The section was written in a separate session. Before it merged, three things were checked
+from its records:
+
+* **The numbers.** The score stage run again on main as it stood after sections 153, 154 and
+  157 merged: `measure_commercial.json` equal to the recorded file in every value except the
+  seconds each building took.
+* **A truth.** The school's first-floor plan (sheet 3) opened and its strings read again: the
+  top overall 173'-11 5/8", the four segments under it 50'-7 1/4", 70'-2 1/2", 6'-11 3/4" and
+  44'-2 1/8", which sum to 171'-11 5/8", 2'-0" short of the overall. So the 70'-2 1/2" label
+  is the slip the file records, and 72'-2 1/2" is right. The bottom overall reads 174'-2 1/8"
+  and the right side 61'-4 7/8", as transcribed. The other three buildings' sheets were not
+  opened again.
+* **The pictures.** The store block's and the school's opened: the store block's roof and the
+  footprint on record both follow the whole block, with the pin in its north-east corner; the
+  school's roof follows the building and the footprint on record is a rectangle turned off it.
+
 **Records.** `$BASIS_EVAL_DATA_DIR/verification/measure_commercial/v1/measure_commercial_2026-12-15`:
 `measure_commercial.json`, `measure_commercial.md`, `pictures/`, and `score_again/` (the second
 score run). The gathers and kept points: `$BASIS_EVAL_DATA_DIR/measure_truth/geo_commercial/`.
