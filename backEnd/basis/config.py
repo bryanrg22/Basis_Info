@@ -1052,10 +1052,20 @@ class Settings(BaseSettings):
     # footprint 0.91), and the 40 inside it are unchanged; 9 of 58 lots in the states with a
     # parcel layer were over the limit and 8 are drafted. One live gather of a 10,600 m2
     # school: 79 s against 64 s.
+    # GEO_LIDAR_FALLBACK (noaa; EVAL_REPORT 137): where the federal index has no lidar at the
+    # pin (about 7 % of people, most in Oregon, Washington, North Carolina and Maryland), the
+    # same area is read from NOAA's Digital Coast surveys (with GEO_SHELL; public, credit
+    # requested, no key) and the record names that source. off: no lidar there, as before.
+    # Measured on 71 houses with no federal lidar: 49 read, 39 drafted (one reader: 30 fit, 7
+    # unclear, 2 wrong), 10 refused, 22 with no survey; a read 11 s at the median. On 22
+    # houses both sources read, the two land 0.14 m apart at the median (most 1.0 m). A
+    # survey is found in a bundled index (basis/geo/noaa_ept.json; `python -m basis.geo.noaa
+    # --write` rewrites it), so a survey NOAA adds later is not read until it is rewritten.
     geo_shell_old_classes: Literal["off", "read"] = "read"
     geo_lidar_suffix_year: bool = False
     geo_shell_height_reads: int = Field(default=9, ge=1, le=25)
     geo_lidar_area: Literal["fixed", "footprint"] = "footprint"
+    geo_lidar_fallback: Literal["off", "noaa"] = "noaa"
     geo_structure: bool = True
     geo_facade: bool = False
     geo_site_tolerance_pct: float = Field(default=5.0, gt=0, le=100)

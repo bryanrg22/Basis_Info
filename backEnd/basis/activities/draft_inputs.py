@@ -66,6 +66,7 @@ async def exterior_source(
         year = lidar.get("year") if lidar is not None else None
         project = lidar.get("project") if lidar is not None else None
         structure = lidar.get("structure") if lidar is not None else None
+        named = lidar.get("source_name") if lidar is not None else None
         return (
             md.ShellSource(
                 str(gather.id),
@@ -73,6 +74,7 @@ async def exterior_source(
                 year if isinstance(year, int) and not isinstance(year, bool) else None,
                 shell,
                 structure if isinstance(structure, dict) else None,
+                named if isinstance(named, str) and named else None,
             ),
             None,
         )
