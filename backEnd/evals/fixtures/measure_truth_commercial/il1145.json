@@ -1,0 +1,393 @@
+{
+ "schema": "measure_truth/v1",
+ "id": "il1145",
+ "name": "Illinois State Capitol Complex, State Armory and Office Building",
+ "loc_url": "https://www.loc.gov/pictures/item/il1145/",
+ "survey_number": "HABS IL-1265-C",
+ "drawing_date": "1936 (Hubert Burnham's construction drawings, reproduced by HABS)",
+ "address": "125 East Monroe Street, Springfield, Sangamon County, IL",
+ "location": {
+  "lat": 39.800145,
+  "lon": -89.653824,
+  "how": "the Library of Congress record's coordinates; on the armory's roof on the lidar (IL_WestCentral 2017), about 15 m from its centre"
+ },
+ "standing": {
+  "status": "unchanged",
+  "source": "lidar USGS_LPC_IL_WestCentral_2017_LAS_2019 and the footprint on record (5,037 m2)",
+  "year": 2017,
+  "note": "The footprint on record and the lidar roof follow the drawn outline (a ring of offices round the drill hall, the stage block on the east front). A lower structure is joined to the west front on the lidar. The building's renovation (HABS documentation is its mitigation) is inside; whether it changed the outside after 2017 is not checked."
+ },
+ "passes": {
+  "a": "pass A: the 400 dpi sheet read from crops by the transcriber (2026-12-15)",
+  "b": "pass B: the same reader again after the other buildings were done (2026-12-15), the overall strings re-read from fresh crops and checked against the drawing's own scale, not looking at pass A's file",
+  "disagreements": [
+   {
+    "what": "the drawing's scale",
+    "pass_a": "1/8\" = 1'-0\" as titled",
+    "pass_b": "the plan scales about 0.73 of 1/8\" (the reproduction is reduced); its width to depth, 1.59, matches the printed 298'-4\" by 188'-2\" (1.585)",
+    "resolved": "only printed strings are used; no length on this building is scaled"
+   }
+  ]
+ },
+ "sheets": {
+  "3": "first floor plan, 1/8\" = 1'-0\" as drawn (the reproduction 'may not be at the indicated scale'): overall 299'-0\"",
+  "4": "second floor plan, 1/8\" = 1'-0\" as drawn: overall 298'-4\" x 188'-2\", strings on four sides",
+  "8": "north (Adams Street) and west elevations with level marks on the first floor datum, and a wall section with the parapet"
+ },
+ "stories": 6,
+ "roof_shape": "flat behind a parapet over the office ring (the drill hall roof inside it and the stage house above it not transcribed)",
+ "plan": {
+  "sheet": "4",
+  "scale": "1/8\" = 1'-0\" (as drawn; not field verified)",
+  "chain": [
+   {
+    "dir": "E",
+    "length": {
+     "ft": 31.5,
+     "text": "31'-6\"",
+     "how": "printed",
+     "sheet": "4",
+     "note": "top string"
+    },
+    "label": "top-left corner block"
+   },
+   {
+    "dir": "N",
+    "length": {
+     "ft": 6.0,
+     "text": "6'-0\"",
+     "how": "printed",
+     "sheet": "4",
+     "note": "left and right strings, top: 4'-10\" + 6'-0\""
+    },
+    "label": "step out to the wing"
+   },
+   {
+    "dir": "E",
+    "length": {
+     "ft": 58.1667,
+     "text": "58'-2\"",
+     "how": "printed",
+     "sheet": "4",
+     "note": "top string"
+    },
+    "label": "left wing"
+   },
+   {
+    "dir": "N",
+    "length": {
+     "ft": 4.8333,
+     "text": "4'-10\"",
+     "how": "printed",
+     "sheet": "4"
+    },
+    "label": "step out to the stage block"
+   },
+   {
+    "dir": "E",
+    "length": {
+     "ft": 113.0,
+     "text": "113'-0\"",
+     "how": "printed",
+     "sheet": "4",
+     "note": "top string"
+    },
+    "label": "stage block (east front)"
+   },
+   {
+    "dir": "S",
+    "length": {
+     "ft": 4.8333,
+     "text": "4'-10\"",
+     "how": "printed",
+     "sheet": "4"
+    }
+   },
+   {
+    "dir": "E",
+    "length": {
+     "ft": 58.1667,
+     "text": "58'-2\"",
+     "how": "printed",
+     "sheet": "4"
+    },
+    "label": "right wing"
+   },
+   {
+    "dir": "S",
+    "length": {
+     "ft": 6.0,
+     "text": "6'-0\"",
+     "how": "printed",
+     "sheet": "4"
+    }
+   },
+   {
+    "dir": "E",
+    "length": {
+     "ft": 31.5,
+     "text": "31'-6\"",
+     "how": "printed",
+     "sheet": "4"
+    },
+    "label": "top-right corner block"
+   },
+   {
+    "dir": "S",
+    "length": {
+     "ft": 31.25,
+     "text": "31'-3\"",
+     "how": "printed",
+     "sheet": "4",
+     "note": "right string"
+    },
+    "label": "corner block's side"
+   },
+   {
+    "dir": "E",
+    "length": {
+     "ft": 3.0,
+     "text": "3'-0\"",
+     "how": "printed",
+     "sheet": "4",
+     "note": "top string, the outermost segment"
+    },
+    "label": "step out to the side front"
+   },
+   {
+    "dir": "S",
+    "length": {
+     "ft": 108.8333,
+     "text": "108'-10\"",
+     "how": "printed",
+     "sheet": "4",
+     "note": "right string"
+    },
+    "label": "right (north, Adams Street) front"
+   },
+   {
+    "dir": "W",
+    "length": {
+     "ft": 3.0,
+     "text": "3'-0\"",
+     "how": "printed",
+     "sheet": "4"
+    }
+   },
+   {
+    "dir": "S",
+    "length": {
+     "ft": 31.25,
+     "text": "31'-3\"",
+     "how": "printed",
+     "sheet": "4"
+    },
+    "label": "corner block's side"
+   },
+   {
+    "dir": "W",
+    "length": {
+     "ft": 31.5,
+     "text": "31'-6\"",
+     "how": "printed",
+     "sheet": "4",
+     "note": "bottom string"
+    },
+    "label": "bottom-right corner block"
+   },
+   {
+    "dir": "S",
+    "length": {
+     "ft": 6.0,
+     "text": "6'-0\"",
+     "how": "printed",
+     "sheet": "4",
+     "note": "right string, bottom"
+    },
+    "label": "step out to the west front"
+   },
+   {
+    "dir": "W",
+    "length": {
+     "ft": 229.3333,
+     "text": "229'-4\"",
+     "how": "printed",
+     "sheet": "4",
+     "note": "bottom string"
+    },
+    "label": "bottom (west, Second Street) front"
+   },
+   {
+    "dir": "N",
+    "length": {
+     "ft": 6.0,
+     "text": "6'-0\"",
+     "how": "printed",
+     "sheet": "4"
+    }
+   },
+   {
+    "dir": "W",
+    "length": {
+     "ft": 31.5,
+     "text": "31'-6\"",
+     "how": "printed",
+     "sheet": "4"
+    },
+    "label": "bottom-left corner block"
+   },
+   {
+    "dir": "N",
+    "length": {
+     "ft": 31.25,
+     "text": "31'-3\"",
+     "how": "printed",
+     "sheet": "4",
+     "note": "left string"
+    },
+    "label": "corner block's side"
+   },
+   {
+    "dir": "W",
+    "length": {
+     "ft": 3.0,
+     "text": "3'-0\"",
+     "how": "printed",
+     "sheet": "4"
+    }
+   },
+   {
+    "dir": "N",
+    "length": {
+     "ft": 108.8333,
+     "text": "108'-10\"",
+     "how": "printed",
+     "sheet": "4",
+     "note": "left string"
+    },
+    "label": "left (south, Monroe Street) front"
+   },
+   {
+    "dir": "E",
+    "length": {
+     "ft": 3.0,
+     "text": "3'-0\"",
+     "how": "printed",
+     "sheet": "4"
+    }
+   },
+   {
+    "dir": "N",
+    "length": {
+     "ft": 31.25,
+     "text": "31'-3\"",
+     "how": "printed",
+     "sheet": "4"
+    },
+    "label": "corner block's side"
+   }
+  ],
+  "overall": {
+   "ew": {
+    "ft": 298.3333,
+    "text": "298'-4\"",
+    "how": "printed",
+    "sheet": "4",
+    "note": "top and bottom overall"
+   },
+   "ns": {
+    "ft": 188.1667,
+    "text": "188'-2\"",
+    "how": "printed",
+    "sheet": "4",
+    "note": "left and right overall"
+   }
+  },
+  "excluded": [
+   "pilasters and rustication 1'-8\" deep at the first floor (strings outside the overall on the first floor plan, 299'-0\" there)",
+   "entrance steps, balustrades and pedestals on the Monroe and Adams fronts",
+   "the stage house and penthouses above the roof"
+  ],
+  "north": "right (the compass on sheet 4 points N to the sheet's right; the right front is the north elevation on Adams Street)",
+  "note": "The second floor's outline, the same on the floors above (the office ring); start at the top-left corner block's top-left corner and walk clockwise. The corner blocks' offsets on the bottom front scale 4.7 ft against the printed 6'-0\"; the printed value is used."
+ },
+ "floors": [
+  {
+   "level": "first",
+   "finished": true,
+   "same_as_ground": true,
+   "note": "the upper floors are a ring round the drill hall and were not transcribed, so today's formula is not run on this building"
+  }
+ ],
+ "heights": {
+  "eave": {
+   "above_grade_ft": 67.9062,
+   "text": "64'-3\"",
+   "datum_text": "-3'-7 7/8\"",
+   "how": "printed",
+   "sheet": "8",
+   "elevation": "north elevation (Adams Street)",
+   "note": "roof (the deck) printed 'ROOF ELEV. +64'-3\"' on the first floor datum; the walk at the north front printed 'ELEV. -3'-7 7/8\"' (the centre of the walk -3'-9 13/16\")"
+  },
+  "ridge": {
+   "above_grade_ft": 72.8229,
+   "how": "derived",
+   "sheet": "8",
+   "elevation": "north elevation and the wall section beside it",
+   "note": "parapet top = the roof's +64'-3\" plus the wall section's printed 4'-11\" from the roof to the top of the coping, over the walk's -3'-7 7/8\""
+  },
+  "readings": [
+   {
+    "what": "6th floor",
+    "text": "54'-0\"",
+    "datum_text": "0'-0\"",
+    "sheet": "8",
+    "elevation": "north elevation"
+   },
+   {
+    "what": "5th floor",
+    "text": "43'-9\"",
+    "datum_text": "0'-0\"",
+    "sheet": "8",
+    "elevation": "north elevation"
+   },
+   {
+    "what": "4th floor",
+    "text": "33'-6\"",
+    "datum_text": "0'-0\"",
+    "sheet": "8",
+    "elevation": "north elevation"
+   },
+   {
+    "what": "3rd floor",
+    "text": "23'-3\"",
+    "datum_text": "0'-0\"",
+    "sheet": "8",
+    "elevation": "north elevation"
+   },
+   {
+    "what": "2nd floor",
+    "text": "13'-0\"",
+    "datum_text": "0'-0\"",
+    "sheet": "8",
+    "elevation": "north elevation"
+   },
+   {
+    "what": "parapet over the roof",
+    "text": "4'-11\"",
+    "sheet": "8",
+    "elevation": "wall section"
+   }
+  ]
+ },
+ "roof": {
+  "overhang": {
+   "ft": 0.0,
+   "how": "derived",
+   "sheet": "8",
+   "note": "a parapet wall: the wall's outside face is the roof's edge"
+  },
+  "note": "flat roof behind the parapet; the drill hall roof inside the ring and the stage house were not transcribed"
+ },
+ "flags": []
+}

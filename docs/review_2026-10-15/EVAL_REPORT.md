@@ -24616,6 +24616,8 @@ not asked when the lidar failed).
   3.0 to 29.4 m (median 6.4 m on the large sample) and none was checked.
 - **A parapet is read as the wall height.** On a flat roof the "main eave" is the roof's edge;
   whether that is the wall's top or the roof deck behind a parapet was not looked at.
+- Section 156 measures both against HABS drawings of four buildings that are not houses: the
+  shell reads the roof deck, not the parapet top, and a joined downtown block is drafted whole.
 - **Blocks of attached buildings with no parcel** are drafted whole (136.5). The typed-address
   and parcel work (sections 140 to 144) is where the unit's lot would come from.
 - **Footprints that hold several roofs** draft the one at the pin (136.5).
@@ -27592,6 +27594,223 @@ Not verified:
 `product_no_move/` (footprint as drawn), `pictures/` and `pictures_two/`, the two readers'
 files and `readings_built_rule.json`. The 19 houses of 154.8: `suffix_year_keep.json` and its
 script in the folder above the run (`lidar_coverage/keep_2026-12-15`).
+
+## 156. The lidar shell against measured drawings of buildings that are not houses (2026-12-15)
+
+The question: section 136.9 left the shell's commercial numbers compared with nothing
+measured, and did not say whether a flat roof's "main eave" is the top of a parapet or the roof
+deck behind it. Here the shell is scored, with the product's settings of today, against the
+Historic American Buildings Survey's measured drawings of buildings that are not houses
+(Library of Congress, public domain), the way sections 103 and 105 scored it on six houses.
+It is a measurement: nothing in `backEnd/basis/` changed. No model was called and nothing was
+spent.
+
+| | The answer |
+|---|---|
+| How many buildings passed the three conditions? | 4 of 15 candidates read: a bank (Iowa), a two-storey store and office block (Oklahoma), a two-storey school (Kansas), a six-storey armory and office building (Illinois). The brief aimed for 6 to 10; this set is smaller and says so |
+| Parapet or deck? | The deck. On the one parapet building the shell read as itself (the armory), its wall height is 0.5 % from the printed roof deck and 6.3 % under the parapet top (n = 1). The synthetic parapet building in the tests reads the deck too |
+| Where the shell reads the building alone | The school (a hip roof): perimeter +5.5 %, long side +2.1 %, footprint -3.5 %, wall height -5.0 % against the eave, wall face +0.2 % (n = 1). In line with the six houses (5.8, 13.7, 20.8, 2.3 and 6.4 % mean absolute) |
+| Where it does not | Both downtown buildings are joined to their neighbours. The shell read the whole block: roof plan 4.6 times the bank's and 10.1 times the store block's, perimeter 2.7 and 4.1 times |
+| What a study gets | The school: siding, roof and gutter drafted. The bank: all three refused by the size check. The armory: all three refused (BASIS-GEO-017, a roof at the edge of the area read). The store block: all three drafted, from the whole block |
+| A defect, with evidence (not fixed) | The store block's draft passes the size check because the footprint on record is the whole block too (ratio 0.89). The study gets 28,853 SF of siding against 9,576 SF of wall to the parapet top (3.0 times), 40,512 SF of roof against a 4,000 SF footprint, and 610 LF of gutter on a roof the drawings drain without one. Section 136.5 already names "blocks of attached buildings with no parcel"; this is the first measured case |
+| Gutters | None of the three parapet buildings has a gutter on its drawings. The shell drafts one anyway: every flat roof edge is an eave (131 m, 186 m and 312 m). Only the store block's reaches a study |
+| Today's formula (M0) | Where it could run (2 buildings with every floor transcribed): plan quantities within 6 %, because it is fed the drawings' own floor area; wall height 47 to 77 % low (9 ft a storey against storeys of 13 to 35 ft) |
+| Same numbers twice? | Yes. The score stage run twice gave identical results; every building's shell read again from its kept points equals the gather's stored shell |
+
+### 156.1 The standard
+
+| Who | What they do | What we take from it |
+|---|---|---|
+| Commercial takeoff practice (VDCI, Meltplan and Procore guides; GAF and EagleView roof reports) | A parapet wall is its own line, measured up from the roof deck; the coping on its top is taken in linear feet; the outside wall face runs to the coping | Two heights are true at once: grade to the deck (where the roof membrane meets the wall) and grade to the parapet top (the outside face). Both are scored |
+| Liu et al., building heights from USGS 3DEP lidar (PE&RS, DOI 10.14358/PERS.25-00156R4) | Heights against USA Structures: R2 0.87 and 0.86, mean absolute error 1.8 and 2.2 m | The published height error on public lidar for all building types; ours is measured against drawings instead |
+| EagleView's CompassData study | 98.77 % linear and 98.43 % area accuracy against surveyed roofs | The industry figure for roof measurement from the air, residential in the main |
+| USGS 3DEP quality level 2 | 10 cm vertical RMSE on bare ground | The lidar itself is not the limit at these sizes |
+| HABS/HAER drawing standards (Secretary of the Interior's Standards for Architectural and Engineering Documentation) | Measured drawings from field measurement, with dimension strings and levels; some sheets reproduce original construction drawings, marked as not field verified | A written string is the truth tier "printed"; a scaled one is "scaled"; the armory's sheets are construction drawings and are flagged as such |
+
+Which truth each shell number is compared with, on a parapet roof:
+
+| Shell number | Truth |
+|---|---|
+| perimeter, long side, footprint (walls: the roof outline less the 18 in overhang prior) | the plan's outside wall outline from the dimension strings |
+| wall height (the median of the nine re-reads of the main eave, what the siding draft uses) | grade to the roof deck, and separately grade to the parapet top |
+| wall face (perimeter times that height) | perimeter times the deck, and perimeter times the parapet top |
+| roof plan (the roof outline's area) | the outside wall outline (a parapet has no overhang) |
+| roof surface, gutter | none: a roof behind a parapet drains through scuppers or inside drains |
+
+On a pitched roof (the school) the houses' truths are unchanged.
+
+### 156.2 The set and the candidates
+
+Conditions, all three needed: (a) a plan with dimension strings and an elevation or section
+with a written height; (b) still standing with the outside footprint and height unchanged;
+(c) public lidar the product's reader finds.
+
+| Building | State | Survey | Roof | Kept? | Why |
+|---|---|---|---|---|---|
+| ia0174 Merchants' National Bank, Grinnell | IA | HABS IA-77, 1991 | flat, parapet | kept | strings 75'-11 3/4" by 42'-9"; parapet top 39'-2 7/8" printed; National Historic Landmark; the lidar shows the drawn block at the drawn height (about 11.7 m on a height map read by eye, against 11.96 m) |
+| ok0013 Gray Brothers Block, Guthrie | OK | HABS OK-12, 1973 | flat, parapet | kept | strings on four sides; a storey string to the parapet top; in the Guthrie historic district; the lidar shows a two-storey block of the drawn size at the corner |
+| ks0160 Monroe Elementary School, Topeka | KS | HABS KS-67, 1993 | hip with a flat deck | kept | strings on four sides; levels printed on the east elevation; a national historical park; the shell's roof matches the drawn size |
+| il1145 State Armory and Office Building, Springfield | IL | HABS IL-1265-C | flat, parapet | kept | the 1936 construction drawings, strings on four sides, roof and walk levels and a parapet section; the footprint on record and the lidar follow the drawn outline |
+| ga1183 English Avenue School, Atlanta | GA | HABS | parapet | dropped (a) | no dimension strings on the plans |
+| ks0202 Weaver Hotel, Waterville | KS | HABS | flat | dropped (a) | plans dimensioned, no written height on any elevation or section |
+| il1143 Stratton Building, Springfield | IL | HABS | flat | dropped (a) | plans of the north wing only; no dimensioned plan of the whole outline |
+| ia0076 City Fire Department headquarters, Mason City | IA | HABS | flat | dropped (b) | mitigation drawings; standing not established |
+| fl0120 Ybor cigar factory, Tampa | FL | HABS | hip | dropped (a) | no height strings seen on the elevations |
+| la0647 Wheatley school | LA | HABS | | dropped (b) | demolished in 2011 (sheets not read) |
+| il1074 | IL | HABS | | dropped (b) | reported demolished; not confirmed (sheets not read) |
+| ca0212, ca4637, wa0483, oh1932 | CA, WA, OH | HABS | | not finished | screened, sheets not read before the time ran out |
+| ok0019, ok0023, ga0208, ga0209, mo0432, nv0473, nv0474, ar0032 to ar0039, ky0317, ar0120 | | HABS | | not pursued | attached blocks, pitched roofs or no strings on the previews |
+
+Dropped by reason: 4 by (a), 3 by (b) (one of them not established rather than refuted), none
+by (c); the rest were not read to a decision. The set has 3 parapet roofs, 1 over 2,000 m2
+(the armory, 5,020 m2 drawn) and 3 of several storeys.
+
+How each truth was read: the 400 dpi master sheets were opened as images and the strings read
+from crops by the transcriber; each building was read a second time from fresh crops after
+the others were done. The second pass agreed on every string. Two findings are recorded in the
+files: the school's auditorium label reads 70'-2 1/2" where the overall and the drawing make
+it 72'-2 1/2" (the wall scales 72.4 ft; flagged as derived), and the armory's reproduction is
+at about 0.73 of its titled scale, so only its printed strings are used.
+
+Tiers, as the houses have them: plans printed on all four. Heights: the armory's deck printed
+(64'-3" over a walk at -3'-7 7/8"), its parapet top derived from the printed section
+(+4'-11"); the bank's parapet top printed, its deck scaled (35.3 ft, uncertain by about 0.7 ft);
+the store block's parapet top derived from a printed storey string with the sidewalk scaled
+(36.83 ft), its deck scaled (34.0 ft); the school's eave derived from the printed 26'-8" with
+the grade scaled 2.0 to 2.8 ft below the floor (mean 2.4 ft used, about 1.4 % either way).
+
+Standing was checked by the lidar (the drawn block at the drawn height and place) and, for
+three, by their landmark or park listing. No building's outside was checked against
+photographs newer than its lidar survey (2015 to 2022).
+
+The truths are `backEnd/evals/fixtures/measure_truth_commercial/<id>.json` (the houses'
+format, `measure_truth/v1`; `stories` may now be up to 12). The sheets are kept in
+`$BASIS_EVAL_DATA_DIR/measure_truth/commercial_sheets/`, not in the repository.
+
+### 156.3 The numbers
+
+The harness is `evals.measure_commercial` (component `measure_commercial`, version v1). The
+gather is the product's own (`evals.lidar_gathers.gather_one`) with the settings of today; the
+score stage reads each shell again from the kept points and checks it equals the gather's.
+
+Mean errors, signed percent of the truth (value against truth):
+
+| Quantity | n | Shell mean abs % | Shell per building | Houses (105) mean abs % | n M0 | M0 mean abs % |
+|---|---|---|---|---|---|---|
+| perimeter | 3 | 161.5 | school +5.5; bank +168.3 and store block +310.8 (whole block) | 5.8 | 2 | 1.4 |
+| long side | 3 | 132.3 | school +2.1; bank +117.1, store block +277.7 | 13.7 | 2 | 5.7 |
+| footprint | 3 | 433.6 | school -3.5; bank +431.7, store block +865.5 | 20.8 | 2 | 0.1 |
+| wall height, against the roof deck | 3 | 7.9 | armory +0.5; bank -16.7, store block -6.5 | | 2 | 60.8 |
+| wall height, against the parapet top | 3 | 15.0 | armory -6.3; bank -25.1, store block -13.7 | | 2 | 64.1 |
+| wall height, against the eave | 1 | 5.0 | school -5.0 | 2.3 | | |
+| wall face, against the wall to the deck | 2 | 203.8 | bank +123.5, store block +284.2 | | 2 | 61.2 |
+| wall face, against the wall to the parapet top | 2 | 177.9 | bank +101.1, store block +254.7 | | 2 | 64.5 |
+| wall face, against the wall to the eave | 1 | 0.2 | school +0.2 | 6.4 | | |
+| roof plan | 3 | 460.4 | armory +14.2 (a lower block joined on the west); bank +461.4, store block +905.7 | 8.6 | 2 | 6.7 |
+| roof surface | 0 | | no truth on any building | 10.4 | | |
+| gutter | 0 | | no truth: the three parapet roofs have none; the school's hips were not derived | 6.2 | | |
+
+The means mix two different things and should be read per building: where the shell read the
+building alone (the school, and the armory's height), its errors are those of the houses; where
+the building is joined to its neighbours (the bank and the store block), the shell measured
+the block. The bank's and the store block's heights are the block's main eave, which on the
+bank is a lower neighbour's (8.96 m against the bank's deck of 10.76 m).
+
+M0 runs only where every storey's floor is transcribed (the bank and the store block); its plan
+numbers are near the truth because it is given the drawings' own floor area, so they show
+nothing about the formula's plan. Its heights show the 9 ft storey: the bank's one storey is a
+35 ft hall.
+
+The shell's gutter where the truth has none: the bank 131 m, the armory 312 m, the store block
+186 m (all of the block). The school's shell drafts 143 m.
+
+The pictures (`pictures/`, one a building, north up, 10 m bar), opened and read:
+
+* **ia0174**: the footprint on record (yellow) is the whole city block. The shell's roof
+  (magenta) is an L at the block's south end: the bank under the pin and the lower stores and
+  addition joined to its west and north.
+* **ok0013**: the shell's roof and the footprint on record both outline the whole downtown
+  block, about 95 by 40 m; the pin is near the north-east corner, where the store block is.
+* **il1145**: the footprint on record follows the armory's stepped outline; the shell's roof
+  follows it too and adds a lower block on the west side, which touches the edge of the area
+  read (BASIS-GEO-017).
+* **ks0160**: the shell's roof follows the school, skewed about 20 degrees off north as the
+  plan's north arrow has it, with a stepped edge from the grid outline. The footprint on record
+  is a rectangle rotated off the building and offset to the east. The points are sparse (2015
+  survey).
+
+### 156.4 What a study gets
+
+Through the activity's own source (`shell_source`) and `basis.domain.measure_drafts.exterior_drafts`
+with the product's drafting settings, as `evals.lidar_setups.score` does:
+
+| Building | Rows drafted | Refused (why) | Size ratio | Against the truth |
+|---|---|---|---|---|
+| ks0160 school | siding 12,552 SF, roof 14,143 SF, gutter 468 LF | | 0.86 | wall face to the eave 14,753 SF (the siding row is net of openings); no roof surface or gutter truth |
+| ok0013 store block | siding 28,853 SF, roof 40,512 SF, gutter 610 LF | | 0.89 | wall face to the parapet top 9,576 SF; footprint 4,000 SF; no gutter on the drawings |
+| ia0174 bank | | all three: the roof is 0.25 times the footprint on record (the whole block, 6,673 m2) | 0.25 | refused, but because the record is the block, not because the roof is wrong |
+| il1145 armory | | all three: BASIS-GEO-017, the roof reaches the edge of the area read | 1.14 | the walls would have been 14 % large on the roof plan |
+
+So of 4 buildings, 1 draft is right in size (the school), 1 is wrong by three to ten times and
+reaches the study (the store block), and 2 are refused.
+
+### 156.5 Tests
+
+| Test file | Tests | Covers |
+|---|---|---|
+| `tests/unit/evals/test_measure_commercial.py` (new) | 18 | the parapet truths (deck, coping, two wall faces, no gutter); a pitched roof keeps the houses' truths; a building with no heights has only its plan; the four committed buildings load and declare every finding; a synthetic parapet building through the product's shell (the overhang taken off, the deck read, the flat edges drafted as gutter); the re-read equal to the gather's and deterministic; the comparison with the gather to 1e-9 and a moved re-read named; M0 on the same truths and only with every storey's floor; means and worst; the product's settings; a building end to end and with its points missing; the picture; the stages' arguments and a candidate screened by its pin |
+
+Gates: `ruff check`, `ruff format --check`, `mypy`, the error catalogue, the OpenAPI document,
+the rule fingerprints and the client-data guard; the test command of the brief over the new
+file, `tests/unit/evals` and `tests/unit/geo`. Results are in the pull request.
+
+### 156.6 What is and is not verified
+
+Verified: the numbers above, from the score stage run twice with identical results; every
+shell read again from its kept points equals the gather's stored shell (code, roof plan,
+perimeter, eave, roof area, gutter, wall face, footprint, the re-reads' median and agreement);
+the pictures opened and described; the truths read twice from the sheets.
+
+Not verified:
+
+* **Four buildings, not six to ten.** One measures the shell on a building read alone with
+  every quantity (the school), and one gives a parapet height on a building read alone (the
+  armory). Every mean above has n of 3 or fewer.
+* **Scaled heights.** The bank's deck and the store block's deck and grade are scaled from the
+  drawings, the school's grade too; each is uncertain by about 0.5 to 1 ft.
+* **The armory's drawings** are the 1936 construction drawings, not a field survey; its
+  renovation was not checked for changes to the outside after the 2017 survey.
+* **One re-read moved.** On the armory, one of the nine wall-height re-reads came out 21.39 m
+  in the gather and 20.79 m from the kept points; the median and the count that agree are
+  the same. Not explained.
+* **Standing since the lidar.** No photograph newer than each survey was checked.
+* **The roof surface and the gutter** have no truth on any building here.
+* **The school's second floor and the armory's upper floors** were not transcribed, so M0 is
+  not scored on them.
+* **Not fixed:** the store block's whole-block draft. The fix belongs with the attached-block
+  work of section 136.5 (a unit's lot or a footprint for each unit), not in this measurement.
+
+### 156.7 Checked again before merging
+
+The section was written in a separate session. Before it merged, three things were checked
+from its records:
+
+* **The numbers.** The score stage run again on main as it stood after sections 153, 154 and
+  157 merged: `measure_commercial.json` equal to the recorded file in every value except the
+  seconds each building took.
+* **A truth.** The school's first-floor plan (sheet 3) opened and its strings read again: the
+  top overall 173'-11 5/8", the four segments under it 50'-7 1/4", 70'-2 1/2", 6'-11 3/4" and
+  44'-2 1/8", which sum to 171'-11 5/8", 2'-0" short of the overall. So the 70'-2 1/2" label
+  is the slip the file records, and 72'-2 1/2" is right. The bottom overall reads 174'-2 1/8"
+  and the right side 61'-4 7/8", as transcribed. The other three buildings' sheets were not
+  opened again.
+* **The pictures.** The store block's and the school's opened: the store block's roof and the
+  footprint on record both follow the whole block, with the pin in its north-east corner; the
+  school's roof follows the building and the footprint on record is a rectangle turned off it.
+
+**Records.** `$BASIS_EVAL_DATA_DIR/verification/measure_commercial/v1/measure_commercial_2026-12-15`:
+`measure_commercial.json`, `measure_commercial.md`, `pictures/`, and `score_again/` (the second
+score run). The gathers and kept points: `$BASIS_EVAL_DATA_DIR/measure_truth/geo_commercial/`.
 
 ## 157. A wall measured on a photo, completed with the rest of the building (2026-12-15)
 
