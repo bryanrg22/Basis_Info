@@ -78,6 +78,17 @@ summary and shell then carry `datum_shift_m` (`[east, north]` metres the points 
 outline and the roof's area are the same roof; the stored shell then carries `pieces` (`one`),
 which this route does not return either.
 
+**The footprint on record** (`GEO_STRUCTURE`, default true, with `GEO_SHELL`; EVAL_REPORT 133):
+the gather also asks the national building-footprint layer (USA Structures, Oak Ridge National
+Laboratory and FEMA) for the footprint at the pin: the one that holds the pin, else the nearest
+outline within 10 m. It is stored beside the shell as `lidar.structure` (`source`, `name`,
+`area_m2`, `distance_m`, `outline`, `occupancy`, `occupancy_class`, `height_m`,
+`footprint_source`, `image_date`, `credit`, `terms_class`, `terms_url`), or with only a `code`
+when there is none there (`BASIS-GEO-027`) or the source failed (the source's code, and an
+incident). The gather's `sources` gains an entry of `kind` `structure`. Nothing is drafted or
+priced from it: it is the second source the drafts' size check compares the roof with
+(docs/api/MEASURE_DRAFTS.md). This route does not return `structure` yet.
+
 ## 3. Failures (operators)
 
 Each source is asked on its own: one failing never stops the others. A failure is the source's

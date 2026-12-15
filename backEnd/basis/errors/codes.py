@@ -480,6 +480,7 @@ class E:
     GEO_FACADE_NO_FOCAL = "BASIS-GEO-024"
     GEO_FACADE_OBLIQUE = "BASIS-GEO-025"
     GEO_FACADE_OCCLUDED = "BASIS-GEO-026"
+    GEO_NO_STRUCTURE = "BASIS-GEO-027"
 
     # SITE: AI-drafted site-item outlines on a top-down view (basis.vision.site_items)
     SITE_NOT_TOP_DOWN = "BASIS-SITE-001"

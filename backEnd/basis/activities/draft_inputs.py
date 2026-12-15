@@ -65,12 +65,14 @@ async def exterior_source(
             return None, f"the shell could not be read ({shell.get('code')})"
         year = lidar.get("year") if lidar is not None else None
         project = lidar.get("project") if lidar is not None else None
+        structure = lidar.get("structure") if lidar is not None else None
         return (
             md.ShellSource(
                 str(gather.id),
                 project if isinstance(project, str) else None,
                 year if isinstance(year, int) and not isinstance(year, bool) else None,
                 shell,
+                structure if isinstance(structure, dict) else None,
             ),
             None,
         )

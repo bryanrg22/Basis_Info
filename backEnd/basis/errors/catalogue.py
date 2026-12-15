@@ -4971,6 +4971,16 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         "no",
     ),
     _e(
+        E.GEO_NO_STRUCTURE,
+        "outcome",
+        "the geo worker (`python -m basis.geo`)",
+        "basis.geo.structures",
+        "With `GEO_STRUCTURE`: the national building-footprint layer has no footprint at the pin or within 10 m of it, so the lidar shell's drafts have no second source to be checked against (EVAL_REPORT 133).",
+        "The gather's `sources` (`kind` `structure`, `status` `none`); the stored `lidar.structure` holds only this code; a drafted row's `size_check` input says it was not checked.",
+        "Check the pin is on the building; otherwise nothing: the drafts stand unchecked.",
+        "no",
+    ),
+    _e(
         E.MEASURE_SITE_DRAFTS_OFF,
         "refusal",
         "`POST .../property/site-drafts`",
@@ -5105,8 +5115,10 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         "basis.domain.measure_drafts",
         "`MEASURE_DRAFTS_EXTERIOR` is on but a shell quantity was not drafted: no gather "
         "stored a shell (`GEO_SHELL`), the pin is not confirmed or moved since, the shell "
-        "refused that part (EVAL_REPORT 110), or, with `MEASURE_DRAFTS_CUT_ROOF=refuse`, its "
-        "roof reaches the edge of the area read (EVAL_REPORT 131). The row keeps today's "
+        "refused that part (EVAL_REPORT 110), with `MEASURE_DRAFTS_CUT_ROOF=refuse` its "
+        "roof reaches the edge of the area read (EVAL_REPORT 131), or, with "
+        "`MEASURE_DRAFTS_SIZE_CHECK=refuse`, its roof is under half or over twice the "
+        "building footprint on record at the pin (EVAL_REPORT 133). The row keeps today's "
         "formula.",
         "`takeoff.inputs.draft_not_used` names the reason on the roof, siding or gutter row.",
         "Confirm the pin and gather the public records again with `GEO_SHELL` on, or measure "

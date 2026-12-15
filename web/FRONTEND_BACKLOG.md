@@ -1070,6 +1070,14 @@ Nothing below is built in the app.
   `GEO_LIDAR_DATUM` or `GEO_LIDAR_OUTLINE` on, the lidar outline the page draws is moved about
   a metre or drawn as an alpha shape; the stored gather says so (`datum_shift_m`,
   `outline_method`) but `GET .../property/public` does not return either yet.
+* **The size check (EVAL_REPORT 133).** A drafted roof, siding or gutter row now carries
+  `inputs.size_check`, a sentence comparing the drafted roof with the building footprint on
+  record at the pin (or saying it was not checked); a row the check refused carries the same
+  comparison in `draft_not_used`. Worth showing beside the draft's expected error: it is the
+  one place the engineer sees that a second source agrees. The footprint itself
+  (`lidar.structure`: its outline, area and image date) is stored with the gather and not
+  returned by `GET .../property/public` yet; drawn over the public image beside the lidar
+  outline it would show the disagreement at a glance.
 
 ## 17. The traced measurement: what the API offers and the app does not use (EVAL_REPORT 97)
 

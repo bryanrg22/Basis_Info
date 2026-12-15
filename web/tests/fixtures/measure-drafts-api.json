@@ -767,7 +767,8 @@
         "replaced_formula": "2 eaves x (49.60 ft long side + 2 x 1 ft overhang)",
         "replaced_quantity": "103.20 LF",
         "room_area_sf": null,
-        "shape_quantity": "111.71 LF"
+        "shape_quantity": "111.71 LF",
+        "size_check": "not checked: no building footprint on record at the pin"
        },
        "method": "perimeter",
        "unit": "LF",
@@ -938,7 +939,8 @@
       "replaced_formula": "2 eaves x (49.60 ft long side + 2 x 1 ft overhang)",
       "replaced_quantity": "103.20 LF",
       "room_area_sf": null,
-      "shape_quantity": "111.71 LF"
+      "shape_quantity": "111.71 LF",
+      "size_check": "not checked: no building footprint on record at the pin"
      },
      "method": "perimeter",
      "quantity": "111.7100",
@@ -1099,7 +1101,8 @@
         "replaced_formula": "((2400 SF GLA / 2 stories) + 440 SF garage + 165.33 ft perimeter x 1 ft overhang) x 1.118 pitch",
         "replaced_quantity": "2018.36 SF",
         "room_area_sf": null,
-        "shape_quantity": "2011.23 SF"
+        "shape_quantity": "2011.23 SF",
+        "size_check": "not checked: no building footprint on record at the pin"
        },
        "method": "area",
        "unit": "SF",
@@ -1269,7 +1272,8 @@
       "replaced_formula": "((2400 SF GLA / 2 stories) + 440 SF garage + 165.33 ft perimeter x 1 ft overhang) x 1.118 pitch",
       "replaced_quantity": "2018.36 SF",
       "room_area_sf": null,
-      "shape_quantity": "2011.23 SF"
+      "shape_quantity": "2011.23 SF",
+      "size_check": "not checked: no building footprint on record at the pin"
      },
      "method": "area",
      "quantity": "2316.5300",
@@ -1417,7 +1421,8 @@
         "replaced_formula": "165.33 ft ground perimeter x 9 ft + 141.42 ft x 9 ft x 1 upper stories, less 15% openings",
         "replaced_quantity": "2346.63 SF",
         "room_area_sf": null,
-        "shape_quantity": "1678.79 SF"
+        "shape_quantity": "1678.79 SF",
+        "size_check": "not checked: no building footprint on record at the pin"
        },
        "method": "area",
        "unit": "SF",
@@ -1592,7 +1597,8 @@
       "replaced_formula": "165.33 ft ground perimeter x 9 ft + 141.42 ft x 9 ft x 1 upper stories, less 15% openings",
       "replaced_quantity": "2346.63 SF",
       "room_area_sf": null,
-      "shape_quantity": "1678.79 SF"
+      "shape_quantity": "1678.79 SF",
+      "size_check": "not checked: no building footprint on record at the pin"
      },
      "method": "area",
      "quantity": "1426.9700",
