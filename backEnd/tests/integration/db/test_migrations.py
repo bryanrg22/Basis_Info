@@ -120,6 +120,8 @@
 * ``0042_street_view_label`` adds ``saved_street_views.label`` (1 to 200 characters or NULL,
   NULL for every view saved before it), with the no-update trigger still in force; it
   downgrades back to ``0041`` exactly;
+* ``0043_pin_placement_check`` adds ``property_pins.placement_check`` (a JSON object or NULL,
+  NULL for every pin before it); it downgrades back to ``0042`` exactly;
 * upgrading at head is a no-op; offline (``--sql``) rendering works.
 
 Each test that changes the schema gets its own throwaway database in the shared
@@ -163,8 +165,8 @@ pytestmark = pytest.mark.integration
 # 0025_invitation_email lands after 0022 (user activity), 0023 (rate-limit hits) and 0024
 # (review drafts); 0026 (retention and alerts) revises 0025, and 0027_signature_input_versions
 # revises 0026 (it was 0024, then 0026, until the branches before it landed).
-HEAD = "0042"
-HISTORY = [f"{n:04d}" for n in range(42, 0, -1)]  # "0042" .. "0001"
+HEAD = "0043"
+HISTORY = [f"{n:04d}" for n in range(43, 0, -1)]  # "0043" .. "0001"
 EXPECTED_TRIGGERS = (
     {(f"{table}_set_updated_at", table) for table in UPDATED_AT_TABLES}
     | {(f"{table}_append_only", table) for table in APPEND_ONLY_TABLES}
@@ -2407,5 +2409,60 @@ async def test_0042_street_view_label_check_and_an_exact_downgrade(
             "ck_saved_street_views_label_length",
         )
         assert await connection.fetchval("SELECT count(*) FROM saved_street_views") == 1
+    finally:
+        await connection.close()
+
+
+async def test_0043_pin_placement_check_and_an_exact_downgrade(
+    empty_database_url: str,
+) -> None:
+    url = empty_database_url
+    await upgrade(url, "0042")
+    connection = await asyncpg.connect(plain_dsn(url))
+    try:
+        await connection.execute(
+            "INSERT INTO orgs (name) VALUES ('Acme'); "
+            "INSERT INTO users (firebase_uid, email) VALUES ('u1', 'u1@example.test')"
+        )
+        org = await connection.fetchval("SELECT id FROM orgs LIMIT 1")
+        user = await connection.fetchval("SELECT id FROM users LIMIT 1")
+        study = await connection.fetchval(
+            "INSERT INTO studies (org_id, created_by, property_name) VALUES ($1, $2, 'x') "
+            "RETURNING id",
+            org,
+            user,
+        )
+        # A pin placed before the migration.
+        await connection.execute(
+            "INSERT INTO property_pins (study_id, address, lat, lon, source) "
+            "VALUES ($1, '1 Main St', 35.0, -80.0, 'search')",
+            study,
+        )
+    finally:
+        await connection.close()
+    at_0042 = await snapshot(url)
+    await upgrade(url, "0043")
+    connection = await asyncpg.connect(plain_dsn(url))
+    try:
+        # Nothing is backfilled: the earlier pin was never checked.
+        assert await connection.fetchval("SELECT placement_check FROM property_pins") is None
+        await connection.execute(
+            'UPDATE property_pins SET placement_check = \'{"status": "moved"}\'::jsonb'
+        )
+        assert (
+            await connection.fetchval("SELECT placement_check->>'status' FROM property_pins")
+            == "moved"
+        )
+    finally:
+        await connection.close()
+    await downgrade(url, "0042")
+    assert await snapshot(url) == at_0042
+    connection = await asyncpg.connect(plain_dsn(url))
+    try:
+        assert not await connection.fetchval(
+            "SELECT count(*) FROM information_schema.columns "
+            "WHERE table_name = 'property_pins' AND column_name = 'placement_check'"
+        )
+        assert await connection.fetchval("SELECT count(*) FROM property_pins") == 1
     finally:
         await connection.close()

@@ -15,6 +15,7 @@ import signal
 import uuid
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
+from typing import Any
 
 from temporalio.client import Client
 from temporalio.worker import Worker
@@ -23,15 +24,38 @@ from basis.capture.activities import CaptureActivities
 from basis.capture.governor import GovernorConfig
 from basis.capture.health import WORKER_BEAT
 from basis.capture.pg_store import PgCaptureStore
-from basis.capture.runner import CaptureOptions, CaptureRunner
+from basis.capture.runner import CaptureOptions, CaptureRunner, PinChecker
 from basis.capture.workflow import PropertyCaptureWorkflow
 from basis.config import Settings, load_settings
 from basis.db.engine import create_engine
 from basis.db.session import create_sessionmaker
+from basis.geo import pin_check
+from basis.geo.http import PoliteClient
 from basis.obs.logging import configure_logging
 from basis.temporal.client import connect
 
 logger = logging.getLogger(__name__)
+
+
+def pin_checker(settings: Settings) -> tuple[PinChecker | None, PoliteClient | None]:
+    """The placement check over the public building footprints and address points
+    (``CAPTURE_PIN_CHECK``, EVAL_REPORT 140) and the client it asks them with; nothing when
+    the setting is ``off``."""
+    if settings.capture_pin_check == "off":
+        return None, None
+    client = PoliteClient()
+
+    async def check(address: str | None, lat: float, lon: float) -> dict[str, Any]:
+        return await pin_check.check_pin(
+            client,
+            address,
+            (lon, lat),
+            radius_m=pin_check.PIN_RADIUS_M,
+            margin_m=pin_check.PIN_MARGIN_M,
+            use_pin=pin_check.PIN_DECIDES,
+        )
+
+    return check, client
 
 
 def build_capture_worker(
@@ -59,6 +83,7 @@ async def run_capture_worker(settings: Settings, stop: asyncio.Event) -> None:
     config = GovernorConfig.of(settings)
     browser = playwright_factory(settings)
     options = CaptureOptions.of(settings)
+    checker, geo_client = pin_checker(settings)
 
     def runner(heartbeat: Callable[[str], None]) -> CaptureRunner:
         return CaptureRunner(
@@ -73,6 +98,7 @@ async def run_capture_worker(settings: Settings, stop: asyncio.Event) -> None:
             street_source_text=settings.capture_street_source_text,
             heartbeat=heartbeat,
             options=options,
+            pin_checker=checker,
         )
 
     async def beat() -> None:
@@ -105,6 +131,8 @@ async def run_capture_worker(settings: Settings, stop: asyncio.Event) -> None:
         with contextlib.suppress(asyncio.CancelledError):
             await beating
         await store.release_lease(holder)
+        if geo_client is not None:
+            await geo_client.aclose()
         await engine.dispose()
         logger.info("capture worker stopped")
 

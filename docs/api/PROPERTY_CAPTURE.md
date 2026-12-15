@@ -31,6 +31,44 @@ The capture's search fills a pin that has only an address: `source: search`,
 `place_label` (what the search matched), `confirmed: false`, version + 1, and the
 `property.pin_placed` event. It never moves a point that is already there.
 
+### The placement check (`CAPTURE_PIN_CHECK`, EVAL_REPORT 140)
+
+A search puts a typed address where its index puts it, which is not always on the building:
+on the street in front, on the lot's centre, or on a neighbour. The lidar shell measures the
+building at the pin, so a pin off the building measures the wrong roof or none. With
+`CAPTURE_PIN_CHECK` at `move` (the default since section 140) or `record`, the capture asks, right after the search lands and
+before the pin is stored, which building the typed address names near that point, and stores
+the answer on the pin as `placement_check` (null when nothing checked the point: the engineer
+placed it, the check is `off`, or the pin predates migration `0043`):
+
+| Member | Meaning |
+|---|---|
+| `status` | `on_building`: the search's point is on the building the address names. `moved`: the address names a building the point is not on (`point` is on it). `refused`: no single building could be tied to the address (`why`, `code`); the pin stays where the search put it. `unchecked`: the building footprints could not be read (`BASIS-GEO-031`). |
+| `by` | What tied the address to the building: `address_point` (the national address points hold the typed number and street there), `recorded_address` (the building's footprint records the typed number and street), or `null` when refused. The point alone never ties a building: with nothing on record the check is refused (`BASIS-GEO-028` when the point is on a building no record names, `BASIS-GEO-030` when it is on none), never moved to the nearest building, because by position alone the point named another building every time it was measured (section 140.4). The evaluation harness can still score `pin` (the check's own `use_pin` switch); the product does not use it. |
+| `applied` | `true` when the pin was moved onto the building (`move` only); the views are then centred on it. |
+| `searched`, `point`, `moved_m` | Where the search put the point, a point on the building, and the distance between (`[lon, lat]`, metres). |
+| `building` | The building's footprint on record (`outline`, `area_m2`) and `address_on_record` (its footprint records the typed number and street). |
+| `address_point` | Whether the address points hold the typed number and street (`found`), how far from the search's point (`to_search_m`), how the source placed it (`placement`), how many places carry it (`places`), `direction_dropped` (matched only ignoring East, West ...), and `spelling_close` (matched one letter away from the street typed, at the only place near carrying it; streets of 8 letters or more in their one spelling). |
+| `disagreement` | Set when the search's point is on one building and the records tie the address to another. |
+| `why`, `code` | The reason for a refusal: `BASIS-GEO-028` no address point, `-029` two places or two buildings, `-030` no building near, `-031` unchecked. |
+
+Two spellings of one address are compared after USPS Publication 28's abbreviations (suffixes,
+directions, ordinals, route names); a unit is dropped; a post office box or a rural route box has
+no house number, so only the point's own building can answer for it. A hyphenated house
+number (Queens' "101-34") is asked for by each run of its digits, since the address points keep
+its first part as a prefix, and the full number picks the record. The sources are the
+national building footprints (USA Structures, the same layer as the size check, credit in
+`basis.geo.structures.CREDIT`) and the USDOT National Address Database (`sources.json`
+`us-nad-address-points`, public domain); both are free and keyless, one request each per capture
+(two footprint requests when the address point is more than 90 m from the search's point). A
+source that fails is recorded in the check's `sources` (operators); the capture never stops for
+the check. The engineer's confirmation stays the last word: moving the pin by hand clears
+`placement_check`, and nothing is measured before the pin is confirmed.
+
+What the page should show (`web/FRONTEND_BACKLOG.md` section 35): the building's outline under
+the pin, and in words when the pin is not on it (`moved` and not `applied`, `refused`,
+`unchecked`, or a `disagreement`), so a wrong pin is obvious before "Yes, this is the house".
+
 ## 2. Captures
 
 `POST /v1/studies/{id}/property/captures` (engineer), body `{"force": false}` (optional):

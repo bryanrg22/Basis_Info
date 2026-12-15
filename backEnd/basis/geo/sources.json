@@ -6152,6 +6152,29 @@
      "year_built"
     ]
    }
+  },
+  {
+   "kind": "address-points",
+   "id": "us-nad-address-points",
+   "name": "USDOT National Address Database: address points",
+   "protocol": "arcgis-feature",
+   "url": "https://services.arcgis.com/xOi1kZaI0eWDREZv/ArcGIS/rest/services/Address_Points_from_National_Address_Database_view/FeatureServer/0",
+   "credit": "U.S. Department of Transportation, U.S. Census Bureau Geography Division, and the state, local and tribal partners of the National Address Database",
+   "terms_class": "public-domain",
+   "terms_quote": "The NAD is a work of the federal government and as such is not subject to copyright protection in accordance with 17 U.S.C. \u00a7 105. It is available for re-use without limitation or restriction.",
+   "terms_url": "https://services.arcgis.com/xOi1kZaI0eWDREZv/ArcGIS/rest/services/Address_Points_from_National_Address_Database_view/FeatureServer/info/itemInfo?f=json",
+   "states": [
+    "US"
+   ],
+   "bbox": [
+    -179.2,
+    17.6,
+    -64.5,
+    71.5
+   ],
+   "status": "available",
+   "checked_on": "2026-12-15",
+   "notes": "Read by the placement check (basis.geo.pin_check, CAPTURE_PIN_CHECK, EVAL_REPORT 140): one point per address, asked within 1 km of the search's point for the typed house number (where=1=1 is required; a street-name query alone runs about a minute and fails). Coverage is uneven: 38 states named state-wide in the layer's credits, some counties in 8 more, none in the rest (section 140 counts it on the sample). The layer states it is not for use as a mailing list. Not re-tested by python -m basis.geo.retest; the evaluation's harness (evals.address_pins) is its test."
   }
  ]
 }

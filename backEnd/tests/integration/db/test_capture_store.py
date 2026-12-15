@@ -11,7 +11,8 @@ held to the in-memory store's rules (EVAL_REPORT 98), on a real database:
   ``capture.failed`` with the code;
 * the navigation log feeds the caps and prunes rows older than two days;
 * the search puts the found point on a pin without one (unconfirmed, version + 1) and never
-  moves an engineer's point;
+  moves an engineer's point; the placement check rides with it (EVAL_REPORT 140, migration
+  0043) and a hand move or a new address clears it;
 * a success closes the breaker and records the last success; the snapshot reports it all;
 * EVAL_REPORT 99 (migration 0037): a history view's date, leaf label and green share and a
   street view's camera point and panorama round-trip; a part that did not work writes its
@@ -231,6 +232,79 @@ async def test_the_search_places_a_point_only_on_a_pin_without_one(
     assert await store.place_pin(kept_capture, 41.60, -93.60, None, NOW) == 1
     kept = await store.pin(kept_study)
     assert kept is not None and kept.lat == 40.0
+
+
+async def test_the_placement_check_is_stored_with_the_pin_and_cleared_by_a_hand_move(
+    committed: async_sessionmaker[AsyncSession],
+) -> None:
+    """``CAPTURE_PIN_CHECK`` (EVAL_REPORT 140, migration 0043): the check rides with the
+    search's placement onto the pin and its event (without the outline); the engineer's
+    confirmation keeps it; moving the point by hand clears it, and so does a new address."""
+    from basis.db.repositories.property import PinDocument, PropertyRepository
+
+    store = PgCaptureStore(committed)
+    study_id, capture_id = await seeded(committed)
+    check = {
+        "status": "moved",
+        "by": "address_point",
+        "applied": True,
+        "moved_m": 24.1,
+        "code": None,
+        "building": {"outline": [[-93.6, 41.6], [-93.59, 41.6], [-93.59, 41.61]]},
+    }
+    assert await store.place_pin(capture_id, 41.60, -93.60, "1 Main St, IA", NOW, check=check) == 2
+    async with session_scope(committed) as session:
+        pin = await session.get(PropertyPin, study_id)
+        assert pin is not None and pin.placement_check == check
+        event = await session.scalar(
+            select(StudyEvent).where(
+                StudyEvent.study_id == study_id, StudyEvent.event_type == "property.pin_placed"
+            )
+        )
+        assert event is not None and event.detail is not None
+        assert event.detail["placement_check"] == {
+            "status": "moved",
+            "by": "address_point",
+            "moved_m": 24.1,
+            "code": None,
+            "applied": True,
+        }
+        study = await session.get(Study, study_id)
+        assert study is not None
+        user_id = study.created_by
+        repo = PropertyRepository(session)
+        confirmed = await repo.write_pin(
+            study_id,
+            PinDocument(address=pin.address, lat=41.60, lon=-93.60, confirmed=True),
+            user_id=user_id,
+            precondition=None,
+        )
+        assert confirmed.row.placement_check == check  # same point: the check still describes it
+        moved = await repo.write_pin(
+            study_id,
+            PinDocument(address=pin.address, lat=41.6003, lon=-93.60, confirmed=False),
+            user_id=user_id,
+            precondition=None,
+        )
+        assert moved.row.source == "engineer" and moved.row.placement_check is None
+    # A pin placed without a check stores none, and a new address clears a search's check.
+    other_study, other_capture = await seeded(committed)
+    await store.place_pin(other_capture, 41.60, -93.60, None, NOW)
+    async with session_scope(committed) as session:
+        pin = await session.get(PropertyPin, other_study)
+        assert pin is not None and pin.placement_check is None
+    third_study, third_capture = await seeded(committed)
+    await store.place_pin(third_capture, 41.60, -93.60, None, NOW, check=check)
+    async with session_scope(committed) as session:
+        study = await session.get(Study, third_study)
+        assert study is not None
+        rewritten = await PropertyRepository(session).write_pin(
+            third_study,
+            PinDocument(address="2 Main St, IA", lat=41.60, lon=-93.60, confirmed=False),
+            user_id=study.created_by,
+            precondition=None,
+        )
+        assert rewritten.row.lat is None and rewritten.row.placement_check is None
 
 
 def _history_view(

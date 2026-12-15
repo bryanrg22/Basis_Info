@@ -163,8 +163,9 @@ SPEC_TABLES = {
     # Operator alerts raised once per occurrence (migration 0026_retention_alerts).
     "alerts": "id key kind study_id service outbox_id payload",
     # Property pictures (migration 0036_property_capture, docs/api/PROPERTY_CAPTURE.md).
-    "property_pins": "study_id address lat lon source place_label confirmed confirmed_by "
-    "confirmed_at updated_by version updated_at",
+    # 0043_pin_placement_check (EVAL_REPORT 140): placement_check.
+    "property_pins": "study_id address lat lon source place_label placement_check confirmed "
+    "confirmed_by confirmed_at updated_by version updated_at",
     "property_captures": "id study_id requested_by status pin_version workflow_id code reason "
     "resume_at started_at finished_at views notes updated_at",
     # 0037_capture_history (EVAL_REPORT 99): the notes; the views' date, leaf and street camera.
@@ -776,8 +777,9 @@ def test_jsonb_columns_store_none_as_sql_null() -> None:
     # alerts (0026): alerts.payload; browser error capture (0028): client_errors.event;
     # signer details (0032): report_signatures.letterhead; capture notes (0037):
     # property_captures.notes; public geographic sources (0038): geo_gathers.sources / lidar,
-    # geo_views.bbox, geo_parcels.geometry / attributes
-    assert len(jsonb) == 45
+    # geo_views.bbox, geo_parcels.geometry / attributes; the placement check (0043):
+    # property_pins.placement_check
+    assert len(jsonb) == 46
     for name, column in jsonb:
         assert table(name).c[column].type.none_as_null, f"{name}.{column}"
 
