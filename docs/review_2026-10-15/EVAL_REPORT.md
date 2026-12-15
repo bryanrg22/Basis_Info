@@ -23851,3 +23851,45 @@ opened (`overlays/*_one_piece.png`, `picture_readings_fixes.json`).
 **Records.** `$BASIS_EVAL_DATA_DIR/verification/lidar_coverage/v1/lidar_fixes_2026-12-14`
 (`fixes.json` and `.md`, the overlays, the readings, the diagnostic scripts), over the houses
 of `lidar_coverage_2026-12-14`.
+
+## 132. Four measuring settings turned on (2026-12-15)
+
+Bryan's decision in the session of 2026-12-15, on the numbers of sections 128 to 131. Nothing
+new is measured here; this section records the change of default and what it does and does
+not reach.
+
+| Setting | Was | Now | The measurement behind it |
+|---|---|---|---|
+| `GEO_LIDAR_DATUM` | `off` | `nad83` | Overlap with 33 county roof outlines 0.745 to 0.805, better on 33 of 33; a translation, no quantity changes (128.2, 129.1) |
+| `CAPTURE_TERRAIN_ALTITUDE` | `false` | `true` | Ground lengths on a capture read a median 2.2 % short without it and within about 0.2 % with the camera on the terrain (128.1); read live through the product's runner on one house (129.3) |
+| `GEO_SHELL_PIECES` | `all` | `one` | The 2 outlines of 169 that were a sliver of the roof are the roof's; no house in one piece changes (131.1) |
+| `MEASURE_DRAFTS_CUT_ROOF` | `draft` | `refuse` | 9 of 199 houses lose a roof and gutter draft, all 9 wrong by the picture; wrong drafts 22 to 13 (131.2) |
+
+Left as they were: `GEO_LIDAR_OUTLINE` (`grid`: the alpha shape reads walls shorter on the
+measured houses, 129.2) and `MEASURE_RAISED_PLANE` (`false`: no screen sends it).
+
+**What this reaches.** Each of the four acts inside a feature that has its own switch, and
+those switches are not changed: `GEO_SHELL` and `MEASURE_DRAFTS_EXTERIOR` (the lidar shell and
+its drafts) and `PROPERTY_CAPTURE` (the captures) are still `false` by default. A deployment
+that has them on (the local stack does) gets the four from its next start. A shell or capture
+already stored is not rewritten: the datum and the pieces apply to the next gather, the
+terrain to the next capture; `MEASURE_DRAFTS_CUT_ROOF` is decided when a study's rows are
+drafted, so it covers shells already stored.
+
+**The old path stays reachable and pinned.** The functions' own defaults are unchanged
+(`shell.derive(pieces="all")`, `exterior_drafts(cut_roof="draft")`, `GatherConfig()`,
+`CaptureOptions()`), so every regression test that pins main's shell, summary, draft and
+capture byte for byte still runs the old path; only `Settings` changed. A stored shell now
+carries `pieces: "one"` and, inside the plate, `datum_shift_m`.
+
+| Run | Result |
+|---|---|
+| Unit suite before the three default tests were updated | 3 failed (the three tests that pin the defaults), 7,703 passed: no other test depends on these defaults |
+| Unit suite after | 7,706 passed, 16 skipped |
+| Database and slow tests in the 28 test files that touch the shell, the drafts or the capture, before | 1 failed (the cut-roof pipeline case that named no setting for `draft`), 157 passed |
+| The same pipeline file after (the case names its setting; a third case leaves it unset) | 21 passed |
+| ruff, ruff format, plain mypy, error catalogue, OpenAPI, rule fingerprints | clean |
+
+**Not verified.** The terrain reading on more than one house, and a headed run; the datum
+move in a second county (129's list stands). No live study was run with the four on.
+

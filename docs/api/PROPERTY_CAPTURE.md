@@ -160,7 +160,7 @@ per consecutive trip up to a day, and closes on the next success. Every number i
   taller above and below; the stored view is the band between, and every range is lengthened
   by the same ratio, so `pixel_size_m` is EVAL_REPORT 98's (0.0841 m at `aerial-close`). The
   status bar's strip is kept beside the view (`<label>.status.png`) as the date's evidence.
-- **Terrain altitude** (`CAPTURE_TERRAIN_ALTITUDE`, **off**; EVAL_REPORT 129.3): after the
+- **Terrain altitude** (`CAPTURE_TERRAIN_ALTITUDE`, **on** since 2026-12-15; EVAL_REPORT 129.3 and 132): after the
   search, one camera move puts the view straight down over the place and the viewer's own
   measure tool is pressed (its switch, two clicks 40 pixels apart across the centre, Done,
   Close); the terrain height it reports becomes every view's `ground_alt_m` and the point every

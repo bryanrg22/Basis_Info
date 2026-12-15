@@ -255,16 +255,17 @@ async def test_the_gather_passes_the_pieces_setting_and_records_it(
     assert out is not None and out.shell is not None
 
 
-def test_the_settings_reach_the_gather_and_default_to_today() -> None:
+def test_the_settings_reach_the_gather_and_are_on_by_default() -> None:
     from basis.config import Settings
 
     plain = Settings(_env_file=None, env="test")
-    assert (plain.geo_shell_pieces, plain.measure_drafts_cut_roof) == ("all", "draft")
-    assert GatherConfig.of(plain).shell_pieces == "all" and GatherConfig().shell_pieces == "all"
-    on = Settings(
-        _env_file=None, env="test", geo_shell_pieces="one", measure_drafts_cut_roof="refuse"
+    # On since 2026-12-15 (EVAL_REPORT 132); a config built with no setting keeps the old path.
+    assert (plain.geo_shell_pieces, plain.measure_drafts_cut_roof) == ("one", "refuse")
+    assert GatherConfig.of(plain).shell_pieces == "one" and GatherConfig().shell_pieces == "all"
+    off = Settings(
+        _env_file=None, env="test", geo_shell_pieces="all", measure_drafts_cut_roof="draft"
     )
-    assert GatherConfig.of(on).shell_pieces == "one" and on.measure_drafts_cut_roof == "refuse"
+    assert GatherConfig.of(off).shell_pieces == "all" and off.measure_drafts_cut_roof == "draft"
     with pytest.raises(ValueError):
         Settings(_env_file=None, env="test", geo_shell_pieces="largest")  # type: ignore[arg-type]
     with pytest.raises(ValueError):

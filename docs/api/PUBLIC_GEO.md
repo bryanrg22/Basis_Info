@@ -69,11 +69,12 @@ elevation of it shows it (the edges facing within 60 degrees, projected on its a
 `basis.geo.facade.side_width`, the rule EVAL_REPORT 109.4 scored at -4.1 and +3.8 % where the wall
 is the whole side; a wing, block or porch on that side reads long). The measure tool offers a
 side's width as a facade's wall length, to be checked. `shell` is null without `GEO_SHELL` or for a
-gather made before it. `GEO_LIDAR_DATUM` and `GEO_LIDAR_OUTLINE` (both off by default) place and draw the
+gather made before it. `GEO_LIDAR_DATUM` (default `nad83` since 2026-12-15, EVAL_REPORT 132) and `GEO_LIDAR_OUTLINE`
+(default `grid`) place and draw the
 shell's roof outline as they do the summary's; the walls, eaves and gutters follow it. The stored
 summary and shell then carry `datum_shift_m` (`[east, north]` metres the points were moved) and
 `outline_method` (`alpha`), which this route does not return yet. `GEO_SHELL_PIECES=one`
-(default `all`; EVAL_REPORT 131.1) keeps the shell's roof to one connected piece, so the
+(the default since 2026-12-15; `all` is the behaviour before; EVAL_REPORT 131.1) keeps the shell's roof to one connected piece, so the
 outline and the roof's area are the same roof; the stored shell then carries `pieces` (`one`),
 which this route does not return either.
 

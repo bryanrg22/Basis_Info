@@ -422,10 +422,11 @@ def test_the_settings_reach_the_gather_config() -> None:
     from basis.config import Settings
 
     plain = GatherConfig.of(Settings(_env_file=None, env="test"))
-    assert (plain.lidar_datum, plain.lidar_outline) == ("off", "grid")
-    on = GatherConfig.of(
-        Settings(_env_file=None, env="test", geo_lidar_datum="nad83", geo_lidar_outline="alpha")
+    assert (plain.lidar_datum, plain.lidar_outline) == ("nad83", "grid")  # EVAL_REPORT 132
+    assert (GatherConfig().lidar_datum, GatherConfig().lidar_outline) == ("off", "grid")
+    other = GatherConfig.of(
+        Settings(_env_file=None, env="test", geo_lidar_datum="off", geo_lidar_outline="alpha")
     )
-    assert (on.lidar_datum, on.lidar_outline) == ("nad83", "alpha")
+    assert (other.lidar_datum, other.lidar_outline) == ("off", "alpha")
     with pytest.raises(ValueError):
         Settings(_env_file=None, env="test", geo_lidar_outline="circle")  # type: ignore[arg-type]
