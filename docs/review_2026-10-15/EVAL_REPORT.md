@@ -24402,3 +24402,471 @@ seeds); the seven refused houses and the 145 unchanged roof and gutter rows from
 **Records.** `$BASIS_EVAL_DATA_DIR/verification/lidar_setups/v1/wall_height_2026-12-15`
 (`setups.json` and `.md`; `habs_reread.json`; `stability/`: every candidate's per-house
 heights on the points and the five copies, and the scripts that made the tables).
+
+## 136. Buildings wider than the area read, and lots too large to read (2026-12-15)
+
+**Question.** Section 130's 199 addresses were dwellings. A cost segregation study is as often
+a shop, a school, a warehouse or an office. Two things were known to go wrong for them and
+neither had been measured: the gather reads an 80 m square of lidar at the pin where no parcel
+source has the lot, so a building wider than that is cut at the square's edge and refused
+(`BASIS-GEO-017`); and no building that is not a house had been tested at all.
+
+**Answer.** Of 93 buildings that are not houses, 53 run past the 80 m square, and the square
+drafts a roof for 3 of them. Grown to hold the building footprint on record, the same code
+drafts a roof for 44 of the 53, with a median overlap of 0.91 with that footprint and none
+under 0.5; the 40 buildings inside the square are byte for byte the same. A second failure
+turned up while checking it live: where a parcel source has the lot, a lot of more than 64
+lidar tiles (a campus, a plant, a farm) was not read at all, and that is 9 of 58 lots measured,
+3 of them houses. Read round the building instead, 8 of the 9 draft. Both are
+`GEO_LIDAR_AREA=footprint`, now the default. There is no measured truth for any of these
+buildings: the numbers say the lidar roof and the federal footprint agree, and 51 pictures were
+read to check that the outline is the building in the points.
+
+### 136.1 The standard
+
+- **USGS 3DEP Entwine tiles** are read by area: a reader asks for the nodes whose bounds meet
+  a box (the EPT specification, entwine.io). The area is the caller's choice: PDAL's
+  `readers.ept` takes `bounds` and a `polygon` of any size, and a `resolution` to bound the
+  download by depth. The product bounds it by tiles (`GEO_LIDAR_MAX_NODES`, 64).
+- **Building reconstruction from lidar starts from a footprint.** roofer, the reconstruction
+  behind 3DBAG (Peters and others 2022; github.com/3DBAG/roofer), takes the point cloud and
+  one 2D roofprint polygon per building and reconstructs inside it; the French mapping
+  agency's building-roof-pipeline crops the surface model with the footprint "including an
+  optional buffer" (github.com/ignfab/building-roof-pipeline). USA Structures' own `HEIGHT` is
+  lidar-derived (a USGS evaluation found it agrees with 3DEP lidar heights, R2 0.87, mean
+  absolute error about 2 m). Sizing the read by the footprint on record is that practice;
+  the product already asks for that footprint (section 133) and only asked for it after the
+  lidar.
+- **The buffer.** No published figure was found for a buffer. The gather's own margin round a
+  parcel is 10 m (`LIDAR_MARGIN_M`), and section 130.3 measured the federal footprint 13 % off
+  in area on average, with its outline a few metres off the roof. 10 m is kept, not varied.
+
+### 136.2 The buildings
+
+`evals.lidar_buildings collect` (free; public sources): section 130's population-weighted
+block-group draw with another seed, and at each draw the nearest building in USA Structures
+whose occupancy class is commercial, industrial, education, government or assembly and whose
+footprint is at least a given size; the pin is a point inside the footprint. Two draws:
+
+| Sample | Draws | With lidar points | No project at the pin | Footprint, median | Largest | Wider than 80 m | States |
+|---|---|---|---|---|---|---|---|
+| Typical (at least 300 m2, seed 136) | 60 | 56 | 4 | 663 m2 | 10,591 m2 | 10 | 30 |
+| Large (at least 5,000 m2) | 40 | 37 | 2 (and 1 with no points) | 6,990 m2 | 39,006 m2 | 37 | 23 |
+
+Typical: 20 commercial, 13 education, 10 assembly, 7 industrial, 6 government. Large: 15
+commercial, 15 education, 6 industrial, 1 government. Each building's lidar was read once
+through the product's reader over the larger of the two areas, with no tile limit, and cached;
+the 80 m read is the cached points inside the square (tiles are read whole and cut to the
+area, so the two are the same points). The collect stage was written after the cached samples
+were drawn by a script of the same steps: its areas equal the product's on all 100 buildings,
+and run live on three draws it reproduced the cached tiles, points and footprints exactly.
+
+### 136.3 What was built
+
+`GEO_LIDAR_AREA` (`basis.geo.gather`; default `footprint`; `fixed` is the gather as before):
+
+1. **No parcel under the pin** (39 states have no parcel layer in the registry): the footprint
+   on record is asked first, the same one request made before the lidar instead of after, and
+   the 80 m square grows to hold it plus 10 m (`widen_to_footprint`). It grows only towards
+   the building, never further than 250 m from the pin, and is never smaller than the square.
+   A footprint already inside returns the square itself: the same reads, the same record.
+2. **The larger area cannot be read** (more than 64 tiles, a failed request): the square is
+   read, as before, and the record says so (`area` `fixed`, `area_note`). Not an incident.
+3. **A parcel under the pin**: the lot plus 10 m, as before, and never grown. The lot is the
+   property, and the cut at its edge is what refuses one unit of an attached row (section
+   131.2): a footprint on record is drawn round the whole row.
+4. **A lot of more than 64 tiles**: before, the read failed (`BASIS-GEO-011`), an incident,
+   and nothing was stored. Now the footprint is asked and the part of the lot round the
+   building is read: the square at the pin, grown as in 1, cut to the lot's own area
+   (`lot_part`), so nothing past the lot is read. `area` `lot_part`, with a note. Any other
+   failure, and a part that fails too, is the incident it was.
+
+The nine re-reads of the wall height (section 135) are now one thread call each with a
+heartbeat between them: on the largest roof they take 71 CPU seconds, and the activity's
+heartbeat is 5 minutes.
+
+### 136.4 Wider than the square: the two areas side by side
+
+`evals.lidar_buildings score`: each cached building through `shell.derive`, the re-reads and
+`exterior_drafts` with the product's defaults (`GEO_SHELL_PIECES=one`,
+`GEO_SHELL_OLD_CLASSES=read`, nine re-reads, cut roof refused, size check on), once from the
+points inside the 80 m square and once from the grown area. A building of more tiles than the
+limit keeps the square's row, as the gather does.
+
+| | Typical, 80 m square | Typical, grown | Large, 80 m square | Large, grown |
+|---|---|---|---|---|
+| Buildings | 56 | 56 | 37 | 37 |
+| With a roof row | 28 | 37 | 0 | 32 |
+| With a siding row | 26 | 34 | 0 | 31 |
+| With a gutter row | 28 | 30 | 0 | 12 |
+| With no row | 28 | 19 | 37 | 5 |
+| Of roof rows: overlap with the footprint on record, median | 0.73 | 0.78 | none | 0.92 |
+| Of roof rows: overlap under 0.5 | 6 | 6 | none | 0 |
+| Of roof rows: plan area off the footprint's, median | 6 % | 6 % | none | 3 % |
+| Refused because the roof reaches the area's edge (`BASIS-GEO-017`) | 17 | 8 | 36 | 5 |
+| Refused because no building was found (`BASIS-GEO-018`, `-019`) | 9 | 9 | 1 | 0 |
+| Refused by the size check | 2 | 2 | 0 | 0 |
+
+The 53 buildings whose footprint plus 10 m passes the square, both samples together: a roof
+row on 3 before and 44 after, siding 3 and 42, gutter 3 and 17. Of the 44 roofs, the overlap
+with the footprint is 0.8 or more on 36 and under 0.5 on none; the plan area is within 10 % of
+the footprint's on 36 and more than 20 % off on 3. The 40 buildings inside the square are the
+same rows and the same roof under both (40 of 40), and no building lost a row.
+
+Columns: *overlap* is intersection over union of the drafted roof outline and the footprint on
+record; *plan area off* is the drafted roof's plan area against the footprint's area.
+
+What is still refused after the area grows, and why:
+
+- Of the 9 past the square that still draft no roof, 7 still reach the area's edge (2
+  typical, 5 large): the roof in the points is larger than the footprint on record plus 10 m
+  (a neighbour attached, a footprint drawn short), or, on the one hospital of 39,006 m2, the
+  area is 115 tiles and the square was read. Each is the refusal it was. On the other 2 the
+  shell finds no building at the pin.
+- 9 typical buildings where the shell finds no building at the pin (7 inside the square, those
+  2 past it): unchanged by the area, and not looked into here.
+- **Gutters on 17 of 44.** The other 27 draft no gutter because "the eaves do not make a
+  valid measurement": the roof has no eave edge the shell accepts. That would be right for a
+  flat roof behind a parapet, which drains inside; whether these 27 are flat was not checked.
+- **The wall height** did not hold on 2 of the 44 (the re-reads disagree), so no siding
+  there. Of the 50 buildings past the square with an eave, the re-reads are steady on 43, and
+  all nine agree on 42.
+
+### 136.5 The pictures
+
+51 pictures read (all 37 large buildings, the 9 typical buildings that gained a roof and 5
+others): the points by height, the footprint on record, the 80 m square, and the outline
+drafted from each area.
+
+- On all 41 that gained a roof the grown outline is the building in the points, and the
+  square's outline is the same building cut along the square's sides.
+- **Three footprints hold more than one roof** (large b007, b035, b038: a walkway or nothing
+  joins them on record). The draft is the roof at the pin, 61 to 68 % of the footprint: the
+  size check passes it (over half), and the engineer sees the outline. Not caught.
+- **One footprint is a whole block of attached shops** (typical b018, 80 by 197 m): the draft
+  is the block. With a parcel that is refused at the lot's edge; with no parcel it is now
+  drafted whole, where before the square cut it and it was refused. Blocks narrower than 80 m
+  were drafted whole before this change too (section 130). The draft is unverified until the
+  engineer checks the outline; nothing in the product knows the study is one shop.
+- Footprints on record are off the roof by several metres on some (large b001: overlap 0.64
+  with a roof that is plainly the building), and one holds a paved yard (large b028).
+- Tree crowns against the wall are taken into the outline on two schools (large b015, b037).
+
+### 136.6 Lots too large to read
+
+At every cached pin in a state with a parcel layer (the 199 houses and both samples), the lot
+under the pin was asked from the product's parcel source and the tiles of the lot plus 10 m
+counted from the project's hierarchy (no points downloaded). Only bounds, acres and tile
+counts were kept.
+
+| | Pins in the layers' areas | Lot found | No lot at the pin | Source failed | Lots over 64 tiles | Tiles in the lot, median (most) |
+|---|---|---|---|---|---|---|
+| Houses (section 130) | 63 | 42 | 14 | 7 | 3 | 19 (290) |
+| Typical buildings | 21 | 12 | 9 | 0 | 4 | 42.5 (488) |
+| Large buildings | 11 | 4 | 4 | 3 | 2 | 52 (88) |
+
+The nine lots over the limit are 10 to 147 acres. Their part round the building is 20 to 39
+tiles. Scored from the cached points inside the part, with the product's defaults: 8 draft
+(7 all three rows, 1 roof and siding), and the ninth, a house, is refused by the size check
+(a roof 3.25 times the footprint). Before, all nine stored no lidar at all.
+
+**The Indiana parcel layer answers "Token Required"** (9 of 9 queries; `BASIS-GEO-007`): 9 of
+the 10 failed queries above. The source has gone behind a sign-in since it was registered; a
+gather there records the incident and reads the 80 m square. Not fixed here.
+
+### 136.7 Live
+
+The product's own gather (`Gatherer.run`, memory store, the registry's sources), at four
+cached pins, under both settings:
+
+| Building | Setting | Seconds | Requests | Area stored | Shell | Rows drafted |
+|---|---|---|---|---|---|---|
+| School, 10,591 m2, no parcel layer | `fixed` | 64 | 45 | the square | refused, cut at the edge | none |
+| | `footprint` | 79 | 44 | `footprint` | roof 10,852 m2 | roof, siding |
+| Hospital, 39,006 m2, no parcel layer | `fixed` | 107 | 55 | the square | refused, cut at the edge | none |
+| | `footprint` | 91 | 55 | `fixed`, with the note | the same | none |
+| School on a 15 acre lot, Florida | `fixed` | 36 | 9 | none: lidar failed, an incident | none | none |
+| | `footprint` | 99 | 67 | `lot_part`, with the note | roof 1,873 m2 (footprint 1,903) | roof, siding, gutter |
+| Building of 743 m2, no parcel layer | `fixed` | 85 | 41 | the square | roof 816 m2 | roof, siding, gutter |
+| | `footprint` | 76 | 44 | the square | the same | the same |
+
+The live school's roof, eave and rows are the harness's for the same building. Heartbeats
+between the nine re-reads were at most 5 s apart.
+
+### 136.8 Cost
+
+| | 80 m square | Grown |
+|---|---|---|
+| Tiles read, median (most), typical | not measured separately | 20.5 (38) |
+| Tiles read, median (most), large | not measured separately | 24 (115) |
+| Download, median (largest) | not measured separately | 6 MB (25 MB) |
+| Read seconds, median (most), typical and large | not measured separately | 23 (52) and 26 (118) |
+| Shell CPU seconds, median (most), typical | 0.21 (3.7) | 0.21 (3.7) |
+| Shell CPU seconds, median (most), large | 0.54 (3.0) | 1.67 (7.8) |
+| Nine re-reads CPU seconds, median (most), large | 4.9 (26) | 14.1 (71) |
+
+Dollars: $0. One request more only where a lot is over the limit (the footprint, which was
+not asked when the lidar failed).
+
+### 136.9 What is still open
+
+- **No measured truth for a commercial building.** Roof area, wall length and wall height
+  were compared with nothing measured: the footprint on record sized the read and is what the
+  roof is compared with, so agreement is partly circular. The wall heights drafted run from
+  3.0 to 29.4 m (median 6.4 m on the large sample) and none was checked.
+- **A parapet is read as the wall height.** On a flat roof the "main eave" is the roof's edge;
+  whether that is the wall's top or the roof deck behind a parapet was not looked at.
+- **Blocks of attached buildings with no parcel** are drafted whole (136.5). The typed-address
+  and parcel work (sections 140 to 144) is where the unit's lot would come from.
+- **Footprints that hold several roofs** draft the one at the pin (136.5).
+- **Buildings of more than 64 tiles** (one of 93 here) and anything further than 250 m from
+  the pin stay on the appraisal formula.
+- **A lot of several parcels** (a centre on four tax lots) is still read to the one lot under
+  the pin and refused at its edge.
+- The 9 typical buildings where the shell finds no building.
+- The public image is 160 m across (`GEO_EXTENT_M`): the outline of a wider building runs off
+  it (`web/FRONTEND_BACKLOG.md`).
+
+### 136.10 Tests, what is and is not verified
+
+| Test file | Tests | Covers |
+|---|---|---|
+| `tests/unit/geo/test_lidar_read_area.py` (new) | 25 | the grown area (10 m round the footprint, only towards the building, the 250 m cap, never smaller, a ring that is no ring); the part of a lot, never past the lot; the gather with no parcel (the footprint first, one request, both reads over the grown area, `area` stored); a house gathered exactly as before; a larger read that fails; a source failing at both areas; no footprint and a failed footprint source; a parcel's area never grown; a lot over the limit read round its building, with a wide building on it, and not when it reads; only the tile limit sends it there; the re-reads one call each with heartbeats; the setting and the example file |
+| `tests/unit/evals/test_lidar_buildings.py` (new) | 11 | the harness: the building picked, the two areas, collection over the larger area, outcomes, the crop, a building inside the square, a 100 m building cut by the square and whole in the grown area, the tile limit, the size check, the score stage's files |
+| `tests/unit/geo/test_wall_height_rereads.py` (changed) | 2 changed | the gather's re-reads spied on as one call a read |
+
+| Run | Result |
+|---|---|
+| The CI unit shard locally (integration tests included, local Postgres) | 8,110 passed, 1 skipped, 15 deselected (581 s) |
+| ruff, ruff format, plain mypy (551 files), catalogue, OpenAPI, fingerprints | clean |
+
+**Verified.** Every count above from `buildings.json` of each sample, `lots.json`,
+`lots_score.json` and `live_gather.json`; the 51 pictures read; the four live gathers.
+
+**Suspected, not verified.**
+
+- That a grown outline that matches the footprint is the right roof area: no drawing.
+- That 10 m and 250 m are the right margin and cap: neither was varied.
+- The share of real studies with a lot over the limit: 9 of 58 here, from pins drawn for
+  other purposes, with commercial pins chosen at least 300 m2.
+
+**Records.** `$BASIS_EVAL_DATA_DIR/verification/lidar_buildings/v1/typical_2026-12-15` and
+`large_2026-12-15` (`buildings.json` and `.md`, the cached points, `pictures/`), and beside
+them `lots.json`, `lots_score.json`, `live_gather.json` and the scripts that made them.
+
+## 137. A second lidar source where the federal index has none (2026-12-15)
+
+**What this section is.** Section 130 found no lidar at about 6 in 100 addresses (11 of the
+199 houses), worst in Oregon and Washington, and nothing there but the appraisal formula. This
+section adds a second public source for those addresses, behind `GEO_LIDAR_FALLBACK` (default
+`noaa`; `off` is the gather as before), and measures what it gives on 71 houses with no federal
+lidar.
+
+**Result in one table.** 71 houses where the federal index lists no lidar at the pin (60 drawn
+by population, 11 from the 199-house run):
+
+| | No second source (before) | NOAA's surveys read (now) |
+|---|---|---|
+| Houses with lidar read | 0 | 49 (69 %) |
+| Houses with a roof drafted | 0 | 39 (55 %) |
+| ... one reader's reading of those 39 pictures | | 30 fit, 7 unclear, 2 wrong |
+| Read and refused (thin old survey, size check, wall height) | | 10 |
+| No survey at the pin, or no point in the area | 71 | 22 (31 %) |
+
+On 22 houses that both sources cover, the second source's points land 0.14 m from the federal
+ones at the median, and never more than 1.0 m.
+
+### 137.1 The standard
+
+- **Why the federal index has gaps.** The product reads the USGS 3DEP point tiles that Hobu
+  publishes as Entwine Point Tiles (EPT) on AWS, found through their `resources.geojson`
+  index. That index lists no project for 6.8 % of people (22.8 million, by Census block-group
+  centres of population): Oregon 43 % covered, Washington 61 %, Idaho 64 %, North Carolina
+  64 %, Montana 65 %, Maryland 66 %. Two causes, both checked against the USGS index service:
+  state and consortium surveys that USGS holds only as whole "legacy" tiles (the Oregon Lidar
+  Consortium, North Carolina's 2015 statewide survey, Maryland's counties, Puget Sound), and
+  new USGS work units published as tiles but not yet converted to EPT.
+- **The second national archive is NOAA's Digital Coast.** NOAA's Office for Coastal
+  Management serves about a thousand surveys from a public bucket in the same EPT layout
+  (`ept.json`, a JSON hierarchy, laszip nodes), listed on the AWS open-data registry
+  (registry.opendata.aws/noaa-coastal-lidar): "open to the public and can be used as desired",
+  credit requested. It is where the state surveys above are published as points. Its outlines
+  hold 70 % of the people the federal index misses (62 % with a survey from 2008 on).
+- **Sources read and not used.** Microsoft's Planetary Computer copy of 3DEP lists no project
+  the federal index lacks and lacks five it has. USGS's own tiles for the new work units are
+  whole files of 54 to 90 MB with no spatial index (about ten minutes a tile at the speed
+  measured). Washington's and Oregon's state portals serve whole files or a surface raster.
+  No national surface model exists outside Alaska. The notes are in the run's folder.
+- **Coordinates.** A survey is in its own projected system: 18 of the 1,003 are in Web
+  Mercator like the federal tiles, the rest in a UTM zone of NAD 83. The conversion is the
+  Transverse Mercator method of EPSG Guidance Note 7-2 (method 9807, the Krueger series after
+  Karney 2011), written out in `basis/geo/tm.py` so that one formula needs no projection
+  library, and checked against the Ordnance Survey's and Snyder's worked examples. A survey
+  in any other system, or whose height unit its text does not name, is passed over, never read
+  on a guess.
+
+### 137.2 What was built
+
+- `basis/geo/noaa.py`: finds the surveys whose outline holds the pin (newest first, the
+  federal ranking's rule), reads the same area through the same octree walk and client, and
+  returns the points in the frame the federal reader returns them in, so the shell, the
+  re-reads, the size check and the drafts are the same code.
+- `basis/geo/noaa_ept.json`: NOAA's catalogue (190 MB) cut down to what a lookup needs: 1,003
+  surveys (flown 1996 to 2025, 509 of them from 2012 on) with outlines simplified to about
+  500 m, 2.5 MB. `python -m basis.geo.noaa --write` fetches the catalogue and rewrites it. On
+  3,000 block groups the federal index does not cover, the bundled index names the same first
+  survey as NOAA's exact outlines on 2,989; on 4 an older survey comes first, on 2 it asks a
+  survey that has no point there, and no survey is missed.
+- The gather (`GEO_LIDAR_FALLBACK=noaa`, with `GEO_SHELL`): only when the federal index has no
+  lidar in the area, the second source is read once, for the summary and the shell. The stored
+  record names it: `source` (`us-noaa-digital-coast-lidar`), `source_name`, the survey as
+  `project`, its year, NOAA's `credit`, `terms_class` `open-with-credit`, `terms_url`. A record
+  from the federal source holds exactly what it held. A second source that fails is its own
+  incident; no survey there is an outcome, as it was.
+- The drafts name the source the points came from ("NOAA Digital Coast lidar, NOAA 6209: 2015
+  NCFMP Lidar: ... (2015)") where they used to say "USGS 3DEP lidar" for every shell. Found by
+  reading a live gather's output; the quantities do not change.
+
+### 137.3 Are the points in the right place
+
+A reader that projects coordinates can be wrong by metres with nothing looking wrong. The
+check: houses of the 199-house run that the federal tiles cover and a NOAA survey from 2008
+on also holds (at most two a survey), read from NOAA over the same area, and the displacement
+between the two height pictures found by correlation (1 m cells, whole-cell shifts up to 12 m,
+a parabola through the peak; the method finds a known shift to 0.5 m on synthetic clouds).
+
+| | |
+|---|---|
+| Houses tried | 24 |
+| Read from both sources | 23 (one had no NOAA point in the area) |
+| Pictures that match | 22, from 18 surveys in 9 coordinate systems |
+| Displacement, median | 0.14 m (east 0.01 m, north 0.00 m) |
+| Displacement, largest | 1.0 m |
+| Within 0.5 m | 20 of 22 |
+| Within 1.0 m | 21 of 22 (the other is 1.01 m) |
+| No match | 1: a 2004 survey of 0.6 points per m2 against a 2020 one of 29 |
+
+Where the two sources serve the same survey (four houses in California, two surveys) the
+displacement is 0.01 m or less and the correlation 0.99 to 1.00. The two houses over 0.5 m are
+2011 and 2012 surveys against 2019 and 2018 ones, with correlations of 0.56 and 0.80:
+different flights of the same place.
+The systems checked are EPSG 3723, 3726, 6339, 6340, 6341, 6345, 6346, 6347 and 6348 (UTM
+zones 10, 11, 12, 16, 17, 18 and 19).
+
+### 137.4 What it gives on houses with no federal lidar
+
+The harness (`evals.lidar_second_source`): block groups drawn by population (seed 137) and
+kept where the federal index has no project at the house's pin (60), plus the 11 houses of the
+199-house run with no federal lidar. At each, the product's 80 m area through the reader, then
+the product's shell, nine re-reads and drafts with the defaults, the size check on.
+
+| What the second source came to | Houses | |
+|---|---|---|
+| A roof drafted | 39 | siding too on 37, gutter on 39 |
+| Read, the draft refused | 4 | the size check on 3 (2.82, 2.07 and 0.14 times the footprint), the wall height on 1 |
+| Read, the shell refused | 6 | 5 are surveys of 2000 to 2006 with under 1 point per m2 |
+| No point in the area | 1 | Hawaii |
+| No survey at the pin | 21 | Texas 5, Montana 4, Idaho 3, Maine 2, Washington 2, five other states 1 each |
+
+| Survey flown | Drafted | Draft refused | Shell refused |
+|---|---|---|---|
+| 2012 on | 37 | 4 | 1 |
+| Before 2012 | 2 | 0 | 5 |
+
+By state, drafted of read: Oregon 4 of 4, Florida 8 of 8, Maryland 9 of 11, North Carolina 7
+of 10, Washington 5 of 7, California 4 of 5, South Carolina 1 of 2, Illinois 1 of 1,
+Pennsylvania 0 of 1.
+
+A read took 10.9 s at the median (most 26.9 s), 22 requests (most 53) and 4.5 MB (most
+11.0 MB). The points: 7.6 per m2 at the median; 21 surveys were read, flown 2000 to 2025
+(median 2018). A building class is present in 24 of the 49 reads; the others class ground and
+nothing else, and the shell's own classification finds the roof, as on a federal project
+without the class.
+
+**Against the footprint on record** (the only reference these houses have): the 39 drafted
+roofs overlap it 0.67 at the median, under 0.5 on 9; the area is within 20 % on 22.
+
+**One reader's reading of the 39 pictures** (the points, the drafted outline and the footprint
+on record drawn together; the same kind of reading as section 130's, by the same reader, with
+no measured truth):
+
+| Reading | Houses | |
+|---|---|---|
+| Fits: the outline is the roof in the points | 30 | |
+| Unclear | 7 | the outline and the footprint on record sit apart, or the roof is under trees, and the picture does not settle which is right |
+| Wrong | 2 | one outline takes in a second roof beside the house (1.6 times the footprint, under the size check's limit); one is a neighbour's roof: the survey is from 2010 and there is no building at the pin in it |
+
+### 137.5 The product's own gather, live
+
+`Gatherer.run` with the product's defaults at three of those pins, the setting off and on:
+
+| Pin | Off | On |
+|---|---|---|
+| North Carolina, 2015 survey | no lidar, 38 s, 8 requests | roof, siding and gutter drafted (roof 185 m2, footprint on record 139 m2); 73 s, 41 requests; the NOAA read 32 s |
+| Oregon, 2015 survey | no lidar, 37 s, 7 requests | all three rows (roof 295 m2, footprint 265 m2); 51 s, 28 requests; the NOAA read 20 s |
+| Washington, 2000 survey | no lidar, 26 s, 3 requests | read (0.7 points per m2) and the shell refused, `BASIS-GEO-019`; 65 s, 19 requests |
+
+No incident at any; the source list shows the federal source with no lidar and then the second
+source; the record carries NOAA's credit. The Oregon roof is the harness's to the square metre
+(295.25); the North Carolina one is 185.0 against 186.25, the gather's datum shift applied.
+
+### 137.6 The default
+
+`noaa`. The addresses it touches had no lidar at all: a draft the engineer checks on about
+half of them, the formula as before on the rest, at one more read of about 11 s only where
+the federal index has nothing. Positions agree with the federal source to a metre. The two
+wrong drafts in 39 are the kinds the federal source produces too (13 wrong in 199 after
+section 131), and every draft is unverified until the engineer checks it.
+
+On the 199 houses of section 130: 11 had no federal lidar; the second source reads 7 of them
+and drafts 5.
+
+### 137.7 What is still open
+
+- **22 of 71 houses still have no lidar** (31 %): no NOAA survey in Idaho, Montana, most of
+  Texas and inland Washington. The new USGS work units cover most of them, as whole tiles of
+  54 to 90 MB; reading those is not built.
+- **Old surveys.** A survey flown before the building was built drafts a neighbour's roof or
+  nothing. Nothing compares the survey's year with the year built on the appraisal. The draft
+  shows the survey's year. One of the two wrong drafts is this, and its outline does not touch
+  the footprint on record at all (overlap 0.0): a rule on that was not tried.
+- **The footprint on record is a weaker reference here.** The outline and the footprint sit
+  metres apart on 7 houses, and the positions check says the points are not what moved.
+- **The bundled index goes stale.** A survey NOAA adds is not read until the file is
+  rewritten. Nothing rewrites it on a schedule.
+- **Surveys not in a UTM zone or Web Mercator** are passed over. None was met in 72 reads;
+  how many of the 1,003 that is was not counted.
+- **Commercial buildings** from this source were not tested, and the grown area of section 136
+  was exercised with it only in a unit test.
+- **Wall heights** from this source were compared with nothing measured.
+
+### 137.8 Tests, what is and is not verified
+
+| Test file | Tests | Covers |
+|---|---|---|
+| `tests/unit/geo/test_tm.py` (new) | 16 | the projection against the Ordnance Survey's and Snyder's worked examples, the meridian's length, forward then inverse across a zone and beyond, survey feet, the southern false northing, reading a dataset's text in both forms, texts that are refused, the horizontal unit not taken from the vertical system |
+| `tests/unit/geo/test_noaa.py` (new) | 16 | the packaged index whole and pointing at NOAA's bucket, the surveys the research read, the ranking, a point in an outline's box but outside it, the index built from the catalogue, titles, a nearly empty catalogue refused, a survey read only in a system and units its text states, a UTM survey giving the shell the federal tiles would, heights in feet, a Web Mercator survey, only the area asked for, the newest survey with a point, no survey and no points, a failing source, a record's year |
+| `tests/unit/geo/test_lidar_second_source.py` (new) | 9 | the gather: the second source read once and named, with its credit and terms; off, no lidar as before; federal lidar gathered exactly as before; no survey an outcome; a failing second source its own incident; the grown area and its fallback to the square; not asked without the shell; the summary measured as the federal one is; the setting and the example file |
+| `tests/unit/evals/test_lidar_second_source.py` (new) | 16 | the harness: a read cached, the outcomes, a house through the product's shell and drafts, the summary and its readings, the score stage's files and run record, the height picture, a known shift found (five shifts), pictures that do not match counted apart, the positions stage, the command line |
+| `tests/unit/activities/test_measure_drafts_pipeline.py` (changed) | 1 added | a drafted row names the second source, never "USGS"; the same quantities |
+
+| Run | Result |
+|---|---|
+| The CI unit shard locally (integration tests included, local Postgres) | 8,168 passed, 1 skipped, 15 deselected (556 s) |
+| ruff, ruff format, plain mypy (554 files), catalogue, OpenAPI, fingerprints | clean |
+
+**Verified.** Every count above from `second_source.json`, `positions.json`,
+`index_check.json` and `live_gather.json`; the 43 pictures read (the 39 drafted and the 4 with
+a roof the draft refused); the three live gathers.
+
+**Suspected, not verified.**
+
+- That a drafted roof read as fitting is the right area: no house here has a drawing.
+- That the readings would be another reader's: one reader, from pictures.
+- The share of real studies this reaches: the houses are drawn by population, not from
+  studies.
+
+**Records.** `$BASIS_EVAL_DATA_DIR/verification/lidar_second_source/v1/houses_2026-12-15`
+(`second_source.json` and `.md`, `readings.json`, the cached points, `pictures/`) and
+`positions_2026-12-15` (`positions.json`, the cached points); beside them `index_check.json`,
+`live_gather.json`, the research notes and the scripts that made them.

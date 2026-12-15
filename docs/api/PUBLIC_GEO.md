@@ -114,6 +114,42 @@ before, and is what this route returns; `wall_height` is not returned yet. The s
 uses the median, and drafts nothing where the reads are not steady
 (docs/api/MEASURE_DRAFTS.md). `1` stores no re-reads.
 
+**The area of lidar read** (`GEO_LIDAR_AREA`, default `footprint`, with `GEO_SHELL` and
+`GEO_STRUCTURE`; EVAL_REPORT 136): the lidar is read over the parcel under the pin plus 10 m,
+or over an 80 m square at the pin where no parcel source has the lot. A building wider than
+the square was cut at its edge and refused (`BASIS-GEO-017`). With `footprint`, where there is
+no parcel, the gather asks the footprint on record first (the same one request, made before
+the lidar instead of after, so `sources` lists it first) and grows the square to hold it plus
+10 m, never further than 250 m from the pin; the stored `lidar.box_lonlat` is the area read
+and `lidar.area` is `footprint`. A footprint already inside the square changes nothing: the
+same area, the same record, no `area` key. A parcel's area is never grown: the lot is the
+property, and the cut at its edge is what refuses one unit of an attached row. Where the
+larger area cannot be read (more tiles than `GEO_LIDAR_MAX_NODES`, which a building of several
+hectares can be), the square is read instead and the record says so: `area` `fixed` and
+`area_note` with the reason. A lot of more tiles than the limit (a campus, a plant, a farm)
+was not read at all (`BASIS-GEO-011`, an incident): with `footprint` the footprint on record
+is asked and the part of the lot round the building is read, the 80 m square at the pin grown
+to the footprint and cut to the lot's own area; `area` is then `lot_part`, with an `area_note`.
+`fixed` is the gather as before. This route does not return `area` or `area_note` yet.
+
+**Where the federal index has no lidar** (`GEO_LIDAR_FALLBACK`, default `noaa`, with
+`GEO_SHELL`; EVAL_REPORT 137): the federal index lists no project for about 7 % of people, most
+of them in Oregon, Washington, North Carolina and Maryland. There the gather reads the same
+area from NOAA's Digital Coast surveys (public, credit requested, no key), once, for the
+summary and the shell. `lidar` is then that survey: `project` is its name ("NOAA 6209: 2015
+NCFMP Lidar: Statewide North Carolina (Phase 3)"), `year` the year it was flown, and `credit`,
+`terms_class` (`open-with-credit`) and `terms_url` are NOAA's: show the credit the record
+carries, never a fixed one. The stored record also holds `source`
+(`us-noaa-digital-coast-lidar`) and `source_name`, which this route does not return yet; a
+record from the federal source has neither. `sources` lists the federal source with no lidar
+(`BASIS-GEO-010`) and then the second one. Many of these surveys class ground and nothing
+else, so `building` in the summary is often null (`BASIS-GEO-016`) while the shell, which
+classifies the roof itself, is drafted. A survey flown before 2012 is usually too thin and the
+shell refuses it. Where NOAA has no survey either (about a third of those addresses) there is
+no lidar, as before. A survey is found in an index bundled with the code
+(`basis/geo/noaa_ept.json`; `python -m basis.geo.noaa --write` rewrites it from NOAA's
+catalogue). `off` is the gather as before.
+
 ## 3. Failures (operators)
 
 Each source is asked on its own: one failing never stops the others. A failure is the source's
@@ -161,5 +197,6 @@ uv run python -m basis.geo.retest --out results.json   # re-test every registry 
 ```
 
 The worker needs Postgres, Temporal and storage like the study worker, and outbound HTTPS to the
-sources in `basis/geo/sources.json`, raw.githubusercontent.com (the lidar index) and
-s3-us-west-2.amazonaws.com (the lidar tiles).
+sources in `basis/geo/sources.json`, raw.githubusercontent.com (the lidar index),
+s3-us-west-2.amazonaws.com (the lidar tiles) and, with `GEO_LIDAR_FALLBACK=noaa`,
+noaa-nos-coastal-lidar-pds.s3.amazonaws.com (the second source's tiles).

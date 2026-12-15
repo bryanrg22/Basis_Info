@@ -1085,6 +1085,20 @@ Nothing below is built in the app.
   (`eave_main_m`): the stored `shell.wall_height` (`median_m`, `steady`, `heights_m`) is not
   returned by `GET .../property/public` yet, and where it is not steady the tool would do
   better to offer no height than the one read.
+* **The area of lidar read (EVAL_REPORT 136).** A building wider than 80 m is now read whole
+  (`lidar.area` `footprint`), so its outline and rows can be drafted where they were refused
+  before, and a lot too large to read whole is read round its building (`lidar.area`
+  `lot_part`). Where the larger area could not be read the stored `lidar.area_note` says why (a
+  very large building, most often) and the outside stays on the appraisal formula; neither key is
+  returned by `GET .../property/public` yet. The public image is still `GEO_EXTENT_M` across
+  (160 m): the outline of a building wider than that runs off it.
+* **A second lidar source (EVAL_REPORT 137).** Where the federal index has no lidar the
+  outline, heights and exterior drafts can now come from a NOAA survey. `lidar.credit` and
+  `lidar.project` are then NOAA's, and the property page should show the credit the record
+  carries (it does: `lidar.credit`) and the year the survey was flown, which is often 2014 or
+  2015: a building newer than the survey is not in it. A drafted row's `source` says "NOAA
+  Digital Coast lidar, ..." in place of "USGS 3DEP lidar ...". The record's `source` and
+  `source_name` are not returned by the route yet.
 
 ## 35. A visitor's photo sphere told by its id's shape (EVAL_REPORT 145.3, December 2026)
 
