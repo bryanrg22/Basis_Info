@@ -455,6 +455,61 @@ async def test_the_size_check_reads_the_footprint_the_gather_stored(
             assert verdict.agrees and takeoff.inputs["size_check"] == verdict.text
 
 
+@pytest.mark.parametrize(
+    ("heights", "setting", "drafted"),
+    [
+        ([3.3] * 9, None, True),  # the re-reads agree: the siding on their median
+        ([6.0] * 5 + [3.0] * 4, None, False),  # they do not: no siding from the shell
+        ([6.0] * 5 + [3.0] * 4, "eave", True),  # the one read, as before
+        (None, None, True),  # a shell stored without re-reads: its one read, and it says so
+    ],
+)
+async def test_the_siding_is_drafted_on_the_wall_height_the_gather_read_again(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    heights: list[float] | None,
+    setting: str | None,
+    drafted: bool,
+) -> None:
+    """MEASURE_DRAFTS_WALL_HEIGHT (EVAL_REPORT 135) through ``process_assets``: the re-reads
+    stored with the shell (``shell.wall_height``) reach the siding row; unset, it is on."""
+    from basis.geo import shell as geo_shell
+
+    record = dict(SHELL)
+    if heights is not None:
+        record["wall_height"] = geo_shell.wall_height_record(geo_shell.weigh_rereads(heights))
+    await seed_extraction(deps, analyzed, MEASURED_FIELDS)
+    await add_exterior(deps, analyzed)
+    await seed_shell(deps, analyzed, record=record)
+    extra = {} if setting is None else {"measure_drafts_wall_height": setting}
+    on = settings_for(deps, measure_drafts_exterior=True, **extra)
+    await activity_env.run(ProcessAssets(on).run, process(analyzed))
+    rows = await rows_by_label(deps, analyzed.study_id, 1)
+    siding, roof = rows["siding"][0][1], rows["roof"][0][1]
+    one_read, _ = md.exterior_drafts(md.ShellSource("g", "IA_Test_2020", 2020, SHELL), {}, {})
+    assert roof.inputs["quantity_source"] == "draft" and "wall_height" not in roof.inputs
+    assert roof.quantity == one_read["roof"].quantity
+    if not drafted:
+        assert siding.inputs["draft_not_used"].startswith(
+            "the wall height did not hold when the points were read again: read 9 times"
+        )
+        assert siding.inputs["draft_not_used_code"] == E.MEASURE_EXTERIOR_NOT_DRAFTED
+        assert md.DRAFT not in siding.inputs and siding.inputs["quantity_source"] != "draft"
+        return
+    assert siding.inputs["quantity_source"] == "draft"
+    if setting == "eave":
+        assert "wall_height" not in siding.inputs
+        assert siding.quantity == one_read["siding"].quantity
+    elif heights is None:
+        assert siding.inputs["wall_height"] == md.WALL_HEIGHT_NOT_REREAD
+        assert siding.quantity == one_read["siding"].quantity
+    else:
+        assert siding.inputs["wall_height"].startswith("read 9 times")
+        ratio = float(siding.quantity / one_read["siding"].quantity)
+        assert ratio == pytest.approx(3.3 / float(SHELL["eave_main_m"]), rel=0.005)
+
+
 async def exterior_revision_two(
     deps: Deps, seeded: SeededStudy, activity_env: Env, after: Any
 ) -> tuple[Takeoff, Asset, Any]:

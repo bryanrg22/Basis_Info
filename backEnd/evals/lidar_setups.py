@@ -68,6 +68,9 @@ class Setup:
     #: Which stored read of the house: the product's first project, or the one a coverage
     #: run's ``newer`` stage kept (``houses/<h>/newer``) where it has one.
     read: Literal["first", "newer"] = "first"
+    #: ``GEO_SHELL_HEIGHT_READS`` and ``MEASURE_DRAFTS_WALL_HEIGHT`` (section 135).
+    height_reads: int = 1
+    wall_height: md.WallHeightUse = "eave"
 
 
 SETUPS: Final[dict[str, Setup]] = {
@@ -110,6 +113,16 @@ SETUPS: Final[dict[str, Setup]] = {
             "refuse",
             "newer",
         ),
+        Setup(
+            "wall height",
+            "as old classes, and GEO_SHELL_HEIGHT_READS 9 with MEASURE_DRAFTS_WALL_HEIGHT "
+            "reread (section 135)",
+            {"pieces": "one", "old_classes": "read"},
+            "refuse",
+            "refuse",
+            height_reads=9,
+            wall_height="reread",
+        ),
     )
 }
 
@@ -138,6 +151,7 @@ def score(
     box = lc.mercator_box(box_lonlat)
     year = None if project is None else lidar.project_year(project)
     derived: dict[tuple[tuple[str, Any], ...], shell.Shell] = {}
+    reread: dict[tuple[Any, ...], shell.WallHeight] = {}
     out: dict[str, dict[str, Any]] = {}
     for setup in setups:
         key = tuple(sorted(setup.derive.items()))
@@ -145,9 +159,21 @@ def score(
             derived[key] = shell.derive(points, pin[0], pin[1], box, **setup.derive)
         drafted = derived[key]
         stored = shell.as_record(drafted)
+        if setup.height_reads > 1 and drafted.eave_main_m is not None:  # as the gather does
+            again = (*key, setup.height_reads)
+            if again not in reread:
+                reread[again] = shell.reread_wall_height(
+                    points, pin[0], pin[1], box, reads=setup.height_reads, **setup.derive
+                )
+            stored["wall_height"] = shell.wall_height_record(reread[again])
         source = md.ShellSource("coverage", project, year, stored, structure)
         drafts, skipped = md.exterior_drafts(
-            source, {}, {}, cut_roof=setup.cut_roof, size_check=setup.size_check
+            source,
+            {},
+            {},
+            cut_roof=setup.cut_roof,
+            size_check=setup.size_check,
+            wall_height=setup.wall_height,
         )
         labels = [label for label in lc.LABELS if label in drafts]
         row: dict[str, Any] = {
@@ -159,6 +185,7 @@ def score(
             "reaches_box_edge": drafted.reaches_box_edge,
             "roof_plan_m2": drafted.roof_plan_m2,
             "eave_main_m": drafted.eave_main_m,
+            **({"wall_height": stored["wall_height"]} if "wall_height" in stored else {}),
             "quantities": {
                 label: f"{drafts[label].record['quantity']} {drafts[label].record['unit']}"
                 for label in labels

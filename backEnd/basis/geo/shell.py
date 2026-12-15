@@ -136,6 +136,14 @@ MAIN_LEVEL_SHARE: Final = 0.25  # the main eave's level holds at least this shar
 MAX_CANOPY_SHARE: Final = 0.25
 FLAT_DEG: Final = 2.0
 STOREY_EAVE_M: Final = (5.0, 8.0)  # eaves under 5 m: one storey; under 8 m: two; else three
+# The wall height read again (EVAL_REPORT 135): how many re-reads, the share of the points
+# each leaves out, how far from the re-reads' median one may be and still agree with it, and
+# the share of the re-reads that must agree for the height to be called steady.
+REREADS: Final = 9
+REREAD_DROP: Final = 0.01
+REREAD_SEED: Final = 2000
+REREAD_AGREE: Final = 0.10
+REREAD_STEADY: Final = 0.85  # of nine: eight
 
 Classification = Literal["auto", "lidar", "own"]
 # Which returns may be roof in the own classification: every one, single returns only, or
@@ -618,11 +626,12 @@ def own_roof_points(
 
 
 def fit_planes(
-    pts: NDArray[np.float64], normals: NDArray[np.float64]
+    pts: NDArray[np.float64], normals: NDArray[np.float64], seed: int = RANSAC_SEED
 ) -> tuple[list[tuple[NDArray[np.float64], float]], NDArray[np.int64]]:
     """Sequential RANSAC with a normal check (step 5): the planes as (unit normal up, offset)
-    with ``normal . p = offset``, and each point's plane index (-1: none)."""
-    rng = np.random.default_rng(RANSAC_SEED)
+    with ``normal . p = offset``, and each point's plane index (-1: none). ``seed`` is the
+    sampler's (the default is the shell as it was; a re-read fits with its own)."""
+    rng = np.random.default_rng(seed)
     label = np.full(len(pts), -1, dtype=np.int64)
     planes: list[tuple[NDArray[np.float64], float]] = []
     cos_tol = math.cos(math.radians(PLANE_NORMAL_DEG))
@@ -760,12 +769,12 @@ def _grid_component(
 
 
 def _planes_on(
-    pts: NDArray[np.float64],
+    pts: NDArray[np.float64], seed: int = RANSAC_SEED
 ) -> tuple[list[tuple[NDArray[np.float64], float]], NDArray[np.int64]]:
     if len(pts) < MIN_PLANE_POINTS:
         return [], np.full(len(pts), -1, dtype=np.int64)
     normals, _, _ = local_normals(pts[:, 0], pts[:, 1], pts[:, 2])
-    return fit_planes(pts, normals)
+    return fit_planes(pts, normals, seed)
 
 
 def derive(
@@ -784,6 +793,7 @@ def derive(
     outline: lidar.OutlineMethod = "grid",
     pieces: Pieces = "all",
     old_classes: OldClasses = "off",
+    plane_seed: int = RANSAC_SEED,
 ) -> Shell:
     """The shell of the building under the pin (the module docstring has the steps).
 
@@ -798,7 +808,9 @@ def derive(
     (EVAL_REPORT 131.1; the default is the shell as it was): ``one`` keeps the roof to one
     connected piece after the neck split (:func:`split_necks`). ``old_classes`` (EVAL_REPORT
     134; the default is the shell as it was): ``read`` lets the own classification take a roof
-    from the classes an old project keeps real returns in (:func:`old_scheme_classes`)."""
+    from the classes an old project keeps real returns in (:func:`old_scheme_classes`).
+    ``plane_seed`` is the plane fit's sampler seed (:func:`fit_planes`; the default is the
+    shell as it was): :func:`reread_wall_height` reads the same points again with others."""
     from scipy import ndimage
 
     if overhang_m < 0:
@@ -886,7 +898,7 @@ def derive(
                 seed_mask = found[0]
                 seed = own.roof & seed_mask[ci, cj]
                 pts0 = np.column_stack([east[seed], north[seed], z[seed]])
-                planes0, plane_of0 = _planes_on(pts0)
+                planes0, plane_of0 = _planes_on(pts0, plane_seed)
                 if planes0:
                     cells0 = _cell_planes(seed_mask, ci[seed], cj[seed], plane_of0, len(planes0))
                     zone = ndimage.binary_dilation(
@@ -989,7 +1001,7 @@ def derive(
 
     # Step 5: the planes.
     pts = np.column_stack([east[on], north[on], bz])
-    planes, plane_of = _planes_on(pts)
+    planes, plane_of = _planes_on(pts, plane_seed)
     plane_list: list[Plane] = []
     roof_area: float | None = None
     pitch: float | None = None
@@ -1241,6 +1253,80 @@ def main_eave(edges: Sequence[Edge]) -> float | None:
     return _weighted_median(pairs)
 
 
+@dataclass(frozen=True, slots=True)
+class WallHeight:
+    """The wall height read again (:func:`reread_wall_height`)."""
+
+    heights_m: tuple[float | None, ...]  # each re-read's main eave; None where it found none
+    median_m: float | None  # of the re-reads that found one
+    agree: int  # re-reads within REREAD_AGREE of the median
+    steady: bool
+
+
+def weigh_rereads(heights: Sequence[float | None]) -> WallHeight:
+    """The re-reads' verdict: their median, how many are within :data:`REREAD_AGREE` of it, and
+    steady when at least :data:`REREAD_STEADY` of all the re-reads are (a re-read that found no
+    eave agrees with nothing)."""
+    found = sorted(h for h in heights if h is not None and h > 0)
+    if not found:
+        return WallHeight(tuple(heights), None, 0, False)
+    mid = len(found) // 2
+    median = found[mid] if len(found) % 2 else (found[mid - 1] + found[mid]) / 2.0
+    agree = sum(1 for h in found if abs(h - median) <= REREAD_AGREE * median)
+    return WallHeight(tuple(heights), median, agree, agree >= REREAD_STEADY * len(heights))
+
+
+def reread_wall_height(
+    points: ShellPoints,
+    lon: float,
+    lat: float,
+    box: Sequence[float],
+    *,
+    reads: int = REREADS,
+    **settings: Any,
+) -> WallHeight:
+    """The main eave height read ``reads`` more times from the same points (EVAL_REPORT 135).
+
+    One read of the wall height can hang on a handful of points: the planes are found by a
+    random sampler, an eave's edge by which plane wins it, and the main level by a share of
+    the eave length, so on about one house in ten leaving out 1 % of the points moves the
+    height by over 10 % (section 135.1). The remedy is the delete-a-group jackknife (Shao and
+    Wu 1989): each re-read leaves out :data:`REREAD_DROP` of the points, drawn with its own
+    seed, and fits the planes with its own seed; everything else is :func:`derive` with the
+    same ``settings``. The median of the re-reads is the height a draft should use, and the
+    re-reads that disagree with it say when no height should be drafted at all
+    (:func:`weigh_rereads`). Deterministic: the seeds are fixed. CPU: call on a thread."""
+    if reads < 1:
+        raise ValueError("at least one re-read")
+    heights: list[float | None] = []
+    for k in range(reads):
+        keep = np.random.default_rng(REREAD_SEED + k).random(points.x.size) >= REREAD_DROP
+        part = ShellPoints(
+            points.x[keep],
+            points.y[keep],
+            points.z[keep],
+            points.cls[keep],
+            points.return_number[keep],
+            points.number_of_returns[keep],
+            points.project,
+        )
+        again = derive(part, lon, lat, box, plane_seed=RANSAC_SEED + 1 + k, **settings)
+        heights.append(again.eave_main_m)
+    return weigh_rereads(heights)
+
+
+def wall_height_record(w: WallHeight) -> dict[str, Any]:
+    """The re-reads as the gather stores them beside the shell (``shell["wall_height"]``)."""
+    return {
+        "method": "basis.geo.shell.reread_wall_height (EVAL_REPORT 135)",
+        "reads": len(w.heights_m),
+        "heights_m": list(w.heights_m),
+        "median_m": w.median_m,
+        "agree": w.agree,
+        "steady": w.steady,
+    }
+
+
 def as_record(s: Shell) -> dict[str, Any]:
     """The shell as the gather stores it beside the lidar summary (JSON; metres, square metres,
     degrees; the wall outline in lon/lat). A draft for the engineer, never a priced quantity."""
@@ -1303,6 +1389,10 @@ __all__ = [
     "PointsRead",
     "Shell",
     "ShellPoints",
+    "WallHeight",
+    "reread_wall_height",
+    "wall_height_record",
+    "weigh_rereads",
     "decode_laz_returns",
     "derive",
     "fit_planes",

@@ -38,7 +38,19 @@ def setups(*names: str) -> list[ls.Setup]:
 
 
 def test_every_setup_is_named_in_the_products_settings_and_as_read_is_the_defaults() -> None:
-    assert list(ls.SETUPS) == ["as read", "131 on", "size check", "old classes", "newer project"]
+    assert list(ls.SETUPS) == [
+        "as read",
+        "131 on",
+        "size check",
+        "old classes",
+        "newer project",
+        "wall height",
+    ]
+    assert all(
+        (s.height_reads, s.wall_height) == (1, "eave")
+        for name, s in ls.SETUPS.items()
+        if name != "wall height"
+    )
     old = ls.SETUPS["old classes"]
     assert dict(old.derive) == {"pieces": "one", "old_classes": "read"} and old.read == "first"
     newer = ls.SETUPS["newer project"]

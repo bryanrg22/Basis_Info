@@ -94,6 +94,12 @@ CUT_ROOF_REASON: Final = (
 SizeCheck = Literal["off", "refuse"]
 SIZE_AGREES: Final = (Decimal("0.5"), Decimal("2"))
 SIZE_UNCHECKED: Final = "not checked: no building footprint on record at the pin"
+# ``MEASURE_DRAFTS_WALL_HEIGHT`` (EVAL_REPORT 135): which wall height the siding is drafted on.
+# ``eave``: the shell's one read of the main eave, as before. ``reread``: the median of the
+# gather's re-reads of it (``shell["wall_height"]``, ``GEO_SHELL_HEIGHT_READS``), and no siding
+# where the re-reads do not agree.
+WallHeightUse = Literal["eave", "reread"]
+WALL_HEIGHT_NOT_REREAD: Final = "one read: the shell was stored without re-reads"
 
 # The method's measured mean absolute error per drafted quantity, in percent, with the section
 # that measured it. Exterior: M1 on the HABS houses standing unchanged (EVAL_REPORT 105.1, six
@@ -301,6 +307,53 @@ def _measured(body: dict[str, Any]) -> traced.Traced | None:
         return None
 
 
+@dataclass(frozen=True, slots=True)
+class RereadHeight:
+    """The gather's re-reads of the wall height, as a draft uses them."""
+
+    reads: int
+    agree: int
+    steady: bool
+    median_m: Decimal | None
+    text: str
+
+
+def reread_height(shell: Mapping[str, Any]) -> RereadHeight | None:
+    """What the stored re-reads say (``shell["wall_height"]``,
+    :func:`basis.geo.shell.wall_height_record`), or ``None`` for a shell stored without them
+    or with a record that cannot be read. Steady only as the gather judged it, and only with a
+    median to draft on."""
+    stored = shell.get("wall_height")
+    if not isinstance(stored, Mapping):
+        return None
+    heights = stored.get("heights_m")
+    reads, agree = stored.get("reads"), stored.get("agree")
+    if (
+        not isinstance(heights, list)
+        or isinstance(reads, bool)
+        or not isinstance(reads, int)
+        or reads < 1
+        or len(heights) != reads
+        or isinstance(agree, bool)
+        or not isinstance(agree, int)
+    ):
+        return None
+    found = sorted(h for h in (_dec(v) for v in heights) if h is not None and h > 0)
+    median = _dec(stored.get("median_m"))
+    steady = stored.get("steady") is True and median is not None and median > 0
+    if not found or median is None:
+        return RereadHeight(reads, agree, False, None, f"none of {reads} reads found an eave")
+    spread = f"{_q(found[0])} to {_q(found[-1])} m"
+    text = (
+        f"read {reads} times, each leaving out 1 % of the points: {agree} within 10 % of "
+        f"their median {_q(median)} m ({spread})"
+    )
+    one = _dec(shell.get("eave_main_m"))
+    if one is not None:
+        text += f"; one read of all the points: {_q(one)} m"
+    return RereadHeight(reads, agree, steady, median, text)
+
+
 def exterior_drafts(
     source: ShellSource,
     replaced: Mapping[str, Derived],
@@ -308,6 +361,7 @@ def exterior_drafts(
     *,
     cut_roof: CutRoof = "draft",
     size_check: SizeCheck = "off",
+    wall_height: WallHeightUse = "eave",
 ) -> tuple[dict[str, Draft], dict[str, str]]:
     """``(drafts by label, why each label was not drafted)`` from a stored shell. ``replaced``:
     today's derived quantity per label; ``missing``: the missing input of a label today's
@@ -323,14 +377,25 @@ def exterior_drafts(
     drafted roof's plan area with the building footprint on record at the pin
     (:func:`size_verdict`). Under half or over twice it, no row is drafted and each says why;
     otherwise every drafted row carries the comparison (``inputs["size_check"]``), or that
-    there was nothing to compare with."""
+    there was nothing to compare with.
+
+    ``wall_height`` (``MEASURE_DRAFTS_WALL_HEIGHT``, EVAL_REPORT 135): ``reread`` drafts the
+    siding on the median of the gather's re-reads of the main eave (:func:`reread_height`)
+    and says so on the row (``inputs["wall_height"]``); where the re-reads do not agree no
+    siding is drafted and the row says why. A shell stored without re-reads drafts on its one
+    read, as before, and says that."""
     shell = source.shell
     drafts: dict[str, Draft] = {}
     skipped: dict[str, str] = {}
     verdict = size_verdict(shell, source.structure) if size_check == "refuse" else None
 
     def done(
-        label: str, shape: traced.Traced, factor: Decimal, reason: str | None, what: str
+        label: str,
+        shape: traced.Traced,
+        factor: Decimal,
+        reason: str | None,
+        what: str,
+        extra: Mapping[str, str] | None = None,
     ) -> None:
         quantity = _q(shape.quantity * factor)
         error = EXTERIOR_ERROR_PCT[label]
@@ -363,6 +428,8 @@ def exterior_drafts(
         }
         if size_check == "refuse":
             inputs["size_check"] = SIZE_UNCHECKED if verdict is None else verdict.text
+        if extra:
+            inputs.update(extra)
         if old is not None:
             inputs["replaced_formula"] = old.formula
             inputs["replaced_quantity"] = f"{old.quantity} {old.unit}"
@@ -392,16 +459,28 @@ def exterior_drafts(
 
     walls = _ring(shell.get("wall_outline"))
     eave = _dec(shell.get("eave_main_m"))
+    reread = reread_height(shell) if wall_height == "reread" else None
+    height_note: dict[str, str] = {}
+    height_words = "main eave"
+    if wall_height == "reread":
+        height_note["wall_height"] = WALL_HEIGHT_NOT_REREAD if reread is None else reread.text
+        if reread is not None and reread.steady:
+            eave = reread.median_m
+            height_words = f"main eave (the median of {reread.reads} reads)"
     if walls is None:
         skipped["siding"] = f"no walls drafted ({refused.get('walls', 'none stored')})"
     elif eave is None or eave <= 0:
         skipped["siding"] = "no main eave height (no roof plane)"
+    elif reread is not None and not reread.steady:
+        skipped["siding"] = (
+            f"the wall height did not hold when the points were read again: {reread.text}"
+        )
     else:
         height = float(_q(eave * FT_PER_M))
         body = _shape_body(
             "SF",
             [{"kind": "line", "path": [*walls, walls[0]]}],
-            _image(source, "walls 18 in inside the roof's edge, main eave height"),
+            _image(source, f"walls 18 in inside the roof's edge, {height_words} height"),
             height_ft=height,
         )
         shape = _measured(body)
@@ -415,7 +494,8 @@ def exterior_drafts(
                 shape,
                 factor,
                 f"less {_q(WALL_OPENINGS_SHARE * 100).normalize()} % openings",
-                f"{_fmt(shape.length_ft)} ft of wall x {height:g} ft main eave",
+                f"{_fmt(shape.length_ft)} ft of wall x {height:g} ft {height_words}",
+                height_note,
             )
 
     roof_ring = _ring(shell.get("roof_outline"))
