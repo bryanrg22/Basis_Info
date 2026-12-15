@@ -1038,9 +1038,24 @@ class Settings(BaseSettings):
     # is unchanged. CPU on a thread: nine reads are about 1 s at the median house and 5 s at
     # the worst of 145. 3 and 5 reads were measured and steady fewer houses. 1: one read, no
     # record, as before.
+    # GEO_LIDAR_AREA (footprint; EVAL_REPORT 136): the area of lidar read round the pin. fixed:
+    # the parcel under the pin plus 10 m, or an 80 m square where no parcel source has one, as
+    # before: a building wider than the square is cut and refused. footprint (with GEO_SHELL
+    # and GEO_STRUCTURE): where there is no parcel, the footprint on record is asked first and
+    # the square grows to hold it plus 10 m, at most 250 m from the pin each way; a footprint
+    # already inside is read exactly as before, a parcel's area is never grown (the cut at the
+    # lot's edge is what refuses one unit of an attached row), and where the larger read fails
+    # (more tiles than GEO_LIDAR_MAX_NODES) the square is read and the record says so
+    # (`area_note`). A lot of more tiles than the limit, which was not read at all, is read
+    # round its building, inside the lot. Measured on 93 buildings that are not houses: of the
+    # 53 past the square a roof is drafted on 3 before and 44 after (median overlap with the
+    # footprint 0.91), and the 40 inside it are unchanged; 9 of 58 lots in the states with a
+    # parcel layer were over the limit and 8 are drafted. One live gather of a 10,600 m2
+    # school: 79 s against 64 s.
     geo_shell_old_classes: Literal["off", "read"] = "read"
     geo_lidar_suffix_year: bool = False
     geo_shell_height_reads: int = Field(default=9, ge=1, le=25)
+    geo_lidar_area: Literal["fixed", "footprint"] = "footprint"
     geo_structure: bool = True
     geo_facade: bool = False
     geo_site_tolerance_pct: float = Field(default=5.0, gt=0, le=100)
