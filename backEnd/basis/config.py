@@ -1003,6 +1003,25 @@ class Settings(BaseSettings):
     geo_lidar_outline: Literal["grid", "alpha"] = "grid"
     geo_shell: bool = False
     geo_shell_pieces: Literal["all", "one"] = "one"
+    # GEO_SHELL_OLD_CLASSES (read; EVAL_REPORT 134.1): read lets the shell's own classification
+    # take a roof from the point classes an old project keeps real returns in. Before the LAS
+    # 1.4 overlap flag (USGS Lidar Base Specification 1.0, 2012) a swath's overlap points were
+    # classed 17 and 18 (the standard class plus 16), today's bridge deck and high noise; a
+    # group of 2007 Florida projects keeps off-nadir returns in class 7, today's low noise. A
+    # project is read as old from the area's own points: class 17 at 1 % of them or more (171
+    # of 172 old projects that use the classes, 0 of 71 modern ones), class 7 at 10 % with
+    # under 2 % of it below the ground. On section 130's 188 houses 7 shells change: 2 refused
+    # or partial roofs become roofs that follow the footprint on record, 4 gain roof at the
+    # swath's edge, 1 gains a tree. off: classes 7, 17 and 18 are never roof, as before.
+    # GEO_LIDAR_SUFFIX_YEAR (false; EVAL_REPORT 134.2): true dates the project names that end
+    # in a letter and two digits (AL_SWCentral_1_B22: 2022) and ranks them by that year, so the
+    # newest survey is read first where today such a name ranks after every dated one. Off,
+    # because it was measured twice and is not better: on the 19 of 199 houses it changes, 14
+    # get all three rows against 15, at the same overlap with the footprint on record (the
+    # denser points join neighbours and trees more often). What it gives is the building as
+    # it stands now, five years newer at the median.
+    geo_shell_old_classes: Literal["off", "read"] = "read"
+    geo_lidar_suffix_year: bool = False
     geo_structure: bool = True
     geo_facade: bool = False
     geo_site_tolerance_pct: float = Field(default=5.0, gt=0, le=100)

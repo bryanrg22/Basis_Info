@@ -78,6 +78,20 @@ summary and shell then carry `datum_shift_m` (`[east, north]` metres the points 
 outline and the roof's area are the same roof; the stored shell then carries `pieces` (`one`),
 which this route does not return either.
 
+**Old projects' point classes** (`GEO_SHELL_OLD_CLASSES`, default `read`; EVAL_REPORT 134.1):
+before the LAS 1.4 overlap flag a swath's overlap points were classed 17 and 18, and a group of
+2007 Florida projects keeps off-nadir returns in class 7; all three are noise or bridge deck in
+today's table and were never roof. With `read`, where the area's own points show an old project
+(class 17 at 1 % of them or more; class 7 at 10 % with next to none below the ground) the
+shell's own classification may take a roof from them; the stored shell then carries
+`old_classes` (`read`). `off` is the shell as before.
+
+**A project named by its work unit** (`GEO_LIDAR_SUFFIX_YEAR`, default false; EVAL_REPORT 134.2):
+the projects published since 2021 end in a letter and two digits (`AL_SWCentral_1_B22`) and
+carry no four-digit year, so they rank after every dated project and their `year` is null.
+True reads the two digits as the year (2022) for the ranking and for `year`. It is off because
+it was measured and does not draft more often or closer to the footprint on record.
+
 **The footprint on record** (`GEO_STRUCTURE`, default true, with `GEO_SHELL`; EVAL_REPORT 133):
 the gather also asks the national building-footprint layer (USA Structures, Oak Ridge National
 Laboratory and FEMA) for the footprint at the pin: the one that holds the pin, else the nearest

@@ -12,8 +12,9 @@ import pytest
 from geotest_support import Router
 
 from basis.domain import measure_drafts as md
-from basis.geo import structures
+from basis.geo import shell, structures
 from evals import lidar_setups as ls
+from evals import measure_points
 
 from ..geo.test_parcels_and_lidar import LAT, LON
 from ..geo.test_shell import cloud, points
@@ -37,7 +38,12 @@ def setups(*names: str) -> list[ls.Setup]:
 
 
 def test_every_setup_is_named_in_the_products_settings_and_as_read_is_the_defaults() -> None:
-    assert list(ls.SETUPS) == ["as read", "131 on", "size check"]
+    assert list(ls.SETUPS) == ["as read", "131 on", "size check", "old classes", "newer project"]
+    old = ls.SETUPS["old classes"]
+    assert dict(old.derive) == {"pieces": "one", "old_classes": "read"} and old.read == "first"
+    newer = ls.SETUPS["newer project"]
+    assert (dict(newer.derive), newer.read) == (dict(old.derive), "newer")
+    assert (newer.cut_roof, newer.size_check) == (old.cut_roof, old.size_check)
     read = ls.SETUPS["as read"]
     assert (dict(read.derive), read.cut_roof, read.size_check) == ({}, "draft", "off")
     check = ls.SETUPS["size check"]
@@ -330,3 +336,38 @@ def test_without_a_second_source_the_check_has_nothing_to_compare(tmp_path: Path
     assert doc["houses"]["h000"]["131 on"] == doc["houses"]["h000"]["size check"]
     assert "rules" not in doc["summary"]
     assert md.SIZE_UNCHECKED  # the product says so on the row; the harness keeps quantities only
+
+
+def test_old_classes_reads_a_roof_the_other_setups_refuse() -> None:
+    got = ls.score(
+        points(cloud(roof_class=17)), PIN, box_lonlat(), setups("size check", "old classes")
+    )
+    assert got["size check"]["outcome"] == "refused" and got["size check"]["shell_code"]
+    assert got["old classes"]["labels"] == ["siding", "roof", "gutter"]
+    plain = ls.score(points(cloud(roof_class=1)), PIN, box_lonlat(), setups("old classes"))
+    assert got["old classes"]["quantities"] == plain["old classes"]["quantities"]
+
+
+def test_the_newer_project_setup_reads_the_houses_other_stored_read(tmp_path: Path) -> None:
+    source, out = tmp_path / "run", tmp_path / "setups"
+    cached_house(source, "h000", cloud())  # no other read stored: the same points either way
+    cached_house(source, "h001", cloud())
+    other = source / "houses" / "h001" / "newer"
+    other.mkdir()
+    measure_points.save_points(
+        other,
+        shell.PointsRead(points(cloud(walls=(22.0, 9.0))), "XX_Test_1_B22", "u", 1, 1, ()),
+    )
+    (other / "points.json").write_text(
+        json.dumps({"project": "XX_Test_1_B22", "box_lonlat": list(box_lonlat())})
+    )
+    argv = ["--from", str(source), "--out", str(out), "--setups", "old classes,newer project"]
+    assert ls.main(argv) == 0
+    doc = json.loads((out / "setups.json").read_text())
+    same, changed = doc["houses"]["h000"], doc["houses"]["h001"]
+    assert same["old classes"] == same["newer project"]
+    assert changed["old classes"]["project"] == "XX_Test_2019"
+    assert changed["newer project"]["project"] == "XX_Test_1_B22"
+    assert changed["newer project"]["roof_plan_m2"] == pytest.approx(23 * 10, rel=0.02)
+    assert changed["old classes"]["roof_plan_m2"] == pytest.approx(17 * 11, rel=0.02)
+    assert doc["summary"]["setups"]["newer project"]["changed_from_baseline"] == ["h001"]

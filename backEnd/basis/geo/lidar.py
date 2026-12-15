@@ -111,26 +111,47 @@ _YEAR = re.compile(r"(?<=_)(\d{4})(?=_|$)")
 _index_cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
 
 
-def project_year(name: str) -> int | None:
+def _name_year(name: str) -> int | None:
     years = [int(y) for y in _YEAR.findall(name) if 1990 <= int(y) <= 2100]
     return max(years) if years else None
 
 
+def project_year(name: str) -> int | None:
+    return _name_year(name)
+
+
+# The work units published since 2021 end in a letter and two digits (``AL_SWCentral_1_B22``,
+# ``CA_SolanoCounty_1_A23``) and carry no four-digit year.
+_SUFFIX_YEAR = re.compile(r"_[A-Z](\d{2})$")
+
+
+def survey_year(name: str) -> int | None:
+    """:func:`project_year`, and for a name with no four-digit year that ends in a letter and
+    two digits, 2000 plus the digits (``GEO_LIDAR_SUFFIX_YEAR``, EVAL_REPORT 134.2)."""
+    year = _name_year(name)
+    if year is not None:
+        return year
+    found = _SUFFIX_YEAR.search(name)
+    return None if found is None else 2000 + int(found.group(1))
+
+
 def rank_projects(
-    features: Sequence[dict[str, Any]], lon: float, lat: float
+    features: Sequence[dict[str, Any]], lon: float, lat: float, *, suffix_year: bool = False
 ) -> list[dict[str, Any]]:
     """Every project whose outline holds the point, newest first by the year in its name. A
     name without a year (``MN_FullState``, ``..._B22``) ranks after every dated one, since its
-    age is unknown; ties go to the project with more points."""
+    age is unknown; ties go to the project with more points. ``suffix_year`` dates the names
+    that end in a letter and two digits (:func:`survey_year`), so they rank by it."""
     covering = [
         f
         for f in features
         if isinstance(f.get("geometry"), dict) and point_in_geojson(lon, lat, f["geometry"])
     ]
+    year_of = survey_year if suffix_year else project_year
     return sorted(
         covering,
         key=lambda f: (
-            project_year(str(f.get("properties", {}).get("name", ""))) or 0,
+            year_of(str(f.get("properties", {}).get("name", ""))) or 0,
             int(f.get("properties", {}).get("count") or 0),
         ),
         reverse=True,
@@ -585,19 +606,23 @@ async def summarize(
     max_nodes: int,
     shift_m: tuple[float, float] = NO_SHIFT,
     outline: OutlineMethod = "grid",
+    suffix_year: bool = False,
 ) -> LidarSummary | None:
     """The lidar summary for the point, from the newest project with points in the box.
 
     ``None`` when no project covers the point, or when none of the first ``MAX_PROJECTS`` that
     do has a point in the box (an index outline can be coarser than the data: EVAL_REPORT
     101.5, the Lincoln Memorial). The projects passed over are listed in ``skipped``.
-    ``shift_m`` and ``outline`` are :func:`measure`'s."""
+    ``shift_m`` and ``outline`` are :func:`measure`'s; ``suffix_year`` is
+    :func:`rank_projects`'s, and the summary's year is then :func:`survey_year`'s."""
     features = await load_index(client)
     skipped: list[str] = []
-    for project in rank_projects(features, lon, lat)[:MAX_PROJECTS]:
+    for project in rank_projects(features, lon, lat, suffix_year=suffix_year)[:MAX_PROJECTS]:
         summary = await _read_project(
             client, project, lon, lat, box_lonlat, max_nodes, shift_m, outline
         )
+        if suffix_year:
+            summary = replace(summary, year=survey_year(summary.project))
         if summary.points > 0:
             return replace(summary, skipped=tuple(skipped))
         skipped.append(summary.project)

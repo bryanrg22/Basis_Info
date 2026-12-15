@@ -43,7 +43,7 @@ from basis.geo.geometry import geojson_bounds, to_mercator
 from basis.geo.http import PoliteClient, SourceError
 from basis.geo.lidar import OutlineMethod
 from basis.geo.registry import Source
-from basis.geo.shell import Pieces
+from basis.geo.shell import OldClasses, Pieces
 from basis.geo.store import GatherRow, GeoStore, Incident, ViewRecord
 from basis.storage import Storage
 
@@ -66,6 +66,8 @@ class GatherConfig:
     lidar_datum: str = "off"
     lidar_outline: OutlineMethod = "grid"
     shell_pieces: Pieces = "all"
+    shell_old_classes: OldClasses = "off"
+    lidar_suffix_year: bool = False
     structure: bool = False
 
     @classmethod
@@ -81,6 +83,8 @@ class GatherConfig:
             lidar_datum=settings.geo_lidar_datum,
             lidar_outline=settings.geo_lidar_outline,
             shell_pieces=settings.geo_shell_pieces,
+            shell_old_classes=settings.geo_shell_old_classes,
+            lidar_suffix_year=settings.geo_lidar_suffix_year,
             structure=settings.geo_structure,
         )
 
@@ -392,6 +396,7 @@ class Gatherer:
                 max_nodes=self._config.lidar_max_nodes,
                 shift_m=shift,
                 outline=asked,
+                **self._ranking(),
             )
         except SourceError as exc:
             await self._failed(row, outcomes, LIDAR_SOURCE, "lidar", exc, started)
@@ -468,6 +473,11 @@ class Gatherer:
         )
         return structures.as_record(found)
 
+    def _ranking(self) -> dict[str, bool]:
+        """The readers' ranking argument, sent only when ``GEO_LIDAR_SUFFIX_YEAR`` is on: off,
+        both calls are the calls they were."""
+        return {"suffix_year": True} if self._config.lidar_suffix_year else {}
+
     async def _shell(
         self,
         row: GatherRow,
@@ -482,7 +492,12 @@ class Gatherer:
         started = time.monotonic()
         try:
             read = await shell.read_points(
-                self._client, row.lon, row.lat, box, max_nodes=self._config.lidar_max_nodes
+                self._client,
+                row.lon,
+                row.lat,
+                box,
+                max_nodes=self._config.lidar_max_nodes,
+                **self._ranking(),
             )
         except SourceError as exc:
             return {"code": exc.code, "detail": exc.detail}
@@ -499,12 +514,15 @@ class Gatherer:
             shift_m=shift,
             outline=asked,
             pieces=self._config.shell_pieces,
+            old_classes=self._config.shell_old_classes,
         )
         record = shell.as_record(got)
         if asked != "grid":
             record["outline_method"] = got.outline_method
         if self._config.shell_pieces != "all":
             record["pieces"] = self._config.shell_pieces
+        if self._config.shell_old_classes != "off":
+            record["old_classes"] = self._config.shell_old_classes
         if shift != lidar.NO_SHIFT:
             record["datum_shift_m"] = [round(shift[0], 3), round(shift[1], 3)]
         record.update(

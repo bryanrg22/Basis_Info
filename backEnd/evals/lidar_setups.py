@@ -45,7 +45,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 from basis.domain import measure_drafts as md
 from basis.geo import lidar, shell, structures
@@ -65,6 +65,9 @@ class Setup:
     derive: Mapping[str, Any] = field(default_factory=dict)  # beyond shell.derive's defaults
     cut_roof: md.CutRoof = "draft"
     size_check: md.SizeCheck = "off"
+    #: Which stored read of the house: the product's first project, or the one a coverage
+    #: run's ``newer`` stage kept (``houses/<h>/newer``) where it has one.
+    read: Literal["first", "newer"] = "first"
 
 
 SETUPS: Final[dict[str, Setup]] = {
@@ -89,6 +92,23 @@ SETUPS: Final[dict[str, Setup]] = {
             {"pieces": "one"},
             "refuse",
             "refuse",
+        ),
+        Setup(
+            "old classes",
+            "as size check, and GEO_SHELL_OLD_CLASSES read (section 134)",
+            {"pieces": "one", "old_classes": "read"},
+            "refuse",
+            "refuse",
+        ),
+        Setup(
+            "newer project",
+            "as old classes, and the project ranked by the two-digit year at the end of its "
+            "name (GEO_LIDAR_SUFFIX_YEAR): the house's stored read of that project where the "
+            "ranking changes it",
+            {"pieces": "one", "old_classes": "read"},
+            "refuse",
+            "refuse",
+            "newer",
         ),
     )
 }
@@ -132,6 +152,7 @@ def score(
         labels = [label for label in lc.LABELS if label in drafts]
         row: dict[str, Any] = {
             "outcome": lc.outcome_of(labels),
+            "project": project,
             "labels": labels,
             "skipped": {label: skipped[label] for label in lc.LABELS if label in skipped},
             "shell_code": drafted.code,
@@ -416,16 +437,24 @@ async def run(args: argparse.Namespace) -> int:
         kept = lc._read(Path(args.structures))
     houses: dict[str, dict[str, dict[str, Any]]] = {}
     for name in cached:
-        sub = source / "houses" / name
-        meta = lc._read(sub / "points.json")
-        houses[name] = score(
-            measure_points.load_points(sub),
-            pins[name],
-            meta["box_lonlat"],
-            setups,
-            project=meta.get("project"),
-            structure=kept.get(name),
-        )
+        houses[name] = {}
+        for read in ("first", "newer"):
+            wanted = [s for s in setups if s.read == read]
+            if not wanted:
+                continue
+            sub = source / "houses" / name
+            if read == "newer" and (sub / "newer" / "points.npz").is_file():
+                sub = sub / "newer"
+            meta = lc._read(sub / "points.json")
+            rows = score(
+                measure_points.load_points(sub),
+                pins[name],
+                meta["box_lonlat"],
+                wanted,
+                project=meta.get("project"),
+                structure=kept.get(name),
+            )
+            houses[name].update(rows)
         last = houses[name][args.names[-1]]
         rec.case(
             name,
