@@ -314,3 +314,21 @@ def test_a_point_just_past_the_walls_corner_is_placed_on_the_walls_line() -> Non
     assert sm._ray_hits_line((0.0, 0.0), 60.0, wall) is None  # 12 m past the corner
     assert sm._ray_hits_line((0.0, 0.0), 180.0, wall) is None  # behind the camera
     assert sm._ray_hits_line((0.0, 0.0), 90.0, wall) is None  # along the wall
+
+
+def test_the_checked_height_takes_the_outline_only_where_the_picture_agrees() -> None:
+    m = {
+        "roof / lidar": 3.0,
+        "footprint / lidar": 3.1,
+        "depth / foot": 3.2,
+        "depth / depth foot": 3.3,
+    }
+    agree = {"methods": m, "distance_footprint_m": 20.0, "distance_depth_m": 21.5}
+    assert sm.checked(agree) == 3.0
+    porch = {"methods": m, "distance_footprint_m": 22.0, "distance_depth_m": 16.5}
+    assert sm.checked(porch) == 3.2  # the depth map places the eave, the picture the foot
+    no_foot = {**porch, "methods": {k: v for k, v in m.items() if k != "depth / foot"}}
+    assert sm.checked(no_foot) == 3.3
+    road_only = {**porch, "methods": {"depth / road": 4.0, "roof / lidar": 3.0}}
+    assert sm.checked(road_only) is None  # never the road, never the unchecked outline
+    assert sm.checked({"methods": m}) == 3.2  # no depth map: nothing checks the outline

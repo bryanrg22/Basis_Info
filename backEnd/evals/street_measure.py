@@ -73,6 +73,8 @@ TILE_NAME: Final = re.compile(r"^(?P<z>\d+)_(?P<x>\d+)_(?P<y>\d+)\.jpg$")
 VIEW_W: Final = 1600
 VIEW_H: Final = 1200
 NOMINAL_CAMERA_M: Final = 2.5
+# 145.4: the published 2.5 m, and the median of the depth maps' fitted ground planes
+FIXED_CAMERAS: Final = {"2.5 m": 2.5, "2.2 m": 2.2}
 GROUND_NEAR_M: Final = 3.0
 WALL_MAX_TILT: Final = 0.3  # |n_z| under this: a near-vertical plane in the depth map
 DISTANCES: Final = ("roof", "footprint", "depth", "two")
@@ -695,7 +697,8 @@ def score_house(
     azs = [sp.azimuth_deg(r) for r in rays]
     els = [sp.elevation_deg(r) for r in rays]
     out.update(lidar_truth(case, mid_azimuth(azs)))
-    if "habs" in case:
+    if "habs" in case and not labels.get("seen_wall_is_a_lower_wing"):
+        # the drawing's eave is the main block's; a lower wing seen instead has its own
         out["habs_m"] = case["habs"]["eave_m"]
     facade = case.get("facade") or {}
     if facade.get("transcribed"):
@@ -791,6 +794,10 @@ def score_house(
         rise = statistics.median(rises)  # the eave above the camera
         if cam_ground is not None and wall_ground is not None:
             res[f"{name} / lidar"] = cam_ground + h_cam + rise - wall_ground
+            if name in ("roof", "footprint"):
+                # what a stored still alone allows (no depth map): a fixed camera height
+                for label, fixed in FIXED_CAMERAS.items():
+                    res[f"{name} / lidar, camera {label}"] = cam_ground + fixed + rise - wall_ground
         res[f"{name} / road"] = h_cam + rise
         if foot is not None:
             res[f"{name} / foot"] = rise - foot
@@ -915,6 +922,7 @@ def method_table(rows: Sequence[dict[str, Any]], truth: str) -> list[dict[str, A
             got["lidar eave"] = r["lidar_m"]
         if (r.get("facade") or {}).get("height_m") is not None:
             got["facade metrology"] = r["facade"]["height_m"]
+        got["checked"] = checked(r)
         for name, v in got.items():
             if v is not None:
                 errors.setdefault(name, []).append(100.0 * (v - t) / t)
@@ -966,6 +974,28 @@ def count_table(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
 
 
 STORY_WALL_HEIGHT_M: Final = 9 * 0.3048  # basis.domain.measurements.STORY_WALL_HEIGHT_FT
+
+
+DISTANCE_CHECK: Final = 0.10
+
+
+def checked(r: dict[str, Any]) -> float | None:
+    """The street height with the outline checked against the picture (EVAL_REPORT 145.5):
+    where the depth map's distance to the eave is within :data:`DISTANCE_CHECK` of the
+    footprint's, the outline places the eave and the lidar gives the datum (``roof / lidar``,
+    else ``footprint / lidar``); where they disagree (a porch under the roof, the panorama's
+    position off, an outline that is not the house seen) the depth map places it and the
+    picture gives the foot (``depth / foot``, else ``depth / depth foot``); the road is never
+    the datum. None is a refusal."""
+    m = r.get("methods") or {}
+    a, b = r.get("distance_footprint_m"), r.get("distance_depth_m")
+    agree = a is not None and b is not None and abs(b - a) <= DISTANCE_CHECK * a
+    order = (
+        ("roof / lidar", "footprint / lidar", "depth / foot", "depth / depth foot")
+        if agree
+        else ("depth / foot", "depth / depth foot")
+    )
+    return next((m[k] for k in order if m.get(k) is not None), None)
 
 
 def summary(args: argparse.Namespace) -> int:
