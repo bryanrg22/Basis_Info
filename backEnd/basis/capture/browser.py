@@ -67,6 +67,12 @@ class CaptureBrowser(Protocol):
         """The name and address of the place a search matched, when the page shows one."""
         ...
 
+    async def pano_lookup(self, pano_id: str) -> bytes | None:
+        """The answer to the page's own lookup of panorama ``pano_id`` (its position,
+        elevation, date and depth map; EVAL_REPORT 145.2), as the page received it; None when
+        the page made no such lookup or its answer was not a 200."""
+        ...
+
     async def terrain_m(self) -> float | None:
         """The terrain's height in metres under the centre of the view, read with the viewer's
         own measure tool and the tool closed again; None when the tool or its reading is not
