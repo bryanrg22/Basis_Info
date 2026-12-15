@@ -9,7 +9,7 @@ drafts are off by default; with them off every row is what it was (byte for byte
 | Setting | Default | What it drafts | Measured in |
 |---|---|---|---|
 | `MEASURE_DRAFTS_EXTERIOR` | false | roof, siding and gutter rows from the building shell a gather stored (`GEO_SHELL`, docs/api/PUBLIC_GEO.md) around the **confirmed** pin | EVAL_REPORT 105 (wall face 32.5 % -> 6.4 % mean absolute error, gutter 49 % -> 6 %) |
-| `MEASURE_DRAFTS_CUT_ROOF` | `draft` | `refuse`: a shell whose roof comes within 1 m of the edge of the area read (`reaches_box_edge`) drafts no roof and no gutter row (its walls are never drafted); the rows keep today's formula with `draft_not_used` | EVAL_REPORT 131.2 (199 houses: 9 such shells, all 9 drafts wrong by the picture) |
+| `MEASURE_DRAFTS_CUT_ROOF` | `refuse` (since 2026-12-15, EVAL_REPORT 132; `draft` is the behaviour before) | `refuse`: a shell whose roof comes within 1 m of the edge of the area read (`reaches_box_edge`) drafts no roof and no gutter row (its walls are never drafted); the rows keep today's formula with `draft_not_used` | EVAL_REPORT 131.2 (199 houses: 9 such shells, all 9 drafts wrong by the picture) |
 | `MEASURE_DRAFTS_INTERIOR` | false | floor, wall, trim, countertop and cabinet-run rows of each kitchen, bedroom, bathroom and living room with photos (one vision call a room) | EVAL_REPORT 107 (wall area 25 -> 12 %, countertop 313 -> 21 %, cabinet run 270 -> 29 %) |
 | `MEASURE_INTERIOR_MODEL`, `_REASONING_EFFORT`, `_MAX_TOKENS` | `claude-sonnet-5-5`, `low`, 1200 | the room call's model (section 107's pick; prompt `measure_interior_reference/v1`) | EVAL_REPORT 107.7 |
 | `MEASURE_DRAFT_VERIFY_USD` | 250 | the exposure above which an unverified draft holds the report | EVAL_REPORT 110.4 |

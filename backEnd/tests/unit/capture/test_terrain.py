@@ -154,13 +154,14 @@ def test_the_api_returns_a_terrain_note() -> None:
     assert note.part == "terrain"
 
 
-def test_the_setting_reaches_the_capture_and_is_off_by_default() -> None:
+def test_the_setting_reaches_the_capture_and_is_on_by_default() -> None:
+    """On since 2026-12-15 (EVAL_REPORT 132); the options built with no setting stay off."""
     plain = Settings(_env_file=None, env="test")
-    assert plain.capture_terrain_altitude is False
-    assert CaptureOptions.of(plain).terrain_altitude is False
+    assert plain.capture_terrain_altitude is True
+    assert CaptureOptions.of(plain).terrain_altitude is True
     assert CaptureOptions().terrain_altitude is False
-    on = Settings(_env_file=None, env="test", capture_terrain_altitude=True)
-    assert CaptureOptions.of(on).terrain_altitude is True
+    off = Settings(_env_file=None, env="test", capture_terrain_altitude=False)
+    assert CaptureOptions.of(off).terrain_altitude is False
 
 
 # ---------------------------------------------------------------------- the runner

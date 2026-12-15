@@ -361,13 +361,14 @@ async def test_a_shell_part_refused_keeps_that_row_today_and_drafts_the_rest(
     assert rows["siding"][0][1].inputs["quantity_source"] == "draft"
 
 
-@pytest.mark.parametrize("cut_roof", ["draft", "refuse"])
+@pytest.mark.parametrize("cut_roof", ["draft", "refuse", None])
 async def test_a_roof_cut_by_the_area_read_is_drafted_or_keeps_todays_row_by_the_setting(
-    deps: Deps, analyzed: SeededStudy, activity_env: Env, cut_roof: str
+    deps: Deps, analyzed: SeededStudy, activity_env: Env, cut_roof: str | None
 ) -> None:
     """MEASURE_DRAFTS_CUT_ROOF (EVAL_REPORT 131.2): the gable house read in a 16 m square,
-    which cuts its 17 m roof. ``draft`` (the default) is the path as it was: the roof and the
-    gutters are drafted from the piece read; ``refuse`` keeps today's rows with the reason."""
+    which cuts its 17 m roof. ``draft`` is the path as it was: the roof and the gutters are
+    drafted from the piece read; ``refuse`` keeps today's rows with the reason, and is what a
+    deployment gets with the setting unset (None here; the default since section 132)."""
     from ..geo.test_parcels_and_lidar import box_m
     from ..geo.test_shell import points
 
@@ -376,7 +377,7 @@ async def test_a_roof_cut_by_the_area_read_is_drafted_or_keeps_todays_row_by_the
     await seed_extraction(deps, analyzed, MEASURED_FIELDS)
     await add_exterior(deps, analyzed)
     gather_id = await seed_shell(deps, analyzed, record=cut)
-    extra = {} if cut_roof == "draft" else {"measure_drafts_cut_roof": "refuse"}
+    extra = {} if cut_roof is None else {"measure_drafts_cut_roof": cut_roof}
     on = settings_for(deps, measure_drafts_exterior=True, **extra)
     await activity_env.run(ProcessAssets(on).run, process(analyzed))
     rows = await rows_by_label(deps, analyzed.study_id, 1)
