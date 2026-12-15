@@ -103,9 +103,21 @@ quantity changes, and the record adds ``raised_factor``.
 ``measure:IMAGE_UNDATED`` (no ``captured_on``), ``measure:IMAGE_AFTER_SERVICE`` (the image
 was captured more than ``MEASURE_IMAGE_AFTER_SERVICE_DAYS`` after the placed-in-service date:
 it may show what was built after the purchase), ``measure:ERROR_UNKNOWN`` (lon/lat without a
-pixel size), ``measure:COARSE`` (the expected error is above ``MEASURE_ERROR_FLAG_PCT``,
+pixel size, or a facade with the rest of a building whose error nobody stated),
+``measure:COARSE`` (the expected error is above ``MEASURE_ERROR_FLAG_PCT``,
 default 10: the worst case the independent studies of section 5 report for today's hand
 method on a driveway-sized area).
+
+**A facade with the rest of the building** (``facade.building``, EVAL_REPORT 157): a facade
+is one wall, and the siding row is the whole building's. With ``building`` (the length of all
+the building's walls, their height, where the two come from, and optionally the public records
+gather whose lidar shell they are and the measured error of a siding drafted from it) the
+quantity is this wall's net face as measured on the photo **plus the other walls' face**: the
+building's wall face less this wall's gross face, less the openings share today's formula
+assumes (:data:`REST_OPENINGS_SHARE`) because nobody measured those walls' openings. The
+record says which part was measured and which assumed. A wall as long as half the building's
+walls, or with a larger face than the whole building, is refused: the two do not describe one
+building. Without ``building`` a facade is the one wall it always was.
 
 **Limits** (a bad value is a 422 naming it): 1 to 50 shapes; a ring 3 to 500 points (the
 closing point is not needed; a repeated first point at the end is dropped), a path 2 to 500,
@@ -131,6 +143,8 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Final
+
+from basis.domain.measurements import WALL_OPENINGS_SHARE
 
 MEASUREMENT: Final = "measurement"  # the correction's field
 UNITS: Final = ("SF", "SY", "LF")
@@ -179,8 +193,16 @@ FACADE_KEYS: Final = frozenset(
         "wall_height_ft",
         "wall_height_from",
         "lens",
+        "building",
     }
 )
+# The rest of the building beside the wall on the photo (EVAL_REPORT 157): every wall's length
+# together and their height, where they come from, the gather whose shell they are (the route
+# checks them against it) and that draft's measured error.
+_BUILDING_KEYS: Final = frozenset({"walls_ft", "height_ft", "from", "gather_id", "error_pct"})
+# The openings share taken off the walls nobody measured on a photo: today's formula's.
+REST_OPENINGS_SHARE: Final = WALL_OPENINGS_SHARE
+MAX_BUILDING_ERROR_PCT: Final = 100.0
 _OPENING_KEYS: Final = frozenset({"kind", "corners"})
 _LENS_KEYS: Final = frozenset({"focal_length_35mm", "from"})
 OPENING_KINDS: Final = ("window", "door", "garage", "other")
@@ -1103,6 +1125,9 @@ def _facade(
                 )
             elif focal35 is not None:
                 stored_lens = {"focal_length_35mm": focal35, "from": lens["from"]}
+    whole: _Building | None = None
+    if body.get("building") is not None:
+        whole = _building(check, body.get("building"))
     no_ruler = length is None and height is None
     if check.problems or wall is None or no_ruler or frame is None or image is None:
         raise MeasurementError(check.problems or [f"{prefix} is incomplete"])
@@ -1130,7 +1155,47 @@ def _facade(
     assert got.height_m is not None and got.gross_m2 is not None and got.net_m2 is not None
     assert got.wall_length_m is not None
     sf = FT_PER_M * FT_PER_M
-    net_sf = got.net_m2 * sf
+    wall_net_sf = got.net_m2 * sf
+    net_sf = wall_net_sf
+    rest: dict[str, Any] | None = None
+    if whole is not None:
+        # The other walls' face from the building's own dimensions, less the share of openings
+        # today's formula assumes (nobody measured them). EVAL_REPORT 157.
+        wall_ft = got.wall_length_m * FT_PER_M
+        wall_gross_sf = got.gross_m2 * sf
+        building_sf = whole.walls_ft * whole.height_ft
+        if wall_ft * 2 >= whole.walls_ft:
+            check.add(
+                ".facade.building.walls_ft",
+                f"is {whole.walls_ft:g} ft, and this wall alone is {wall_ft:,.2f} ft: one side "
+                "of a building is shorter than half of all its walls together, so the two do "
+                "not describe one building",
+            )
+        elif wall_gross_sf >= building_sf:
+            check.add(
+                ".facade.building",
+                f"has {building_sf:,.2f} SF of wall face ({whole.walls_ft:g} ft x "
+                f"{whole.height_ft:g} ft), and this wall alone measures {wall_gross_sf:,.2f} "
+                "SF: the two do not describe one building",
+            )
+        if check.problems:
+            raise MeasurementError(check.problems)
+        share = float(REST_OPENINGS_SHARE)
+        rest_gross_sf = building_sf - wall_gross_sf
+        rest_net_sf = rest_gross_sf * (1 - share)
+        net_sf = wall_net_sf + rest_net_sf
+        rest = {
+            "walls_ft": format(_q(whole.walls_ft), "f"),
+            "height_ft": format(_q(whole.height_ft), "f"),
+            "gross_sf": format(_q(building_sf), "f"),
+            "wall_gross_sf": format(_q(wall_gross_sf), "f"),
+            "wall_net_sf": format(_q(wall_net_sf), "f"),
+            "rest_gross_sf": format(_q(rest_gross_sf), "f"),
+            "rest_net_sf": format(_q(rest_net_sf), "f"),
+            "rest_openings_share": str(REST_OPENINGS_SHARE),
+            "measured_pct": format(_q(100 * wall_gross_sf / building_sf), "f"),
+            "net_sf": format(_q(net_sf), "f"),
+        }
     quantity_raw = net_sf / SF_PER_SY if unit == "SY" else net_sf
     quantity = _q(quantity_raw)
     if quantity <= 0 or quantity > MAX_QUANTITY:
@@ -1147,11 +1212,31 @@ def _facade(
     error = _q(errors[error_key]) if error_key is not None else None
     if error is None and got.ruler == "both":
         error = _q(0)
+    if whole is not None and rest is not None:
+        # The whole is 0.85 x the building's face + 0.15 x this wall's gross - its openings, so
+        # the corners move it by 0.15 of the gross's error and all of the openings', taken
+        # together without cancelling ("up to"); the other walls carry the building's own
+        # measured error where it is given, and none is stated where it is not.
+        gross_key = "length" if got.ruler == "height" else "height"
+        gross_err = errors.get(gross_key, 0.0) / 100 * got.gross_m2 * sf
+        openings_err = errors.get("openings", 0.0) / 100 * (got.openings_m2 or 0.0) * sf
+        corners_sf = float(REST_OPENINGS_SHARE) * gross_err + openings_err
+        if whole.error_pct is None:
+            error = None
+        else:
+            rest_sf = (
+                whole.error_pct
+                / 100
+                * (whole.walls_ft * whole.height_ft)
+                * (1 - float(REST_OPENINGS_SHARE))
+            )
+            error = _q(100 * (corners_sf + rest_sf) / net_sf)
+        rest["corners_error_sf"] = format(_q(corners_sf), "f")
     measured: dict[str, Any] = {
         "height_ft": format(_q(got.height_m * FT_PER_M), "f"),
         "gross_sf": format(_q(got.gross_m2 * sf), "f"),
         "openings_sf": format(_q((got.openings_m2 or 0.0) * sf), "f"),
-        "net_sf": format(_q(net_sf), "f"),
+        "net_sf": format(_q(wall_net_sf), "f"),
         "trim_lf": format(_q((got.trim_m or 0.0) * FT_PER_M), "f"),
         "windows": got.windows or 0,
         "doors": got.doors or 0,
@@ -1180,10 +1265,14 @@ def _facade(
             if got.ruler_gap_pct is None
             else format(_q(got.ruler_gap_pct) + 0, "f"),  # + 0: no "-0.00"
         }
+    if rest is not None:
+        measured["building"] = rest
     stored_facade: dict[str, Any] = {
         "wall": [list(p) for p in wall.points()],
         "openings": stored_openings,
     }
+    if whole is not None:
+        stored_facade["building"] = whole.stored()
     if length is not None:
         stored_facade |= {"wall_length_ft": length, "wall_length_from": length_from_text}
     if height is not None:
@@ -1224,6 +1313,67 @@ def _facade(
         original=original,
         facade=measured,
     )
+
+
+@dataclass(frozen=True, slots=True)
+class _Building:
+    """The whole building beside a facade's wall (``facade.building``), as parsed."""
+
+    walls_ft: float
+    height_ft: float
+    source: str
+    gather_id: str | None
+    error_pct: float | None
+
+    def stored(self) -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "walls_ft": self.walls_ft,
+            "height_ft": self.height_ft,
+            "from": self.source,
+        }
+        if self.gather_id is not None:
+            out["gather_id"] = self.gather_id
+        if self.error_pct is not None:
+            out["error_pct"] = self.error_pct
+        return out
+
+
+def _building(check: _Check, value: Any) -> _Building | None:
+    where = ".facade.building"
+    if not isinstance(value, Mapping):
+        check.add(
+            where,
+            "must be an object with walls_ft, height_ft and from (the length of all the "
+            "building's walls together, their height, and where the two come from)",
+        )
+        return None
+    check.keys(where, value, _BUILDING_KEYS)
+    before = len(check.problems)
+    walls = check.positive(f"{where}.walls_ft", value.get("walls_ft"), MAX_LENGTH)
+    height = check.positive(f"{where}.height_ft", value.get("height_ft"), MAX_WALL_FT)
+    source = _text(check, f"{where}.from", value.get("from"))
+    gather_id: str | None = None
+    raw = value.get("gather_id")
+    if raw is not None:
+        try:
+            gather_id = str(uuid.UUID(raw)) if isinstance(raw, str) else None
+        except ValueError:
+            gather_id = None
+        if gather_id is None:
+            check.add(
+                f"{where}.gather_id", f"must be a public records gather's id, got {_short(raw)}"
+            )
+    error: float | None = None
+    if value.get("error_pct") is not None:
+        error = check.number(f"{where}.error_pct", value.get("error_pct"))
+        if error is not None and not 0 <= error <= MAX_BUILDING_ERROR_PCT:
+            check.add(
+                f"{where}.error_pct",
+                f"must be from 0 to {MAX_BUILDING_ERROR_PCT:g}, got {value.get('error_pct')!r}",
+            )
+    if len(check.problems) > before or walls is None or height is None or source is None:
+        return None
+    return _Building(walls, height, source, gather_id, error)
 
 
 def _text(check: _Check, where: str, value: Any) -> str | None:
@@ -1504,6 +1654,32 @@ def _facade_formula(traced: Traced, when: str, tail: str) -> str:
         if m.get("ruler_gap_pct") is None
         else f", the photo's own height {m.get('ruler_gap_pct')} % from the one given"
     )
+    whole = m.get("building")
+    if isinstance(whole, Mapping):
+        # One wall measured, the other walls from the building's own dimensions (EVAL 157).
+        given = body.get("building", {})
+        share = Decimal(str(whole.get("rest_openings_share"))) * 100
+
+        def sf(key: str) -> str:
+            return f"{Decimal(str(whole.get(key))):,}"
+
+        counted = (
+            "the building's walls as given, their error not stated"
+            if given.get("error_pct") is None
+            else f"the building's walls at the {given.get('error_pct'):g} % measured for "
+            f"their source; the assumed openings share and the wall's {ruler} not counted"
+        )
+        return (
+            f"{traced.quantity:,} {traced.unit} net siding: {sf('wall_net_sf')} SF {who} on "
+            f"{traced.source} ({when}): a wall {long} x {high}, {n} "
+            f"opening{'s' if n != 1 else ''} ({kinds}) {m.get('openings_sf')} SF out, trim "
+            f"{m.get('trim_lf')} LF{lens}{gap}; plus the building's other walls, "
+            f"{sf('rest_net_sf')} SF: {sf('walls_ft')} ft of wall x {whole.get('height_ft')} ft "
+            f"({given.get('from')}) = {sf('gross_sf')} SF, less this wall's "
+            f"{sf('wall_gross_sf')} SF, less {share.normalize():f} % openings (assumed as "
+            "today's formula does: nobody measured those walls' openings); "
+            f"{error} ({counted}){tail}"
+        )
     return (
         f"{traced.quantity:,} {traced.unit} net siding {who} on {traced.source} ({when}): a wall "
         f"{long} x {high}, {n} opening{'s' if n != 1 else ''} ({kinds}) "
