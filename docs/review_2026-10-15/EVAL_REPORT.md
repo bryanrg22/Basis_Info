@@ -26689,6 +26689,10 @@ side: every setting the product now has, in one recorded run on the houses with 
 drawings, beside today's formulas; then what each source gives a study, how well, how often,
 and whether it is on. No model was called and nothing was spent.
 
+*Later the same day: the counts for the 199 houses below are from before sections 153 and 154
+merged. Section 159 runs them again with every fix on (roofs drafted on 170, refused 25) and
+opens every drafted roof (fits 125, unclear 41, wrong 3 to 5 by reader).*
+
 **The answer first.**
 
 | | Today's formulas (what a study gets while the drafts are off) | The lidar draft as first built (sections 105, 130) | The lidar draft with every fix on (now) |
@@ -28385,3 +28389,158 @@ Not verified:
 **Records.** `$BASIS_EVAL_DATA_DIR/verification/street_measure/v1/review_2026-12-15`:
 `review.json`, `position_shift.json`, `sheet_seen_wall.png` (the eight pictures on one sheet),
 `before_after_mo1222.png`, and each house's two drawings.
+
+## 159. The 199 houses again, with every lidar fix on, and every drafted roof opened (2026-12-15)
+
+The coverage test's 199 houses (section 130) gathered again through the product's own gather
+on main after sections 150 to 154 merged: wall planes dropped (150), each side's own ground
+(153), a joined roof kept to the footprint on record (154), the newer survey read where the
+project's name carries its year (154.8), on top of what section 138 already had on. One run,
+no model call, nothing spent. It is compared with the re-run of section 138, house by house.
+
+### 159.1 What a house gets now
+
+| | Re-run of section 138 | Now |
+|---|---|---|
+| All three rows drafted (siding, roof, gutter) | 141 | 161 |
+| Some rows drafted | 11 | 9 |
+| Refused: the formula stays | 43 | 25 |
+| No lidar at the address | 4 | 4 |
+| The gather failed | 0 | 0 |
+| Siding rows / roof rows / gutter rows | 144 / 152 / 149 | 165 / 170 / 166 |
+
+Read: of 199 houses, the lidar now drafts the roof on 170, where it drafted 152. Twenty-two
+houses moved, every one toward a draft: 16 from refused to all three rows, 2 from refused to
+some rows, 4 from some rows to all three. No house moved the other way. The lidar came from
+the federal index on 188 houses and the second source (137) on 7. The 25 refusals: the size
+check against the footprint on record on 5 (no shell code), and the shell's own refusals on 20
+(`BASIS-GEO-018` 15, `-022` 2, `-017` 2, `-019` 1). Wall height did not hold across the nine
+reads (135) on 5 houses, whose siding is not drafted. The survey read changed on 19 houses.
+
+### 159.2 Is a drafted roof the house's roof: every one opened
+
+A count of drafts says nothing about whether they are right, so each of the 170 drafted roofs
+has a reading: a reader opens a picture of the lidar points with the drafted outline and the
+footprint on record over them and says whether the outline follows one building's roof
+(`fits`), clearly does not (`wrong`), or the picture cannot settle it (`unclear`).
+
+Earlier sections read only the roofs that disagreed with the footprint on record or had been
+read before. That left 67 roofs nobody had opened, on the ground that they agreed with the
+footprint. This run opened them too.
+
+| Roofs | How many | fits | unclear | wrong | not read |
+|---|---|---|---|---|---|
+| Same roof as one read in an earlier section (to 0.5 %) | 53 | 49 | 4 | 0 | 0 |
+| Drafted differently from before, or new | 50 | 25 | 23 | 1 | 1 |
+| Never opened before (agreed with the footprint) | 67 | 51 | 14 | 2 | 0 |
+| **All drafted roofs** | **170** | **125** | **41** | **3** | **1** |
+
+The three read wrong, and what the author of this section sees in each picture:
+
+* **h171** takes in a strip 3 to 4 m wide of the neighbouring roof along its west side. Clear:
+  both passes of readers and the author agree. The survey read here is the newer one (154.8),
+  and the roof drafted from the earlier survey kept to the house.
+* **h188** leaves out a quarter to a third of the roof, the part under a tree crown, which the
+  footprint on record covers. The author agrees.
+* **h090** takes in a lobe of low points to the west. The author reads it unclear: the whole
+  patch is speckled and roof cannot be told from crown.
+
+Two more the author reads wrong and this pass's reader read unclear: **h096** (the outline's
+east side runs down the middle of the roof and leaves out a third or more of its width; the
+newer survey again, and the earlier roof was no better) and **h120** (a lobe to the north that
+runs into a tree crown; the outline is unchanged from before, when nobody had opened it).
+
+So the wrong drafts in 170 are **between 3 and 5, depending on the reader, and 1 that every
+reader agrees on**. Section 138 reported 2 in 152; those two (h020, h179) now read fits and
+unclear. Six houses read wrong in earlier sections are no longer drafted (h053, h125, h127,
+h177, h186, h195: refused or kept out by the size check). One house read as fitting is no
+longer drafted (h139, the false refusal section 154 recorded).
+
+### 159.3 How firm the readings are
+
+Not very, at the edges, and this section says so because the earlier sections' counts read
+firmer than they were.
+
+* **The first pictures were drawn wrong.** The gather moves the outline by the datum offset
+  (about 1 to 1.5 m, section 128) and the first drawing did not move the points with it. On
+  those pictures the readers called 8 roofs wrong; drawn correctly, different readers called
+  3 wrong, and only h171 is in both lists. Four of the eight were outlines that only looked
+  offset from the roof. The counts above are from the corrected pictures. The pictures of
+  section 138's readings were drawn the same uncorrected way; its readings are kept as they
+  were recorded, and an offset of a metre does not make a fit a clear wrong at the bar those
+  readers used, but it may have made some fits look loose.
+* **Two readers, same roofs, different pictures:** the same reading on 40 of 49 changed roofs
+  and 48 of 67 unopened ones (88 of 116, 76 %). Most of the disagreement is between fits and
+  unclear. A reading of `wrong` was repeated once in eight.
+* **41 of 170 roofs (24 %) cannot be settled from the points.** Sparse scans, a roof under tree
+  crowns, a roof the same tone as the trees beside it. A picture from above (the capture, or
+  public aerial imagery) would settle most of them; nothing puts one beside the outline today.
+* **The readers are models, one pass each,** told to judge against the points and not the
+  footprint. Nobody has walked these houses. There is no measured truth for these 199.
+
+### 159.4 The newer survey (154.8) on the houses it changed
+
+The survey changed on 19 houses, 18 of them drafted and read: fits 12, unclear 5, wrong 1.
+Against the roof drafted from the earlier survey: the newer one follows the roof better on 9,
+the same on 6, worse on 2 (h149, h171), and one had no earlier roof. Drafted outcomes on these
+19 went from 14 to 18. The rule stays on: it is better or the same on 15 of 17 that can be
+compared. It is not free: h171's one clear wrong draft comes from it.
+
+### 159.5 What this does not show
+
+* That a fitting outline gives the right quantity. Fits is about which building, not how many
+  square feet; the measured-truth houses (sections 108, 128, 139) are the evidence for size.
+* Anything about addresses outside these 199, typed addresses (140 covers the pin), or a
+  building that is not a house.
+* A second run. The gather is deterministic on stored points, but the public services are
+  not; section 138 ran once too.
+
+### 159.6 Records
+
+`$BASIS_EVAL_DATA_DIR/lidar_coverage/rerun_keep_2026-12-15/`: `run1/gathers.json` and `.md`
+(the scored run, with every house's move), `before_138.json` (the run it is compared with),
+`run1/pictures_shifted/` and `run1/pictures_not_opened_shifted/` (the corrected pictures) with
+`picture_readings_reader_shifted.json` and `picture_readings_not_opened_shifted.json`, the
+first, uncorrected pictures and their readings beside them (kept, named without `_shifted`),
+`draw_shifted.py` and `draw_not_opened_shifted.py` (the drawing scripts), and
+`readings_summary.json` (the table of 159.2 and the author's own readings of the five).
+No code changed for this section, so no test file and no ledger row.
+
+## 160. A review of the outline (139) and typed-address (140) sections (2026-12-15)
+
+Both sections were written in separate sessions. Bryan asked that work done in other sessions
+be checked: that it is right, and that it does not repeat what is already built. This is that
+check for sections 139 and 140, done the way section 158 checked the Street View work: a number
+run again, the pictures opened, the overlap with the rest named. No model call, nothing spent.
+
+| | Section 139: the fitted roof outline | Section 140: the pin from a typed address |
+|---|---|---|
+| Do its numbers hold? | Yes. The shape stage run again on main for the three outlines the product can draw (33 county houses and 6 measured): 7,772 values, every one equal to the recorded file (the seconds apart) | Yes. The product's check run again, live, from 79 pins of 45 houses (every third house of the first run): the same answer and the same reason on all 79 (house 67, another building 4, refused 8) |
+| Are its pictures what it says? | Yes. One county house opened: three panels (today, alpha, fitted) over the points with the county's outline; the fitted outline is square-cornered and both it and today's take in a tree against the eave, as 139.8 says | Yes. One house opened (a new subdivision): the aerial picture, each geocoder's pin, the building the check named, the drafted roofs and a legend in words |
+| In the product | `GEO_LIDAR_OUTLINE=fitted`, built, off | `CAPTURE_PIN_CHECK=move`, on |
+| Is the default right on its evidence? | Yes. More correct in shape, not steadier, and its gain on the walls is inside its interval: off is what the numbers support | Yes for the check itself (where the address points agree with the footprint's address it named the house 121 times in 121). Its drafted shares were measured before sections 150 to 154 |
+| Does it repeat other work? | No. Its first follow-up (the cells under the pin take in a tree or a neighbour on 7 of 33 houses) is what section 154 then built from the footprint on record | No. It is the "real addresses" item; nothing else places the pin |
+| What was not measured | The fitted outline with the roof kept to the footprint (154), which changes the cells it is fitted to; so "fitted" stays as 139 left it | A capture end to end with the check on (140.9); the check on the product's own search beyond 29 houses |
+
+### 160.1 What was run
+
+* **Outline.** `evals.outline_shape shape --wall-planes keep --only grid,alpha,fitted` on main
+  48a5030b, the setting section 139's headline table was recorded with. Compared value by
+  value with the recorded `shape.json`: per-house scores for 33 county houses and 6 measured
+  houses, and the three rows of each summary table.
+* **Address.** `evals.address_pins checks` on main from a copy of the first run's pins and
+  labels, every third house: live requests to the public address points and footprints, at
+  the harness's one request a second. Compared by result (`house`, `other`, `refused`), by the
+  reason (`address_point`, `recorded_address`, none) and by the distance moved (none differs by
+  over 0.5 m).
+
+### 160.2 What is and is not verified
+
+Verified: the two re-runs above; two pictures opened.
+
+Not verified: the other stages of either harness (139's steadiness on 145 houses, 140's
+product stage and its second run of 242 houses) were not run again; the sessions' transcripts
+were not read end to end.
+
+**Records.** `$BASIS_EVAL_DATA_DIR/verification/session_reviews/v1/reviews_2026-12-15`:
+`outline_shape_again.json`, `address_checks_again.json` and its log.
