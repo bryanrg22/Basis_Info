@@ -160,6 +160,18 @@ of this building the footprint does not show; a page that draws the outline shou
 kept to the footprint. With the setting on the footprint is asked for before the shell (the
 same one request as before). `off`: the roof as the lidar gives it.
 
+**The building's walls for a wall measured on a photo** (EVAL_REPORT 157, with `GEO_FACADE`):
+`shell.building_walls` is `{gather_id, walls_ft, height_ft, gross_sf, error_pct, from}` when
+this gather's shell is the one the study's exterior drafts use (the pin confirmed, the gather
+at the pin) and its siding can be drafted; null otherwise, and always null while `GEO_FACADE`
+is off. `walls_ft` is every wall's length together and `height_ft` the wall height, both the
+siding draft's own under the deployment's draft settings (the re-read median where
+`MEASURE_DRAFTS_WALL_HEIGHT` is `reread`; none where the size check or the re-reads refuse the
+siding); `gross_sf` is the two multiplied; `error_pct` is the measured error of a siding
+drafted from the shell (6.4, EVAL_REPORT 105.1). Sent as `measurement.facade.building`
+(docs/api/OVERRIDES.md 4.1, without `gross_sf`) it completes one wall measured on a photo to
+the whole building's siding, and the decision route checks it is this shell's.
+
 **The area of lidar read** (`GEO_LIDAR_AREA`, default `footprint`, with `GEO_SHELL` and
 `GEO_STRUCTURE`; EVAL_REPORT 136): the lidar is read over the parcel under the pin plus 10 m,
 or over an 80 m square at the pin where no parcel source has the lot. A building wider than

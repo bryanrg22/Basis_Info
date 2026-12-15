@@ -24,6 +24,7 @@ from typing import Annotated, Final
 
 from fastapi import Depends, Header, Path, Request, Response, status
 
+from basis.activities.draft_inputs import exterior_source
 from basis.api.errors import Conflict, NotFound, ServiceUnavailable, Unprocessable
 from basis.api.operators import require_operator
 from basis.api.routes.common import get_storage, problems, read_router, write_router
@@ -52,6 +53,7 @@ from basis.db.models import GeoGather, GeoParcel, GeoView, PropertyPin
 from basis.db.repositories import VisibleStudy
 from basis.db.repositories.public_geo import GeoActiveError, PublicGeoRepository
 from basis.db.session import SessionDep, session_scope
+from basis.domain import measure_drafts as md
 from basis.domain import traced
 from basis.errors.catalogue import BY_CODE
 from basis.errors.codes import E
@@ -180,15 +182,37 @@ def _own_heights(found: list[dict[str, object]], record: dict[str, object]) -> N
         side["wall_height_m"] = facade.side_height_m(float(eave), own)
 
 
-def _lidar_out(summary: dict[str, object] | None) -> LidarOut | None:
+def _lidar_out(
+    summary: dict[str, object] | None, walls: md.BuildingWalls | None = None
+) -> LidarOut | None:
     if not summary:
         return None
     building = summary.get("building")
     if isinstance(building, dict):
         building = {**building, "footprint_sqft": float(building["footprint_m2"]) * SQFT_PER_M2}
-    return LidarOut.model_validate(
-        {**summary, "building": building, "shell": _shell_out(summary.get("shell"))}
+    shell = _shell_out(summary.get("shell"))
+    if shell is not None and walls is not None:
+        shell["building_walls"] = {**walls.body(), "gross_sf": float(walls.gross_sf)}
+    return LidarOut.model_validate({**summary, "building": building, "shell": shell})
+
+
+async def _building_walls(
+    session: SessionDep, study_id: uuid.UUID, gather_id: uuid.UUID, settings: Settings
+) -> md.BuildingWalls | None:
+    """The building's walls for a facade measurement (EVAL_REPORT 157), when ``GEO_FACADE`` is
+    on and this gather's shell is the one the exterior drafts would use; None otherwise."""
+    if not settings.geo_facade:
+        return None
+    source, _ = await exterior_source(session, study_id)
+    if source is None or source.gather_id != str(gather_id):
+        return None
+    walls = md.building_walls(
+        source,
+        cut_roof=settings.measure_drafts_cut_roof,
+        size_check=settings.measure_drafts_size_check,
+        wall_height=settings.measure_drafts_wall_height,
     )
+    return None if isinstance(walls, str) else walls
 
 
 @reads.get(
@@ -244,7 +268,9 @@ async def get_public(
         history=[_view_out(v, stale) for v in history],
         parcels=[_parcel_out(p) for p in parcels],
         site_check=site,
-        lidar=_lidar_out(row.lidar),
+        lidar=_lidar_out(
+            row.lidar, await _building_walls(session, access.study.id, row.id, settings)
+        ),
     )
 
 
