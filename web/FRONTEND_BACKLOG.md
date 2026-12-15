@@ -1085,6 +1085,13 @@ Nothing below is built in the app.
   (`eave_main_m`): the stored `shell.wall_height` (`median_m`, `steady`, `heights_m`) is not
   returned by `GET .../property/public` yet, and where it is not steady the tool would do
   better to offer no height than the one read.
+* **The area of lidar read (EVAL_REPORT 136).** A building wider than 80 m is now read whole
+  (`lidar.area` `footprint`), so its outline and rows can be drafted where they were refused
+  before, and a lot too large to read whole is read round its building (`lidar.area`
+  `lot_part`). Where the larger area could not be read the stored `lidar.area_note` says why (a
+  very large building, most often) and the outside stays on the appraisal formula; neither key is
+  returned by `GET .../property/public` yet. The public image is still `GEO_EXTENT_M` across
+  (160 m): the outline of a building wider than that runs off it.
 
 ## 17. The traced measurement: what the API offers and the app does not use (EVAL_REPORT 97)
 

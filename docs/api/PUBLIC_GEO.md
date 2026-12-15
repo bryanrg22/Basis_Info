@@ -114,6 +114,24 @@ before, and is what this route returns; `wall_height` is not returned yet. The s
 uses the median, and drafts nothing where the reads are not steady
 (docs/api/MEASURE_DRAFTS.md). `1` stores no re-reads.
 
+**The area of lidar read** (`GEO_LIDAR_AREA`, default `footprint`, with `GEO_SHELL` and
+`GEO_STRUCTURE`; EVAL_REPORT 136): the lidar is read over the parcel under the pin plus 10 m,
+or over an 80 m square at the pin where no parcel source has the lot. A building wider than
+the square was cut at its edge and refused (`BASIS-GEO-017`). With `footprint`, where there is
+no parcel, the gather asks the footprint on record first (the same one request, made before
+the lidar instead of after, so `sources` lists it first) and grows the square to hold it plus
+10 m, never further than 250 m from the pin; the stored `lidar.box_lonlat` is the area read
+and `lidar.area` is `footprint`. A footprint already inside the square changes nothing: the
+same area, the same record, no `area` key. A parcel's area is never grown: the lot is the
+property, and the cut at its edge is what refuses one unit of an attached row. Where the
+larger area cannot be read (more tiles than `GEO_LIDAR_MAX_NODES`, which a building of several
+hectares can be), the square is read instead and the record says so: `area` `fixed` and
+`area_note` with the reason. A lot of more tiles than the limit (a campus, a plant, a farm)
+was not read at all (`BASIS-GEO-011`, an incident): with `footprint` the footprint on record
+is asked and the part of the lot round the building is read, the 80 m square at the pin grown
+to the footprint and cut to the lot's own area; `area` is then `lot_part`, with an `area_note`.
+`fixed` is the gather as before. This route does not return `area` or `area_note` yet.
+
 ## 3. Failures (operators)
 
 Each source is asked on its own: one failing never stops the others. A failure is the source's
