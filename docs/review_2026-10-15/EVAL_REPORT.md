@@ -27592,3 +27592,188 @@ Not verified:
 `product_no_move/` (footprint as drawn), `pictures/` and `pictures_two/`, the two readers'
 files and `readings_built_rule.json`. The 19 houses of 154.8: `suffix_year_keep.json` and its
 script in the folder above the run (`lidar_coverage/keep_2026-12-15`).
+
+## 158. A review of the Street View measurement (section 145): what it adds to the lidar (2026-12-15)
+
+The question, Bryan's: the Street View work was done in a separate session. Is it right, what
+did it gain, does it repeat what the lidar already gives, and why do its pictures look so bad?
+This section checks section 145 from its own records. No model was called, no panorama was
+loaded, nothing was spent.
+
+| | The answer |
+|---|---|
+| Do its numbers hold? | Yes. Its recorded houses scored again from the stored cases, labels and captures give the same file, value for value |
+| What did it gain for wall height? | Nothing the lidar does not give. Its best methods take the distance and the ground from the lidar, and the one thing it found (a wall on a slope needs its own ground) is a lidar change, built since as section 153 |
+| How much of its accuracy is independent evidence? | Three comparisons with measured drawings on two houses. The rest is scored against the lidar, which the best methods also use |
+| How sensitive is it to the panorama's stated position? | The outline-based heights move 6 % for 1.5 m and 11 to 12 % for 3 m (24 % at worst). The published position error is 4 to 6 m. Section 145 did not measure this |
+| Which street heights do not depend on position or lidar? | The ones from the panorama's own depth map. They are the only candidate where there is no lidar, on 4 houses, scored against the lidar |
+| Who placed the points? | The session itself, reading gridded crops: not a person, one reading, and not shown to be blind to the lidar's numbers |
+| Was the "checked" rule tested? | No. Its 10 % line was set on the same 6 houses it is scored on |
+| Why did the pictures look bad? | They drew every edge of the lidar roof, front and back, each at its own height, through the house, with every method's number. They were working drawings. Redrawn here: the one wall the camera sees |
+| What is in the product from it? | Two things, neither a measurement: a visitor's photo is refused by its id's shape (on), and the capture can keep the panorama's own lookup (off) |
+| What could Street View still give that the lidar cannot? | Storeys, window and door counts, materials, a wall picture with a known lens for the facade tool, and a check that the outline is the house seen. None is proven: all were read by the session on 8 houses |
+| What should happen next | No street height in the product. The one test worth its cost is a model reading storeys, openings and materials on these views, which is the paid run section 145.11 describes (about $38): held, not approved |
+
+### 158.1 What section 145 did, and the re-score
+
+Section 145 captured the panorama nearest 9 houses (8 measured), placed the eave and the wall's
+foot on each rendered view, and worked out the wall's height 13 ways: a distance to the eave
+(lidar roof outline, federal footprint, the panorama's depth map, two panoramas) times the
+angle, above a ground (lidar, the road, the labelled foot, the depth map's foot).
+
+`evals.street_measure score` on a copy of the recorded run, with the recorded labels and
+captures: `scores.json` equal to the recorded file, every value. So the tables in 145.5 are
+what the code gives.
+
+### 158.2 What is independent in its accuracy
+
+The headline of section 145 is a wall height "within 2 to 5 % of the drawings and 5.5 % of the
+lidar's wall height". Looking at what each comparison rests on:
+
+| Comparison | Houses | What it rests on |
+|---|---|---|
+| Against measured drawings, the drawn eave | 2 (mo1222, mo1223) | Independent. Street 2.0 % off, the lidar's own eave 3.7 % off |
+| Against a transcribed wall | 1 (mo1222) | Independent. Street +0.4 %, the lidar's own eave +0.6 % |
+| Against the lidar's wall height | 6 | Not independent for the best rows: "roof outline, lidar datum" takes its distance from the lidar's roof outline and both its grounds from the lidar, and the truth is the lidar's eave over the same lidar grade. What is compared is the angle to the eave read on the picture |
+
+On the two houses with drawings the street and the lidar's own eave are both right to a few
+percent, and two houses do not separate 2.0 from 3.7. Nothing in section 145 shows a street
+height more accurate than the lidar; it shows the two agree where the lidar is used to place
+the street reading.
+
+The comparison section 145 led with, street 5.5 % against "lidar eave" 13.5 %, was a finding
+about the lidar: the product's eave stood over the building's median ground, and on a slope a
+wall's own ground is lower (h001 -23 %, h002 -37 %). Section 145.8 said so and passed it on.
+Section 153 built it (`GEO_SHELL_SIDE_GRADES`: each side's own wall height). The two were not
+compared number for number here: 145's truth takes the ground 0.5 to 5 m in front of the seen
+wall, 153 a strip along each side.
+
+One house goes the other way and is worth keeping in mind for section 153: on mo1222 the
+drawing's wall is 4.06 m, the lidar's eave over the median ground 4.09 m (+0.6 %), and over
+the grade in front of the wall 4.34 m (+6.8 %). A hedge and a porch stand in front of that
+wall, and section 145.2 already notes that the grade under a planted bed reads high.
+
+### 158.3 The panorama's position: measured here
+
+Every outline-based height is a distance from the camera to the outline times a tangent, so an
+error in where the panorama says it stands goes straight into the height. The literature
+section 145.1 cites puts that error at 4 to 6 m; section 145 did not measure what it costs.
+`evals.street_measure shift` (new) scores each house again with the camera moved 1.5 and 3 m
+toward and away from the house, everything else as recorded:
+
+| Method | Houses | Moved 1.5 m: mean change (worst) | Moved 3 m: mean change (worst) |
+|---|---|---|---|
+| Roof outline distance, lidar datum | 6 | 6.1 to 6.2 % (11.9 %) | 11.3 to 12.1 % (23.8 %) |
+| Footprint distance, lidar datum | 6 | 5.7 % (10.0 %) | 10.7 to 11.0 % (20.1 %) |
+| Roof outline distance, road datum | 7 | 4.9 to 5.1 % (11.4 %) | 9.2 to 9.8 % (22.8 %) |
+| Footprint distance, labelled foot | 4 | 7.9 % (14.5 %) | 7.1 to 15.8 % (28.9 %) |
+| Depth map distance, labelled foot | 4 | 3.5 % (7.1 %) | 5.1 to 7.1 % (14.1 %) |
+| Depth map distance, lidar datum | 6 | 0 | 0 |
+| Depth map distance, road datum | 8 | 0 | 0 |
+| Depth map distance, depth map foot | 4 | 0 where still scored (3 houses, 1 the other way) | not scored: the wall is looked for at the footprint's distance and is no longer found |
+
+Columns: the change is the size of the move in the method's height, as a share of that height,
+over the houses still scored after the move; the range is the two directions.
+
+So the rows section 145 ranks best (roof outline, lidar datum: 7.5 % mean absolute) are within
+their error only if the panorama stood within about 1.5 m of where it says. On these six
+houses it evidently did, or the rows would not agree with the lidar. That is six houses, not a
+property of the source. The depth-map rows do not move because they use the panorama's own
+distances; they are the only street heights that need neither the position nor the lidar, and
+the depth map comes from an undocumented lookup (145.1).
+
+### 158.4 The labels and the rule
+
+- **The labeller is the session.** Each label file's `by` reads "session labeller": the same
+  session that built the harness placed the eave and foot points on gridded crops. One
+  reading, no second reader, and nothing records that the points were placed before the
+  lidar's numbers were seen. Section 145.2 says "one labeller"; it does not say the labeller
+  was not a person.
+- **The checked rule was fitted to its own test.** "Checked" (the outline where the depth map's
+  distance is within 10 % of the footprint's, the depth map otherwise) was written after the
+  per-house table and is scored on the same six houses. Its 5.5 % is a description of those
+  houses, not a forecast. One of the six is 19.4 % off (h004); the other five average 2.6 %.
+- **No model read anything.** Storeys (4 of 4), opening counts (2 of 2), materials and site
+  items are the session's reading. Section 145.10 says this.
+
+### 158.5 The pictures
+
+The pictures Bryan saw are `drawn0.png` of each house: every edge of the lidar roof outline,
+front, sides and back, each at its own eave height (so the outline does not close and the back
+edges cross the front of the house), the whole footprint on the ground, and 15 lines of method
+names in a corner. They were made for finding which edge a method took. Nobody should be shown
+them, and nothing in the app draws them: the app's street panel (section 126) is a viewer with
+no measuring lines.
+
+`evals.street_measure draw` now writes two pictures a house:
+
+- `drawn0.png`: the one wall the camera sees. The lidar roof's edge over that wall (red; the
+  pieces a grid-traced outline breaks one straight eave into are joined), the wall as the
+  footprint and the lidar place it (yellow: its foot at the lidar grade, its top at the lidar
+  eave, its two corners), the points placed on the picture, and up to three heights in feet
+  and metres: read on this picture, from the lidar, from the drawings.
+- `drawn0_every_edge.png`: the old working drawing.
+
+What the eight redrawn pictures show (opened and read):
+
+| House | The yellow wall against the wall in the picture |
+|---|---|
+| mo1222 | On the porch front; its top on the gutter line; its foot in the lawn just in front of the hedge |
+| mo1223 | On the porch front, top on the eave line; a street tree stands in front |
+| h001 | On the brick wall, top on the gutter, foot at the planted bed |
+| h002 | On the gable wall through brush, about half a metre right of the wall's corners |
+| va1914 | Shifted right by roughly a third of the wall's width, its top below the eave the points mark: the panorama's position or heading is off, the case 158.3 measures. The outline-based row is 15 % low here (3.87 m against the lidar's 4.57 m); section 145's checked rule drops the outline on this house, because the depth map's distance disagrees, and reads 4.53 m from the depth map and the labelled foot |
+| h004 | A short line on the gravel drive, well in front of the building seen 45 m away: the outline is not that building |
+| h005 | A narrow strip at a garage's corner, a wall seen nearly end on behind four vehicles; the lidar's eave line stands over a different roof to the right. Section 145 refuses this house |
+| md1464 | No lidar: one line at road level along the fence |
+
+Four of eight sit on the wall. The other four are the failures section 145.9 lists, and the
+new drawing makes each visible at a glance, which the old one did not.
+
+A fault found and fixed on the way: `_segment_px` drew every segment at its first point's
+height, so nothing that rises could be drawn (the corners came out as dots). It only ever drew
+level lines before, so no recorded number or picture was wrong.
+
+### 158.6 What overlaps the lidar work, and what does not
+
+| Section 145 finding | Where it stands |
+|---|---|
+| A wall's own height on a slope | Lidar: built, section 153 |
+| The openings share (23.2 % on two drawn walls, 13.3 % on one picture, against 15 %) | The same two drawn walls are in section 157.3 (8 walls, 18.0 %). Not changed in either |
+| A check of the outline against the picture (h004, h005) | Street only. The lidar's own checks (the footprint size check 133, the kept roof 154) do not see what the street sees. Not built: it needs the depth map |
+| Houses with no lidar | After the second lidar source (137) 4 of 199 houses have none. A street height there would be the depth map's, 5.5 % on 4 houses against the lidar. Too few to build on |
+| A street picture as the wall photo for the facade tool (109, 152, 157) | One house in 145 (h001, -3.6 %). The rendered view has a known field of view, which the client's photos lack (152). The most promising overlap, and not measured beyond that one house |
+| Storeys, opening counts, materials, site items | Street only, read by the session, no model |
+
+### 158.7 What changed in the repository
+
+- `evals.street_measure`: `seen_lines`, `_same_eave`, the new `draw_case` (the old drawing
+  kept behind `every_edge`), `position_shift`, `shift_table` and the `shift` stage;
+  `_segment_px` follows a rising segment.
+- `tests/unit/evals/test_street_measure.py`: 14 tests added (41 in all). Twelve mistakes were
+  planted in the new code one at a time; the first pass caught 11, the one that passed (an edge
+  turned 90 degrees joined to the eave line) showed a test whose turned edge was also too far
+  away, which was tightened, and all 12 then failed a test.
+- No product code changed. No setting changed.
+
+### 158.8 What is and is not verified
+
+Verified: the re-score (equal files), the position table (one run), the eight redrawn
+pictures (each opened).
+
+Not verified:
+
+* **The panoramas' real position errors.** 158.3 measures what an error would cost, not how
+  large the errors are on these houses. The pictures suggest under about 1.5 m on four houses
+  and, by the picture, a few metres on va1914 (not measured).
+* **The labels.** Nobody placed the points a second time. A person, or a model on the paid
+  run, would be the check.
+* **Section 153 against 145's wall truth**, number for number, and whether mo1222's +6.8 %
+  shows up in 153's per-side height (it uses a different strip of ground).
+* **The transcript.** The session's 4,960 messages were not read end to end: the review is of
+  what it recorded (section 145, its code, tests, run files and pictures) and its last
+  messages, which show it stopped waiting for the paid run's approval.
+
+**Records.** `$BASIS_EVAL_DATA_DIR/verification/street_measure/v1/review_2026-12-15`:
+`review.json`, `position_shift.json`, `sheet_seen_wall.png` (the eight pictures on one sheet),
+`before_after_mo1222.png`, and each house's two drawings.
