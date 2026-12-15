@@ -35,15 +35,25 @@ import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 from basis.errors.codes import E
-from basis.geo import datum, imagery, lidar, parcels, registry, shell, site_check, structures
+from basis.geo import (
+    datum,
+    imagery,
+    lidar,
+    noaa,
+    parcels,
+    registry,
+    shell,
+    site_check,
+    structures,
+)
 from basis.geo.geometry import geojson_bounds, to_mercator
 from basis.geo.http import PoliteClient, SourceError
 from basis.geo.lidar import OutlineMethod
 from basis.geo.registry import Source
-from basis.geo.shell import OldClasses, Pieces
+from basis.geo.shell import OldClasses, Pieces, WallPlanes
 from basis.geo.store import GatherRow, GeoStore, Incident, ViewRecord
 from basis.storage import Storage
 
@@ -51,6 +61,12 @@ logger = logging.getLogger(__name__)
 
 LIDAR_MARGIN_M: Final = 10.0
 LIDAR_NO_PARCEL_HALF_M: Final = 40.0
+#: ``GEO_LIDAR_AREA=footprint`` (EVAL_REPORT 136): the area read is never grown further than
+#: this from the pin, each way. A building that runs past it is cut there, and refused as cut.
+LIDAR_AREA_CAP_HALF_M: Final = 250.0
+LidarArea = Literal["fixed", "footprint"]
+LidarFallback = Literal["off", "noaa"]
+Box = tuple[float, float, float, float]
 LIDAR_SOURCE: Final = "us-3dep-lidar"
 
 
@@ -67,9 +83,14 @@ class GatherConfig:
     lidar_outline: OutlineMethod = "grid"
     shell_pieces: Pieces = "all"
     shell_old_classes: OldClasses = "off"
+    #: ``GEO_SHELL_WALL_PLANES`` (EVAL_REPORT 150): a fitted plane steeper than a wall's angle
+    #: is not a roof plane. ``keep``: the shell as it was.
+    shell_wall_planes: WallPlanes = "keep"
     lidar_suffix_year: bool = False
     structure: bool = False
     shell_height_reads: int = 1
+    lidar_area: LidarArea = "fixed"
+    lidar_fallback: LidarFallback = "off"
 
     @classmethod
     def of(cls, settings: Any) -> GatherConfig:
@@ -85,10 +106,49 @@ class GatherConfig:
             lidar_outline=settings.geo_lidar_outline,
             shell_pieces=settings.geo_shell_pieces,
             shell_old_classes=settings.geo_shell_old_classes,
+            shell_wall_planes=settings.geo_shell_wall_planes,
             lidar_suffix_year=settings.geo_lidar_suffix_year,
             structure=settings.geo_structure,
             shell_height_reads=settings.geo_shell_height_reads,
+            lidar_area=settings.geo_lidar_area,
+            lidar_fallback=settings.geo_lidar_fallback,
         )
+
+
+def widen_to_footprint(pin: tuple[float, float], box: Box, ring: Sequence[Sequence[float]]) -> Box:
+    """``box`` (west, south, east, north) grown to hold the footprint ``ring`` with
+    :data:`LIDAR_MARGIN_M` round it, and never further than :data:`LIDAR_AREA_CAP_HALF_M` from
+    the pin (EVAL_REPORT 136). A footprint already inside the box with its margin returns the
+    box itself, so a house is read exactly as before; a ring that is no ring changes nothing."""
+    points = [(float(p[0]), float(p[1])) for p in ring if len(p) >= 2]
+    if len(points) < 3:
+        return box
+    xs, ys = [p[0] for p in points], [p[1] for p in points]
+    pad = lidar.box_around((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2, LIDAR_MARGIN_M)
+    gx, gy = (pad[2] - pad[0]) / 2, (pad[3] - pad[1]) / 2
+    cap = lidar.box_around(pin[0], pin[1], LIDAR_AREA_CAP_HALF_M)
+    wide = (
+        min(box[0], max(min(xs) - gx, cap[0])),
+        min(box[1], max(min(ys) - gy, cap[1])),
+        max(box[2], min(max(xs) + gx, cap[2])),
+        max(box[3], min(max(ys) + gy, cap[3])),
+    )
+    return box if wide == tuple(box) else wide
+
+
+def lot_part(pin: tuple[float, float], lot: Box, ring: object) -> Box:
+    """The part of a lot's area round its building: the 80 m square at the pin, grown to the
+    footprint ``ring`` as :func:`widen_to_footprint` grows it, and cut to the lot's own area, so
+    nothing past the lot is read (EVAL_REPORT 136). For a lot of more tiles than the limit."""
+    square = lidar.box_around(pin[0], pin[1], LIDAR_NO_PARCEL_HALF_M)
+    wide = widen_to_footprint(pin, square, ring) if isinstance(ring, list) else square
+    part = (
+        max(wide[0], lot[0]),
+        max(wide[1], lot[1]),
+        min(wide[2], lot[2]),
+        min(wide[3], lot[3]),
+    )
+    return lot if part == tuple(lot) or part[0] >= part[2] or part[1] >= part[3] else part
 
 
 def gather_prefix(bucket: str, study_id: uuid.UUID, gather_id: uuid.UUID) -> str:
@@ -382,6 +442,24 @@ class Gatherer:
             box = (w - grow[0], s - grow[1], e + grow[0], n + grow[1])
         else:
             box = lidar.box_around(row.lon, row.lat, LIDAR_NO_PARCEL_HALF_M)
+        on_record: dict[str, Any] | None = None
+        widened = False
+        narrow = box
+        not_widened: str | None = None
+        by_footprint = (
+            self._config.lidar_area == "footprint" and self._config.shell and self._config.structure
+        )
+        lot_note: str | None = None
+        if by_footprint and not under:
+            # GEO_LIDAR_AREA (EVAL_REPORT 136): where no parcel bounds the read, the footprint
+            # on record is asked first and the 80 m square grows to hold it. The same one
+            # request, made earlier. A parcel's area is never grown: the lot is the property,
+            # and the cut at its edge is what refuses one unit of an attached row.
+            on_record = await self._structure(row, outcomes)
+            ring = on_record.get("outline")
+            if isinstance(ring, list):
+                wide = widen_to_footprint((row.lon, row.lat), box, ring)
+                widened, box = wide != box, wide
         shift = (
             datum.lidar_shift_m(row.lat, row.lon)
             if self._config.lidar_datum == "nad83"
@@ -389,21 +467,44 @@ class Gatherer:
         )
         asked = self._config.lidar_outline
         started = time.monotonic()
-        try:
-            summary = await lidar.summarize(
+
+        async def summarized(area: Box) -> lidar.LidarSummary | None:
+            return await lidar.summarize(
                 self._client,
                 row.lon,
                 row.lat,
-                box,
+                area,
                 max_nodes=self._config.lidar_max_nodes,
                 shift_m=shift,
                 outline=asked,
                 **self._ranking(),
             )
+
+        try:
+            try:
+                summary = await summarized(box)
+            except SourceError as exc:
+                if widened:
+                    # The larger area could not be read (more tiles than GEO_LIDAR_MAX_NODES
+                    # over a very large building, most often): the area as it was, and the
+                    # record says.
+                    widened, box, not_widened = False, narrow, exc.detail[:200]
+                elif by_footprint and under and exc.code == E.GEO_LIDAR_UNREADABLE:
+                    # A lot of more tiles than the limit (a campus, a plant): the lidar was
+                    # not read at all. The part of the lot round the building is.
+                    on_record = await self._structure(row, outcomes)
+                    part = lot_part((row.lon, row.lat), box, on_record.get("outline"))
+                    if part == box:
+                        raise
+                    box, lot_note = part, exc.detail[:200]
+                else:
+                    raise
+                summary = await summarized(box)
         except SourceError as exc:
             await self._failed(row, outcomes, LIDAR_SOURCE, "lidar", exc, started)
             return None
         seconds = round(time.monotonic() - started, 2)
+        second: shell.PointsRead | None = None
         if summary is None:
             outcomes.append(
                 {
@@ -414,10 +515,40 @@ class Gatherer:
                     "seconds": seconds,
                 }
             )
-            return None
+            if self._config.lidar_fallback != "noaa" or not self._config.shell:
+                return None
+            # GEO_LIDAR_FALLBACK (EVAL_REPORT 137): where the federal index has no lidar, the
+            # same area from NOAA's coastal surveys, read once for the summary and the shell.
+            started = time.monotonic()
+            try:
+                try:
+                    second = await self._second(row, box)
+                except SourceError as exc:
+                    if not widened:
+                        raise
+                    widened, box, not_widened = False, narrow, exc.detail[:200]
+                    second = await self._second(row, box)
+            except SourceError as exc:
+                await self._failed(row, outcomes, noaa.SOURCE, "lidar", exc, started)
+                return None
+            seconds = round(time.monotonic() - started, 2)
+            if second is None:
+                outcomes.append(
+                    {
+                        "source": noaa.SOURCE,
+                        "kind": "lidar",
+                        "status": "none",
+                        "code": E.GEO_NO_LIDAR,
+                        "seconds": seconds,
+                    }
+                )
+                return None
+            summary = await asyncio.to_thread(
+                noaa.summarize, second, row.lon, row.lat, box, shift, asked
+            )
         outcomes.append(
             {
-                "source": LIDAR_SOURCE,
+                "source": LIDAR_SOURCE if second is None else noaa.SOURCE,
                 "kind": "lidar",
                 "status": "ok",
                 "seconds": seconds,
@@ -432,9 +563,28 @@ class Gatherer:
         if shift != lidar.NO_SHIFT:
             out["datum_shift_m"] = [round(shift[0], 3), round(shift[1], 3)]
         out["box_lonlat"] = list(box)
-        out["credit"] = lidar.CREDIT
-        out["terms_class"] = "public-domain"
-        out["terms_url"] = lidar.TERMS_URL
+        if widened:
+            out["area"] = "footprint"
+        elif not_widened is not None:
+            out["area"] = "fixed"
+            out["area_note"] = (
+                f"the area holding the footprint on record was not read: {not_widened}"
+            )
+        elif lot_note is not None:
+            out["area"] = "lot_part"
+            out["area_note"] = (
+                f"the lot was not read whole ({lot_note}): the part round the building was"
+            )
+        if second is None:
+            out["credit"] = lidar.CREDIT
+            out["terms_class"] = "public-domain"
+            out["terms_url"] = lidar.TERMS_URL
+        else:
+            out["source"] = noaa.SOURCE
+            out["source_name"] = noaa.NAME
+            out["credit"] = noaa.CREDIT
+            out["terms_class"] = noaa.TERMS_CLASS
+            out["terms_url"] = noaa.TERMS_URL
         if summary.building is None:
             out["code"] = E.GEO_NO_BUILDING
         elif summary.building.reaches_box_edge:
@@ -442,9 +592,11 @@ class Gatherer:
         else:
             out["code"] = None
         if self._config.shell:
-            out["shell"] = await self._shell(row, box, shift, asked)
+            out["shell"] = await self._shell(row, box, shift, asked, second)
             if self._config.structure:
-                out["structure"] = await self._structure(row, outcomes)
+                out["structure"] = (
+                    on_record if on_record is not None else await self._structure(row, outcomes)
+                )
         return out
 
     async def _structure(self, row: GatherRow, outcomes: list[dict[str, Any]]) -> dict[str, Any]:
@@ -475,6 +627,12 @@ class Gatherer:
         )
         return structures.as_record(found)
 
+    async def _second(self, row: GatherRow, box: Box) -> shell.PointsRead | None:
+        self._beat("lidar second source")
+        return await noaa.read_points(
+            self._client, row.lon, row.lat, box, max_nodes=self._config.lidar_max_nodes
+        )
+
     def _ranking(self) -> dict[str, bool]:
         """The readers' ranking argument, sent only when ``GEO_LIDAR_SUFFIX_YEAR`` is on: off,
         both calls are the calls they were."""
@@ -486,21 +644,25 @@ class Gatherer:
         box: tuple[float, float, float, float],
         shift: tuple[float, float] = lidar.NO_SHIFT,
         asked: OutlineMethod = "grid",
+        second: shell.PointsRead | None = None,
     ) -> dict[str, Any]:
         """``GEO_SHELL``: the building shell drafted from the same lidar (EVAL_REPORT 105), kept
         beside the summary; nothing prices it. The tiles are read a second time, with their
-        return numbers (the summary's reader drops them)."""
+        return numbers (the summary's reader drops them); ``second`` is the second source's
+        points, already read with them (EVAL_REPORT 137)."""
         self._beat("lidar shell")
         started = time.monotonic()
+        read = second
         try:
-            read = await shell.read_points(
-                self._client,
-                row.lon,
-                row.lat,
-                box,
-                max_nodes=self._config.lidar_max_nodes,
-                **self._ranking(),
-            )
+            if read is None:
+                read = await shell.read_points(
+                    self._client,
+                    row.lon,
+                    row.lat,
+                    box,
+                    max_nodes=self._config.lidar_max_nodes,
+                    **self._ranking(),
+                )
         except SourceError as exc:
             return {"code": exc.code, "detail": exc.detail}
         if read is None:
@@ -512,6 +674,7 @@ class Gatherer:
             "outline": asked,
             "pieces": self._config.shell_pieces,
             "old_classes": self._config.shell_old_classes,
+            "wall_planes": self._config.shell_wall_planes,
         }
         got = await asyncio.to_thread(
             shell.derive, read.points, row.lon, row.lat, (x0, y0, x1, y1), **how
@@ -520,16 +683,17 @@ class Gatherer:
         if self._config.shell_height_reads > 1 and got.eave_main_m is not None:
             # GEO_SHELL_HEIGHT_READS (EVAL_REPORT 135): the wall height read again, kept
             # beside the one read; the shell itself is the shell it was.
-            self._beat("lidar shell wall height")
-            again = await asyncio.to_thread(
-                shell.reread_wall_height,
-                read.points,
-                row.lon,
-                row.lat,
-                (x0, y0, x1, y1),
-                reads=self._config.shell_height_reads,
-                **how,
-            )
+            heights: list[float | None] = []
+            for k in range(self._config.shell_height_reads):
+                # One re-read a thread call, with a heartbeat between: a large roof's nine
+                # re-reads took 71 CPU seconds (EVAL_REPORT 136); the heartbeat is 5 minutes.
+                self._beat(f"lidar shell wall height {k + 1}")
+                heights.append(
+                    await asyncio.to_thread(
+                        shell.reread_one, read.points, row.lon, row.lat, (x0, y0, x1, y1), k, **how
+                    )
+                )
+            again = shell.weigh_rereads(heights)
             record["wall_height"] = shell.wall_height_record(again)
         if asked != "grid":
             record["outline_method"] = got.outline_method
@@ -537,6 +701,8 @@ class Gatherer:
             record["pieces"] = self._config.shell_pieces
         if self._config.shell_old_classes != "off":
             record["old_classes"] = self._config.shell_old_classes
+        if self._config.shell_wall_planes != "keep":
+            record["wall_planes"] = self._config.shell_wall_planes
         if shift != lidar.NO_SHIFT:
             record["datum_shift_m"] = [round(shift[0], 3), round(shift[1], 3)]
         record.update(

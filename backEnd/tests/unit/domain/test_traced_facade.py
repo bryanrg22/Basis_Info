@@ -300,3 +300,145 @@ def test_the_review_flags_follow_the_record() -> None:
         got, placed_in_service=None, after_service_days=365, error_flag_pct=Decimal(10)
     )
     assert flags == [traced.UNDATED]  # a photo with no captured_on; its error is known
+
+
+# ------------------------------------------------------------------ the rulers (EVAL_REPORT 152)
+
+
+def ruled(*drop: str, **facade: Any) -> dict[str, Any]:
+    """The body with members of its facade taken out and others put in."""
+    out = body()
+    for key in drop:
+        del out["facade"][key]
+    out["facade"].update(facade)
+    return out
+
+
+HEIGHT = {"wall_height_ft": H_M * FT, "wall_height_from": "the lidar shell's eave (2021 lidar)"}
+NO_LENGTH = ("wall_length_ft", "wall_length_from")
+
+
+def test_the_height_alone_sizes_the_wall_and_the_record_says_its_length() -> None:
+    got = traced.measure(ruled(*NO_LENGTH, **HEIGHT))
+    assert float(got.quantity) == pytest.approx(TRUE_NET_SF, abs=0.006)
+    m = got.facade
+    assert m is not None and m["ruler"] == "height"
+    assert float(m["length_ft"]) == pytest.approx(W_M * FT, abs=0.006)
+    assert float(m["height_ft"]) == pytest.approx(H_M * FT, abs=0.006)
+    assert m["ruler_gap_pct"] is None
+    assert got.height_ft == pytest.approx(H_M * FT, abs=0.006)
+    # What the corners decide is the length now, and the net face with it.
+    assert set(m["expected_error_pct"]) == {"length", "net", "openings"}
+    assert m["expected_error_pct"]["net"] == format(got.expected_error_pct, "f")
+    stored = got.stored["facade"]
+    assert stored["wall_height_ft"] == H_M * FT
+    assert stored["wall_height_from"] == "the lidar shell's eave (2021 lidar)"
+    assert "wall_length_ft" not in stored and "wall_length_from" not in stored
+    sentence = traced.formula(got)
+    assert f"a wall {m['length_ft']} ft long (measured on the photo) x 10.4987 ft high" in sentence
+    assert "(the lidar shell's eave (2021 lidar))" in sentence
+    assert "(the wall's height not counted)" in sentence
+
+
+def test_both_rulers_need_no_lens_and_say_so() -> None:
+    wall, openings = photographed(pitch=0.0)  # the photo one ruler and no lens refuses
+    value = ruled("lens", wall=wall, openings=openings, **HEIGHT)
+    got = traced.measure(value)
+    assert float(got.quantity) == pytest.approx(TRUE_NET_SF, abs=0.006)
+    m = got.facade
+    assert m is not None and m["ruler"] == "both" and m["ruler_gap_pct"] is None
+    # No lens was given: the two rulers imply the one the photo was taken with.
+    assert m["focal_from"] == "the two rulers" and m["hfov_deg"] is None
+    assert float(m["view_deg"]) == pytest.approx(25.0, abs=0.01)
+    assert float(m["length_ft"]) == pytest.approx(W_M * FT, abs=0.006)
+    sentence = traced.formula(got)
+    assert "lens from the two rulers" in sentence
+    assert "(the wall's length and height not counted)" in sentence
+    assert "a wall 39.3701 ft long (typed by the engineer) x 10.4987 ft high" in sentence
+    # Rulers no lens can make of these corners: measured on the rectangle given, and the
+    # sentence says no lens stands behind it.
+    odd = traced.measure(ruled("lens", wall_length_ft=984.0, **HEIGHT))
+    assert odd.facade is not None and odd.facade["focal_from"] is None
+    assert odd.facade["view_deg"] is None
+    assert "LF, no lens;" in traced.formula(odd)
+
+
+def test_with_a_lens_the_record_keeps_how_far_the_photo_is_from_the_two_rulers() -> None:
+    right = traced.measure(ruled(**HEIGHT))
+    assert right.facade is not None and right.facade["ruler_gap_pct"] == "0.00"
+    # A length 10 % too long (another wall's): the photo's height for it is 10 % over the eave.
+    wrong = traced.measure(ruled(wall_length_ft=1.1 * W_M * FT, **HEIGHT))
+    assert wrong.facade is not None
+    assert float(wrong.facade["ruler_gap_pct"]) == pytest.approx(10.0, abs=0.001)
+    assert "the photo's own height 10.00 % from the one given" in traced.formula(wrong)
+    assert "the photo's own height" not in traced.formula(traced.measure(body()))
+
+
+def test_a_wall_with_no_opening_and_both_rulers_has_no_error_from_its_corners() -> None:
+    got = traced.measure(ruled(openings=[], **HEIGHT))
+    assert float(got.quantity) == pytest.approx(W_M * H_M * FT * FT, abs=0.006)
+    assert got.expected_error_pct == Decimal(0)
+    assert got.facade is not None and got.facade["expected_error_pct"] == {}
+    by_height = traced.measure(ruled(*NO_LENGTH, openings=[], **HEIGHT))
+    assert by_height.expected_error_pct is not None and by_height.expected_error_pct > 0
+    assert set(by_height.facade["expected_error_pct"]) == {"length"}  # type: ignore[index]
+
+
+@pytest.mark.parametrize("drop", [(), NO_LENGTH])
+def test_a_stored_body_with_a_height_measures_again_to_the_same_record(
+    drop: tuple[str, ...],
+) -> None:
+    first = traced.measure(ruled(*drop, **HEIGHT) | {"drawn_by": "engineer", "verified": True})
+    again = traced.measure(first.stored)
+    assert again.record() == first.record()
+
+
+def test_a_record_sized_by_the_length_alone_is_what_it_was() -> None:
+    """The browser's port of the metrology is checked against these records (EVAL 111): none
+    of the height's members appears in one."""
+    got = traced.measure(body())
+    assert got.facade is not None
+    assert not {"ruler", "length_ft", "ruler_gap_pct"} & set(got.facade)
+    assert set(got.stored["facade"]) == {
+        "wall",
+        "openings",
+        "wall_length_ft",
+        "wall_length_from",
+        "lens",
+    }
+
+
+@pytest.mark.parametrize(
+    ("drop", "change", "expected"),
+    [
+        (NO_LENGTH, {}, "measurement.facade.wall_length_ft must be a"),
+        (
+            NO_LENGTH,
+            {},
+            "measurement.facade.wall_height_ft or wall_length_ft is required: the wall's known",
+        ),
+        (NO_LENGTH, {"wall_height_ft": 20}, "measurement.facade.wall_height_from must say where"),
+        (NO_LENGTH, HEIGHT | {"wall_height_ft": 0}, "measurement.facade.wall_height_ft must be"),
+        (NO_LENGTH, HEIGHT | {"wall_height_ft": 1001}, "measurement.facade.wall_height_ft must"),
+        (NO_LENGTH, HEIGHT | {"wall_height_ft": True}, "measurement.facade.wall_height_ft must"),
+        (NO_LENGTH, HEIGHT | {"wall_height_from": " "}, "measurement.facade.wall_height_from"),
+        (
+            ("wall_length_ft",),
+            HEIGHT,
+            "measurement.facade.wall_length_from goes with wall_length_ft",
+        ),
+        ((), {"wall_height_from": "a plan"}, "measurement.facade.wall_height_from goes with"),
+        (("wall_length_from",), HEIGHT, "measurement.facade.wall_length_from must say where"),
+    ],
+)
+def test_malformed_rulers_are_refused_in_plain_words(
+    drop: tuple[str, ...], change: dict[str, Any], expected: str
+) -> None:
+    found = problems_of(ruled(*drop, **change))
+    assert any(p.startswith(expected) for p in found), found
+
+
+def test_the_height_alone_keeps_the_metrologys_refusals() -> None:
+    wall, openings = photographed(pitch=0.0)
+    found = problems_of(ruled("lens", *NO_LENGTH, wall=wall, openings=openings, **HEIGHT))
+    assert len(found) == 1 and found[0].endswith(f"[{E.GEO_FACADE_NO_FOCAL}]")

@@ -40,7 +40,7 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass
-from typing import Final
+from typing import Final, Literal
 from urllib.parse import unquote, urlsplit
 
 from basis.capture.signals import PageRecord
@@ -55,12 +55,24 @@ TILE_HOSTS: Final = ("streetviewpixels-pa.clients6.google.com",)
 # CIHM0og...; the service's own beside it had a plain 22-character id). Observed, not
 # documented by the service.
 CONTRIBUTED_PREFIXES: Final = ("CIHM0og", "AF1Qip")
+# The service's own panoramas have ids of exactly 22 URL-safe base-64 characters (EVAL_REPORT
+# 145.3: all 185 distinct panoramas of the service's own that the lookups returned for 209
+# houses, 199 drawn by population and 10 public HABS houses, and the 18 the captures landed
+# on); a visitor's photo sphere has a longer id (the 9 distinct visitors' panoramas the lookups
+# returned were 36 or 44 characters, starting CAoS; one more, 28 characters, CIABIhAl..., came
+# from the page, not the lookup: the HABS house of section 103 whose "street" picture was a
+# visitor's photo of the neighbouring cottage), or one of the prefixes above (CIHM0og... ids
+# are 22 long). The characters are listed, not a shorthand class.
+SERVICE_PANO_ID: Final = re.compile(r"[A-Za-z0-9_-]{22}")
+VisitorRule = Literal["prefixes", "id_shape"]
 # The stored street picture is the band free of the page's interface (EVAL_REPORT 99.1, on
 # 1440 x 900 and 1440 x 1240 screenshots): the place card at the top left ends 195 to 215 px
 # down, and the compass, zoom, mini map, logo and footer start 165 px above the bottom.
 STREET_CROP_TOP_PX: Final = 230
 STREET_CROP_BOTTOM_PX: Final = 180
 LOOKUP_PATH: Final = "/maps/photometa/"
+# The panorama a lookup asks about, in its address (``...!1e2!2s<panorama id>!...``).
+_LOOKUP_PANO: Final = re.compile(r"!1e2!2s(?P<id>[A-Za-z0-9_-]{10,})!")
 _POSITION: Final = re.compile(
     r"/@(?P<lat>-?\d+(?:\.\d+)?),(?P<lon>-?\d+(?:\.\d+)?),\d+(?:\.\d+)?a,(?:[\d.]+y,)?"
     r"(?:(?P<h>[\d.]+)h,)?"
@@ -102,10 +114,22 @@ def parse_pano(address: str) -> Pano | None:
     return Pano(pano["id"], float(position["lat"]), float(position["lon"]))
 
 
-def contributed(pano_id: str) -> bool:
-    """Whether the panorama is a visitor's upload, not street imagery
-    (:data:`CONTRIBUTED_PREFIXES`)."""
-    return pano_id.startswith(CONTRIBUTED_PREFIXES)
+def lookup_pano(url: str) -> str | None:
+    """The panorama a lookup address asks about (its answer carries the panorama's position,
+    elevation, date and depth map: EVAL_REPORT 145.2), None for any other address."""
+    if LOOKUP_PATH not in url:
+        return None
+    found = _LOOKUP_PANO.search(unquote(url))
+    return None if found is None else found["id"]
+
+
+def contributed(pano_id: str, rule: VisitorRule = "prefixes") -> bool:
+    """Whether the panorama is a visitor's upload, not street imagery: its id starts with one
+    of :data:`CONTRIBUTED_PREFIXES`, or (``rule="id_shape"``, ``STREET_VIEW_VISITOR_RULE``)
+    it is not the service's 22-character shape (:data:`SERVICE_PANO_ID`)."""
+    if pano_id.startswith(CONTRIBUTED_PREFIXES):
+        return True
+    return rule == "id_shape" and SERVICE_PANO_ID.fullmatch(pano_id) is None
 
 
 def crop_street(png: bytes) -> tuple[bytes, int, int]:

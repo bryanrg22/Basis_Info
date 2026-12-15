@@ -635,6 +635,26 @@ metrology ported from `basis/geo/facade.py` and checked against the server's num
   buttons beside Undo; each corner's label says the keys. Tested in
   `web/tests/measure-drafts-display.test.cjs` and checked with real key presses in the browser.
 
+**The wall's height as the ruler (EVAL_REPORT 152, December 2026; the API takes it, the app does
+not use it):** `facade.wall_height_ft` with `wall_height_from` (OVERRIDES.md 4.1), alone or with
+the length. What the tool can do with it:
+
+* Offer the lidar shell's eave (`lidar.shell.eave_main_m` from `GET .../property/public`, in
+  feet) as the wall's height, beside the typed length and the side picker. On the measured
+  walls it sizes a photo as well as the drawing's own length does (length 2.1 %, siding 2.9 %
+  with the file's lens), and it needs no choice of side.
+* With the height alone the record's `facade_measured.length_ft` is the wall's length as the
+  photo gives it: show which of `lidar.shell.sides[].width_m` it is within 10 % of (none for a
+  wing, a bay or a gable end) as a check on which wall this is; `basis.geo.facade.matching_sides`
+  is the server's rule. Two sides of the same width both match: the length says the size agrees,
+  not which of them it is.
+* With both given, send no lens question to the engineer for a photo that has none (no lens is
+  needed), and show `ruler_gap_pct` when there is one: over about 10 % the length is probably
+  another wall's.
+* The browser's port (`live/property-model.js`) measures by the length only; the height and
+  both are the server's until the port follows (`web/tests/fixtures/facade-reference.json`
+  holds length-only walls, unchanged).
+
 **Not built (open):** a stored facade measurement read back on the asset page (the read-only card
 draws shapes, not a facade); an edit of a stored facade keeping it as `original` (the body takes
 it; the tool starts afresh, or from the unsent correction); the window and door counts written to
@@ -1070,6 +1090,13 @@ Nothing below is built in the app.
   `GEO_LIDAR_DATUM` or `GEO_LIDAR_OUTLINE` on, the lidar outline the page draws is moved about
   a metre or drawn as an alpha shape; the stored gather says so (`datum_shift_m`,
   `outline_method`) but `GET .../property/public` does not return either yet.
+* **The fitted roof outline (EVAL_REPORT 139; `GEO_LIDAR_OUTLINE=fitted`, off).** Nothing for
+  the pages to do while it is off. With it on the lidar outline and the shell's walls the
+  Property page and the measure tool draw have a building's own corners (a rectangle is four
+  points, not eighteen), which is what an engineer drags; the stored gather carries
+  `outline_method: "fitted"` and the route still does not return it. One thing a page could
+  use later: a roof whose fitted outline fell back to the cells' has no `outline_method` on
+  its shell, so the two can be told apart once the route returns the field.
 * **The size check (EVAL_REPORT 133).** A drafted roof, siding or gutter row now carries
   `inputs.size_check`, a sentence comparing the drafted roof with the building footprint on
   record at the pin (or saying it was not checked); a row the check refused carries the same
@@ -1085,6 +1112,37 @@ Nothing below is built in the app.
   (`eave_main_m`): the stored `shell.wall_height` (`median_m`, `steady`, `heights_m`) is not
   returned by `GET .../property/public` yet, and where it is not steady the tool would do
   better to offer no height than the one read.
+* **The area of lidar read (EVAL_REPORT 136).** A building wider than 80 m is now read whole
+  (`lidar.area` `footprint`), so its outline and rows can be drafted where they were refused
+  before, and a lot too large to read whole is read round its building (`lidar.area`
+  `lot_part`). Where the larger area could not be read the stored `lidar.area_note` says why (a
+  very large building, most often) and the outside stays on the appraisal formula; neither key is
+  returned by `GET .../property/public` yet. The public image is still `GEO_EXTENT_M` across
+  (160 m): the outline of a building wider than that runs off it.
+* **A second lidar source (EVAL_REPORT 137).** Where the federal index has no lidar the
+  outline, heights and exterior drafts can now come from a NOAA survey. `lidar.credit` and
+  `lidar.project` are then NOAA's, and the property page should show the credit the record
+  carries (it does: `lidar.credit`) and the year the survey was flown, which is often 2014 or
+  2015: a building newer than the survey is not in it. A drafted row's `source` says "NOAA
+  Digital Coast lidar, ..." in place of "USGS 3DEP lidar ...". The record's `source` and
+  `source_name` are not returned by the route yet.
+
+## 35. A visitor's photo sphere told by its id's shape (EVAL_REPORT 145.3, December 2026)
+
+The save route (`POST .../property/street-views`) and the capture worker now refuse a visitor's
+photo sphere by the shape of its id, not only by its prefix (setting `STREET_VIEW_VISITOR_RULE`,
+default `id_shape`): the service's own panoramas have ids of exactly 22 URL-safe base-64
+characters, and every visitor id seen was 28 to 44 long (`CIABIhAl...` from the page, `CAoS...`
+from the viewer's lookup) or started `CIHM0og` / `AF1Qip`. The app's `isVisitorPano`
+(`web/live/property-model.js`) still checks the two prefixes only, so for a `CAoS...` or
+`CIABIhAl...` panorama the viewer offers Save and the API answers 422
+`street-view-visitor-photo`. Not built in the app:
+
+* `isVisitorPano` could also answer true for an id that is not `/^[A-Za-z0-9_-]{22}$/` and
+  keep the prefix list (a `CIHM0og...` id is 22 long), so the viewer's line says "a visitor's
+  own photo, which cannot be saved" before the engineer presses Save. The viewer already looks
+  up the service's own panoramas only (`sources: [GOOGLE]`), so this is reached only when the
+  engineer steps onto a visitor's sphere.
 
 ## 35. Which building the typed address names: what the API offers and the app does not use (EVAL_REPORT 140, December 2026)
 

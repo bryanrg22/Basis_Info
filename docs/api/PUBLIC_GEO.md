@@ -35,7 +35,7 @@ logged with `BASIS-GEO-004` and never fails the capture.
 | `history` | One view per year, newest first; the current view appears in it as its year's view. |
 | `parcels` | The parcel under the pin (`under_pin: true`) and the same owner's adjacent ones: `parcel_id`, `owner`, `address`, `area_sqft` / `area_acres` (the polygon on the WGS84 ellipsoid), `layer_acres` (the layer's own figure), values, `year_built`, `building_area_sqft`, `stories` (null where the state's layer has none), `geometry` (GeoJSON, lon/lat), `credit`, `terms_class`. |
 | `site_check` | The parcel against the appraisal's site area (`site.area_sqft`), computed when read so a later extraction counts: `status` `agree`, `adjacent_match` (`BASIS-GEO-013`, a note: the owner's adjacent parcels together match), `disagree` (`BASIS-GEO-012`, `flag: true`: show it as a review flag), `no_appraisal`, `no_parcel`; `difference_pct`, the figures compared, `tolerance_pct` (`GEO_SITE_TOLERANCE_PCT`, 5). Null until a gather succeeded. |
-| `lidar` | The federal 3DEP project at the point (`project`, `year`, `points`, `density_per_m2`) and the building under the pin: `footprint_m2` / `footprint_sqft` (the roof's outline as flown, overhangs included), `peak_m` (99th percentile above the ground around it), `max_m`, `eave_m` (5th percentile: the eaves), `ground_elevation_m`, `reaches_box_edge`, `outline` (the roof outline from the lidar, including the overhangs, not the walls: `[longitude, latitude]` corners counter-clockwise, the first not repeated, traced along the 0.5 m cells' edges and simplified by Douglas-Peucker to one cell's diagonal, 0.71 m, EVAL_REPORT 104.2; with `GEO_LIDAR_OUTLINE=alpha` the alpha shape of the roof's points at 1.5 point spacings, simplified alike, and the cells' outline where none can be drawn; with `GEO_LIDAR_DATUM=nad83` moved from the tiles' NAD 83(2011) numbers onto the pin's WGS 84 by the published difference, about a metre; EVAL_REPORT 129.1 and 129.2; `[]` for a gather made before it was kept); `building` null with `code` `BASIS-GEO-016` when no building points are near the pin; `code` `BASIS-GEO-017` and `reaches_box_edge` true when the building comes within 1 m of the edge of the area read (the footprint may be cut there, or be a block of attached roofs running to it; a building that just fits is flagged too). Attached roofs merged well inside the area are not flagged: treat a lidar footprint as a check on the sketch, never as a measurement (EVAL_REPORT 101.5). `skipped` lists newer projects over the point that had no point there; the next one is read, up to three. Where lidar reads a building alone it reads 1 to 9 % over a traced outline; 4 of 14 public sites gave one (EVAL_REPORT 101.5). |
+| `lidar` | The federal 3DEP project at the point (`project`, `year`, `points`, `density_per_m2`) and the building under the pin: `footprint_m2` / `footprint_sqft` (the roof's outline as flown, overhangs included), `peak_m` (99th percentile above the ground around it), `max_m`, `eave_m` (5th percentile: the eaves), `ground_elevation_m`, `reaches_box_edge`, `outline` (the roof outline from the lidar, including the overhangs, not the walls: `[longitude, latitude]` corners counter-clockwise, the first not repeated, traced along the 0.5 m cells' edges and simplified by Douglas-Peucker to one cell's diagonal, 0.71 m, EVAL_REPORT 104.2; with `GEO_LIDAR_OUTLINE=alpha` the alpha shape of the roof's points at 1.5 point spacings, simplified alike, and the cells' outline where none can be drawn; with `GEO_LIDAR_OUTLINE=fitted` squared lines along the cells' boundary, each placed on the outermost roof points beside it (a wall of 5 m or more that is over 20 degrees off the building's direction keeps its own), and the cells' outline where none can be fitted, EVAL_REPORT 139; with `GEO_LIDAR_DATUM=nad83` moved from the tiles' NAD 83(2011) numbers onto the pin's WGS 84 by the published difference, about a metre; EVAL_REPORT 129.1 and 129.2; `[]` for a gather made before it was kept); `building` null with `code` `BASIS-GEO-016` when no building points are near the pin; `code` `BASIS-GEO-017` and `reaches_box_edge` true when the building comes within 1 m of the edge of the area read (the footprint may be cut there, or be a block of attached roofs running to it; a building that just fits is flagged too). Attached roofs merged well inside the area are not flagged: treat a lidar footprint as a check on the sketch, never as a measurement (EVAL_REPORT 101.5). `skipped` lists newer projects over the point that had no point there; the next one is read, up to three. Where lidar reads a building alone it reads 1 to 9 % over a traced outline; 4 of 14 public sites gave one (EVAL_REPORT 101.5). |
 
 A public view (`PublicViewOut`):
 
@@ -73,7 +73,12 @@ gather made before it. `GEO_LIDAR_DATUM` (default `nad83` since 2026-12-15, EVAL
 (default `grid`) place and draw the
 shell's roof outline as they do the summary's; the walls, eaves and gutters follow it. The stored
 summary and shell then carry `datum_shift_m` (`[east, north]` metres the points were moved) and
-`outline_method` (`alpha`), which this route does not return yet. `GEO_SHELL_PIECES=one`
+`outline_method` (`alpha` or `fitted`; absent when the cells' outline was drawn), which this route
+does not return yet. `fitted` (EVAL_REPORT 139; off) is closer to county roof outlines than the
+cells' outline (overlap 0.829 against 0.805 on 33 houses) and has a building's own corners (11.8
+against 18.4, the county's 11.6; 96 % of them right angles), and the drafted roof row reads about
+6.5 % smaller with it; it is off because a jog of 1 to 1.5 m is drawn in one read of the points and
+not in another (21 of 145 houses move over 5 % between reads, against 10). `GEO_SHELL_PIECES=one`
 (the default since 2026-12-15; `all` is the behaviour before; EVAL_REPORT 131.1) keeps the shell's roof to one connected piece, so the
 outline and the roof's area are the same roof; the stored shell then carries `pieces` (`one`),
 which this route does not return either.
@@ -85,6 +90,13 @@ today's table and were never roof. With `read`, where the area's own points show
 (class 17 at 1 % of them or more; class 7 at 10 % with next to none below the ground) the
 shell's own classification may take a roof from them; the stored shell then carries
 `old_classes` (`read`). `off` is the shell as before.
+
+**Wall planes** (`GEO_SHELL_WALL_PLANES`, default `drop`; EVAL_REPORT 150): the roof's sloped
+area is each roof cell's plan area over the cosine of its fitted plane's slope. With `drop` a
+plane steeper than 72.5 degrees (a wall, a dormer's cheek, the edge of a tree) is not a roof
+plane: its points belong to no plane, so they neither multiply the roof's area nor vote on
+which edges are eaves. The outline and the plan area do not change. The stored shell then
+carries `wall_planes` (`drop`), which this route does not return. `keep` is the shell as before.
 
 **A project named by its work unit** (`GEO_LIDAR_SUFFIX_YEAR`, default false; EVAL_REPORT 134.2):
 the projects published since 2021 end in a letter and two digits (`AL_SWCentral_1_B22`) and
@@ -113,6 +125,42 @@ agree) and `method`. The shell's own `eave_main_m` is the one read of all the po
 before, and is what this route returns; `wall_height` is not returned yet. The siding draft
 uses the median, and drafts nothing where the reads are not steady
 (docs/api/MEASURE_DRAFTS.md). `1` stores no re-reads.
+
+**The area of lidar read** (`GEO_LIDAR_AREA`, default `footprint`, with `GEO_SHELL` and
+`GEO_STRUCTURE`; EVAL_REPORT 136): the lidar is read over the parcel under the pin plus 10 m,
+or over an 80 m square at the pin where no parcel source has the lot. A building wider than
+the square was cut at its edge and refused (`BASIS-GEO-017`). With `footprint`, where there is
+no parcel, the gather asks the footprint on record first (the same one request, made before
+the lidar instead of after, so `sources` lists it first) and grows the square to hold it plus
+10 m, never further than 250 m from the pin; the stored `lidar.box_lonlat` is the area read
+and `lidar.area` is `footprint`. A footprint already inside the square changes nothing: the
+same area, the same record, no `area` key. A parcel's area is never grown: the lot is the
+property, and the cut at its edge is what refuses one unit of an attached row. Where the
+larger area cannot be read (more tiles than `GEO_LIDAR_MAX_NODES`, which a building of several
+hectares can be), the square is read instead and the record says so: `area` `fixed` and
+`area_note` with the reason. A lot of more tiles than the limit (a campus, a plant, a farm)
+was not read at all (`BASIS-GEO-011`, an incident): with `footprint` the footprint on record
+is asked and the part of the lot round the building is read, the 80 m square at the pin grown
+to the footprint and cut to the lot's own area; `area` is then `lot_part`, with an `area_note`.
+`fixed` is the gather as before. This route does not return `area` or `area_note` yet.
+
+**Where the federal index has no lidar** (`GEO_LIDAR_FALLBACK`, default `noaa`, with
+`GEO_SHELL`; EVAL_REPORT 137): the federal index lists no project for about 7 % of people, most
+of them in Oregon, Washington, North Carolina and Maryland. There the gather reads the same
+area from NOAA's Digital Coast surveys (public, credit requested, no key), once, for the
+summary and the shell. `lidar` is then that survey: `project` is its name ("NOAA 6209: 2015
+NCFMP Lidar: Statewide North Carolina (Phase 3)"), `year` the year it was flown, and `credit`,
+`terms_class` (`open-with-credit`) and `terms_url` are NOAA's: show the credit the record
+carries, never a fixed one. The stored record also holds `source`
+(`us-noaa-digital-coast-lidar`) and `source_name`, which this route does not return yet; a
+record from the federal source has neither. `sources` lists the federal source with no lidar
+(`BASIS-GEO-010`) and then the second one. Many of these surveys class ground and nothing
+else, so `building` in the summary is often null (`BASIS-GEO-016`) while the shell, which
+classifies the roof itself, is drafted. A survey flown before 2012 is usually too thin and the
+shell refuses it. Where NOAA has no survey either (about a third of those addresses) there is
+no lidar, as before. A survey is found in an index bundled with the code
+(`basis/geo/noaa_ept.json`; `python -m basis.geo.noaa --write` rewrites it from NOAA's
+catalogue). `off` is the gather as before.
 
 ## 3. Failures (operators)
 
@@ -161,5 +209,6 @@ uv run python -m basis.geo.retest --out results.json   # re-test every registry 
 ```
 
 The worker needs Postgres, Temporal and storage like the study worker, and outbound HTTPS to the
-sources in `basis/geo/sources.json`, raw.githubusercontent.com (the lidar index) and
-s3-us-west-2.amazonaws.com (the lidar tiles).
+sources in `basis/geo/sources.json`, raw.githubusercontent.com (the lidar index),
+s3-us-west-2.amazonaws.com (the lidar tiles) and, with `GEO_LIDAR_FALLBACK=noaa`,
+noaa-nos-coastal-lidar-pds.s3.amazonaws.com (the second source's tiles).

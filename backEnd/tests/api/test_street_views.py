@@ -182,7 +182,15 @@ async def test_bad_views_are_422_and_write_nothing(
     assert (await on.get("alice", path(sid))).json()["items"] == []
 
 
-@pytest.mark.parametrize("pano", ["CIHM0ogKEICAgICE7ZqT0gE", "AF1QipN3x_example-photo-sphere"])
+@pytest.mark.parametrize(
+    "pano",
+    [
+        "CIHM0ogKEICAgICE7ZqT0gE",
+        "AF1QipN3x_example-photo-sphere",
+        # EVAL_REPORT 145.3: a visitor's id no prefix names, refused by its shape
+        "CIABIhAlMF5MWkOFG4uKRW_e9Nku",
+    ],
+)
 async def test_a_visitors_photo_sphere_is_refused(on: Api, seed: Seed, pano: str) -> None:
     sid = (await on.create_study("alice"))["id"]
     response = await on.post("alice", path(sid), view(pano_id=pano))

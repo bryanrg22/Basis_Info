@@ -3,7 +3,9 @@
 :func:`basis.geo.lidar.simplify_ring` on the 0.5 m north-up cell mask (EVAL_REPORT 104.2),
 which :func:`grid_outline` reproduces at ``theta=0``; with ``GEO_LIDAR_OUTLINE=alpha`` the lidar
 summary and the shell draw :func:`alpha_shape` instead (:func:`basis.geo.lidar.alpha_ring`,
-EVAL_REPORT 129.2). The other candidates are called by the harness only.
+EVAL_REPORT 129.2), and with ``GEO_LIDAR_OUTLINE=fitted`` :func:`fitted_outline`
+(:func:`basis.geo.lidar.fitted_ring`, EVAL_REPORT 139). The other candidates are called by the
+harnesses only (:mod:`evals.outline_eval`, :mod:`evals.outline_shape`).
 
 Every function is pure (no I/O) and deterministic, works in ground metres (east, north) and
 returns a ring as a list of ``(east, north)`` corners, counter-clockwise, the first not repeated;
@@ -39,6 +41,23 @@ itself where no fallback is defined).
   squares line fitted to every point of each run, neighbouring runs within ``merge_deg`` of
   each other fitted as one, runs under ``MIN_RUN_M`` dropped, the corners the lines'
   intersections.
+* *The fitted outline* (:func:`fitted_outline`, :func:`fit_square`; EVAL_REPORT 139): the
+  two-step practice of the production tools (a raster outline, then regularization: Esri's
+  Regularize Building Footprint on a classified raster, with a tolerance of one to two cells)
+  with each line's position taken from the points, as the constrained least-squares papers do
+  (Sampath and Shan 2007; Zhang, Yan and Chen 2006, who square the edges near the dominant
+  direction and leave a long oblique edge alone). The cells' traced boundary says which edges
+  there are (it is one connected, hole-filled building, where an alpha shape breaks up on a
+  striped scan); its Douglas-Peucker runs are each a line in the building's direction or its
+  perpendicular (:func:`boundary_direction`: chords along the boundary, since the stair
+  steps of a turned building all point north or east; then turned up to ``TURN_DEG`` to lie
+  straightest on the roof's points), a run of ``FREE_MIN_M`` or more that is over
+  ``SNAP_DEG`` off keeping its own direction; and each line is placed on the median of the
+  outermost roof point of every metre beside it (:class:`_Edge`), not on the cells, whose
+  edge is anywhere up to a cell outside the last point. Lines closer than ``MIN_EDGE_M`` are
+  one line, and the corners are the lines' intersections. Known limits (section 139.7): a jog
+  of 1 to 1.5 m is drawn in one read of the points and not in another; a half-round end is
+  drawn as steps; nothing is recovered that the cells do not hold.
 """
 
 from __future__ import annotations
@@ -60,12 +79,31 @@ SEARCH_STEP_DEG: Final = 0.5
 REFINE_DEG: Final = 15.0
 MIN_EDGE_M: Final = 1.0
 MERGE_DEG: Final = 10.0
+# A fitted line within this of the building's direction (or its perpendicular) is turned to
+# it; one farther off keeps its own direction (EVAL_REPORT 139).
+SNAP_DEG: Final = 20.0
 # Runs shorter than this are dropped before the lines are intersected (Albers, Kada and
 # Wichmann 2016 drop segments under 1.5 m).
 MIN_RUN_M: Final = 1.5
 # A fitted corner farther than this from the boundary it was fitted to is two nearly parallel
 # lines meeting far off (found on a real roof: a corner 30 m out); the fit is not used.
 MAX_CORNER_OFF_M: Final = 2.0
+# How far the building's direction may be turned to lie straight on the roof's own points.
+TURN_DEG: Final = 5.0
+# The chord along the boundary that votes for the building's direction.
+CHORD_M: Final = 3.0
+# In the fitted outline a run shorter than this is squared whatever its own direction: the
+# closing of the cells fills an inside corner of a turned building with up to 1.5 m of
+# diagonal, and a run that takes it in reads as 3 m of wall at 45 degrees. Of the 14 oblique
+# edges in 33 county outlines one is between 3 and 5 m long (EVAL_REPORT 139.4).
+FREE_MIN_M: Final = 5.0
+# An opening that leaves less than this share of the cells is not used (:func:`opened`).
+OPEN_KEEPS: Final = 0.5
+# The percentiles of a run's roof points across its line that give the roof's edge, and the
+# fewest points they are taken from (:class:`_Edge`).
+EDGE_LOW: Final = 0.10
+EDGE_HIGH: Final = 0.40
+EDGE_MIN_POINTS: Final = 8
 
 
 # ------------------------------------------------------------------ small helpers
@@ -129,8 +167,16 @@ def dominant_direction(ring: Sequence[tuple[float, float]]) -> float:
     keep = length > 0
     if not keep.any():
         return 0.0
-    angle = np.mod(np.arctan2(d[keep, 1], d[keep, 0]), math.pi / 2)
-    w = length[keep]
+    return direction_of(np.arctan2(d[keep, 1], d[keep, 0]), length[keep])
+
+
+def direction_of(angles: Array, weights: Array) -> float:
+    """:func:`dominant_direction` of lines given as their angles (radians, any turn) and
+    weights (their lengths): the same search and refinement. 0 without a line."""
+    angle = np.mod(np.asarray(angles, dtype=np.float64), math.pi / 2)
+    w = np.asarray(weights, dtype=np.float64)
+    if angle.size == 0 or not bool((w > 0).any()):
+        return 0.0
 
     def deviation(phi: float) -> NDArray[np.float64]:
         dev = np.mod(angle - phi + math.pi / 4, math.pi / 2) - math.pi / 4
@@ -589,3 +635,480 @@ def _distance_to_path(q: Array, ring: Array) -> Array:
     foot = a[None, :, :] + t[:, :, None] * d[None, :, :]
     dist = np.hypot(q[:, None, 0] - foot[:, :, 0], q[:, None, 1] - foot[:, :, 1])
     return np.asarray(dist.min(axis=1), dtype=np.float64)
+
+
+# ------------------------------------------------------------------ fitted and squared lines
+
+
+def grow(ring: Sequence[tuple[float, float]], d: float) -> Ring:
+    """The counter-clockwise ring with every edge moved ``d`` metres outward and the corners
+    mitred (inward for a negative ``d``); empty where an edge would turn round or the result
+    is not a simple ring (:func:`basis.geo.shell.offset_inward_mitre`)."""
+    from basis.geo import shell
+
+    moved = shell.offset_inward_mitre(ccw(ring), -d)
+    return [] if moved is None else moved
+
+
+class _Fit(NamedTuple):
+    """One line of :func:`fit_square`. ``axis`` 0 to 3: the line runs along the building's
+    direction turned by ``axis`` quarter turns; ``None``: a free line at its own ``angle``.
+    ``offset`` is ``n . p`` for the points on it, ``n`` the left normal of its direction (the
+    roof is on the left). ``points`` are the boundary points it was fitted to (none: a
+    connector between two parallel lines); ``end`` is the boundary point its run ends at."""
+
+    axis: int | None
+    angle: float
+    offset: float
+    points: tuple[int, ...]
+    end: int
+
+
+def _normal(angle: float) -> Array:
+    return np.array([-math.sin(angle), math.cos(angle)])
+
+
+class _Edge:
+    """Where a line sits across its direction.
+
+    On the boundary points of its run (their mean), or, when the roof's own points are given,
+    on their outer edge beside that run. Each roof point within ``reach`` of the boundary
+    belongs to the run of the boundary point nearest it. ``how`` says how a run's points give
+    the edge:
+
+    * ``quantile``: the points' positions across the line fill a band from the edge inward, so
+      the 10th and 40th percentiles of them, taken out to the 0th, are the edge (for points
+      spread evenly from an edge ``E``, the share ``a`` of them lies within ``a`` of the
+      band's depth, so ``E = q10 - (q40 - q10) / 3``). A few points beyond the edge (a branch
+      read as roof) move a percentile by their share of the band and no further, and the
+      roof's own density sets the scale, so a sparse scan needs no correction a dense one does
+      not. Under ``EDGE_MIN_POINTS`` points the outermost points are used.
+    * ``outermost``: the points binned every ``bin_m`` along the line, each bin's outermost
+      point, the median of those.
+
+    The line is then moved ``out`` metres outward. A run with no roof point beside it sits on
+    its boundary points."""
+
+    def __init__(
+        self,
+        p: Array,
+        roof: Array | None,
+        *,
+        reach: float,
+        bin_m: float,
+        out: float,
+        how: str = "outermost",
+    ) -> None:
+        self.p = p
+        self.roof = roof
+        self.bin_m = bin_m
+        self.out = out
+        self.how = how
+        self.nearest: NDArray[np.int64] = np.zeros(0, dtype=np.int64)
+        if roof is not None and len(roof):
+            from scipy.spatial import cKDTree
+
+            dist, nearest = cKDTree(p).query(roof, distance_upper_bound=reach)
+            self.nearest = np.where(np.isfinite(dist), nearest, -1).astype(np.int64)
+
+    def beside(self, idx: Sequence[int]) -> Array:
+        """The roof points that belong to the boundary points ``idx``."""
+        if self.roof is None or not len(self.nearest) or not len(idx):
+            return np.zeros((0, 2))
+        mine = self.roof[np.isin(self.nearest, np.asarray(idx, dtype=np.int64))]
+        return np.asarray(mine, dtype=np.float64)
+
+    def outermost(self, idx: Sequence[int], angle: float) -> Array:
+        """The outermost roof point of each bin along the line beside the boundary points
+        ``idx`` (empty without roof points)."""
+        mine = self.beside(idx)
+        if not len(mine):
+            return mine
+        way = np.array([math.cos(angle), math.sin(angle)])
+        # Bins are counted from the run's first boundary point, so the same roof moved (the
+        # datum shift) is read from the same points.
+        along = (mine - self.p[idx[0]]) @ way
+        across = mine @ _normal(angle)
+        bins = np.floor(along / self.bin_m).astype(np.int64)
+        order = np.lexsort((across, bins))
+        first = np.concatenate([[True], np.diff(bins[order]) != 0])
+        return np.asarray(mine[order][first], dtype=np.float64)
+
+    def offset(self, idx: Sequence[int], angle: float) -> float:
+        normal = _normal(angle)
+        mine = self.beside(idx)
+        if self.how == "quantile" and len(mine) >= EDGE_MIN_POINTS:
+            low, high = np.percentile(mine @ normal, [100 * EDGE_LOW, 100 * EDGE_HIGH])
+            return float(low - (high - low) * EDGE_LOW / (EDGE_HIGH - EDGE_LOW)) - self.out
+        outer = self.outermost(idx, angle)
+        if len(outer):
+            return float(np.median(outer @ normal)) - self.out
+        return float((self.p[list(idx)] @ normal).mean())
+
+
+def _fit_run(
+    edge: _Edge, idx: Sequence[int], theta: float, snap: float, free_min: float = 0.0
+) -> _Fit | None:
+    """The line of one run of boundary points: its total-least-squares direction (the chord's
+    for two points), pointed the way the boundary runs, snapped to the nearest quarter turn of
+    ``theta`` when within ``snap`` radians of it, or when the run is shorter than ``free_min``
+    (a short run's direction is a guess: Zhang, Yan and Chen leave only long oblique edges
+    alone); its position :class:`_Edge`'s. ``None`` for a run with no length."""
+    pts = edge.p[list(idx)]
+    chord = pts[-1] - pts[0]
+    if len(pts) >= 3:
+        _, direction = _tls(pts)
+        if float(direction @ chord) < 0:
+            direction = -direction
+    else:
+        direction = chord
+    length = float(np.hypot(direction[0], direction[1]))
+    if length == 0:
+        return None
+    angle = math.atan2(float(direction[1]), float(direction[0]))
+    turns = (angle - theta) / (math.pi / 2)
+    nearest = round(turns)
+    axis: int | None = None
+    reach = float(np.ptp(pts @ (direction / length)))
+    if abs(turns - nearest) * (math.pi / 2) <= snap or reach < free_min:
+        axis = nearest % 4
+        angle = theta + axis * math.pi / 2
+    return _Fit(axis, angle, edge.offset(idx, angle), tuple(idx), idx[-1])
+
+
+def _refit(edge: _Edge, a: _Fit, b: _Fit, theta: float, snap: float, free_min: float = 0.0) -> _Fit:
+    """Two neighbouring lines as one, fitted to both runs' points (a connector has none and
+    takes the other's line)."""
+    points = (*a.points, *(k for k in b.points if k not in a.points))
+    if a.axis is not None and a.axis == b.axis:
+        if not points:
+            return _Fit(a.axis, a.angle, (a.offset + b.offset) / 2, (), b.end)
+        return _Fit(a.axis, a.angle, edge.offset(points, a.angle), points, b.end)
+    got = _fit_run(edge, points, theta, snap, free_min) if len(points) >= 2 else None
+    return a._replace(end=b.end) if got is None else got._replace(end=b.end)
+
+
+def _meet(a: _Fit, b: _Fit) -> tuple[float, float] | None:
+    """Where two lines cross; ``None`` for parallel lines."""
+    na, nb = _normal(a.angle), _normal(b.angle)
+    den = float(na[0] * nb[1] - na[1] * nb[0])
+    if abs(den) < 1e-9:
+        return None
+    x = (a.offset * nb[1] - b.offset * na[1]) / den
+    y = (na[0] * b.offset - nb[0] * a.offset) / den
+    return float(x), float(y)
+
+
+def _fit_corners(lines: Sequence[_Fit]) -> list[tuple[float, float]] | None:
+    out: list[tuple[float, float]] = []
+    for k in range(len(lines)):
+        at = _meet(lines[k - 1], lines[k])
+        if at is None:
+            return None
+        out.append(at)
+    return out
+
+
+def _same_way(a: _Fit, b: _Fit, merge: float) -> bool:
+    """Whether two lines run the same way: one snapped axis, or two free lines within
+    ``merge`` radians of each other."""
+    if a.axis is not None or b.axis is not None:
+        return a.axis is not None and a.axis == b.axis
+    turn = math.remainder(a.angle - b.angle, 2 * math.pi)
+    return abs(turn) <= merge
+
+
+def _opposed(a: _Fit, b: _Fit) -> bool:
+    """Two snapped lines that run opposite ways (the boundary doubles back)."""
+    return a.axis is not None and b.axis is not None and (a.axis - b.axis) % 4 == 2
+
+
+def _span(p: Array, line: _Fit) -> float:
+    """How far a line's boundary points reach along it (nothing for a connector)."""
+    if len(line.points) < 2:
+        return 0.0
+    along = p[list(line.points)] @ np.array([math.cos(line.angle), math.sin(line.angle)])
+    return float(along.max() - along.min())
+
+
+def _runs(p: Array, tolerance: float) -> list[list[int]]:
+    """The closed boundary split into straight runs by Douglas-Peucker (each run's indexes,
+    its two ends included; neighbouring runs share an end)."""
+    n = len(p)
+    far = int(np.argmax(np.hypot(*(p - p[0]).T)))
+    first = _dp_keep(p[: far + 1], tolerance)
+    second = [far + k for k in _dp_keep(np.vstack([p[far:], p[:1]]), tolerance)]
+    breaks = sorted(set(first + [k % n for k in second]))
+    if len(breaks) < 3:
+        return []
+    runs: list[list[int]] = []
+    for k, start in enumerate(breaks):
+        end = breaks[(k + 1) % len(breaks)]
+        runs.append(
+            list(range(start, end + 1)) if end > start else [*range(start, n), *range(end + 1)]
+        )
+    return runs
+
+
+def boundary_direction(loop: Array | Sequence[tuple[float, float]], span: float = CHORD_M) -> float:
+    """The building's direction from its boundary: :func:`direction_of` on the chord from
+    every boundary point to the one ``span`` metres further along (each chord weighted by
+    its length). Every stretch of the boundary votes, so the answer does not hang on where a
+    simplification happened to split it: across copies of 145 houses with 1 % of the points
+    left out it turned over 10 degrees on none, against 6 for the direction of the
+    simplified runs (EVAL_REPORT 139)."""
+    p = np.asarray(loop, dtype=np.float64)
+    if len(p) < 3:
+        return 0.0
+    step = np.hypot(*(np.roll(p, -1, axis=0) - p).T)
+    along = np.concatenate([[0.0], np.cumsum(step)])
+    total = float(along[-1])
+    if total <= 0:
+        return 0.0
+    reach = min(span, total / 4)
+    ahead = np.searchsorted(along, (along[:-1] + reach) % total, side="left") % len(p)
+    d = p[ahead] - p
+    length = np.hypot(d[:, 0], d[:, 1])
+    keep = length > 0
+    if not keep.any():
+        return 0.0
+    return direction_of(np.arctan2(d[keep, 1], d[keep, 0]), length[keep])
+
+
+def _squarest(edge: _Edge, runs: Sequence[Sequence[int]], theta: float, snap: float) -> float:
+    """The building's direction refined on the roof's own points: the turn within
+    ``TURN_DEG`` of ``theta`` at which the outermost points beside the runs that would be
+    snapped lie straightest on lines along it and across it (the sum of their distances from
+    each run's own line: Sampath and Shan's fit with every slope equal or perpendicular, on
+    absolute distances so a stray point counts once). ``theta`` itself without roof points."""
+    held: list[tuple[int, Array]] = []
+    for idx in runs:
+        fit = _fit_run(edge, idx, theta, snap)
+        if fit is None or fit.axis is None:
+            continue
+        outer = edge.outermost(idx, fit.angle)
+        if len(outer) >= 3:
+            held.append((fit.axis, outer))
+    if not held:
+        return theta
+
+    def cost(t: float) -> float:
+        total = 0.0
+        for axis, outer in held:
+            across = outer @ _normal(t + axis * math.pi / 2)
+            total += float(np.abs(across - np.median(across)).sum())
+        return total
+
+    best = theta
+    for span, step in ((TURN_DEG, 0.5), (0.5, 0.1)):
+        tries = best + np.radians(np.arange(-span, span + step / 2, step))
+        best = float(tries[int(np.argmin([cost(float(t)) for t in tries]))])
+    return best
+
+
+def fit_square(
+    loop: Sequence[tuple[float, float]],
+    theta: float | None = None,
+    *,
+    roof: Array | None = None,
+    reach: float = 2 * lidar.CELL_M,
+    bin_m: float = 1.0,
+    out: float = 0.0,
+    how: str = "outermost",
+    tolerance: float = lidar.OUTLINE_TOLERANCE_M,
+    snap_deg: float = SNAP_DEG,
+    min_edge: float = MIN_EDGE_M,
+    merge_deg: float = MERGE_DEG,
+    refine: bool = True,
+    free_min: float = 0.0,
+    why: list[str] | None = None,
+) -> Ring:
+    """Straight lines fitted to an ordered boundary and squared to the building's direction
+    (EVAL_REPORT 139; the constrained fit of Sampath and Shan 2007, with CGAL's contour
+    regularization's rule that only an edge near a principal direction is turned to it).
+
+    1. Douglas-Peucker at ``tolerance`` splits the loop into straight runs.
+    2. Each run gets a line: its direction the total-least-squares direction of its points,
+       turned to the building's direction ``theta`` or its perpendicular when within
+       ``snap_deg`` of one or the run is shorter than ``free_min``, and kept as it is
+       otherwise (an angled wing, a bay). ``theta`` is
+       the boundary's own direction when not given (:func:`boundary_direction`), refined on
+       the roof points where they are given.
+    3. Its position: the mean of its run's points across it, so the line rests on every point
+       of the run and not on the two the simplification kept. With ``roof`` (the roof's own
+       points, where ``loop`` is the boundary of their cells) the line sits on the outer edge
+       of the roof points beside its run instead, moved ``out`` metres outward
+       (:class:`_Edge`): the cells say which edges the roof has, the points say where each is.
+    4. Neighbouring lines that run the same way are one line when their positions are within
+       ``min_edge`` (free lines: within ``merge_deg``), and are joined by a perpendicular
+       step through the boundary point between them otherwise. Where the boundary doubles
+       back within ``min_edge`` (a spike or a slit thinner than an edge may be short), the
+       shorter of the two lines is taken out.
+    5. The shortest edge under ``min_edge`` is taken out and its neighbours meet, until none
+       is left or four lines remain.
+    6. The corners are consecutive lines' crossings.
+
+    Empty where no such ring can be drawn (fewer than four boundary points, lines left
+    parallel, a result that is not a simple counter-clockwise ring, a corner more than
+    ``MAX_CORNER_OFF_M`` from the boundary): the caller keeps the outline it had, and ``why``,
+    when given, is handed the reason."""
+
+    def no(reason: str) -> Ring:
+        if why is not None:
+            why.append(reason)
+        return []
+
+    src = ccw(loop)
+    if len(src) < 4:
+        return no("fewer than four boundary points")
+    p = np.asarray(src, dtype=np.float64)
+    runs = _runs(p, tolerance)
+    if not runs:
+        return no("fewer than three straight runs")
+    snap = math.radians(snap_deg)
+    merge = math.radians(merge_deg)
+    edge = _Edge(p, roof, reach=reach, bin_m=bin_m, out=out, how=how)
+    if theta is None:
+        theta = boundary_direction(p)
+        if refine:
+            theta = _squarest(edge, runs, theta, snap)
+    lines = [f for f in (_fit_run(edge, r, theta, snap, free_min) for r in runs) if f is not None]
+    for _ in range(8 * len(lines) + 8):
+        if len(lines) < 3:
+            return no("fewer than three lines left")
+        m = len(lines)
+        changed = False
+        for k in range(m):
+            a, b = lines[k], lines[(k + 1) % m]
+            step: _Fit | None = None
+            if _same_way(a, b, merge):
+                if a.axis is None or abs(a.offset - b.offset) < min_edge:
+                    one = _refit(edge, a, b, theta, snap, free_min)
+                    lines = [*lines[:k], one, *lines[k + 2 :]] if k + 1 < m else [one, *lines[1:-1]]
+                    changed = True
+                    break
+                left = b.offset > a.offset
+                step_axis = (a.axis + (1 if left else -1)) % 4
+            elif _opposed(a, b):
+                assert a.axis is not None
+                if abs(a.offset + b.offset) < min_edge:
+                    # The boundary doubles back under ``min_edge`` away (a spike, a slit): the
+                    # shorter of the two goes, and the longer meets what came after it.
+                    drop = k if _span(p, a) < _span(p, b) else (k + 1) % m
+                    del lines[drop]
+                    changed = True
+                    break
+                # b's line lies to a's left when its points are on the side a's normal points.
+                step_axis = (a.axis + (1 if -b.offset > a.offset else -1)) % 4
+            else:
+                continue
+            angle = theta + step_axis * math.pi / 2
+            step = _Fit(step_axis, angle, float(p[a.end] @ _normal(angle)), (), a.end)
+            lines = [*lines[: k + 1], step, *lines[k + 1 :]]
+            changed = True
+            break
+        if changed:
+            continue
+        if len(lines) <= 4:
+            break
+        corners = _fit_corners(lines)
+        if corners is None:
+            return no("neighbouring lines left parallel")
+        m = len(lines)
+        lengths = [math.dist(corners[k], corners[(k + 1) % m]) for k in range(m)]
+        k = int(np.argmin(lengths))
+        if lengths[k] >= min_edge:
+            break
+        del lines[k]
+    else:
+        return no("the lines did not settle")
+    corners = _fit_corners(lines) if len(lines) >= 3 else None
+    if corners is None:
+        return no("neighbouring lines left parallel")
+    if not _valid(corners):
+        return no("the lines' ring crosses itself or turns the wrong way")
+    off = _distance_to_path(np.asarray(corners, dtype=np.float64), p)
+    if float(off.max()) > MAX_CORNER_OFF_M:
+        return no("a corner far from the boundary")
+    return corners
+
+
+def densify(ring: Sequence[tuple[float, float]], step: float) -> Ring:
+    """The ring with a point at least every ``step`` metres along each edge, the corners
+    kept (a cell trace has only its corners; a line is fitted to points along it)."""
+    out: Ring = []
+    n = len(ring)
+    for k in range(n):
+        (x0, y0), (x1, y1) = ring[k], ring[(k + 1) % n]
+        pieces = max(1, math.ceil(math.hypot(x1 - x0, y1 - y0) / step))
+        out.extend(
+            (x0 + (x1 - x0) * t / pieces, y0 + (y1 - y0) * t / pieces) for t in range(pieces)
+        )
+    return out
+
+
+def opened(mask: NDArray[np.bool_]) -> NDArray[np.bool_]:
+    """The cell mask without what is narrower than three cells (a morphological opening with a
+    3 x 3 square: a branch read as roof, a strip one or two cells wide), hole-filled, its
+    largest part kept. The mask itself where that is less than ``OPEN_KEEPS`` of it (a
+    building that narrow all over)."""
+    from scipy import ndimage
+
+    grid = ndimage.binary_opening(mask, structure=np.ones((3, 3)))
+    grid = ndimage.binary_fill_holes(grid)
+    labels, count = ndimage.label(grid)
+    if count == 0:
+        return mask
+    sizes = ndimage.sum(grid, labels, range(1, count + 1))
+    kept: NDArray[np.bool_] = labels == (int(np.argmax(sizes)) + 1)
+    return kept if kept.sum() >= OPEN_KEEPS * mask.sum() else mask
+
+
+def fitted_outline(
+    mask: NDArray[np.bool_],
+    roof: Array,
+    *,
+    west: float,
+    south: float,
+    cell: float,
+    out: float = 0.0,
+    open_cells: bool = False,
+    step: float = 0.25,
+    reach: float | None = None,
+    bin_m: float = 1.0,
+    how: str = "outermost",
+    tolerance: float = lidar.OUTLINE_TOLERANCE_M,
+    snap_deg: float = SNAP_DEG,
+    min_edge: float = MIN_EDGE_M,
+    merge_deg: float = MERGE_DEG,
+    refine: bool = True,
+    free_min: float = FREE_MIN_M,
+    why: list[str] | None = None,
+) -> Ring:
+    """The fitted outline of a building's cells and roof points (EVAL_REPORT 139): the cells'
+    boundary (:func:`opened` first with ``open_cells``) says which edges the roof has, and
+    :func:`fit_square` puts a squared line for each on the outer edge of the roof points
+    beside it (those within ``reach``, two cells by default), ``out`` metres outward. Empty
+    where no such ring can be drawn."""
+    cells = opened(mask) if open_cells else mask
+    corners = lidar.trace_outline(cells)
+    if len(corners) < 4:
+        if why is not None:
+            why.append("fewer than four boundary points")
+        return []
+    loop = densify([(west + i * cell, south + j * cell) for i, j in corners], step)
+    return fit_square(
+        loop,
+        roof=np.asarray(roof, dtype=np.float64).reshape(-1, 2),
+        reach=2 * cell if reach is None else reach,
+        bin_m=bin_m,
+        out=out,
+        how=how,
+        tolerance=tolerance,
+        snap_deg=snap_deg,
+        min_edge=min_edge,
+        merge_deg=merge_deg,
+        refine=refine,
+        free_min=free_min,
+        why=why,
+    )

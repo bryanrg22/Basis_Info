@@ -193,3 +193,72 @@ def test_the_lidar_summary_code_is_untouched_by_the_shell() -> None:
     # basis.geo.lidar's outputs are the summary's; the shell only reads its functions.
     assert lidar.EAVE_PERCENTILE == 5.0 and lidar.PEAK_PERCENTILE == 99.0
     assert shell.CELL_M == lidar.CELL_M
+
+
+# ------------------------------------------------------------------ the product's settings
+
+
+def test_the_product_setups_are_the_settings_the_product_runs() -> None:
+    from evals import lidar_setups
+
+    assert dict(me.PRODUCT_DERIVE) == dict(lidar_setups.SETUPS["wall planes"].derive)
+    by = {i: (name, st) for i, name, st in me.M1_SETUPS}
+    assert [i for i, _, _ in me.M1_SETUPS][-2:] == ["M1-product", "M1-product-fitted"]
+    product, fitted = by["M1-product"][1], by["M1-product-fitted"][1]
+    assert product.height_reads == shell.REREADS == 9
+    assert dict(fitted.derive) == {**me.PRODUCT_DERIVE, "outline": "fitted"}
+    # The recorded settings: nothing new on the setups that were there, both on the new ones.
+    assert not {"derive", "height_reads"} & set(me.M1Settings().as_dict())
+    assert product.as_dict()["derive"] == dict(me.PRODUCT_DERIVE)
+    assert product.as_dict()["height_reads"] == 9
+
+
+def test_the_product_setup_reads_the_wall_height_nine_times(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    house = me.synthetic_house()
+    cache_house(tmp_path, house)
+    plain = me.run_m1(house, tmp_path, me.M1Settings())
+    product = me.run_m1(
+        house, tmp_path, me.M1Settings(derive=me.PRODUCT_DERIVE, height_reads=shell.REREADS)
+    )
+    # An ordinary hip roof: the settings change nothing but the height's nine reads.
+    assert product.notes["wall_height_reads"] == "9 of 9 agree"
+    assert "wall_height_reads" not in plain.notes
+    for q in ("perimeter_ft", "footprint_sf", "roof_area_sf", "gutter_ft"):
+        assert product.quantities[q] == pytest.approx(plain.quantities[q]), q
+    assert product.quantities["eave_height_ft"] == pytest.approx(20, rel=0.03)
+    assert product.quantities["wall_area_gross_sf"] == pytest.approx(
+        product.quantities["perimeter_ft"] * product.quantities["eave_height_ft"]
+    )
+    # The arguments reach the shell and its re-reads alike.
+    seen: list[dict[str, Any]] = []
+    real = shell.reread_wall_height
+
+    def spy(*args: Any, **kwargs: Any) -> shell.WallHeight:
+        seen.append(kwargs)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(shell, "reread_wall_height", spy)
+    me.run_m1(house, tmp_path, me.M1Settings(derive=me.PRODUCT_DERIVE, height_reads=3))
+    assert seen[0]["reads"] == 3 and seen[0]["wall_planes"] == "drop"
+    assert seen[0]["pieces"] == "one" and seen[0]["old_classes"] == "read"
+
+
+def test_re_reads_that_disagree_draft_no_siding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As the product's draft: a wall height its re-reads do not agree on is refused, so the
+    setup scores no wall face there; the other rows stand on the one read."""
+    house = me.synthetic_house()
+    cache_house(tmp_path, house)
+    monkeypatch.setattr(
+        shell,
+        "reread_wall_height",
+        lambda *a, **k: shell.weigh_rereads([6.0, 9.0, 3.0, None, 12.0, 6.1, 2.0, 15.0, 4.0]),
+    )
+    got = me.run_m1(house, tmp_path, me.M1Settings(height_reads=9))
+    assert got.notes["wall_height_reads"].endswith("not steady, no siding")
+    assert "wall_area_gross_sf" not in got.quantities
+    assert got.quantities["eave_height_ft"] == pytest.approx(20, rel=0.03)  # the one read
+    assert {"perimeter_ft", "roof_area_sf", "gutter_ft"} <= set(got.quantities)

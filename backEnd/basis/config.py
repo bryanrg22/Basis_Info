@@ -869,7 +869,12 @@ class Settings(BaseSettings):
     # (40) bounds the walk (the probe property has 13 dates). CAPTURE_STREET_VIEW (false):
     # try one street-level picture of the front (one more page load); section 99 found the
     # service refuses a headless browser (lookup 500, tiles 403) and 99.1 that it renders in
-    # a headed one, so it needs CAPTURE_HEADLESS=false. CAPTURE_HEADLESS (true): run the
+    # a headed one, so it needs CAPTURE_HEADLESS=false. CAPTURE_STREET_LOOKUP (false; EVAL_REPORT
+    # 145.7): keep the answer to the page's own lookup of that panorama (its position, elevation,
+    # date and depth map, about 365 KB; no request of ours) beside the picture as
+    # `street-front.lookup.json`. Section 145.5 found a height read on the picture within 2 to 5 %
+    # of the drawings with the depth map's camera height, and 7 to 16 % off with a fixed one; off
+    # until a measurement uses it. CAPTURE_HEADLESS (true): run the
     # browser without a window; false opens a real window (on a server, under the virtual
     # display the capture image starts with `xvfb-run`; 99.1).
     # CAPTURE_CLEAN_VIEWS (true): render the viewport CAPTURE_FRAME_MARGIN_PX (170)
@@ -928,6 +933,7 @@ class Settings(BaseSettings):
     capture_history_max_views: int = Field(default=6, ge=0, le=60)
     capture_history_max_steps: int = Field(default=40, ge=1, le=200)
     capture_street_view: bool = False
+    capture_street_lookup: bool = False
     capture_headless: bool = True
     capture_terrain_altitude: bool = True
     capture_pin_check: Literal["off", "record", "move"] = "move"
@@ -948,9 +954,17 @@ class Settings(BaseSettings):
     # origins by HTTP referrer and to the two APIs it needs (section 126 has the steps).
     # Every panorama the engineer opens is a billed load beyond the provider's free monthly
     # allowance (section 126). STREET_VIEW_MAX_SAVED (20): saved views per study.
+    # STREET_VIEW_VISITOR_RULE (id_shape; EVAL_REPORT 145.3): how a visitor's photo sphere is told
+    # from the service's street imagery, here (a save is 422) and in the capture worker (no
+    # coverage). id_shape: an id that is not the service's 22 URL-safe base-64 characters, or one
+    # that starts with a known visitor prefix (all 185 distinct panoramas of the service's own
+    # that the lookups returned for 209 houses had the shape, and none of the 9 visitors' did;
+    # visitor ids were 28 to 44 long, and one, CIABIhAl..., had passed the prefix list as a
+    # HABS house's street picture, section 103). prefixes: the prefixes only.
     street_view_panel: bool = False
     street_view_browser_key: SecretStr | None = None
     street_view_max_saved: int = Field(default=20, ge=1, le=200)
+    street_view_visitor_rule: Literal["prefixes", "id_shape"] = "id_shape"
     # Public geographic sources (docs/api/PUBLIC_GEO.md, PROPERTY_CAPTURE.md section 10,
     # EVAL_REPORT section 101): a worker of its own (`python -m basis.geo`) gathers government
     # imagery (the best current view and one per year), the state's open parcel layer and the
@@ -996,6 +1010,17 @@ class Settings(BaseSettings):
     # abs) but the walls' perimeter and face worse (5.8 to 7.5 %, 6.4 to 11.9 %; neither
     # interval excludes zero): the alpha shape sits half a point spacing inside the roof's
     # edge, and on one house the main eave was read from another edge.
+    # fitted (EVAL_REPORT 139) draws squared lines along the cells' boundary, each placed on
+    # the outermost roof points beside it (basis.geo.outline.fitted_outline; the cells'
+    # outline where no ring can be fitted). Against the grid on the same houses: overlap with
+    # 33 county outlines 0.829 against 0.805 (+0.024, 95 % +-0.007; 25 houses better, 1 worse),
+    # 11.8 corners against 18.4 (the county's 11.6), 96 % of them right angles against 12 %;
+    # on six measured houses the long side 6.9 % mean abs against 13.7 (the one interval that
+    # excludes zero), the perimeter 4.8 against 5.8 and the wall face 5.8 against 6.4; with 1 %
+    # of the points left out the roof perimeter moves a median 0.32 % against 0.83 %. Off
+    # because the walls' gain is inside its interval on six houses and because of section
+    # 139.7: a jog of 1 to 1.5 m is drawn in one read and not in another, so 21 of 145 houses
+    # move over 5 % between reads against the grid's 10 (over 10 %: 4 against 1).
     public_geo: bool = False
     geo_task_queue: str = "basis-geo"
     geo_extent_m: float = Field(default=160.0, ge=20, le=1000)
@@ -1022,7 +1047,7 @@ class Settings(BaseSettings):
     # source MEASURE_DRAFTS_SIZE_CHECK compares the drafted roof with. Never drafted or
     # priced from (section 105: it loses to the lidar as an outline). A source that fails
     # is an incident and the shell is stored all the same.
-    geo_lidar_outline: Literal["grid", "alpha"] = "grid"
+    geo_lidar_outline: Literal["grid", "alpha", "fitted"] = "grid"
     geo_shell: bool = False
     geo_shell_pieces: Literal["all", "one"] = "one"
     # GEO_SHELL_OLD_CLASSES (read; EVAL_REPORT 134.1): read lets the shell's own classification
@@ -1035,6 +1060,16 @@ class Settings(BaseSettings):
     # under 2 % of it below the ground. On section 130's 188 houses 7 shells change: 2 refused
     # or partial roofs become roofs that follow the footprint on record, 4 gain roof at the
     # swath's edge, 1 gains a tree. off: classes 7, 17 and 18 are never roof, as before.
+    # GEO_SHELL_WALL_PLANES (drop; EVAL_REPORT 150): drop leaves a fitted plane steeper than
+    # 72.5 degrees out of the roof's planes: it is a wall, a dormer's cheek or the edge of a
+    # tree, not roof (3D BAG's roofer classes a plane a wall at that angle before it uses it;
+    # building codes put an exterior wall at 60 degrees or more). The roof row is the roof's
+    # plan area over the cosine of each plane's slope, so the cells of a plane at 89 degrees
+    # counted 57 times. On the 145 roofs drafted from section 130's stored points 9 hold such
+    # a plane on 0.7 to 9.8 % of their cells: their roof rows fall 6 to 95 % (one was 27.9
+    # times its plan area; the largest is now 1.29 times), 12.7 % of all the roof area drafted
+    # goes, and no outline, plan area or siding row changes. Dropping at 60 or 80 degrees
+    # instead moves 1 more roof by 1 % or none. keep: every plane is roof, as before.
     # GEO_LIDAR_SUFFIX_YEAR (false; EVAL_REPORT 134.2): true dates the project names that end
     # in a letter and two digits (AL_SWCentral_1_B22: 2022) and ranks them by that year, so the
     # newest survey is read first where today such a name ranks after every dated one. Off,
@@ -1049,9 +1084,35 @@ class Settings(BaseSettings):
     # is unchanged. CPU on a thread: nine reads are about 1 s at the median house and 5 s at
     # the worst of 145. 3 and 5 reads were measured and steady fewer houses. 1: one read, no
     # record, as before.
+    # GEO_LIDAR_AREA (footprint; EVAL_REPORT 136): the area of lidar read round the pin. fixed:
+    # the parcel under the pin plus 10 m, or an 80 m square where no parcel source has one, as
+    # before: a building wider than the square is cut and refused. footprint (with GEO_SHELL
+    # and GEO_STRUCTURE): where there is no parcel, the footprint on record is asked first and
+    # the square grows to hold it plus 10 m, at most 250 m from the pin each way; a footprint
+    # already inside is read exactly as before, a parcel's area is never grown (the cut at the
+    # lot's edge is what refuses one unit of an attached row), and where the larger read fails
+    # (more tiles than GEO_LIDAR_MAX_NODES) the square is read and the record says so
+    # (`area_note`). A lot of more tiles than the limit, which was not read at all, is read
+    # round its building, inside the lot. Measured on 93 buildings that are not houses: of the
+    # 53 past the square a roof is drafted on 3 before and 44 after (median overlap with the
+    # footprint 0.91), and the 40 inside it are unchanged; 9 of 58 lots in the states with a
+    # parcel layer were over the limit and 8 are drafted. One live gather of a 10,600 m2
+    # school: 79 s against 64 s.
+    # GEO_LIDAR_FALLBACK (noaa; EVAL_REPORT 137): where the federal index has no lidar at the
+    # pin (about 7 % of people, most in Oregon, Washington, North Carolina and Maryland), the
+    # same area is read from NOAA's Digital Coast surveys (with GEO_SHELL; public, credit
+    # requested, no key) and the record names that source. off: no lidar there, as before.
+    # Measured on 71 houses with no federal lidar: 49 read, 39 drafted (one reader: 30 fit, 7
+    # unclear, 2 wrong), 10 refused, 22 with no survey; a read 11 s at the median. On 22
+    # houses both sources read, the two land 0.14 m apart at the median (most 1.0 m). A
+    # survey is found in a bundled index (basis/geo/noaa_ept.json; `python -m basis.geo.noaa
+    # --write` rewrites it), so a survey NOAA adds later is not read until it is rewritten.
     geo_shell_old_classes: Literal["off", "read"] = "read"
+    geo_shell_wall_planes: Literal["keep", "drop"] = "drop"
     geo_lidar_suffix_year: bool = False
     geo_shell_height_reads: int = Field(default=9, ge=1, le=25)
+    geo_lidar_area: Literal["fixed", "footprint"] = "footprint"
+    geo_lidar_fallback: Literal["off", "noaa"] = "noaa"
     geo_structure: bool = True
     geo_facade: bool = False
     geo_site_tolerance_pct: float = Field(default=5.0, gt=0, le=100)

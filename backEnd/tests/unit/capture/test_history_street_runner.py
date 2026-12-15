@@ -64,6 +64,8 @@ LANDING = (
 )
 # EVAL_REPORT 99.1: the panorama nearest a pin can be a visitor's photo (id CIHM0og...).
 CONTRIBUTED = LANDING.replace(PANO, "CIHM0ogKEICAgIDextra12")
+# EVAL_REPORT 145.3: a visitor's photo whose id no prefix names, only its shape.
+VISITOR_SHAPE = LANDING.replace(PANO, "CIABIhAlMF5MWkOFG4uKRW_e9Nku")
 NO_PANO = (
     "https://www.google.com/maps/@43.8500000,-103.2000000,0a,90y,90t/data=!3m3!1e1!3m1!6shttps:"
     "%2F%2Fstreetviewpixels-pa.clients6.google.com%2Fv1%2Fthumbnail%3Fpanoid%26yaw%3D0"
@@ -363,6 +365,21 @@ async def test_no_panorama_is_its_own_code_without_retry(
     assert rig.store.state.trips == 0
 
 
+async def test_a_visitors_photo_told_by_its_id_shape_is_refused_as_no_coverage() -> None:
+    rig = Rig(
+        FakeBrowser(street_landing=VISITOR_SHAPE), street_view=True, street_visitor_rule="id_shape"
+    )
+    assert await rig.run() == Done(6)
+    assert [n["code"] for n in rig.row.notes] == [E.CAPTURE_STREET_NO_COVERAGE]
+    assert len(rig.browser.loads) == 2 and len(rig.browser.moves) == 6  # not aimed
+    # The prefix rule (the options' default, section 99.1's capture) takes it as street imagery.
+    rig = Rig(
+        FakeBrowser(street_landing=VISITOR_SHAPE, street_png=map_png(seed=9)), street_view=True
+    )
+    assert await rig.run() == Done(7)
+    assert [v.pano_id for v in rig.views("street")] == ["CIABIhAlMF5MWkOFG4uKRW_e9Nku"]
+
+
 async def test_refused_tiles_are_recorded_with_the_black_screenshot() -> None:
     rig = Rig(
         FakeBrowser(street_landing=LANDING, street_aim_failed=(TILE_403,), street_png=black_png()),
@@ -443,3 +460,47 @@ async def test_a_street_view_keeps_no_status_strip_and_raises_no_date_note() -> 
     assert not any(u.endswith("street-front.status.png") for u in rig.storage.objects)
     unread = rig.store.incidents[E.CAPTURE_DATE_UNREAD]
     assert unread.occurrences == 1 and not unread.last_detail.startswith("street")
+
+
+# ---------------------------------------------------------------------- the panorama lookup (145.7)
+
+
+async def test_the_panorama_lookup_is_kept_beside_the_street_picture_when_asked() -> None:
+    browser = FakeBrowser(
+        street_landing=LANDING, street_png=map_png(seed=9), lookups={PANO: b")]}'\n[[1]]"}
+    )
+    rig = Rig(browser, street_view=True, street_lookup=True)
+    assert await rig.run() == Done(7)
+    (kept,) = [u for u in rig.storage.objects if u.endswith(".lookup.json")]
+    assert kept.endswith("street-front.lookup.json")
+    assert rig.storage.objects[kept] == (b")]}'\n[[1]]", "application/json")
+    # the same loads and moves as without it: the answer is the page's own, no request of ours
+    assert len(rig.browser.loads) == 2
+
+
+async def test_no_lookup_is_kept_by_default_or_when_the_page_made_none() -> None:
+    off = Rig(
+        FakeBrowser(street_landing=LANDING, street_png=map_png(seed=9), lookups={PANO: b"[]"}),
+        street_view=True,
+    )
+    assert await off.run() == Done(7)
+    assert not any(u.endswith(".lookup.json") for u in off.storage.objects)
+    none = Rig(
+        FakeBrowser(street_landing=LANDING, street_png=map_png(seed=9)),
+        street_view=True,
+        street_lookup=True,
+    )
+    assert await none.run() == Done(7)
+    assert not any(u.endswith(".lookup.json") for u in none.storage.objects)
+    assert len(none.views("street")) == 1 and none.row.notes == ()
+
+
+async def test_a_refused_panorama_keeps_no_lookup() -> None:
+    rig = Rig(
+        FakeBrowser(street_landing=LANDING, street_png=black_png(), lookups={PANO: b"[]"}),
+        street_view=True,
+        street_lookup=True,
+    )
+    await rig.run()
+    assert rig.views("street") == []
+    assert not any(u.endswith(".lookup.json") for u in rig.storage.objects)

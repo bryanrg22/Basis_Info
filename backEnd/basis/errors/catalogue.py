@@ -4582,7 +4582,8 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         "refusal",
         "`POST .../property/street-views`",
         "basis.api.routes.property_capture",
-        "The panorama is a visitor's own photo sphere (its id starts `CIHM0og` or `AF1Qip`), "
+        "The panorama is a visitor's own photo sphere (its id starts `CIHM0og` or `AF1Qip`, or, "
+        "under `STREET_VIEW_VISITOR_RULE=id_shape`, is not the service's 22-character shape), "
         "not the street-level service's own imagery: its date and position are the visitor's "
         "and it is not saved as evidence (the capture worker refuses the same ids, "
         "EVAL_REPORT 99.1).",

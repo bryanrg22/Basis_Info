@@ -37,6 +37,17 @@ detector) is the caller's business; EVAL_REPORT 109 measures which.
   wall face is the rectangle from grade to the eave over the wall's length (EVAL_REPORT 103.1's
   wall face per side; gable triangles are not in it).
 
+**The ruler** (EVAL_REPORT 152). The photo gives the wall's shape; one known dimension gives
+its size. :func:`measure` takes the wall's length (``wall_length_m``: a plan, a side of the
+lidar outline), its height from grade to the eave (``wall_height_m``: the lidar shell's eave,
+which every wall of a building shares and which needs no one to say which wall the photo
+shows), or both. With the height alone the wall's length is what the photo measures, and
+:func:`matching_sides` says which sides of the outline it agrees with: a second known length as
+the check (the practice of forensic and crash-scene photogrammetry, SWGDE "Best Practices for
+the Forensic Use of Photogrammetry" 2022; `measure_research/ground_photos_2026-12-15`). With
+both, the wall's rectangle is known and no lens is needed; where the lens is known the photo's
+own shape is compared with the two (:attr:`Facade.ruler_gap_pct`).
+
 **Refusals** (each a ``code`` and a reason in :attr:`Facade.refusals`; nothing is guessed):
 corners that are not a convex quadrilateral, or a wall narrower than ``MIN_WALL_PX`` in the
 photo (``GEO_FACADE_UNREADABLE``); no field of view and vanishing points that cannot give one
@@ -61,6 +72,8 @@ from basis.errors.codes import E
 
 Point = tuple[float, float]
 OpeningKind = Literal["window", "door", "garage", "other"]
+Ruler = Literal["length", "height", "both"]
+FocalFrom = Literal["field of view", "vanishing points", "square-on", "the two rulers"]
 
 # A corner placed by hand or by a model on a 1024 px photo is good to a few pixels.
 CORNER_SIGMA_PX: Final = 3.0
@@ -119,7 +132,7 @@ class MeasuredOpening:
 
 @dataclass(frozen=True, slots=True)
 class Facade:
-    wall_length_m: float
+    wall_length_m: float | None  # the ruler, or with the height alone what the photo measured
     height_m: float | None = None
     gross_m2: float | None = None
     openings: tuple[MeasuredOpening, ...] = ()
@@ -129,10 +142,15 @@ class Facade:
     windows: int | None = None
     doors: int | None = None
     focal_px: float | None = None
-    focal_from: Literal["field of view", "vanishing points", "square-on"] | None = None
+    focal_from: FocalFrom | None = None
     view_deg: float | None = None
     skew_deg: float | None = None
     wall_px: float | None = None
+    ruler: Ruler = "length"
+    # With both rulers and a lens: the height the photo gives the wall's length, against the
+    # height given, in percent (a corner misplaced, a wrong lens, or not the wall the rulers
+    # are for).
+    ruler_gap_pct: float | None = None
     expected_error_pct: dict[str, float] = field(default_factory=dict)
     left_out: tuple[str, ...] = ()
     code: str | None = None  # the whole facade refused
@@ -257,19 +275,19 @@ def _dist(p: Point, q: Point) -> float:
 
 @dataclass(frozen=True, slots=True)
 class _Core:
-    height_m: float
+    aspect: float  # the wall's height over its length, as the photo shows it
     focal_px: float
-    focal_from: Literal["field of view", "vanishing points", "square-on"]
+    focal_from: FocalFrom
     skew_deg: float
     view_deg: float
     g: NDArray[np.float64]
 
 
-def _core(camera: Camera, wall: Quad, wall_length_m: float) -> _Core | tuple[str, str]:
+def _core(camera: Camera, wall: Quad) -> _Core | tuple[str, str]:
     g = square_to_quad(wall)
     gc = _centred(g, camera)
     focal = focal_from_fov(camera)
-    focal_from: Literal["field of view", "vanishing points", "square-on"] = "field of view"
+    focal_from: FocalFrom = "field of view"
     if focal is None:
         if _square_on(wall):
             # Any focal length gives the same aspect for an affine view.
@@ -291,7 +309,44 @@ def _core(camera: Camera, wall: Quad, wall_length_m: float) -> _Core | tuple[str
                     f"{MIN_FOV_DEG:.0f} to {MAX_FOV_DEG:.0f}",
                 )
     aspect, skew, view = _aspect(gc, focal)
-    return _Core(wall_length_m * aspect, focal, focal_from, skew, view, g)
+    return _Core(aspect, focal, focal_from, skew, view, g)
+
+
+def focal_from_rulers(gc: NDArray[np.float64], ratio: float) -> float | None:
+    """The focal length under which the wall's corners are a rectangle ``ratio`` (height over
+    length) in shape: with ``a``, ``b`` the columns of ``K^-1 G``, ``|b| = ratio |a|`` is one
+    equation in ``f`` (Hartley and Zisserman 8.8). ``None`` where the view is affine (the
+    equation does not hold ``f``) or the corners cannot be that rectangle under any lens."""
+    r2 = ratio * ratio
+    denominator = r2 * gc[2, 0] ** 2 - gc[2, 1] ** 2
+    numerator = (gc[0, 1] ** 2 + gc[1, 1] ** 2) - r2 * (gc[0, 0] ** 2 + gc[1, 0] ** 2)
+    scale = max(gc[0, 0] ** 2 + gc[1, 0] ** 2, gc[0, 1] ** 2 + gc[1, 1] ** 2, 1e-12)
+    if abs(denominator) * scale < 1e-12:
+        return None
+    f2 = numerator / denominator
+    if not math.isfinite(f2) or f2 <= 0:
+        return None
+    return math.sqrt(f2)
+
+
+def _core_both(camera: Camera, wall: Quad, ratio: float) -> _Core | None:
+    """The view of a wall whose length and height are both known, with no lens given: the
+    focal length the two rulers imply, for the view angle. ``None`` where they imply none (the
+    wall is still measured: its rectangle is known)."""
+    g = square_to_quad(wall)
+    gc = _centred(g, camera)
+    if _square_on(wall):
+        focal = float(max(camera.width_px, camera.height_px))
+        aspect, skew, view = _aspect(gc, focal)
+        return _Core(aspect, focal, "square-on", skew, view, g)
+    focal_or_none = focal_from_rulers(gc, ratio)
+    if focal_or_none is None:
+        return None
+    fov = math.degrees(2 * math.atan(camera.width_px / 2 / focal_or_none))
+    if not MIN_FOV_DEG <= fov <= MAX_FOV_DEG:
+        return None
+    aspect, skew, view = _aspect(gc, focal_or_none)
+    return _Core(aspect, focal_or_none, "the two rulers", skew, view, g)
 
 
 def _opening(
@@ -316,22 +371,36 @@ def _opening(
     )
 
 
+def _positive(name: str, value: float | None) -> None:
+    if value is not None and (not value > 0 or not math.isfinite(value)):
+        raise ValueError(f"the wall's {name} must be a positive number of metres")
+
+
 def measure(
     camera: Camera,
     wall: Quad,
-    wall_length_m: float,
+    wall_length_m: float | None = None,
     openings: Sequence[Opening] = (),
     *,
+    wall_height_m: float | None = None,
     occluded_share: float | None = None,
     corner_sigma_px: float = CORNER_SIGMA_PX,
 ) -> Facade:
-    """The facade on ``wall``'s plane, scaled so that the wall is ``wall_length_m`` long.
+    """The facade on ``wall``'s plane, sized by the ruler given (the module's doc): the wall's
+    length ``wall_length_m``, its height from grade to the eave ``wall_height_m``, or both.
 
     ``occluded_share`` is the caller's estimate of how much of the wall is hidden (``None``:
     not known, taken as visible)."""
-    if not wall_length_m > 0 or not math.isfinite(wall_length_m):
-        raise ValueError("the wall's length must be a positive number of metres")
-    base = Facade(wall_length_m=wall_length_m)
+    _positive("length", wall_length_m)
+    _positive("height", wall_height_m)
+    if wall_length_m is None and wall_height_m is None:
+        raise ValueError("the wall's length, its height or both must be given")
+    ruler: Ruler = (
+        "both" if wall_length_m is not None and wall_height_m is not None
+        else "length" if wall_length_m is not None
+        else "height"
+    )  # fmt: skip
+    base = Facade(wall_length_m=wall_length_m, ruler=ruler)
     points = wall.points()
     if not all(math.isfinite(c) for p in points for c in p) or not is_convex(points):
         return replace(
@@ -348,26 +417,34 @@ def measure(
             code=E.GEO_FACADE_UNREADABLE,
             refusals=(("wall", E.GEO_FACADE_UNREADABLE, why),),
         )
-    core = _core(camera, wall, wall_length_m)
-    if isinstance(core, tuple):
-        code, why = core
-        return replace(base, wall_px=wall_px, code=code, refusals=(("wall", code, why),))
-    seen = replace(
+    core: _Core | None
+    if ruler == "both" and camera.hfov_deg is None:
+        # The rectangle is known: no lens is needed, and none is solved from the vanishing
+        # points (EVAL_REPORT 152.3: that focal length is the unsteady part).
+        assert wall_length_m is not None and wall_height_m is not None
+        core = _core_both(camera, wall, wall_height_m / wall_length_m)
+    else:
+        found = _core(camera, wall)
+        if isinstance(found, tuple):
+            code, why = found
+            return replace(base, wall_px=wall_px, code=code, refusals=(("wall", code, why),))
+        core = found
+    seen = base if core is None else replace(
         base,
-        wall_px=wall_px,
         focal_px=core.focal_px,
         focal_from=core.focal_from,
         view_deg=core.view_deg,
         skew_deg=core.skew_deg,
-    )
-    if core.view_deg > MAX_VIEW_DEG:
+    )  # fmt: skip
+    seen = replace(seen, wall_px=wall_px)
+    if core is not None and core.view_deg > MAX_VIEW_DEG:
         why = f"the wall is seen {core.view_deg:.0f} degrees off square, over {MAX_VIEW_DEG:.0f}"
         return replace(
             seen,
             code=E.GEO_FACADE_OBLIQUE,
             refusals=(("wall", E.GEO_FACADE_OBLIQUE, why),),
         )
-    if core.focal_from == "field of view" and core.skew_deg > MAX_SKEW_DEG:
+    if core is not None and core.focal_from == "field of view" and core.skew_deg > MAX_SKEW_DEG:
         why = (
             f"the corners are {core.skew_deg:.0f} degrees from a rectangle under this camera "
             f"(over {MAX_SKEW_DEG:.0f}): a corner misplaced, a wrong field of view, or not one "
@@ -378,22 +455,31 @@ def measure(
             code=E.GEO_FACADE_OBLIQUE,
             refusals=(("wall", E.GEO_FACADE_OBLIQUE, why),),
         )
-    height = core.height_m
-    gross = wall_length_m * height
-    out = replace(seen, height_m=height, gross_m2=gross)
+    if wall_length_m is not None and wall_height_m is not None:
+        length, height = wall_length_m, wall_height_m
+        if core is not None and core.focal_from == "field of view":
+            seen = replace(seen, ruler_gap_pct=100.0 * (length * core.aspect - height) / height)
+    elif wall_length_m is not None:
+        assert core is not None
+        length, height = wall_length_m, wall_length_m * core.aspect
+    else:
+        assert core is not None and wall_height_m is not None
+        length, height = wall_height_m / core.aspect, wall_height_m
+    g = square_to_quad(wall) if core is None else core.g
+    gross = length * height
+    out = replace(seen, wall_length_m=length, height_m=height, gross_m2=gross)
+    rulers = (wall_length_m, wall_height_m)
     if occluded_share is not None and occluded_share > MAX_OCCLUDED_SHARE:
         why = f"{occluded_share:.0%} of the wall is hidden: its openings cannot be counted"
         out = replace(out, refusals=(("openings", E.GEO_FACADE_OCCLUDED, why),))
-        return replace(
-            out, expected_error_pct=_expected(camera, wall, wall_length_m, (), corner_sigma_px)
-        )
+        return replace(out, expected_error_pct=_expected(camera, wall, rulers, (), corner_sigma_px))
     measured: list[MeasuredOpening] = []
     left_out: list[str] = []
     for i, o in enumerate(openings):
         if not is_convex(o.quad.points()):
             left_out.append(f"opening {i + 1} ({o.kind}): not a quadrilateral")
             continue
-        m = _opening(core.g, o, wall_length_m, height)
+        m = _opening(g, o, length, height)
         if m is None:
             left_out.append(f"opening {i + 1} ({o.kind}): outside the wall")
             continue
@@ -409,41 +495,59 @@ def measure(
         doors=sum(1 for m in measured if m.kind in ("door", "garage")),
         left_out=tuple(left_out),
     )
-    kept = [o for o in openings if is_convex(o.quad.points()) and _opening(core.g, o, 1.0, 1.0)]
-    return replace(
-        out, expected_error_pct=_expected(camera, wall, wall_length_m, kept, corner_sigma_px)
-    )
+    kept = [o for o in openings if is_convex(o.quad.points()) and _opening(g, o, 1.0, 1.0)]
+    return replace(out, expected_error_pct=_expected(camera, wall, rulers, kept, corner_sigma_px))
+
+
+Rulers = tuple[float | None, float | None]  # the wall's length and its height, as given
 
 
 def _quantities(
-    camera: Camera, wall: Quad, length: float, openings: Sequence[Opening]
+    camera: Camera, wall: Quad, rulers: Rulers, openings: Sequence[Opening]
 ) -> dict[str, float] | None:
-    core = _core(camera, wall, length)
-    if isinstance(core, tuple):
-        return None
-    q = {"height": core.height_m}
+    """What the corners decide under these rulers: the height (the length given), the length
+    (the height given), neither (both given); and the openings and the net face."""
+    given_length, given_height = rulers
+    q: dict[str, float] = {}
+    if given_length is not None and given_height is not None:
+        length, height = given_length, given_height
+        if not is_convex(wall.points()):
+            return None
+        g = square_to_quad(wall)
+    else:
+        core = _core(camera, wall)
+        if isinstance(core, tuple):
+            return None
+        g = core.g
+        if given_length is not None:
+            length, height = given_length, given_length * core.aspect
+            q["height"] = height
+        else:
+            assert given_height is not None
+            length, height = given_height / core.aspect, given_height
+            q["length"] = length
     area = 0.0
     for o in openings:
-        m = _opening(core.g, o, length, core.height_m)
+        m = _opening(g, o, length, height)
         if m is not None:
             area += m.area_m2
     if openings:
         q["openings"] = area
-        q["net"] = length * core.height_m - area
+        q["net"] = length * height - area
     return q
 
 
 def _expected(
     camera: Camera,
     wall: Quad,
-    length: float,
+    rulers: Rulers,
     openings: Sequence[Opening],
     sigma: float,
 ) -> dict[str, float]:
     """First-order error (Criminisi): each of the wall's and the openings' corners moved by
     ``sigma`` pixels in x and in y, the quantities' changes added in quadrature, as a percent
-    of each quantity."""
-    base = _quantities(camera, wall, length, openings)
+    of each quantity. The rulers' own error is not in it."""
+    base = _quantities(camera, wall, rulers, openings)
     if base is None:
         return {}
     step = 0.5
@@ -461,12 +565,12 @@ def _expected(
     for which, k in targets:
         for axis in (0, 1):
             if which < 0:
-                got = _quantities(camera, moved(wall, k, axis, step), length, openings)
+                got = _quantities(camera, moved(wall, k, axis, step), rulers, openings)
             else:
                 shifted = list(openings)
                 o = shifted[which]
                 shifted[which] = Opening(o.kind, moved(o.quad, k, axis, step))
-                got = _quantities(camera, wall, length, shifted)
+                got = _quantities(camera, wall, rulers, shifted)
             if got is None:
                 continue
             for key, value in got.items():
@@ -479,6 +583,13 @@ def _expected(
 # The four sides a facade photo can face, by the azimuth of the wall's outward normal.
 SIDES: Final = (("north", 0.0), ("east", 90.0), ("south", 180.0), ("west", 270.0))
 SIDE_SPREAD_DEG: Final = 60.0
+# A photo's wall length and an outline side's width within this are taken as one wall's
+# (EVAL_REPORT 152.4). On the recorded corners a wall that is a whole side came within 0 to
+# 6.3 % of it with an engineer's corners (8 placings of one wall), and no other wall came
+# within 40 % of any side (5 placings): too few walls to size the risk of a wrong match, so
+# the tolerance is the two sources' own errors (the photo's length 2 to 5 %, the side's width
+# 4 %) and a match is a check for the engineer, never a price.
+SIDE_MATCH_PCT: Final = 10.0
 
 
 def side_width(
@@ -552,6 +663,27 @@ def sides(walls: Sequence[Point]) -> list[tuple[str, float, float, int]]:
     return sorted(out, key=lambda s: [n for n, _ in SIDES].index(s[0]))
 
 
+def matching_sides(
+    length_m: float, walls: Sequence[Point], *, tolerance_pct: float = SIDE_MATCH_PCT
+) -> list[tuple[str, float, float, float]]:
+    """The sides of a wall outline (:func:`sides`) whose width agrees with a wall's length
+    measured on a photo: ``(side, azimuth, width m, the photo's length against it in
+    percent)``, nearest first. Two sources agreeing on one length is the check; a rectangle's
+    opposite sides both match, which says the length is right and not which of the two the
+    photo shows. Empty: the photo's wall is no whole side of the outline (a wing, a wall
+    behind a porch, a corner misplaced), and its length stands on the photo alone."""
+    if not length_m > 0 or not math.isfinite(length_m):
+        raise ValueError("the wall's length must be a positive number of metres")
+    out = []
+    for name, azimuth, width, _ in sides(walls):
+        if width <= 0:
+            continue
+        gap = 100.0 * (length_m - width) / width
+        if abs(gap) <= tolerance_pct:
+            out.append((name, azimuth, width, gap))
+    return sorted(out, key=lambda m: abs(m[3]))
+
+
 __all__ = [
     "CORNER_SIGMA_PX",
     "SIDES",
@@ -559,14 +691,19 @@ __all__ = [
     "MAX_SKEW_DEG",
     "MAX_VIEW_DEG",
     "MIN_WALL_PX",
+    "SIDE_MATCH_PCT",
     "Camera",
     "Facade",
+    "FocalFrom",
     "MeasuredOpening",
     "Opening",
     "Quad",
+    "Ruler",
+    "focal_from_rulers",
     "focal_from_vanishing",
     "is_convex",
     "main_axis_deg",
+    "matching_sides",
     "measure",
     "side_width",
     "sides",
