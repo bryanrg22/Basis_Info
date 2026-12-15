@@ -156,6 +156,7 @@ def _shell_out(record: object) -> dict[str, object] | None:
         "perimeter_m": record.get("perimeter_m"),
         "eave_main_m": record.get("eave_main_m"),
         "sides": found,
+        "kept_to_footprint": isinstance(record.get("kept_to_footprint"), dict),
     }
 
 

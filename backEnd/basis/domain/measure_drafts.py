@@ -389,11 +389,15 @@ def exterior_drafts(
     siding on the median of the gather's re-reads of the main eave (:func:`reread_height`)
     and says so on the row (``inputs["wall_height"]``); where the re-reads do not agree no
     siding is drafted and the row says why. A shell stored without re-reads drafts on its one
-    read, as before, and says that."""
+    read, as before, and says that.
+
+    A shell whose roof was kept to the footprint on record (``GEO_SHELL_KEEP``, EVAL_REPORT
+    154) says so on every drafted row (``inputs["kept_to_footprint"]``, :func:`kept_text`)."""
     shell = source.shell
     drafts: dict[str, Draft] = {}
     skipped: dict[str, str] = {}
     verdict = size_verdict(shell, source.structure) if size_check == "refuse" else None
+    kept = kept_text(shell, source.structure)
 
     def done(
         label: str,
@@ -434,6 +438,8 @@ def exterior_drafts(
         }
         if size_check == "refuse":
             inputs["size_check"] = SIZE_UNCHECKED if verdict is None else verdict.text
+        if kept is not None:
+            inputs["kept_to_footprint"] = kept
         if extra:
             inputs.update(extra)
         if old is not None:
@@ -619,6 +625,30 @@ def size_verdict(
         roof_m2=roof.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP),
         footprint_m2=footprint.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP),
         name=name if isinstance(name, str) and name else "a second source",
+    )
+
+
+def kept_text(shell: Mapping[str, Any], structure: Mapping[str, Any] | None) -> str | None:
+    """What a drafted row says when the shell's roof was kept to the footprint on record
+    (``GEO_SHELL_KEEP``, EVAL_REPORT 154): the engineer sees that the lidar first gave a much
+    larger roof and what was left out of it. ``None``: the roof is as the lidar gave it."""
+    note = shell.get("kept_to_footprint")
+    if not isinstance(note, Mapping):
+        return None
+    before, footprint = _dec(note.get("roof_before_m2")), _dec(note.get("footprint_m2"))
+    margin = _dec(note.get("margin_m"))
+    if before is None or footprint is None or footprint <= 0 or margin is None:
+        return None
+    name = structure.get("name") if isinstance(structure, Mapping) else None
+    times = (before / footprint).quantize(QUANTUM, rounding=ROUND_HALF_UP)
+    return (
+        f"the roof the lidar first gave was {times} times the building footprint on record at "
+        f"the pin ({before.quantize(Decimal('0.1'), rounding=ROUND_HALF_UP)} m2 against "
+        f"{footprint.quantize(Decimal('0.1'), rounding=ROUND_HALF_UP)} m2, "
+        f"{name if isinstance(name, str) and name else 'a second source'}), so it was read "
+        f"again from the points within {margin.normalize():f} m of that footprint: a "
+        "neighbouring roof or a tree joined to it is left out, and so is any part of this "
+        "building the footprint does not show"
     )
 
 

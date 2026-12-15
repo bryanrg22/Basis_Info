@@ -164,6 +164,14 @@ class ShellOut(ResponseModel):
         default=None, description="The main eave above the ground: the wall height."
     )
     sides: list[ShellSideOut] = Field(default_factory=list)
+    kept_to_footprint: bool = Field(
+        default=False,
+        description="True when the roof the lidar first gave was over 1.5 times the building "
+        "footprint on record, and this shell was read again from the points within 2 m of "
+        "that footprint (`GEO_SHELL_KEEP`, EVAL_REPORT 154): a neighbouring roof or a tree "
+        "joined to it is left out, and so is any part of the building the footprint does not "
+        "show.",
+    )
 
 
 class LidarOut(ResponseModel):

@@ -27319,3 +27319,276 @@ Not verified, or open:
 
 **Records.** `$BASIS_EVAL_DATA_DIR/verification/wall_grades/v1/wall_grades_2026-12-15` (and
 `_again`, the second run): `wall_grades.json`, `wall_grades.md`.
+
+## 154. A roof the lidar joined to a neighbour or a tree, kept to the footprint on record (2026-12-15)
+
+The question: after every lidar fix (section 138), 2 of 199 drafts were still wrong and both
+passed the size check, and 43 houses got no draft at all, 14 of them refused by the size check.
+In nearly all of these the lidar had joined the building's roof to something that touches it: a
+neighbour's roof, a row of attached roofs, a tree crown. The footprint on record is already
+fetched for the size check (section 133), which only says yes or no. Can it also say which
+points are this building's? No model was called and nothing was spent.
+
+| | The answer |
+|---|---|
+| Does keeping the roof to the footprint fix the joined roofs? | Yes. Of 28 houses the rule re-reads, 17 first reads were wrong by a reader's eye; after, 13 of the 25 roofs drafted follow the roof, 12 cannot be told from the picture, none is wrong |
+| The 2 wrong drafts of section 138 | Both now read as following the roof (1.67 and 1.96 times the footprint become 1.28 and 1.08). A third wrong draft no reader had seen before (1.76 times) is fixed too |
+| Houses with no draft | 43 of 188 before, 28 after. All three rows drafted: 138 before, 155 after |
+| Should every roof be kept to its footprint? | No. On the 6 measured houses that makes the walls worse (perimeter 5.8 % off becomes 8.1 %): the footprint is itself 10 to 13 % off, so it only helps where the lidar roof is clearly too large |
+| So what is the rule? | Read again, kept to the footprint and 2 m round it, only where the first roof's outline is over 1.5 times the footprint's area |
+| Is the footprint in the right place? | Usually: 0.7 m from a county's outline at the median, 2.5 m at most on 35 houses. On other houses it sits 3 to 4 m off, so it is first moved onto the roof where that covers a tenth more of it: a reader found the move right on 11 of 15 houses and wrong on 1 |
+| Against a county's roof outlines | The 10 houses re-read: mean area error 45 % to 12 %. All 36: 24.7 % to 15.7 %, perimeter 16.3 % to 9.9 % |
+| What it costs | 0.12 s for the second read (0.37 s at the 90th percentile); no extra request |
+| What shipped | `GEO_SHELL_KEEP` (default `larger`); the shell record says what was done, every row drafted from it says so in words, and the API marks the shell |
+| The newer survey first (`GEO_LIDAR_SUFFIX_YEAR`, off since section 134) | On by default now: with the rule it drafts 18 of the 19 houses it changes against 17 on the older survey, at the same overlap |
+| The weak point | 12 of the 25 roofs drafted after are "cannot tell": most are attached buildings where the picture does not show where one ends. The rule trusts the footprint there. And the 1.5 line was set before the measurement and has 4 houses just above it that the rule does not improve |
+
+### 154.1 The standard
+
+| Who | What they do | What we take from it |
+|---|---|---|
+| 3DBAG and its reconstruction tool, roofer (the Dutch national 3D building model) | Each building is reconstructed from the lidar points inside its 2D footprint from the national register; the footprint decides which points belong to the building | The established way to separate a building from its neighbours in a point cloud is a footprint polygon, not the points alone |
+| Footprint and lidar registration papers (ISPRS Annals; arXiv 1907.06206; a TU Delft thesis on roofprints from points) | Footprints from maps sit decimetres to metres from the lidar's building and are moved onto it before use: one reports 1.41 m before and 0.49 m after | A margin and a move are both normal, and the size of the offset has to be measured on our own footprint layer |
+| Our own section 133 | The footprint on record caught 19 of 22 wrong drafts by area alone | The footprint is already in the gather; using its shape costs no request |
+
+Sources read: github.com/3DBAG/roofer and its documentation, the 3DBAG method pages, arXiv
+1907.06206. Not found: a published accuracy for the national footprint layer used here against
+surveyed outlines; 154.3 measures it on one county.
+
+### 154.2 The sets and the candidates
+
+The harness is `evals.footprint_keep` (component `footprint_keep`, version v1).
+
+- **County houses**: the 36 houses of section 128 with a county's own roof outline (the truth
+  for area, perimeter and overlap). 35 have a footprint on record.
+- **Measured houses**: the 6 houses with measured drawings that stand unchanged (section 103):
+  perimeter, wall face, gutter, roof plan, eave height, long side.
+- **Coverage houses**: the 188 of section 132's 199 houses that have stored points, with the
+  footprints section 133 stored. No truth: readers' verdicts on pictures (154.6).
+
+Every house is read under the product's shell settings, then again under 12 candidates: the
+points kept to the footprint with a margin of 1, 2 or 3 m, and the footprint either left where
+it is drawn (`off`) or first moved onto the roof by up to 4 m in one of three ways. `edges`
+lines up the two outlines' rims; `overlap` takes the move that covers most roof; `clear` takes
+that move only where it covers more than the footprint does as drawn by a tenth of the
+footprint's cells. Each candidate is scored under six rules: on every building, or only where
+the first roof's outline is over 1.25, 1.33, 1.5, 1.67 or 2 times the footprint's area.
+
+Two values were set before any of this was measured and are what shipped: the line at 1.5
+(above the worst area error the footprint itself showed, 44 %) and the margin at 2 m (the
+footprint's 90th-percentile offset, 1.6 m, plus an eave).
+
+### 154.3 Where the footprint on record sits
+
+Against the county's outlines, 35 houses: the move that lays the footprint best over the truth
+is 0.7 m at the median, 1.6 m at the 90th percentile, 2.5 m at most; over 1 m on 10 houses and
+over 2 m on 2. The overlap is 0.77 as drawn and 0.81 moved by the truth. The footprint's own
+area is 12.8 % off at the mean (8.3 % small on balance, 44 % at worst) and its perimeter 11.4 %.
+
+| Footprint moved by | Left from the true place, median | Within 1 m (of 34) |
+|---|---|---|
+| nothing (`off`) | 0.7 m | 24 |
+| `edges` | 1.1 m | 16 |
+| `overlap` | 1.0 m | 23 |
+| `clear` | 0.7 m (it moves none here) | 24 |
+
+So on this county moving the footprint by the lidar roof does not help: `edges` and `overlap`
+leave it farther from the truth, and `clear` leaves every one alone. The coverage houses are
+different: there the footprint sits 3 to 4 m off the roof on about one house in twelve (154.6).
+
+### 154.4 The county houses
+
+All 36 houses; margin 2 m. "Nearer/farther": of the houses a rule re-reads, how many move
+toward or away from the county's outline by overlap.
+
+| Rule | Re-read | Nearer / farther | Overlap | Area error, mean (signed) | Worst | Perimeter error |
+|---|---|---|---|---|---|---|
+| today | 0 | | 0.73 | 24.7 % (+24.6) | 150 % | 16.3 % |
+| on every building | 34 | 19 / 8 | 0.78 | 11.6 % (+9.1) | 32 % | 7.1 % |
+| over 1.25 times | 20 | 12 / 5 | 0.77 | 12.8 % (+10.4) | 34 % | 8.5 % |
+| over 1.33 times | 16 | 10 / 3 | 0.77 | 13.0 % (+11.3) | 34 % | 7.9 % |
+| **over 1.5 times (shipped)** | 10 | 5 / 3 | 0.76 | 15.7 % (+14.0) | 48 % | 9.9 % |
+| over 1.67 times | 6 | 4 / 2 | 0.76 | 17.4 % (+16.6) | 67 % | 10.9 % |
+| over 2 times | 2 | 1 / 1 | 0.75 | 21.1 % (+20.2) | 67 % | 12.8 % |
+
+On the 10 houses the shipped rule re-reads, the mean area error goes from 44.9 % to 12.4 % and
+the overlap from 0.66 to 0.76. A margin of 1 m gives 15.8 % and 3 m gives 17.1 % over all 36,
+against 15.7 % at 2 m. This county's table alone would put the line lower (1.33 or every
+building). Two things say not to: this county's footprints are small against its outlines (0.56
+to 1.07 of them), which inflates the ratio here, and the next two sets.
+
+### 154.5 The measured houses
+
+Six houses, mean absolute error against the drawings. The shipped rule re-reads none of them
+(no first roof is over 1.33 times its footprint), so their numbers are unchanged.
+
+| Rule | Re-read | Perimeter | Wall face | Gutter | Roof plan | Eave height |
+|---|---|---|---|---|---|---|
+| today, and every rule over 1.33 times and above | 0 | 5.8 % | 6.4 % | 6.2 % | 8.6 % | 2.3 % |
+| on every building, footprint as drawn, margin 1 m | 6 | 10.7 % | 12.6 % | | | |
+| on every building, footprint as drawn, margin 2 m | 6 | 8.1 % | 8.1 % | 6.6 % | | 2.0 % |
+| on every building, footprint as drawn, margin 3 m | 6 | 6.8 % | 6.8 % | | | |
+| on every building, moved by `clear`, margin 2 m | 6 | 6.1 % | 6.3 % | 6.6 % | 7.8 % | 2.2 % |
+
+Keeping a roof that already fits to its footprint cuts real roof where the footprint is small
+or sits off. That is the reason for a rule that waits for a roof clearly too large, and it is
+the only truth-backed evidence here for where not to apply it.
+
+### 154.6 The coverage houses, read by eye
+
+A first reader was given one picture a house for the 40 houses whose first roof is over 1.33
+times the footprint: the lidar points by height, the footprint, the first roof and the roof
+kept to the footprint as drawn (margin 2 m). The reader did not know which rule was being
+considered and was told some of each line would be wrong.
+
+| Houses | First roof: fits / wrong / unclear | Kept roof better / same / first roof better |
+|---|---|---|
+| over 1.5 times (29) | 3 / 18 / 8 | 21 / 4 / 4 |
+| 1.33 to 1.5 times (11) | 9 / 0 / 2 | 2 / 3 / 6 |
+
+Below 1.5 the first roof is nearly always right and keeping it to the footprint is more often
+worse: the line holds on this set. The reader also marked 21 of 40 kept roofs as cutting dots
+that look like the same roof, several where the footprint sits 3 to 4 m off the roof patch.
+
+A second reader was then given the 15 houses where `clear` moves the footprint, each with both
+kept roofs (footprint as drawn, and moved) on one picture.
+
+| | Count of 15 |
+|---|---|
+| The move was right / wrong / cannot tell | 11 / 1 / 3 |
+| Kept roof follows the roof, footprint as drawn | 4 (wrong 4, unclear 7) |
+| Kept roof follows the roof, footprint moved | 8 (wrong 2, unclear 5) |
+| Moved better / same / as drawn better | 7 / 7 / 1 |
+
+The one wrong move is a house with no roof under the pin at all (h125): the footprint slid
+toward a tree, the result is a third of the footprint and the size check refuses it either
+way. Of the two "wrong" after the move, that is one; the other (h196) is under the 1.5 line and
+is not re-read. `clear` is therefore the default: it does nothing where footprints sit right
+(154.3, 154.5) and repairs the ones that sit off.
+
+### 154.7 What the product drafts
+
+`evals.footprint_keep product`: the 188 houses through the product's draft rules (nine
+wall-height reads, the size check), with and without the rule.
+
+| | Without | With `GEO_SHELL_KEEP=larger` |
+|---|---|---|
+| All three rows drafted | 138 | 155 |
+| Some rows | 7 | 5 |
+| Nothing drafted | 43 | 28 |
+| Houses re-read | | 28 |
+
+The 28 houses re-read, by the readers' verdicts (the first reader where the footprint was not
+moved, the second where it was):
+
+| First roof | Kept roof | Houses |
+|---|---|---|
+| wrong | fits | 10 |
+| wrong | cannot tell | 6 |
+| wrong | wrong | 1 (h125, refused before and after) |
+| cannot tell | fits | 1 (h179) |
+| cannot tell | cannot tell | 7 |
+| fits | fits | 3 |
+
+Of the 25 that draft a row after: 13 fit, 12 cannot be told, none wrong. Of the 15 houses that
+go from nothing to a draft: 7 fit, 8 cannot be told. The three still refused: h125 (above),
+h119 (the kept roof fits by eye but a small footprint under tree cover fills its whole 2 m
+margin, 2.02 times) and h137 (2.08 times). The two wrong drafts of section 138: h020 from 1.67
+times (tree crowns) to 1.28, read as fitting; h179 from 1.96 times (neighbouring roofs) to
+1.08 after a 3.6 m move, read as fitting, and its wall height now holds, so it drafts all
+three rows.
+
+The "cannot tell" houses are mostly rows of attached roofs and roofs under tree cover: the
+kept outline is the footprint's unit, and the picture does not show whether the roof beyond it
+is the same building. The row says what was done so the engineer can judge it.
+
+What is still not drafted, of 188 (the reasons after the rule): no building found in the lidar
+12, the roof at the edge of the stored 80 m area 5 (the gather now reads a larger area for
+these, section 136), under trees 2, the size check 7 (6 under half the footprint, 1 over
+twice). The houses the lidar gives nothing for need another source, which is its own change.
+
+### 154.8 The newer survey first, measured again
+
+Section 134.2 left `GEO_LIDAR_SUFFIX_YEAR` off: reading the newest survey where its project is
+named by a work unit drafted all three rows on 14 of the 19 houses it changes against 15,
+because the denser points join neighbours and trees more often, and said to measure it again
+once joined roofs were dealt with. The same 19 houses, each on its first project and on the
+newer one (both stored), through the product's draft rules:
+
+| | First project | Newer project |
+|---|---|---|
+| Without the rule: all three rows / some / none | 14 / 1 / 4 | 14 / 0 / 5 |
+| With `GEO_SHELL_KEEP=larger`: all three rows / none | 17 / 2 | 18 / 1 |
+| Overlap with the footprint on record, drafted roofs, median | 0.66 | 0.65 |
+
+With the rule the newer survey is no longer behind (18 against 17, one house, inside the
+noise), at the same overlap, and it is the building as it stands now, five years newer at the
+median. `GEO_LIDAR_SUFFIX_YEAR` is on by default from this section. Not verified: no reader
+looked at these 19 newer drafts' pictures after the rule; the comparison is rows drafted and
+overlap with the footprint, as in 134.2.
+
+### 154.9 What shipped
+
+- `basis.geo.shell.derive(..., keep_to=, keep_margin_m=, keep_align=)`: only points inside the
+  footprint's cells, widened by the margin, can be the building. It applies to the lidar's
+  building class and to the shell's own classification (the seed, the grown edge).
+  `footprint_cells`, `shift_cells`, `align_cells` are the parts.
+- `basis.geo.shell.derive_kept`: the rule. First read; where its outline is over 1.5 times the
+  footprint's area, a second read kept to it; the second replaces the first only if it finds
+  a building. It returns the keywords of the read it kept, so the wall-height re-reads read
+  the same building.
+- The gather (`GEO_SHELL_KEEP`, default `larger`, with `GEO_STRUCTURE`): asks for the footprint
+  before the shell (the same single request), stores `shell.kept_to_footprint` (why, the two
+  areas, the margin, how far the footprint was moved).
+- The drafts: every row from a kept shell carries `inputs.kept_to_footprint`, a sentence in
+  plain words. The API: `lidar.shell.kept_to_footprint` (true or false).
+- `off` is the shell as before: no second read, the footprint asked for after the shell.
+- `GEO_LIDAR_SUFFIX_YEAR` default true (154.8).
+
+### 154.10 Tests
+
+`tests/unit/geo/test_shell_keep.py` (67 tests): the footprint's cells and their moves; a house
+with a neighbour's roof touching it and one with a tree classed as roof, kept to the footprint
+at three margins; a fitting roof unchanged; a small footprint cutting a roof; a footprint
+elsewhere or unusable; the shell's own classification; the datum shift; each way of moving a
+footprint; the rule's line, its fall-back and 14 unusable footprint records; the gather on and
+off (requests counted, the re-reads kept, the same record for a fitting roof); the row's
+sentence; the API flag; the setting. `tests/unit/evals/test_footprint_keep.py` (19 tests): the
+harness chooses exactly as `derive_kept` does for every candidate and line; the tables; a run
+end to end with pictures; the product stage. Fourteen mistakes were planted in the shell and the
+gather, the drafts and the route one at a time (the line ignored or reversed, an empty second read handed on, the margin
+dropped, the own classification not kept, re-reads not kept, the default moved, a move on any
+gain, the gather ignoring the setting, the footprint not fetched first, the note not stored, the row's sentence dropped, the
+route's flag always false): each failed a test. The CI unit shard run locally with the final defaults: 8,668 passed, 1
+skipped.
+
+### 154.11 What is and is not verified
+
+Verified: the numbers above, from one sweep run twice (the second added the `clear` candidate;
+every other row came out identical) and the product stage run twice (footprint as drawn, then
+moved). The existing path is unchanged where the rule does not fire (the measured houses'
+numbers; a fitting roof's stored record is equal on and off in a test).
+
+Not verified:
+
+* **The "cannot tell" houses.** 12 of 25 drafted roofs have no verdict. A truth set of attached
+  buildings (rowhouses with a county outline for each unit) would settle whether the
+  footprint's unit is the right answer there.
+* **The 1.5 line.** Set beforehand. The county houses would put it lower; the coverage readers
+  found four houses between 1.5 and 1.67 that the rule does not improve; the measured houses
+  only say that 1.33 and above leaves them alone. It is a defensible middle, not an optimum.
+* **Two readers, one reading each.** The first reader called a kept roof wrong (h099) that the
+  second called fitting. Verdicts on single houses are soft; the counts are what to trust.
+* **Through the live gather.** The 188 houses were scored on stored points and stored
+  footprints through the same functions the gather calls; the gather itself was exercised in
+  tests with a stubbed source. A re-run of the houses through the gather is the next
+  step.
+* **Parts of a building the footprint misses.** A wing or addition newer than the footprint is
+  left out of a kept roof. It only matters where the first roof was over 1.5 times the
+  footprint, and the row says so, but no house here measures how often it happens.
+
+**Records.** `$BASIS_EVAL_DATA_DIR/verification/footprint_keep/v1/footprint_keep_2026-12-15`:
+`footprint_keep.json`, `footprint_keep.md`, `sweep/`, `product/` (the shipped rule),
+`product_no_move/` (footprint as drawn), `pictures/` and `pictures_two/`, the two readers'
+files and `readings_built_rule.json`. The 19 houses of 154.8: `suffix_year_keep.json` and its
+script in the folder above the run (`lidar_coverage/keep_2026-12-15`).

@@ -1084,13 +1084,32 @@ class Settings(BaseSettings):
     # sides of 158 houses, 91 (14 %) are 0.5 m or more from the building's ground, on 50
     # houses. Nothing priced uses it: the siding row keeps the building's height. off: no
     # side's ground is read, as before.
-    # GEO_LIDAR_SUFFIX_YEAR (false; EVAL_REPORT 134.2): true dates the project names that end
-    # in a letter and two digits (AL_SWCentral_1_B22: 2022) and ranks them by that year, so the
-    # newest survey is read first where today such a name ranks after every dated one. Off,
-    # because it was measured twice and is not better: on the 19 of 199 houses it changes, 14
-    # get all three rows against 15, at the same overlap with the footprint on record (the
-    # denser points join neighbours and trees more often). What it gives is the building as
-    # it stands now, five years newer at the median.
+    # GEO_SHELL_KEEP (larger; EVAL_REPORT 154; needs GEO_STRUCTURE): the lidar joins a roof to
+    # a neighbour's or to a tree crown that touches it, and the size check then refuses the
+    # building (or, under twice the footprint, drafts it too large). larger: a roof whose
+    # outline holds over 1.5 times the building footprint on record is read again from the
+    # points inside that footprint or within 2 m of it, the footprint first moved (up to 4 m)
+    # onto the roof where the move covers a tenth more of it; the second read replaces the
+    # first where it finds a building, the shell record keeps what was done
+    # (kept_to_footprint), every drafted row says so and the API marks the shell. The footprint
+    # is then asked for before the shell, the same one request. Measured: on 188 stored houses
+    # 28 are read again; all three rows drafted on 138 before and 155 after, nothing drafted on
+    # 43 before and 28 after; of the 25 roofs drafted after, two readers found 13 follow the
+    # roof, 12 cannot be told from the picture and none is wrong, where 17 of the 28 first
+    # reads were wrong (the two wrong drafts section 138 left both read as right). On 36 houses
+    # with a county's roof outline the rule re-reads 10 and their mean area error falls from
+    # 45 % to 12 %; on the 6 measured houses it re-reads none. Kept to the footprint on every
+    # building the measured houses' walls come out worse (perimeter 5.8 % to 8.1 % with the
+    # footprint as drawn), which is why the rule waits for a roof clearly too large. A second
+    # read takes 0.12 s. off: the roof as the lidar gives it, as before.
+    # GEO_LIDAR_SUFFIX_YEAR (true; EVAL_REPORT 134.2, 154.8): true dates the project names that
+    # end in a letter and two digits (AL_SWCentral_1_B22: 2022) and ranks them by that year, so
+    # the newest survey is read first where such a name would rank after every dated one. It
+    # was off after section 134: on the 19 of 199 houses it changes, 14 got all three rows
+    # against 15, because the denser points join neighbours and trees more often. With
+    # GEO_SHELL_KEEP reading those joined roofs again it is 18 against 17, at the same overlap
+    # with the footprint on record (0.65 against 0.66), and what it gives is the building as
+    # it stands now, five years newer at the median. false: such a project ranks last.
     # GEO_SHELL_HEIGHT_READS (9; EVAL_REPORT 135): with GEO_SHELL, read the shell's wall height
     # that many more times from the same points, each read leaving out 1 % of them and fitting
     # the roof planes with its own seed (the delete-a-group jackknife), and store the heights,
@@ -1124,7 +1143,8 @@ class Settings(BaseSettings):
     geo_shell_old_classes: Literal["off", "read"] = "read"
     geo_shell_wall_planes: Literal["keep", "drop"] = "drop"
     geo_shell_side_grades: Literal["off", "read"] = "read"
-    geo_lidar_suffix_year: bool = False
+    geo_shell_keep: Literal["off", "larger"] = "larger"
+    geo_lidar_suffix_year: bool = True
     geo_shell_height_reads: int = Field(default=9, ge=1, le=25)
     geo_lidar_area: Literal["fixed", "footprint"] = "footprint"
     geo_lidar_fallback: Literal["off", "noaa"] = "noaa"
