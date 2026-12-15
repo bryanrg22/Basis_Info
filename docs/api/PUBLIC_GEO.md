@@ -103,6 +103,17 @@ incident). The gather's `sources` gains an entry of `kind` `structure`. Nothing 
 priced from it: it is the second source the drafts' size check compares the roof with
 (docs/api/MEASURE_DRAFTS.md). This route does not return `structure` yet.
 
+**The wall height read again** (`GEO_SHELL_HEIGHT_READS`, default 9, with `GEO_SHELL`;
+EVAL_REPORT 135): one read of the main eave can hang on a handful of points, so the gather
+reads it that many more times from the same points, each read leaving out 1 % of them and
+fitting the roof planes with its own seed, and stores the result beside the shell as
+`shell.wall_height`: `reads`, `heights_m` (each read's main eave, null where it found none),
+`median_m`, `agree` (reads within 10 % of the median), `steady` (at least 85 % of the reads
+agree) and `method`. The shell's own `eave_main_m` is the one read of all the points, as
+before, and is what this route returns; `wall_height` is not returned yet. The siding draft
+uses the median, and drafts nothing where the reads are not steady
+(docs/api/MEASURE_DRAFTS.md). `1` stores no re-reads.
+
 ## 3. Failures (operators)
 
 Each source is asked on its own: one failing never stops the others. A failure is the source's

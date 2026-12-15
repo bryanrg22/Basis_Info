@@ -1078,6 +1078,13 @@ Nothing below is built in the app.
   (`lidar.structure`: its outline, area and image date) is stored with the gather and not
   returned by `GET .../property/public` yet; drawn over the public image beside the lidar
   outline it would show the disagreement at a glance.
+* **The wall height read again (EVAL_REPORT 135).** A drafted siding row now carries
+  `inputs.wall_height`, a sentence saying how many of nine re-reads of the wall height agree
+  and what their median is; a siding row whose height did not hold carries the same sentence
+  in `draft_not_used`. The measure tool's facade wall height is still the shell's one read
+  (`eave_main_m`): the stored `shell.wall_height` (`median_m`, `steady`, `heights_m`) is not
+  returned by `GET .../property/public` yet, and where it is not steady the tool would do
+  better to offer no height than the one read.
 
 ## 35. Which building the typed address names: what the API offers and the app does not use (EVAL_REPORT 140, December 2026)
 

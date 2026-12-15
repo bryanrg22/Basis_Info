@@ -1422,7 +1422,8 @@
         "replaced_quantity": "2346.63 SF",
         "room_area_sf": null,
         "shape_quantity": "1678.79 SF",
-        "size_check": "not checked: no building footprint on record at the pin"
+        "size_check": "not checked: no building footprint on record at the pin",
+        "wall_height": "one read: the shell was stored without re-reads"
        },
        "method": "area",
        "unit": "SF",
@@ -1598,7 +1599,8 @@
       "replaced_quantity": "2346.63 SF",
       "room_area_sf": null,
       "shape_quantity": "1678.79 SF",
-      "size_check": "not checked: no building footprint on record at the pin"
+      "size_check": "not checked: no building footprint on record at the pin",
+      "wall_height": "one read: the shell was stored without re-reads"
      },
      "method": "area",
      "quantity": "1426.9700",

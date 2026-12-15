@@ -758,9 +758,20 @@ class Settings(BaseSettings):
     # product's reader and this code: drafts a reader called wrong 13 to 2, drafts read as
     # following the roof 135 to 134, unsettled 12 to 7, houses drafted 160 to 143. off: no
     # comparison, the drafts as before.
+    # MEASURE_DRAFTS_WALL_HEIGHT (reread; EVAL_REPORT 135): which wall height the siding is
+    # drafted on. One read of the main eave hangs on a handful of points on about one house in
+    # ten (leaving out 1 % of the points moved it over 10 % on 15 of 145 drafted houses, over
+    # 20 % on 7). reread: the median of the gather's re-reads of it (GEO_SHELL_HEIGHT_READS),
+    # written on the row (`wall_height`); where fewer than 85 % of the re-reads are within 10 %
+    # of their median no siding is drafted and the row keeps today's formula with the reason
+    # (`draft_not_used`). On the same test 7 of the 145 houses lose the siding draft and of the
+    # 138 kept 1 moves over 10 % and none over 20 %; on the six measured houses the mean error
+    # of the wall height goes from 2.3 to 2.0 %. A shell stored without re-reads drafts on its
+    # one read and says so. eave: the one read, as before.
     measure_drafts_exterior: bool = False
     measure_drafts_cut_roof: Literal["draft", "refuse"] = "refuse"
     measure_drafts_size_check: Literal["off", "refuse"] = "refuse"
+    measure_drafts_wall_height: Literal["eave", "reread"] = "reread"
     measure_drafts_interior: bool = False
     measure_drafts_carry: bool = True
     measure_interior_model: str = "claude-sonnet-5-5"
@@ -1021,8 +1032,16 @@ class Settings(BaseSettings):
     # get all three rows against 15, at the same overlap with the footprint on record (the
     # denser points join neighbours and trees more often). What it gives is the building as
     # it stands now, five years newer at the median.
+    # GEO_SHELL_HEIGHT_READS (9; EVAL_REPORT 135): with GEO_SHELL, read the shell's wall height
+    # that many more times from the same points, each read leaving out 1 % of them and fitting
+    # the roof planes with its own seed (the delete-a-group jackknife), and store the heights,
+    # their median and how many agree beside the shell (`shell.wall_height`). The shell itself
+    # is unchanged. CPU on a thread: nine reads are about 1 s at the median house and 5 s at
+    # the worst of 145. 3 and 5 reads were measured and steady fewer houses. 1: one read, no
+    # record, as before.
     geo_shell_old_classes: Literal["off", "read"] = "read"
     geo_lidar_suffix_year: bool = False
+    geo_shell_height_reads: int = Field(default=9, ge=1, le=25)
     geo_structure: bool = True
     geo_facade: bool = False
     geo_site_tolerance_pct: float = Field(default=5.0, gt=0, le=100)

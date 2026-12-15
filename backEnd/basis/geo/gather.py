@@ -69,6 +69,7 @@ class GatherConfig:
     shell_old_classes: OldClasses = "off"
     lidar_suffix_year: bool = False
     structure: bool = False
+    shell_height_reads: int = 1
 
     @classmethod
     def of(cls, settings: Any) -> GatherConfig:
@@ -86,6 +87,7 @@ class GatherConfig:
             shell_old_classes=settings.geo_shell_old_classes,
             lidar_suffix_year=settings.geo_lidar_suffix_year,
             structure=settings.geo_structure,
+            shell_height_reads=settings.geo_shell_height_reads,
         )
 
 
@@ -505,18 +507,30 @@ class Gatherer:
             return {"code": E.GEO_NO_LIDAR}
         x0, y0 = to_mercator(box[0], box[1])
         x1, y1 = to_mercator(box[2], box[3])
+        how: dict[str, Any] = {
+            "shift_m": shift,
+            "outline": asked,
+            "pieces": self._config.shell_pieces,
+            "old_classes": self._config.shell_old_classes,
+        }
         got = await asyncio.to_thread(
-            shell.derive,
-            read.points,
-            row.lon,
-            row.lat,
-            (x0, y0, x1, y1),
-            shift_m=shift,
-            outline=asked,
-            pieces=self._config.shell_pieces,
-            old_classes=self._config.shell_old_classes,
+            shell.derive, read.points, row.lon, row.lat, (x0, y0, x1, y1), **how
         )
         record = shell.as_record(got)
+        if self._config.shell_height_reads > 1 and got.eave_main_m is not None:
+            # GEO_SHELL_HEIGHT_READS (EVAL_REPORT 135): the wall height read again, kept
+            # beside the one read; the shell itself is the shell it was.
+            self._beat("lidar shell wall height")
+            again = await asyncio.to_thread(
+                shell.reread_wall_height,
+                read.points,
+                row.lon,
+                row.lat,
+                (x0, y0, x1, y1),
+                reads=self._config.shell_height_reads,
+                **how,
+            )
+            record["wall_height"] = shell.wall_height_record(again)
         if asked != "grid":
             record["outline_method"] = got.outline_method
         if self._config.shell_pieces != "all":

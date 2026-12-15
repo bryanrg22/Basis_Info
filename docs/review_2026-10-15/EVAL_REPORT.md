@@ -24194,3 +24194,211 @@ tiles): the reader does not read it.
 `$BASIS_EVAL_DATA_DIR/lidar_coverage/research_2026-12-15/classes` (the specifications read,
 the 1,026 tiles).
 
+
+## 135. The wall height read again: a siding draft that does not hang on a handful of points (2026-12-15)
+
+Section 130 left this: on one house (h052), leaving two lidar points out of the read
+changed the siding draft by 24 %. The siding row is the wall's length times its height, and
+the height is one read of the main eave. This section measures how often that read is
+unstable, compares the ways to steady it, and ships the one that measured best behind two
+settings.
+
+**The answer first.** The test: each of the 145 houses the product drafts (section 134) is
+read again five times, each time leaving out 1 % of its points at random. A value "moves"
+by the worst change among the five.
+
+| | One read (before) | Read nine more times (now) |
+|---|---|---|
+| Houses with a siding draft, of 145 | 145 | 138 (7 keep the appraisal formula and say why) |
+| Siding draft moves over 5 % | 38 | 17 |
+| Siding draft moves over 10 % | 20 | 5 |
+| Siding draft moves over 20 % | 9 | 1 |
+| Wall height alone moves over 10 % | 15 | 1 |
+| Wall height error on the six measured houses standing unchanged, mean | 2.3 % | 2.0 % |
+| Roof and gutter rows | 145 | 145, each the same quantity |
+| CPU a gather | 0.11 s at the median house | about 1 s more (5 s at the worst of 145), on a thread |
+| Default | | **on** (`GEO_SHELL_HEIGHT_READS=9`, `MEASURE_DRAFTS_WALL_HEIGHT=reread`) |
+
+The house section 130 named, h052, is one of the seven: six of its nine re-reads say 7.0 m
+and three say 5.6 m, so no siding is drafted from it. What is left moving is the wall's
+outline, which this section measures and does not fix (135.5).
+
+### 135.1 Where the height comes from, and why it moves
+
+The shell classes each edge of the roof outline as an eave or a rake by the roof planes of
+the points within 1.5 m of it, takes an eave's height from those planes, groups the eave
+heights into levels (a gap over 1.5 m starts a level), and takes the highest level holding
+a quarter of the eave length (`shell.main_eave`, section 105). Three steps in that chain
+are decided by a few points, each seen on a house:
+
+| Step | What happens | House |
+|---|---|---|
+| The planes are found by a random sampler (RANSAC, 300 passes, a fixed seed) | the same roof is 9 to 16 planes depending on which 1 % is left out; an edge flips between rake and eave | h157, h123, and the measured house va1914 (37.6 %) |
+| Levels are chained at a 1.5 m gap | one edge moving from 2.9 to 3.5 m joins two storeys into one level: 5.57 m becomes 3.28 m | h167 |
+| The main level needs a quarter of the eave length | a house whose upper storey has about a quarter flips between storeys | h000, h090, h112, h199 |
+
+The unstable houses are not the ones a reader called wrong in section 130: of the 20 whose
+siding moves over 10 %, 12 were read as following the roof, 7 were not read and 1 was
+wrong. The roof outline can be right while the height is a coin toss.
+
+### 135.2 The standard, and the candidates
+
+**The standard.** The public 3D building models do not carry an eave height at all: 3DBAG
+(the Netherlands' national model, built from lidar) publishes percentiles of the roof
+surface (`b3_h_min`, `b3_h_50p`, `b3_h_70p`, `b3_h_max`) over a ground level taken as the
+5th percentile of ground points within 4 m. A percentile is stable but is not a wall
+height: the roof's 5th percentile reads 38 to 53 % low on three of the measured houses and
+its 75th up to 38 % low (porches and wings count as roof). For a quantity that hangs on a
+random fit, the statistics standard is to repeat the fit on perturbed data: the
+delete-a-group jackknife (Shao and Wu 1989) for the spread, and stability selection
+(Meinshausen and Bühlmann 2010) for the decision: keep a result only if it comes back in a
+large share of the subsamples. Localised sampling for the plane fit is Schnabel, Wahl and
+Klein (2007).
+
+**Candidates, on the same 145 houses.** Wall height alone (not the wall's length), so the
+candidates are compared on the thing they change. CPU is the median of one whole read.
+
+| Candidate | Moves over 5 % | Over 10 % | Over 20 % | Houses drafted | CPU |
+|---|---|---|---|---|---|
+| One read (before) | 22 | 15 | 7 | 145 | 0.11 s |
+| Levels by a fixed window instead of chaining | 24 | 18 | 9 | 145 | 0.11 s |
+| Plane sampler draws its three points near each other | 20 | 14 | 3 | 145 | 0.10 s |
+| 1,000 sampler passes | 19 | 11 | 6 | 145 | 0.28 s |
+| 3,000 sampler passes | 17 | 9 | 5 | 145 | 0.80 s |
+| Median of 3 plane fits of the same points (seeds only) | 14 | 11 | 4 | 145 | 0.3 s |
+| Median of 5 plane fits | 12 | 10 | 4 | 145 | 0.5 s |
+| Median of 9 plane fits | 14 | 9 | 4 | 145 | 0.9 s |
+| Median of 3 re-reads (each leaves out 1 % and has its own seed) | 18 | 9 | 4 | 145 | 0.4 s |
+| Median of 5 re-reads | 15 | 9 | 4 | 145 | 0.7 s |
+| Median of 9 re-reads | 12 | 8 | 4 | 145 | 1.1 s |
+| Median of 9 re-reads, drafted when 6 of 9 are within 10 % of it | 9 | 4 | 2 | 142 | 1.1 s |
+| **Median of 9 re-reads, drafted when 8 of 9 are within 10 %** | **6** | **1** | **0** | **138** | 1.1 s |
+| Median of 9 re-reads, drafted when all 9 are within 10 % | 3 | 1 | 0 | 127 | 1.1 s |
+| Median of 5 re-reads, drafted when all 5 are within 10 % | 4 | 1 | 0 | 131 | 0.7 s |
+| Median of 3 re-reads, drafted when all 3 are within 10 % | 8 | 2 | 1 | 137 | 0.4 s |
+
+No way of taking one height is steady: a median over more fits helps and stops helping
+(over 20 % stays at 4 houses). What works is the second half of the standard: use the
+re-reads to say when there is no height to draft. Eight of nine is the choice because it
+is the loosest rule that leaves one house over 10 % and none over 20 %; all nine refuses 11
+more houses for two fewer over 5 %. A tolerance of 5 % instead of 10 % was measured and is
+not better at the same number of drafts.
+
+Rejected for accuracy on the measured houses, whatever their stability: the median or mean
+of all eaves (31 to 51 % low on three houses), percentiles of the roof (above), heights
+from the points in a band inside every edge without planes (44 to 52 % low on mo1857), a
+plane fitted per edge (45 % low on mo1857 and it moves 86 %).
+
+### 135.3 Accuracy on the measured houses
+
+The seven HABS houses with a measured eave (section 105), through the product's function:
+
+| House | Standing | Measured | One read | Median of nine | Re-reads within 10 % |
+|---|---|---|---|---|---|
+| ga0157 | not known | 3.01 m | 3.31 (+9.9 %) | 3.31 (+9.9 %) | 9 |
+| il0491 | unchanged | 6.93 m | 6.75 (-2.6 %) | 6.78 (-2.2 %) | 9 |
+| mo1222 | unchanged | 4.14 m | 4.09 (-1.3 %) | 4.09 (-1.3 %) | 9 |
+| mo1223 | unchanged | 3.09 m | 2.91 (-6.0 %) | 2.93 (-5.1 %) | 9 |
+| mo1224 | unchanged | 6.54 m | 6.45 (-1.4 %) | 6.45 (-1.4 %) | 9 |
+| mo1857 | unchanged | 6.03 m | 6.10 (+1.2 %) | 6.08 (+0.7 %) | 9 |
+| va1914 | unchanged | 7.13 m | 7.03 (-1.4 %) | 7.22 (+1.3 %) | 8 |
+
+Mean absolute error on the six standing unchanged: 2.3 % before, 2.0 % now. All seven are
+drafted. va1914 is the house whose one read moved 37.6 %: one of its nine re-reads falls to
+the porch (4.39 m) and the median does not follow it. Seven houses is the whole of the
+truth there is for a wall height; the stability test is what the 145 give.
+
+### 135.4 What was built
+
+- `shell.reread_wall_height` reads the main eave `reads` more times: each re-read leaves
+  out 1 % of the points (seeded) and fits the planes with its own seed; everything else is
+  `shell.derive` with the gather's own settings. `shell.weigh_rereads` gives the median,
+  how many re-reads are within 10 % of it, and steady when at least 85 % of all the
+  re-reads are (a re-read that found no eave agrees with nothing). Fixed seeds: the same
+  points give the same answer.
+- `GEO_SHELL_HEIGHT_READS` (default 9; 1 is the gather as before): the gather stores the
+  re-reads beside the shell as `shell.wall_height`. The shell itself, and so the roof and
+  gutter rows and the outline the page draws, is byte for byte what it was.
+- `MEASURE_DRAFTS_WALL_HEIGHT` (default `reread`; `eave` is the draft as before): the
+  siding is drafted on the median and the row says so (`inputs.wall_height`: how many
+  agree, the median, the range, and the one read). Where the re-reads are not steady no
+  siding is drafted: the row keeps the appraisal formula with the sentence as its reason
+  (`draft_not_used`, BASIS-MEASURE-004). A shell stored before this section drafts on its
+  one read and says that.
+- `evals.lidar_setups` gains the setup `wall height`.
+
+Through the product's code on section 130's cached houses (188 with points):
+
+| | Before (`old classes`) | `wall height` |
+|---|---|---|
+| Houses with a siding row | 145 | 138 |
+| Houses with a roof row and a gutter row | 145 | 145 (the same quantities on all 145) |
+| Refused, no lidar, no points | 43 | 43 |
+| Of the 138: all nine re-reads agree | | 127 |
+| Of the 138: eight of nine agree | | 11 |
+| Siding quantity against the one read: median change | | 0.03 % (90th percentile 1.6 %, largest 15.8 %; 5 over 5 %) |
+
+The seven houses that lose the siding draft, with their nine re-reads in metres:
+
+| House | One read | Re-reads | Within 10 % of the median |
+|---|---|---|---|
+| h014 | 4.61 | 4.6 4.6 3.6 4.6 4.6 3.9 4.6 4.6 4.6 | 7 |
+| h052 | 7.01 | 7.0 7.0 7.0 5.6 7.0 5.6 5.6 7.0 7.0 | 6 |
+| h123 | 2.28 | 2.4 3.1 3.1 2.4 3.1 3.1 2.4 2.4 3.1 | 5 |
+| h153 | 2.23 | 2.9 2.2 2.2 2.2 2.9 2.9 2.2 2.9 2.2 | 5 |
+| h157 | 5.04 | 4.3 4.3 3.1 4.3 5.0 4.8 4.3 4.3 4.3 | 6 |
+| h179 | 3.29 | 4.0 4.0 4.0 3.7 2.4 4.0 3.1 3.7 3.9 | 7 |
+| h190 | 4.15 | 4.2 5.7 5.7 4.2 5.7 4.2 5.8 4.2 5.7 | 5 |
+
+Four of the seven were read as following the roof in section 130 (h014, h052, h123, h157):
+their roof and gutter rows stay. Nothing says which of a house's two heights is right:
+there is no measured eave for any of them.
+
+### 135.5 What is still open
+
+- **The wall's outline moves too, and the re-reads do not see it.** The wall length (the
+  perimeter) moves over 10 % on 4 of 145 houses when 1 % of the points are left out (h025
+  52 %, h054 48 %, h145, h165) and over 5 % on 15. The same nine re-reads were tried as a
+  flag for it (their perimeters within 3, 5 or 10 % of the median, 7 to 9 of 9 needed): the
+  best catches 2 of the 4 and refuses 11 steady houses, so it is not built. Four of the
+  five siding drafts still moving over 10 % are these; the fifth is a height (h198, 16 %).
+- **Which house is refused moves.** Reading the 145 six times (the points, and the five
+  copies), 124 are drafted every time, 2 refused every time and 19 drafted in some: the
+  value is steady where it is drafted, and whether it is drafted is not, for about one
+  house in eight. A refusal falls back to the appraisal formula, which is the safe side.
+- **The measure tool's facade height** is still the shell's one read (`eave_main_m`); the
+  route does not return `wall_height` yet (`web/FRONTEND_BACKLOG.md`).
+- A roof-step model that tells a porch from a wing would attack the cause instead of the
+  symptom; not built.
+
+### 135.6 Tests, cost, what is and is not verified
+
+| Test file | Tests | Covers |
+|---|---|---|
+| `tests/unit/geo/test_wall_height_rereads.py` (new) | 23 | the verdict at its thresholds (eight of nine, the 10 % edge, reads that found no eave, section 135's two houses); nine re-reads of a plain house agree and repeat exactly; each re-read leaves out its own hundredth and fits with its own seed, with the gather's settings; the shell at the default seed is the shell it was (four house shapes); a roof with no plane in it gets a height from one read and none from nine, and drafts no siding; a two-storey house with a low wing reads the high level; the stored record; the siding on the median with its sentence; re-reads that disagree draft no siding and say why; a shell stored without re-reads or with a broken record drafts on its one read; `eave` is the old drafts whatever is stored; the gather stores the re-reads beside an unchanged shell and does not re-read a shell with no eave; the settings and the example file; the harness setup |
+| `tests/unit/activities/test_measure_drafts_pipeline.py` (changed) | 4 more | the setting through `process_assets` to the priced siding row: agreed, disagreed, `eave`, no re-reads stored |
+| `tests/unit/evals/test_lidar_setups.py` (changed) | changed | the list of setups |
+
+| Run | Result |
+|---|---|
+| The CI unit shard locally (integration tests included, local Postgres) | 8,073 passed, 1 failed, 1 skipped, 15 deselected (612 s); the failure was the web's sample of the API's drafted rows (`web/tests/fixtures/measure-drafts-api.json`), which this change alters: rewritten, that test passes and the web's 691 tests pass |
+| ruff, ruff format, plain mypy, catalogue, OpenAPI, fingerprints | clean |
+
+Cost: $0. No migration, no route change, no new code in the catalogue.
+
+**Verified.** Every count above from the run's files; the product's function gives the
+experiment's heights exactly on the seven measured houses (the experiment used the same
+seeds); the seven refused houses and the 145 unchanged roof and gutter rows from
+`setups.json`.
+
+**Suspected, not verified.**
+
+- That a refused height is a wrong height. The re-reads say the points do not fix it; no
+  house has a measured eave to say which value was right.
+- That 1 % is the right share to leave out. It is the size of the perturbation section 130
+  reported; other shares were not compared.
+- The CPU on a large building (section 136 reads buildings up to 250 m across).
+
+**Records.** `$BASIS_EVAL_DATA_DIR/verification/lidar_setups/v1/wall_height_2026-12-15`
+(`setups.json` and `.md`; `habs_reread.json`; `stability/`: every candidate's per-house
+heights on the points and the five copies, and the scripts that made the tables).
