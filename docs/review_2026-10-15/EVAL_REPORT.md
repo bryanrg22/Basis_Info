@@ -25018,15 +25018,24 @@ Of the houses with a panorama:
 **A visitor's photo sphere let through (fixed behind a setting, PR #240).** The page opened
 for one HABS house (il0491) landed on a visitor's photo with an id beginning `CIABIhAl` (28
 characters), which the capture's prefix list (`CIHM0og`, `AF1Qip`, section 99.1) let through.
-Scored against each panorama's copyright holder on the 194 distinct panoramas the lookups
-returned:
+The rule was scored against each panorama's copyright holder (the service's own imagery names
+the service; a visitor's names the visitor) on everything the lookups returned for 209 houses
+(the 199 drawn by population and 10 public HABS houses). The lookup was asked twice per house,
+once for any panorama and once for the service's own only, at 50 m, and again at 100 m where
+50 m found none: 371 answers with a panorama, 194 distinct panoramas.
 
-| Panoramas | The id's shape (22 characters of `[A-Za-z0-9_-]`, or a known prefix) | Prefix list (before) |
+| Distinct panoramas | The id's shape (22 characters of `[A-Za-z0-9_-]`, or a known prefix) | Prefix list (before) |
 |---|---|---|
-| The service's own, 185 | 185 taken as the service's | 185 |
+| The service's own, 185 | 185 taken as the service's | 185 taken as the service's |
 | A visitor's, 9 | 9 refused | 0 refused |
 
-`STREET_VIEW_VISITOR_RULE=id_shape` is the default; `prefixes` is the old rule.
+The service's 185 all have 22-character ids, and so do the 18 panoramas the measuring
+harness's street captures landed on. The visitors' 9 have 36 (8 of them) or 44 characters.
+The 28-character id that started this came from the page, not the lookup, so it is not among
+the 194; the shape rule refuses it and the prefix list does not. In all, 10 visitor ids were
+seen (9 from the lookups, 1 from the page) and 185 of the service's own.
+`STREET_VIEW_VISITOR_RULE=id_shape` is the default; `prefixes` is the old rule. Records:
+`metadata.jsonl` in the folder above (one row per house, every lookup's answer).
 
 ### 145.4 The camera's height
 
