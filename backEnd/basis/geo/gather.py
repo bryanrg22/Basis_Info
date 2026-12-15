@@ -53,7 +53,7 @@ from basis.geo.geometry import geojson_bounds, to_mercator
 from basis.geo.http import PoliteClient, SourceError
 from basis.geo.lidar import OutlineMethod
 from basis.geo.registry import Source
-from basis.geo.shell import OldClasses, Pieces
+from basis.geo.shell import OldClasses, Pieces, WallPlanes
 from basis.geo.store import GatherRow, GeoStore, Incident, ViewRecord
 from basis.storage import Storage
 
@@ -83,6 +83,9 @@ class GatherConfig:
     lidar_outline: OutlineMethod = "grid"
     shell_pieces: Pieces = "all"
     shell_old_classes: OldClasses = "off"
+    #: ``GEO_SHELL_WALL_PLANES`` (EVAL_REPORT 150): a fitted plane steeper than a wall's angle
+    #: is not a roof plane. ``keep``: the shell as it was.
+    shell_wall_planes: WallPlanes = "keep"
     lidar_suffix_year: bool = False
     structure: bool = False
     shell_height_reads: int = 1
@@ -103,6 +106,7 @@ class GatherConfig:
             lidar_outline=settings.geo_lidar_outline,
             shell_pieces=settings.geo_shell_pieces,
             shell_old_classes=settings.geo_shell_old_classes,
+            shell_wall_planes=settings.geo_shell_wall_planes,
             lidar_suffix_year=settings.geo_lidar_suffix_year,
             structure=settings.geo_structure,
             shell_height_reads=settings.geo_shell_height_reads,
@@ -670,6 +674,7 @@ class Gatherer:
             "outline": asked,
             "pieces": self._config.shell_pieces,
             "old_classes": self._config.shell_old_classes,
+            "wall_planes": self._config.shell_wall_planes,
         }
         got = await asyncio.to_thread(
             shell.derive, read.points, row.lon, row.lat, (x0, y0, x1, y1), **how
@@ -696,6 +701,8 @@ class Gatherer:
             record["pieces"] = self._config.shell_pieces
         if self._config.shell_old_classes != "off":
             record["old_classes"] = self._config.shell_old_classes
+        if self._config.shell_wall_planes != "keep":
+            record["wall_planes"] = self._config.shell_wall_planes
         if shift != lidar.NO_SHIFT:
             record["datum_shift_m"] = [round(shift[0], 3), round(shift[1], 3)]
         record.update(

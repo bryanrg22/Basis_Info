@@ -991,6 +991,17 @@ class Settings(BaseSettings):
     # abs) but the walls' perimeter and face worse (5.8 to 7.5 %, 6.4 to 11.9 %; neither
     # interval excludes zero): the alpha shape sits half a point spacing inside the roof's
     # edge, and on one house the main eave was read from another edge.
+    # fitted (EVAL_REPORT 139) draws squared lines along the cells' boundary, each placed on
+    # the outermost roof points beside it (basis.geo.outline.fitted_outline; the cells'
+    # outline where no ring can be fitted). Against the grid on the same houses: overlap with
+    # 33 county outlines 0.829 against 0.805 (+0.024, 95 % +-0.007; 25 houses better, 1 worse),
+    # 11.8 corners against 18.4 (the county's 11.6), 96 % of them right angles against 12 %;
+    # on six measured houses the long side 6.9 % mean abs against 13.7 (the one interval that
+    # excludes zero), the perimeter 4.8 against 5.8 and the wall face 5.8 against 6.4; with 1 %
+    # of the points left out the roof perimeter moves a median 0.32 % against 0.83 %. Off
+    # because the walls' gain is inside its interval on six houses and because of section
+    # 139.7: a jog of 1 to 1.5 m is drawn in one read and not in another, so 21 of 145 houses
+    # move over 5 % between reads against the grid's 10 (over 10 %: 4 against 1).
     public_geo: bool = False
     geo_task_queue: str = "basis-geo"
     geo_extent_m: float = Field(default=160.0, ge=20, le=1000)
@@ -1017,7 +1028,7 @@ class Settings(BaseSettings):
     # source MEASURE_DRAFTS_SIZE_CHECK compares the drafted roof with. Never drafted or
     # priced from (section 105: it loses to the lidar as an outline). A source that fails
     # is an incident and the shell is stored all the same.
-    geo_lidar_outline: Literal["grid", "alpha"] = "grid"
+    geo_lidar_outline: Literal["grid", "alpha", "fitted"] = "grid"
     geo_shell: bool = False
     geo_shell_pieces: Literal["all", "one"] = "one"
     # GEO_SHELL_OLD_CLASSES (read; EVAL_REPORT 134.1): read lets the shell's own classification
@@ -1030,6 +1041,16 @@ class Settings(BaseSettings):
     # under 2 % of it below the ground. On section 130's 188 houses 7 shells change: 2 refused
     # or partial roofs become roofs that follow the footprint on record, 4 gain roof at the
     # swath's edge, 1 gains a tree. off: classes 7, 17 and 18 are never roof, as before.
+    # GEO_SHELL_WALL_PLANES (drop; EVAL_REPORT 150): drop leaves a fitted plane steeper than
+    # 72.5 degrees out of the roof's planes: it is a wall, a dormer's cheek or the edge of a
+    # tree, not roof (3D BAG's roofer classes a plane a wall at that angle before it uses it;
+    # building codes put an exterior wall at 60 degrees or more). The roof row is the roof's
+    # plan area over the cosine of each plane's slope, so the cells of a plane at 89 degrees
+    # counted 57 times. On the 145 roofs drafted from section 130's stored points 9 hold such
+    # a plane on 0.7 to 9.8 % of their cells: their roof rows fall 6 to 95 % (one was 27.9
+    # times its plan area; the largest is now 1.29 times), 12.7 % of all the roof area drafted
+    # goes, and no outline, plan area or siding row changes. Dropping at 60 or 80 degrees
+    # instead moves 1 more roof by 1 % or none. keep: every plane is roof, as before.
     # GEO_LIDAR_SUFFIX_YEAR (false; EVAL_REPORT 134.2): true dates the project names that end
     # in a letter and two digits (AL_SWCentral_1_B22: 2022) and ranks them by that year, so the
     # newest survey is read first where today such a name ranks after every dated one. Off,
@@ -1068,6 +1089,7 @@ class Settings(BaseSettings):
     # survey is found in a bundled index (basis/geo/noaa_ept.json; `python -m basis.geo.noaa
     # --write` rewrites it), so a survey NOAA adds later is not read until it is rewritten.
     geo_shell_old_classes: Literal["off", "read"] = "read"
+    geo_shell_wall_planes: Literal["keep", "drop"] = "drop"
     geo_lidar_suffix_year: bool = False
     geo_shell_height_reads: int = Field(default=9, ge=1, le=25)
     geo_lidar_area: Literal["fixed", "footprint"] = "footprint"

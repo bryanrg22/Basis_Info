@@ -1070,6 +1070,13 @@ Nothing below is built in the app.
   `GEO_LIDAR_DATUM` or `GEO_LIDAR_OUTLINE` on, the lidar outline the page draws is moved about
   a metre or drawn as an alpha shape; the stored gather says so (`datum_shift_m`,
   `outline_method`) but `GET .../property/public` does not return either yet.
+* **The fitted roof outline (EVAL_REPORT 139; `GEO_LIDAR_OUTLINE=fitted`, off).** Nothing for
+  the pages to do while it is off. With it on the lidar outline and the shell's walls the
+  Property page and the measure tool draw have a building's own corners (a rectangle is four
+  points, not eighteen), which is what an engineer drags; the stored gather carries
+  `outline_method: "fitted"` and the route still does not return it. One thing a page could
+  use later: a roof whose fitted outline fell back to the cells' has no `outline_method` on
+  its shell, so the two can be told apart once the route returns the field.
 * **The size check (EVAL_REPORT 133).** A drafted roof, siding or gutter row now carries
   `inputs.size_check`, a sentence comparing the drafted roof with the building footprint on
   record at the pin (or saying it was not checked); a row the check refused carries the same
