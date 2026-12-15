@@ -95,6 +95,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from temporalio.exceptions import ApplicationError
 
 from basis.activities.corrections import check_quantity, measurement_problems
+from basis.activities.draft_inputs import exterior_source
 from basis.activities.reprice_corrections import STUDY_TARGETED
 from basis.api.idempotency import IDEMPOTENCY_HEADER, parse_idempotency_key
 from basis.api.routes.common import problems, write_router
@@ -115,6 +116,7 @@ from basis.domain import (
     site_items,
     traced,
 )
+from basis.domain import measure_drafts as md
 from basis.domain.counts import count_problem, material_problem, room_component_problems
 from basis.domain.rooms import room_field_problems
 from basis.errors.codes import E
@@ -281,6 +283,64 @@ async def check_values(corrections: Sequence[CorrectionIn], settings: Settings) 
         await asyncio.to_thread(check)
     else:
         check()
+
+
+async def check_measurement_buildings(
+    session: AsyncSession,
+    study_id: uuid.UUID,
+    corrections: Sequence[CorrectionIn],
+    settings: Settings,
+) -> None:
+    """422 naming every facade measurement whose ``facade.building`` names a public records
+    gather (``gather_id``) and is not the walls of this study's building shell (EVAL_REPORT
+    157): the gather must be the one the exterior drafts would use, and the walls' length,
+    their height and the draft's error must be that shell's own
+    (:func:`basis.domain.measure_drafts.building_walls`, under the deployment's draft
+    settings). So a quantity that says it is completed from the lidar is. A ``building``
+    without ``gather_id`` is the engineer's own figures and is not checked here."""
+    named: dict[int, Mapping[str, Any]] = {}
+    for index, item in enumerate(corrections):
+        value = item.after.get(traced.MEASUREMENT) if item.entity_type == "asset" else None
+        facade = value.get(traced.FACADE) if isinstance(value, dict) else None
+        building = facade.get("building") if isinstance(facade, dict) else None
+        if isinstance(building, dict) and building.get("gather_id") is not None:
+            named[index] = building
+    if not named:
+        return
+    source, why = await exterior_source(session, study_id)
+    walls: md.BuildingWalls | str | None = None
+    if source is not None:
+        walls = md.building_walls(
+            source,
+            cut_roof=settings.measure_drafts_cut_roof,
+            size_check=settings.measure_drafts_size_check,
+            wall_height=settings.measure_drafts_wall_height,
+        )
+    errors: list[dict[str, Any]] = []
+    where = "measurement.facade.building"
+    for index, building in named.items():
+        kind = CORRECTION_TARGET_ERROR
+        if walls is None:
+            problem: str | None = (
+                f"{where}.gather_id: the study has no building shell to take the walls from ({why})"
+            )
+        elif isinstance(walls, str):
+            problem = f"{where}: the study's building shell gives no walls ({walls})"
+        elif str(building["gather_id"]).lower() != walls.gather_id.lower():
+            problem = (
+                f"{where}.gather_id is not the public records gather the study's building "
+                f"shell is from ({walls.gather_id})"
+            )
+        else:
+            differs = walls.differs(building)
+            problem, kind = (
+                None if differs is None else f"{where}.{differs}",
+                CORRECTION_VALUE_ERROR,
+            )
+        if problem is not None:
+            errors.append(_correction_error(index, "after", problem, kind))
+    if errors:
+        raise RequestValidationError(errors)
 
 
 def unit_cost_errors(index: int, item: CorrectionIn, *, enabled: bool) -> list[dict[str, Any]]:
@@ -997,6 +1057,7 @@ async def record_decision(
         session, access.study.id, body.revision, body.corrections, access.study.renovations
     )
     await check_measurement_targets(session, access.study.id, body.corrections)
+    await check_measurement_buildings(session, access.study.id, body.corrections, settings)
     await check_removal_projects(session, access.study.id, body.corrections)
     return DecisionAccepted(
         review=ReviewOut.model_validate(record.review),

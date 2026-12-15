@@ -333,7 +333,7 @@ the quantity):
 |---|---|---|---|
 | `measure:IMAGE_UNDATED` | no `captured_on`: undated imagery cannot show the property as placed in service | none | BASIS-ASSETS-021 |
 | `measure:IMAGE_AFTER_SERVICE` | `captured_on` is more than this many days after the intake's placed-in-service date: the image may show work done after the purchase | `MEASURE_IMAGE_AFTER_SERVICE_DAYS`, 365 | BASIS-ASSETS-022 |
-| `measure:ERROR_UNKNOWN` | lon/lat with no `pixel_size_m` | none | BASIS-ASSETS-023 |
+| `measure:ERROR_UNKNOWN` | lon/lat with no `pixel_size_m`, or a facade with a `building` whose `error_pct` is not given (4.1) | none | BASIS-ASSETS-023 |
 | `measure:COARSE` | the expected error is above this percentage | `MEASURE_ERROR_FLAG_PCT`, 10 (the worst case independent studies report for Google Earth on a driveway-sized area, REMOTE_INSPECTION_AND_MEASUREMENT.md section 5) | BASIS-ASSETS-024 |
 
 **Not done** (open, the maintainer's): the measurement is not kept on the component row the
@@ -384,6 +384,7 @@ the eave, or both), measured by single-view metrology
 | `facade.wall_length_from` | where the length comes from, 1 to 200 characters (typed by the engineer, the lidar shell's side, a plan); required with `wall_length_ft`, refused without it |
 | `facade.wall_height_ft` | the wall's height from grade to the eave, above 0 and at most 1,000 (EVAL_REPORT 152): the lidar shell's `eave_main_m` in feet, or a measured one. Alone, the photo gives the wall's length; with `wall_length_ft`, the wall is the rectangle given and no lens is needed |
 | `facade.wall_height_from` | where the height comes from, 1 to 200 characters; required with `wall_height_ft`, refused without it |
+| `facade.building` | optional (EVAL_REPORT 157): the rest of the building, so the quantity is the whole building's siding and not this one wall's. `{"walls_ft", "height_ft", "from"}` and optionally `gather_id` and `error_pct`: the length of all the building's walls together (above 0, at most 100,000), their height (above 0, at most 1,000), where the two come from (1 to 200 characters), the public records gather whose lidar shell they are, and the measured error of a siding drafted from that source in percent (0 to 100). See "The rest of the building" below |
 | `facade.lens` | optional `{"focal_length_35mm": 0 to 5000, "from": "photo" \| "engineer"}`: the 35 mm equivalent (CIPA DC-008, on the diagonal), so the horizontal field of view is `2 atan(width / hypot(width, height) x 43.27 / 2 / f35)`. Without it the focal length comes from the wall's own vanishing points (EVAL 109: eave 3.8 % against 1.9 %), and a wall whose verticals are parallel is refused `BASIS-GEO-024`. With both the length and the height given no lens is needed and neither refusal for want of one applies |
 | `image.document_id` | required: the photo, a document of this study (`correction_target` otherwise) |
 | `view` | required, `kind` `document`, with `width` and `height` |
@@ -419,6 +420,54 @@ numbers given). The formula names what was given and what was measured: "a wall 
 (measured on the photo) x 18.2 ft high (the lidar shell's eave (2021 lidar))". A record sized by
 the length alone has none of the three members and is what it was. Nothing is flagged for
 review from `ruler_gap_pct` (open: it would be a new review reason).
+
+**The rest of the building** (`facade.building`, EVAL_REPORT 157). A facade is one wall; the
+siding row is the whole building's. With `building` the quantity is
+
+    this wall's net face, as measured on the photo
+    + (walls_ft x height_ft - this wall's gross face) x (1 - 0.15)
+
+that is, the other walls' face from the building's own dimensions, less the 15 % of openings
+today's formula assumes, because nobody measured those walls' openings. Measuring a wall
+therefore changes the building's row by `0.15 x the wall's gross face - its openings`: on the
+measured walls that is about 0.4 % of the row a wall, and it took the row's error on that
+wall's account from 2.7 % of the wall to 1.0 % (157.5). One wall's share of openings is not
+spread over the others: it told another wall of the same house no better than 15 % does
+(157.4).
+
+`GET .../property/public` offers the block ready to send, `lidar.shell.building_walls`
+(`gather_id`, `walls_ft`, `height_ft`, `from`, `error_pct`, and `gross_sf` for display; with
+`GEO_FACADE`, where the study's pin is confirmed and the siding can be drafted from its shell).
+They are the siding draft's own walls and height. **A `building` that names a `gather_id` is
+checked**: the gather must be the one the study's building shell is from (`correction_target`
+otherwise, also when the study has no shell), and `walls_ft`, `height_ft` and `error_pct` must be
+that shell's to the cent (`correction_value`, naming the shell's value). So a quantity that says
+it is completed from the lidar is. Without `gather_id` the figures are the engineer's own (a
+plan, a tape) and are not checked against anything.
+
+Refused (`correction_value`): a `building` that is not an object, a member missing or out of
+range, an unknown member; a wall as long as half of `walls_ft` or more ("one side of a building
+is shorter than half of all its walls together"); a wall whose gross face is the building's
+whole face or more.
+
+With `building`, `facade_measured` keeps the wall's own `gross_sf`, `openings_sf`, `net_sf` as
+before and adds `building`: `walls_ft`, `height_ft`, `gross_sf` (the building's face),
+`wall_gross_sf`, `wall_net_sf`, `rest_gross_sf`, `rest_net_sf`, `rest_openings_share` ("0.15"),
+`measured_pct` (the wall's share of the building's face), `net_sf` (the quantity in SF) and
+`corners_error_sf`. `expected_error_pct` is then the whole row's: the corners' part (0.15 of the
+wall's gross error and all of its openings' error, added without cancelling) plus `error_pct`
+of 0.85 of the building's face; null, and the row flagged `measure:ERROR_UNKNOWN`, when
+`error_pct` is not given. The assumed share's own error is not in it. The formula reads, for
+example, "1,511.31 SF net siding: 340.19 SF measured by the engineer on Photo front.jpg
+uploaded to the study (undated): a wall 39.3701 ft long (typed by the engineer) x 10.50 ft
+high, 4 openings (3 windows, 1 door) 73.14 SF out, trim 70.54 LF; plus the building's other
+walls, 1,171.11 SF: 170.60 ft of wall x 10.50 ft (the lidar shell's walls (2020)) = 1,791.11
+SF, less this wall's 413.33 SF, less 15 % openings (assumed as today's formula does: nobody
+measured those walls' openings); expected error up to 6.77 % (the building's walls at the
+6.4 % measured for their source; the assumed openings share and the wall's length not
+counted)". A body without
+`building` is one wall, measured and recorded exactly as before. One wall a measurement: a
+second wall measured on another photo is not added to the first (open).
 
 The photo's lens: `GET /v1/studies/{id}` lists each document with `camera` (`focal_length_mm`,
 `focal_length_35mm`, `model`), read from a photo's EXIF when its upload is confirmed
