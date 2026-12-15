@@ -940,9 +940,10 @@ class Settings(BaseSettings):
     # STREET_VIEW_VISITOR_RULE (id_shape; EVAL_REPORT 145.3): how a visitor's photo sphere is told
     # from the service's street imagery, here (a save is 422) and in the capture worker (no
     # coverage). id_shape: an id that is not the service's 22 URL-safe base-64 characters, or one
-    # that starts with a known visitor prefix (all 362 official panoramas looked up for 199
-    # houses had the shape; visitor ids were 28 to 44 long, and one, CIABIhAl..., had passed the
-    # prefix list as a HABS house's street picture, section 103). prefixes: the prefixes only.
+    # that starts with a known visitor prefix (all 185 distinct panoramas of the service's own
+    # that the lookups returned for 209 houses had the shape, and none of the 9 visitors' did;
+    # visitor ids were 28 to 44 long, and one, CIABIhAl..., had passed the prefix list as a
+    # HABS house's street picture, section 103). prefixes: the prefixes only.
     street_view_panel: bool = False
     street_view_browser_key: SecretStr | None = None
     street_view_max_saved: int = Field(default=20, ge=1, le=200)

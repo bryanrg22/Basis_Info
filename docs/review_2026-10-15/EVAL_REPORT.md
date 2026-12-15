@@ -24870,3 +24870,58 @@ a roof the draft refused); the three live gathers.
 (`second_source.json` and `.md`, `readings.json`, the cached points, `pictures/`) and
 `positions_2026-12-15` (`positions.json`, the cached points); beside them `index_check.json`,
 `live_gather.json`, the research notes and the scripts that made them.
+
+## 145. Street View as a measuring surface: what a street picture can measure for the report (2026-12-15)
+
+This part carries subsection 145.3 only, because the `STREET_VIEW_VISITOR_RULE` default cites
+it. Subsections 145.1 and 145.2 (the standard, the harness) and 145.4 onward (the camera's
+height, the methods side by side, what was built, the edge cases) land with the measuring
+pull request, which extends this section.
+
+### 145.3 Coverage, and a visitor's photo let through
+
+**How often a usable panorama exists** (the 199 population houses; the lookup limited to the
+service's own imagery; Wilson 95 % intervals; run records
+`verification/street_measure/v1/coverage_2026-12-15/`):
+
+| | Houses | Share |
+|---|---|---|
+| The service's panorama within 50 m of the house | 165 of 199 | 82.9 % (77.1 to 87.5) |
+| Within 100 m | 176 of 199 | 88.4 % (83.3 to 92.2) |
+| None within 100 m | 23 of 199 | 11.6 % |
+| Of the 40 houses with no lidar draft (19 refused, 10 partial, 9 no project, 2 no points), a panorama within 100 m | 35 of 40 | 87.5 % (73.9 to 94.5) |
+
+Of the houses with a panorama:
+
+| | Value |
+|---|---|
+| Panorama's age, median / 90th percentile | 2.1 / 7.3 years |
+| Older than 5 years / 10 years | 14.2 % / 6.8 % |
+| Older than the lidar project (a building change after it would show in one source only) | 6.4 % |
+| Camera to the footprint, median / 90th percentile | 17.5 / 51.7 m |
+| Farther than 30 m (deep setback; the eave is then a few pixels) | 18.8 % |
+| Wall seen at over 60 degrees (obliquity), median obliquity | 2.3 %, 7.5 degrees |
+| Nearest panorama of any kind is a visitor's | 2.4 % (4 of 164) |
+| Panorama at the old low resolution | 0.6 % |
+
+**A visitor's photo sphere let through (fixed behind a setting, PR #240).** The page opened
+for one HABS house (il0491) landed on a visitor's photo with an id beginning `CIABIhAl` (28
+characters), which the capture's prefix list (`CIHM0og`, `AF1Qip`, section 99.1) let through.
+The rule was scored against each panorama's copyright holder (the service's own imagery names
+the service; a visitor's names the visitor) on everything the lookups returned for 209 houses
+(the 199 drawn by population and 10 public HABS houses). The lookup was asked twice per house,
+once for any panorama and once for the service's own only, at 50 m, and again at 100 m where
+50 m found none: 371 answers with a panorama, 194 distinct panoramas.
+
+| Distinct panoramas | The id's shape (22 characters of `[A-Za-z0-9_-]`, or a known prefix) | Prefix list (before) |
+|---|---|---|
+| The service's own, 185 | 185 taken as the service's | 185 taken as the service's |
+| A visitor's, 9 | 9 refused | 0 refused |
+
+The service's 185 all have 22-character ids, and so do the 18 panoramas the measuring
+harness's street captures landed on. The visitors' 9 have 36 (8 of them) or 44 characters.
+The 28-character id that started this came from the page, not the lookup, so it is not among
+the 194; the shape rule refuses it and the prefix list does not. In all, 10 visitor ids were
+seen (9 from the lookups, 1 from the page) and 185 of the service's own.
+`STREET_VIEW_VISITOR_RULE=id_shape` is the default; `prefixes` is the old rule. Records:
+`metadata.jsonl` in the folder above (one row per house, every lookup's answer).
