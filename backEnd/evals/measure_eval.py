@@ -217,9 +217,17 @@ class M1Settings:
     grow_edges: bool = True
     roof: Literal["planes", "factor"] = "planes"
     footprint: Literal["lidar", "structures"] = "lidar"
+    #: Arguments beyond the ones above, as the product's settings pass them (EVAL_REPORT 151):
+    #: ``pieces``, ``old_classes``, ``wall_planes``, ``outline``.
+    derive: Mapping[str, Any] = field(default_factory=dict)
+    #: ``GEO_SHELL_HEIGHT_READS``: over 1, the wall height is the median of that many re-reads
+    #: (section 135), and no siding where they do not agree, as the draft refuses it.
+    height_reads: int = 1
 
     def as_dict(self) -> dict[str, Any]:
         return {
+            **({"derive": dict(self.derive)} if self.derive else {}),
+            **({"height_reads": self.height_reads} if self.height_reads > 1 else {}),
             "module": "basis.geo.shell.derive",
             "classification": self.classification,
             "overhang_m": self.overhang,
@@ -314,7 +322,23 @@ def run_m1(house: mt.House, geo: Path, settings: M1Settings) -> MethodResult:
         returns=settings.returns,
         neck_m=settings.neck_m,
         grow_edges=settings.grow_edges,
+        **settings.derive,
     )
+    reread: shell.WallHeight | None = None
+    if settings.height_reads > 1 and s.eave_main_m is not None:  # as the gather does
+        reread = shell.reread_wall_height(
+            points,
+            house.location.lon,
+            house.location.lat,
+            mercator_box(meta["box_lonlat"]),
+            reads=settings.height_reads,
+            classification=settings.classification,
+            overhang_m=overhang,
+            returns=settings.returns,
+            neck_m=settings.neck_m,
+            grow_edges=settings.grow_edges,
+            **settings.derive,
+        )
     seconds = time.perf_counter() - started
     notes = {
         "classification": str(s.classification),
@@ -335,10 +359,16 @@ def run_m1(house: mt.House, geo: Path, settings: M1Settings) -> MethodResult:
         "fetch_seconds": str(meta.get("seconds")),
         "fetch_requests": str(meta.get("requests")),
     }
+    if reread is not None:
+        notes["wall_height_reads"] = f"{reread.agree} of {len(reread.heights_m)} agree" + (
+            "" if reread.steady else ": not steady, no siding"
+        )
     q: dict[str, float] = {}
     if s.ridge_m is not None and s.eave_m is not None:
         q["ridge_height_ft"] = s.ridge_m * M_TO_FT
         wall_m = s.eave_main_m if settings.eave == "main" and s.eave_main_m else s.eave_m
+        if reread is not None and reread.steady and reread.median_m:
+            wall_m = reread.median_m
         q["eave_height_ft"] = wall_m * M_TO_FT
         if s.roof_plan_m2 is not None:
             q["roof_plan_sf"] = s.roof_plan_m2 * SQM_TO_SF
@@ -371,7 +401,8 @@ def run_m1(house: mt.House, geo: Path, settings: M1Settings) -> MethodResult:
             q["footprint_sf"] = shell.ring_area(walls) * SQM_TO_SF
             q["perimeter_ft"] = perimeter * M_TO_FT
             q["long_side_ft"] = shell.long_side(walls) * M_TO_FT
-            q["wall_area_gross_sf"] = perimeter * wall_m * SQM_TO_SF
+            if reread is None or reread.steady:
+                q["wall_area_gross_sf"] = perimeter * wall_m * SQM_TO_SF
     return MethodResult(q, seconds=seconds, notes=notes)
 
 
@@ -384,7 +415,17 @@ def m1_method(id_: str, setup: str, geo: Path, settings: M1Settings) -> Method:
     )
 
 
-# The M1 setups EVAL_REPORT 105 compares, in table order: (id, plain setup name, settings).
+# shell.derive's arguments under the product's settings today (GEO_SHELL_PIECES one, section
+# 131; GEO_SHELL_OLD_CLASSES read, 134; GEO_SHELL_WALL_PLANES drop, 150): the same mapping as
+# evals.lidar_setups' "wall planes" setup (a test holds the two together).
+PRODUCT_DERIVE: Final[Mapping[str, Any]] = {
+    "pieces": "one",
+    "old_classes": "read",
+    "wall_planes": "drop",
+}
+
+# The M1 setups EVAL_REPORT 105 compares, in table order: (id, plain setup name, settings); the
+# last two are EVAL_REPORT 151's (the product's settings as they are now).
 # ``M1`` is the one shipped as basis.geo.shell's defaults; ``M1-drawn-overhang`` uses the
 # drawing's own overhang and is a diagnostic (it reads the truth), never a method.
 M1_SETUPS: Final[tuple[tuple[str, str, M1Settings], ...]] = (
@@ -447,6 +488,17 @@ M1_SETUPS: Final[tuple[tuple[str, str, M1Settings], ...]] = (
         "M1-structures",
         "USA Structures footprint less an 18 in overhang, lidar heights",
         M1Settings(footprint="structures"),
+    ),
+    (
+        "M1-product",
+        "Lidar shell as the product's settings run it now: one roof piece, old point classes "
+        "read, wall planes dropped, the wall height the median of nine re-reads",
+        M1Settings(derive=PRODUCT_DERIVE, height_reads=shell.REREADS),
+    ),
+    (
+        "M1-product-fitted",
+        "The same with the fitted outline (GEO_LIDAR_OUTLINE=fitted, off)",
+        M1Settings(derive={**PRODUCT_DERIVE, "outline": "fitted"}, height_reads=shell.REREADS),
     ),
 )
 
@@ -1428,8 +1480,9 @@ def render(
             lines += ["## The lidar shell per house (what each setup read)", ""]
             lines += [
                 "| Setup | House | Classified by | Code | Planes | Pitch deg | Eave p5 / main ft "
-                "| Eave / rake edges | Grown pts | Canopy | Fetch bytes | Fetch s | Derive s |",
-                "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+                "| Eave / rake edges | Grown pts | Canopy | Fetch bytes | Fetch s | Derive s "
+                "| Wall height re-reads |",
+                "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
             ]
             for c in m1:
                 n = c["notes"]
@@ -1440,7 +1493,8 @@ def render(
                     f"{n.get('eave_main_ft', '')} | {n.get('eave_edges', '')} / "
                     f"{n.get('rake_edges', '')} | {n.get('grown_points', '')} | "
                     f"{n.get('canopy_share', '')} | {n.get('fetch_bytes', '')} | "
-                    f"{n.get('fetch_seconds', '')} | {c['seconds']:.3f} |"
+                    f"{n.get('fetch_seconds', '')} | {c['seconds']:.3f} | "
+                    f"{n.get('wall_height_reads', '')} |"
                 )
             lines.append("")
     lines += ["## Cost per house", ""]

@@ -26394,6 +26394,172 @@ roof row is the plan area's own (the outline, section 139) and the pitch of smal
 comparison (`variants.py`, `variants.json`), the measured houses (`truth.py`, `truth.json`),
 the synthetic trial, the changed edges, `gathers/` (the 15 live gathers) and the research notes.
 
+## 151. The sources together: what a study gets for the outside now (2026-12-15)
+
+Sections 130 to 150 and 152 each measured one source or one fix. This section puts them side by
+side: every setting the product now has, in one recorded run on the houses with measured
+drawings, beside today's formulas; then what each source gives a study, how well, how often,
+and whether it is on. No model was called and nothing was spent.
+
+**The answer first.**
+
+| | Today's formulas (what a study gets while the drafts are off) | The lidar draft as first built (sections 105, 130) | The lidar draft with every fix on (now) |
+|---|---|---|---|
+| Siding (the wall face), mean error on 6 measured houses | 32.5 % (all low) | 6.4 % | 5.8 % |
+| Wall height, the same 6 | 19.0 % | 2.3 % | 2.0 % |
+| Perimeter, the same 6 | 16.0 % | 5.8 % | 5.8 % |
+| Gutter, the 2 houses with one drawn | 49.1 % | 6.2 % | 6.2 % |
+| Roof surface, the 2 houses with one drawn | 18.8 % | 10.4 % | 10.4 % |
+| 199 houses drawn by population: a draft that follows the roof | none | 135 | 142 |
+| ... a draft that is wrong | | 22 | 2 |
+| ... a draft the picture does not settle | | 12 | 8 |
+| ... lidar read, draft refused (the formula stays) | | 19 | 43 |
+| ... no lidar at the address | | 11 | 4 |
+| Largest roof row against its own plan area (188 houses) | | 27.9 times | 1.29 times |
+| Buildings wider than the area read (53 that are not houses): a roof drafted | | 3 | 44 |
+
+Read it this way: **the fixes did not make a good draft more accurate; they stop bad drafts
+reaching a study.** On the measured houses the draft was already 5 to 6 times closer than the
+formula and it barely moves (6.4 to 5.8 % on siding, from the nine re-reads of the wall height).
+On the population the wrong drafts went from 22 to 2, the addresses with no lidar from 11 to
+4, and the price is 43 refusals where there were 19: at about one address in five the rows
+keep the formula and say why.
+
+### 151.1 The recorded run
+
+`evals.measure_eval` (section 105's harness, the 10 HABS houses) with two setups added: the
+shell with the arguments the product's settings pass today (`GEO_SHELL_PIECES=one`,
+`GEO_SHELL_OLD_CLASSES=read`, `GEO_SHELL_WALL_PLANES=drop`, the wall height the median of
+`GEO_SHELL_HEIGHT_READS=9` re-reads and no siding where they disagree), and the same with the
+fitted outline (`GEO_LIDAR_OUTLINE=fitted`, off). The size check, the read area and the datum
+move belong to the live gather (the footprint on record, the points as fetched), so they are
+not in this run of stored points; section 138 ran them.
+
+How to read the table: mean absolute error against the measured drawings in percent, the mean
+signed error in brackets (plus is too large), on the six houses that stand unchanged since they
+were drawn; *closer* is how many of them the setup beats today's formulas on.
+
+| Quantity | Houses | Today's formulas | Lidar shell, section 105 | Lidar shell, the product's settings now | closer | The same with the fitted outline (off) | closer |
+|---|---|---|---|---|---|---|---|
+| Wall face (siding before openings) | 6 | 32.5 (-32.5) | 6.4 (+1.3) | 5.8 (+1.9) | 6 | 6.0 (+0.8) | 6 |
+| Wall height (main eave) | 6 | 19.0 (-19.0) | 2.3 (-1.9) | 2.0 (-1.3) | 6 | 1.8 (-0.5) | 6 |
+| Perimeter | 6 | 16.0 (-16.0) | 5.8 (+3.3) | 5.8 (+3.3) | 5 | 4.8 (+1.3) | 5 |
+| Longest side | 6 | 13.6 (-13.6) | 13.7 (+13.7) | 13.7 (+13.7) | 3 | 6.9 (+5.6) | 5 |
+| Footprint | 6 | 8.4 (-8.4) | 20.8 (+16.4) | 20.8 (+16.4) | 2 | 14.4 (+8.3) | 2 |
+| Roof plan | 2 | 20.7 (-20.7) | 7.9 (+3.2) | 7.9 (+3.2) | 1 | 7.9 (+3.2) | 1 |
+| Roof surface | 2 | 18.8 (-18.8) | 10.4 (+5.1) | 10.4 (+5.1) | 1 | 10.4 (+5.1) | 1 |
+| Gutter | 2 | 49.1 (-49.1) | 6.2 (-6.2) | 6.2 (-6.2) | 2 | 3.7 (-3.7) | 2 |
+
+What it says:
+
+1. The settings turned on since section 130 change one thing on these houses: the wall height
+   (the median of nine reads), which moves the siding from 6.4 to 5.8 %. Pieces, old classes
+   and wall planes change nothing here: every other quantity is the same number on every
+   house. These are single ordinary roofs, which those settings were built to leave alone.
+2. All six wall heights were steady (nine of nine re-reads agreeing on five houses, eight of
+   nine on the sixth), so no siding was refused. The nine re-reads take the shell from 0.1 to
+   0.3 s a house to 0.7 to 2.8 s.
+3. The footprint is the one quantity the lidar is worse at than the formula (20.8 against
+   8.4 %): the lidar sees the roof, and the walls are found by taking an assumed overhang off.
+   Nothing prices the footprint from the lidar; this is why.
+4. The fitted outline would be a little better on the outline's own quantities (perimeter 4.8,
+   longest side 6.9, gutter 3.7) and no better on siding. It stays off for section 139's
+   reason: it is not steadier between reads.
+5. On all seven houses the shell drafts walls for (one more, whose standing since the drawings
+   is not known): wall face 29.8 % for the formula, 11.1 % for the shell of section 105, 10.6 %
+   with the product's settings, 9.5 % with the fitted outline; wall height 17.6, 3.4, 3.1 and
+   2.5 %. Of the 10 houses, 2 have no lidar points stored and 1 is refused (trees over 31 % of
+   its roof), the same under every setup.
+
+The run was made twice; the scores are identical.
+
+### 151.2 Each source: what it gives, how well, how often, and whether it is on
+
+| Source | What it gives a study | Measured accuracy | How often it is there | State |
+|---|---|---|---|---|
+| Today's formulas (the appraisal's area and storeys) | every outside row | siding 32.5 % low, wall height 19 % low, gutter 49 % low (151.1); 9 ft a storey is 17 to 32 % low (145.5) | always | what a study gets today |
+| Lidar shell (105, 130 to 138, 150) | siding, roof, gutter, the wall height, each side's width | siding 5.8 %, wall height 2.0 %, gutter 6.2 %, roof 10.4 % (151.1) | a draft that fits on 71 % of houses, refused on 22 %, wrong on 1 % (138) | built; `GEO_SHELL` and `MEASURE_DRAFTS_EXTERIOR` are off |
+| A second lidar source (137) | the same, where the federal index has no lidar | its points land 0.14 m from the federal ones | a roof drafted on 55 % of houses with no federal lidar | on |
+| The footprint on record (133, 136) | a second opinion on the draft's size; the area to read for a large building | wrong drafts from 13 to 2 of 199, one fitting draft refused; 44 of 53 large buildings drafted | wherever the federal layer has the building | on |
+| The fitted outline (139) | a squarer outline to show and to edit | overlap with county outlines 0.829 against 0.805; 96 % right angles against 12 %; not steadier | wherever there is a shell | off |
+| A typed address to the right building (140 to 144) | the pin the lidar is read at | not in this section: sections 140 to 144 measure it and land with their own change | | not on main when this was written |
+| Street view (145) | the seen wall's height over its own grade; storeys, openings; a check that the outline is the house seen | wall height 2 to 5 % of the drawings with the panorama's depth map, 9 to 23 % without it (8 houses, one labeller) | a panorama within 50 m of 83 % of houses | the lookup is kept behind `CAPTURE_STREET_LOOKUP` (off); no height in the product (it needs a click or a model) |
+| Ground photos (109, 111, 152) | one wall's openings, net siding and trim; with the lidar eave as the ruler, its length too | siding 2.9 %, openings 6.4 %, length 2.1 % (the engineer's 9 placings) | only a wall the engineer has a photo of end to end | the engineer's facade mode, `GEO_FACADE` off |
+
+### 151.3 Where two sources measure the same thing
+
+| Quantity | The sources | How they agree | What follows |
+|---|---|---|---|
+| Wall height | lidar eave over the building's ground; street view over the seen wall's grade; 9 ft a storey | on the drawings: lidar 2.0 %, street 2 to 5 %, formula 19 % | the lidar is the default source; the street confirms it on flat lots |
+| Wall height on a sloped lot | the same two | the seen wall's grade is over 0.5 m from the building's ground on 16.6 % of walls (145.6); from a building's lowest wall to its highest the ground differs 0.62 m at the median and 2.15 m at the 90th percentile (152.7) | **a per-wall height is the open item two sections found separately**; no measured house is on a slope, so it could not be scored |
+| A wall's length | the lidar side's width; the photo sized by the lidar eave | where the wall is a whole side the two are 0 to 3.8 % apart (4 placings of one wall); a wing or a wall behind a porch is 44 to 55 % from any side | the photo's length, with the agreeing side shown to the engineer as a check (152.4) |
+| The building's size | the lidar roof; the footprint on record | the size check (133) | on by default |
+| Which house this is | the lidar outline; the street panorama's depth | the street's distance disagreed with the outline on 2 of 8 houses, both real (an outline off the house seen; a view blocked) | not built into the product |
+
+### 151.4 What a study gets, and what it would get
+
+With the defaults as they are, **nothing here changes a study's dollars**: `GEO_SHELL` and
+`MEASURE_DRAFTS_EXTERIOR` are off, so the outside rows are the formula's. Every fix measured in
+sections 130 to 150 is on underneath them, so turning those two on now gives the shell of the
+right-hand column of the first table.
+
+What turning them on does was measured in section 110 and still holds (the client property's
+stored points under every setting now against section 110's shell: roof and gutter rows the
+same, siding 0.67 % lower, the median of the nine reads; a private check,
+`$BASIS_EVAL_DATA_DIR/lidar_coverage/roof_planes_2026-12-15/together.json`): on the measured
+houses the siding's dollar error goes from $3,429 to $541 a house; on the client's two stored
+studies the itemized total moves 1.4 to 1.5 % and the class shares by 0.00, because the outside
+rows sit inside the building's square-foot model (section 87). So the gain is in each
+component's quantity and basis (what a later partial disposition stands on) and in a take-off
+an examiner can follow, not in the split between recovery classes.
+
+| Setting | Default | Whose call |
+|---|---|---|
+| `GEO_SHELL`, `MEASURE_DRAFTS_EXTERIOR` | off | Bryan's: the two that put the lidar draft in a study |
+| `GEO_FACADE` | off | Bryan's: the engineer's facade mode |
+| `GEO_LIDAR_OUTLINE` | `grid` | `fitted` built and off (139) |
+| `GEO_LIDAR_SUFFIX_YEAR` | off | the ranking of undated scans (134) |
+| `CAPTURE_STREET_LOOKUP` | off | until a measurement uses the depth map (145.7) |
+| `GEO_SHELL_PIECES=one`, `MEASURE_DRAFTS_CUT_ROOF=refuse`, `MEASURE_DRAFTS_SIZE_CHECK=refuse`, `MEASURE_DRAFTS_WALL_HEIGHT=reread`, `GEO_SHELL_HEIGHT_READS=9`, `GEO_SHELL_OLD_CLASSES=read`, `GEO_LIDAR_AREA=footprint`, `GEO_LIDAR_FALLBACK=noaa`, `GEO_SHELL_WALL_PLANES=drop`, `GEO_LIDAR_DATUM=nad83`, `STREET_VIEW_VISITOR_RULE=id_shape` | on | measured in 131 to 138, 145 and 150 |
+
+### 151.5 Still wrong, or not known
+
+1. **2 wrong drafts in 199** pass the size check (h020, h179), and 8 more are not settled by
+   the picture. One fitting house is refused by it (h139).
+2. **43 of 199 are refused** and keep the formula; 4 have no lidar from either source.
+3. **A per-wall height** for sloped lots is not built (151.3).
+4. **The roof surface rests on 2 measured houses** (10.4 %), and "follows the roof" on the 199
+   is one reader's eye on a picture.
+5. **No building that is not a house has a measured truth**: 93 were read (136) and agree with
+   the footprint on record, which is not a measurement.
+6. **The street view's height is not in the product**: it needs an engineer's click (a screen)
+   or a model. The model comparison (about $38, stopped at $50) is not run: it needs Bryan's
+   approval (145.11).
+7. **Ground photos**: 9 engineer placings on 2 houses; walls are not drafted from uploaded
+   photos (152.6).
+8. Smaller, recorded where found: the datum move changes which roof is taken on one house
+   (h017, 138); a courtyard's inner walls; roofs steeper than 72.5 degrees (150); the footprint
+   from lidar (151.1).
+9. **Every test here pinned the building's centre**, not a typed address: sections 140 to 144
+   measure the address to the pin.
+
+### 151.6 Verified, and not
+
+Verified: the table of 151.1 is one recorded run (`evals.measure_eval`, 25 cases), made twice
+with identical scores, and its formula and section-105 columns reproduce section 110's numbers
+(siding 32.5 to 6.4 %, gutter 49 to 6 %, roof 19 to 10 %). Three tests hold the new setups to
+the product's settings and to the draft's rule for an unsteady wall height
+(`tests/unit/evals/test_measure_m1.py`, 3 added, 10 in the file). Every other number in
+this section is quoted from the section named beside it, whose run records are listed there.
+
+Not verified: nothing here was run live or through a study; the six measured houses are old,
+detached and on flat lots, so they say nothing about slopes, large buildings or attached rows;
+the sources were compared on different houses (10 with drawings, 199 by population, 8 with a
+street view, 5 with wall photos), not all on the same ones.
+
+**Records.** `$BASIS_EVAL_DATA_DIR/verification/measure_eval/v2/together_2026-12-15`
+(`measure_eval.json`, `measure_eval.md`).
+
 ## 152. A wall photo sized by the lidar's wall height (2026-12-15)
 
 The question: section 109 measures a wall on a ground photo (its height, openings, net siding,
