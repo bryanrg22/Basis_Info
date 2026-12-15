@@ -169,7 +169,18 @@ METHOD_LONLAT: Final = "local_tangent_plane_wgs84"
 METHOD_IMAGE: Final = "image_scale"
 METHOD_FACADE: Final = "single_view_metrology"
 # A facade (space ``facade``): the wall's four corners and each opening's, on one photo.
-FACADE_KEYS: Final = frozenset({"wall", "openings", "wall_length_ft", "wall_length_from", "lens"})
+# The ruler is the wall's length, its height from grade to the eave, or both (EVAL_REPORT 152).
+FACADE_KEYS: Final = frozenset(
+    {
+        "wall",
+        "openings",
+        "wall_length_ft",
+        "wall_length_from",
+        "wall_height_ft",
+        "wall_height_from",
+        "lens",
+    }
+)
 _OPENING_KEYS: Final = frozenset({"kind", "corners"})
 _LENS_KEYS: Final = frozenset({"focal_length_35mm", "from"})
 OPENING_KINDS: Final = ("window", "door", "garage", "other")
@@ -971,10 +982,10 @@ def _facade(
     provenance: tuple[str | None, Any, dict[str, Any] | None, Traced | None],
 ) -> Traced:
     """Space ``facade`` (EVAL_REPORT 111): a wall's four corners and its openings' on one
-    photo, scaled by the wall's known length, measured by :func:`basis.geo.facade.measure`
-    (single-view metrology, EVAL_REPORT 109). The quantity is the face net of the openings
-    (the siding) in SF or SY; the record adds what the metrology measured
-    (``facade_measured``)."""
+    photo, sized by the wall's known length, its known height from grade to the eave, or both
+    (EVAL_REPORT 152), measured by :func:`basis.geo.facade.measure` (single-view metrology,
+    EVAL_REPORT 109). The quantity is the face net of the openings (the siding) in SF or SY;
+    the record adds what the metrology measured (``facade_measured``)."""
     from basis.geo import facade as fc
     from basis.vision.camera import hfov_deg
 
@@ -1004,7 +1015,8 @@ def _facade(
     if not isinstance(body, Mapping):
         check.add(
             ".facade",
-            "must be an object with wall, openings, wall_length_ft and wall_length_from",
+            "must be an object with wall, openings and the wall's ruler (wall_length_ft with "
+            "wall_length_from, wall_height_ft with wall_height_from, or both)",
         )
         raise MeasurementError(check.problems)
     check.keys(".facade", body, FACADE_KEYS)
@@ -1031,17 +1043,48 @@ def _facade(
         if quad is not None:
             openings.append(fc.Opening(kind, quad))
             stored_openings.append({"kind": kind, "corners": [list(p) for p in quad.points()]})
-    length = check.positive(".facade.wall_length_ft", body.get("wall_length_ft"), MAX_WALL_FT)
-    length_from = body.get("wall_length_from")
+    length: float | None = None
     length_from_text: str | None = None
-    if length_from is None:
+    height: float | None = None
+    height_from_text: str | None = None
+    has_length = body.get("wall_length_ft") is not None
+    has_height = body.get("wall_height_ft") is not None
+    if not has_length and not has_height:
+        # The older message, for a body with no ruler at all.
+        check.positive(".facade.wall_length_ft", body.get("wall_length_ft"), MAX_WALL_FT)
         check.add(
-            ".facade.wall_length_from",
-            "must say where the wall's length comes from (typed by the engineer, the lidar "
-            "shell's side, a plan)",
+            ".facade.wall_height_ft",
+            "or wall_length_ft is required: the wall's known length, its height from grade "
+            "to the eave, or both",
         )
-    else:
-        length_from_text = _text(check, ".facade.wall_length_from", length_from)
+    if has_length:
+        length = check.positive(".facade.wall_length_ft", body.get("wall_length_ft"), MAX_WALL_FT)
+        if body.get("wall_length_from") is None:
+            check.add(
+                ".facade.wall_length_from",
+                "must say where the wall's length comes from (typed by the engineer, the "
+                "lidar shell's side, a plan)",
+            )
+        else:
+            length_from_text = _text(
+                check, ".facade.wall_length_from", body.get("wall_length_from")
+            )
+    elif body.get("wall_length_from") is not None:
+        check.add(".facade.wall_length_from", "goes with wall_length_ft")
+    if has_height:
+        height = check.positive(".facade.wall_height_ft", body.get("wall_height_ft"), MAX_WALL_FT)
+        if body.get("wall_height_from") is None:
+            check.add(
+                ".facade.wall_height_from",
+                "must say where the wall's height comes from (the lidar shell's eave, typed "
+                "by the engineer, a plan)",
+            )
+        else:
+            height_from_text = _text(
+                check, ".facade.wall_height_from", body.get("wall_height_from")
+            )
+    elif body.get("wall_height_from") is not None:
+        check.add(".facade.wall_height_from", "goes with wall_height_ft")
     lens = body.get("lens")
     focal35: float | None = None
     stored_lens: dict[str, Any] | None = None
@@ -1060,14 +1103,21 @@ def _facade(
                 )
             elif focal35 is not None:
                 stored_lens = {"focal_length_35mm": focal35, "from": lens["from"]}
-    if check.problems or wall is None or length is None or frame is None or image is None:
+    no_ruler = length is None and height is None
+    if check.problems or wall is None or no_ruler or frame is None or image is None:
         raise MeasurementError(check.problems or [f"{prefix} is incomplete"])
     camera = fc.Camera(
         int(round(frame[0])),
         int(round(frame[1])),
         None if focal35 is None else hfov_deg(focal35, frame[0], frame[1]),
     )
-    got = fc.measure(camera, wall, length / FT_PER_M, openings)
+    got = fc.measure(
+        camera,
+        wall,
+        None if length is None else length / FT_PER_M,
+        openings,
+        wall_height_m=None if height is None else height / FT_PER_M,
+    )
     if got.code is not None:
         for part, code, why in got.refusals:
             where = ".facade.wall" if part == "wall" else ".facade.openings"
@@ -1078,6 +1128,7 @@ def _facade(
     if check.problems:
         raise MeasurementError(check.problems)
     assert got.height_m is not None and got.gross_m2 is not None and got.net_m2 is not None
+    assert got.wall_length_m is not None
     sf = FT_PER_M * FT_PER_M
     net_sf = got.net_m2 * sf
     quantity_raw = net_sf / SF_PER_SY if unit == "SY" else net_sf
@@ -1090,8 +1141,12 @@ def _facade(
             ]
         )
     errors = got.expected_error_pct
-    error_key = "net" if "net" in errors else "height"
-    error = _q(errors[error_key]) if error_key in errors else None
+    # The net face's error; with no opening, the dimension the photo measured. With both
+    # given and no opening the face is the two rulers' product: the corners decide nothing.
+    error_key = next((k for k in ("net", "height", "length") if k in errors), None)
+    error = _q(errors[error_key]) if error_key is not None else None
+    if error is None and got.ruler == "both":
+        error = _q(0)
     measured: dict[str, Any] = {
         "height_ft": format(_q(got.height_m * FT_PER_M), "f"),
         "gross_sf": format(_q(got.gross_m2 * sf), "f"),
@@ -1115,12 +1170,24 @@ def _facade(
         "skew_deg": None if got.skew_deg is None else round(got.skew_deg, 2),
         "expected_error_pct": {k: format(_q(v), "f") for k, v in sorted(errors.items())},
     }
+    if got.ruler != "length":
+        # Only with the height as a ruler, so a record sized by the length alone is what it
+        # was (the browser's port of the metrology is checked against it, EVAL_REPORT 111).
+        measured |= {
+            "ruler": got.ruler,
+            "length_ft": format(_q(got.wall_length_m * FT_PER_M), "f"),
+            "ruler_gap_pct": None
+            if got.ruler_gap_pct is None
+            else format(_q(got.ruler_gap_pct) + 0, "f"),  # + 0: no "-0.00"
+        }
     stored_facade: dict[str, Any] = {
         "wall": [list(p) for p in wall.points()],
         "openings": stored_openings,
-        "wall_length_ft": length,
-        "wall_length_from": length_from_text,
     }
+    if length is not None:
+        stored_facade |= {"wall_length_ft": length, "wall_length_from": length_from_text}
+    if height is not None:
+        stored_facade |= {"wall_height_ft": height, "wall_height_from": height_from_text}
     if stored_lens is not None:
         stored_facade["lens"] = stored_lens
     stored: dict[str, Any] = {"unit": unit, "space": FACADE, FACADE: stored_facade, "image": image}
@@ -1415,13 +1482,33 @@ def _facade_formula(traced: Traced, when: str, tail: str) -> str:
         if traced.expected_error_pct is None
         else f"expected error up to {traced.expected_error_pct} %"
     )
-    lens = "" if m.get("focal_from") == "field of view" else f", lens from {m.get('focal_from')}"
+    focal = m.get("focal_from")
+    lens = "" if focal == "field of view" else f", lens from {focal}" if focal else ", no lens"
+    has_length = body.get("wall_length_ft") is not None
+    has_height = body.get("wall_height_ft") is not None
+    long = (
+        f"{body.get('wall_length_ft', 0):g} ft long ({body.get('wall_length_from')})"
+        if has_length
+        else f"{m.get('length_ft')} ft long (measured on the photo)"
+    )
+    high = (
+        f"{body.get('wall_height_ft', 0):g} ft high ({body.get('wall_height_from')})"
+        if has_height
+        else f"{m.get('height_ft')} ft high"
+    )
+    ruler = (
+        "length and height" if has_length and has_height else "length" if has_length else "height"
+    )
+    gap = (
+        ""
+        if m.get("ruler_gap_pct") is None
+        else f", the photo's own height {m.get('ruler_gap_pct')} % from the one given"
+    )
     return (
         f"{traced.quantity:,} {traced.unit} net siding {who} on {traced.source} ({when}): a wall "
-        f"{body.get('wall_length_ft', 0):g} ft long ({body.get('wall_length_from')}) x "
-        f"{m.get('height_ft')} ft high, {n} opening{'s' if n != 1 else ''} ({kinds}) "
-        f"{m.get('openings_sf')} SF out, trim {m.get('trim_lf')} LF{lens}; {error} (the wall's "
-        f"length not counted){tail}"
+        f"{long} x {high}, {n} opening{'s' if n != 1 else ''} ({kinds}) "
+        f"{m.get('openings_sf')} SF out, trim {m.get('trim_lf')} LF{lens}{gap}; {error} (the "
+        f"wall's {ruler} not counted){tail}"
     )
 
 

@@ -25274,3 +25274,231 @@ roof row is the plan area's own (the outline, section 139) and the pitch of smal
 (`setups.json`, `setups.md`); beside it in `lidar_coverage/roof_planes_2026-12-15/`: the first
 comparison (`variants.py`, `variants.json`), the measured houses (`truth.py`, `truth.json`),
 the synthetic trial, the changed edges, `gathers/` (the 15 live gathers) and the research notes.
+
+## 152. A wall photo sized by the lidar's wall height (2026-12-15)
+
+The question: section 109 measures a wall on a ground photo (its height, openings, net siding,
+opening trim) from the wall's corners and **its known length**. In a study that length has to
+come from the lidar outline, which means somebody has to say which side of the outline the photo
+shows, and a wall that is a wing, a bay or a gable end has no side at all. This section tests a
+different ruler that needs no such choice: **the wall's height from grade to the eave, which the
+lidar shell already has for the whole building** (`eave_main_m`, 1.1 % against the drawings in
+section 109.4). No model was called and nothing was spent: the corners are the ones recorded in
+section 109 (the engineer's clicks and the models' answers). (Section 151 is kept for the
+sources put together, which waits on sections 139 to 149.)
+
+| | The answer |
+|---|---|
+| Is the lidar wall height as good a ruler as the drawing's own wall length? | Yes, with the photo's lens: siding 2.9 % against 2.5 %, openings 6.4 % against 5.2 %, opening trim 2.5 % against 2.6 % (engineer's corners, 9 placings) |
+| What does it give that the length cannot? | The wall's length, 2.1 % off (signed +1.1 %), with no one choosing a side. The lidar's own side width, the ruler of section 109.4, was 4 % short on the one wall it fits and gave siding 7.4 % low |
+| Does it work with no lens in the photo's file? | With an engineer's corners, yes but worse (length 4.4 %, siding 5.2 %). With a model's corners, no (length 7 to 12 %, openings 13 to 17 %) |
+| What if the length and the height are both known? | No lens is needed at all: siding 1.6 %, openings 5.2 %, trim 2.3 %, and one photo more is measured (10 of 13 against 9) |
+| Can the photo's length say which outline side the wall is? | It agrees with a side within 10 % on 4 of 4 whole-side placings and on 0 of 5 others, but that is one whole-side wall on one house: a check for the engineer, not a rule to price on |
+| What a client's uploaded photos allow | On the one client study: no photo has a lens, a position or a direction in its file, and about 2 of 13 exterior photos show a wall end to end. Drafting walls from uploaded photos automatically is not built, and this is why |
+| What shipped | The engineer's facade measurement takes the wall's height, alone or with the length, under the existing `GEO_FACADE` (off). Nothing that was accepted before changes |
+
+### 152.1 The standard
+
+Read before building (notes with every source marked read, summary or not found:
+`$BASIS_EVAL_DATA_DIR/measure_research/ground_photos_2026-12-15/notes.md`).
+
+| Who | What they do | What we take from it |
+|---|---|---|
+| Measuring products (Hover, EagleView, Canvas, Apple RoomPlan, Matterport, CubiCasa, PLNAR) | Control the capture: photos taken in their app with a depth map or an AR pose, or eight or more overlapping photos from every side and corner. None scales an arbitrary uploaded photo | An uploaded photo is the hard case, and nobody publishes a method for it |
+| Their stated accuracy | Vendor-run, on areas: 1 to 5 %. Independent accuracy for walls, windows, doors or trim: not found | Our 2 to 6 % on a wall's parts is in the range the products claim for whole areas |
+| Forensic, crash and heritage practice | One photo, four points on a plane, a known length (the method of section 109). About 1 % on a flat surface with control spanning the subject, worse with obliquity, and wrong for anything off the plane: projections read large, recesses small | The wall's own height and length span the whole wall, the favourable case |
+| Their discipline | A second known dimension as a check after scaling, the uncertainty stated, and a tape or laser value that overrides | `ruler_gap_pct` (152.5), the expected error, and the engineer's edit |
+| Standard-size references (doors 80 in high, brick courses, siding exposure) | A cross-check, read as one of a small set of sizes and averaged over many; never one door on its own | Not built; the height is a measured ruler, not an assumed one |
+| Matching one photo to an outline edge | Phone position and heading are 7 to 13 m and up to 30 degrees off: a prior only. Published single-photo methods need two visible wall corners and report metres, on streets, not detached houses | No established method to copy for "which side is this" |
+| IRS Publication 5653 (2-2025) | Documented take-offs reconciled to cost; inspection and photographs recommended; no quantity tolerance | The method and its record matter more than a percentage |
+
+Not found anywhere: a published accuracy for the whole chain (a dimension from an aerial source
+carried into an ordinary ground photo to measure openings and trim). Section 109 and this one
+are our own measurement of it.
+
+### 152.2 The set and the setups
+
+The set is section 109's: 8 facades on 5 houses with measured drawings, 13 facade-photo pairs,
+10 of them with a lens in the photo's file. The engineer could place the wall on 10; each
+model's recorded answer is used as it was (two repeats each). 91 placings in all, 8 rulers on
+each. The lidar shell is derived from the stored points with every setting on as main has them
+(the `wall planes` setup of section 150). One house of the five has no stored lidar.
+
+| Ruler (the name in the tables) | What is given | Lens | What the photo gives |
+|---|---|---|---|
+| The drawing's wall length | the true length | the file's | height, openings, siding, trim (section 109's baseline) |
+| The drawing's wall length; no lens | the true length | none: solved from the wall's own lines | the same |
+| The drawing's eave height | the true height | the file's | length, openings, siding, trim |
+| The lidar eave height | the shell's `eave_main_m` | the file's | the same: what a study has with no drawing |
+| The lidar eave height; no lens | the shell's eave | none | the same |
+| The lidar eave, then the side its length agrees with | the shell's eave, and the outline side within 10 % of the photo's length when there is one (both known); otherwise the eave alone | the file's | openings, siding, trim |
+| The same; no lens | | none | |
+| The drawing's length and the lidar eave together; no lens | both | none needed | openings, siding, trim |
+
+Corners placed by: the engineer (clicked on the stored photo), and the recorded answers of
+`gpt-6.1-sol` (effort low, 6,000 answer tokens, temperature not sent), `claude-opus-5-5` (effort
+medium, 1,200 answer tokens plus 4,096 thinking, temperature not sent) and `gpt-6-luna` (effort
+low, 6,000 answer tokens, temperature not sent), prompt `measure_facade_corners/v1`, as section
+109.2. Their cost, tokens and latency are section 109.6's ($0.009 a photo for `gpt-6.1-sol`);
+this section made no call.
+
+Columns: each cell is the mean error against the measured drawing in percent, with the mean
+signed error in brackets (plus is too large). *Measured* is how many of the 13 pairs the ruler
+could measure. *Wall length* is 0 where the length is the ruler, *wall height* 0 where the
+drawing's height is. *Siding* is the wall's face less its openings.
+
+### 152.3 The rulers side by side
+
+The engineer's corners (the same 9 placings in every row but the last, which measures 10):
+
+| Ruler | Measured | Wall length | Wall height | Openings area | Siding | Opening trim |
+|---|---|---|---|---|---|---|
+| The drawing's wall length; the file's lens (section 109) | 9 of 13 | 0 | 1.9 (-0.3) | 5.2 (+1.4) | 2.5 (-0.6) | 2.6 (+0.3) |
+| The drawing's wall length; no lens | 9 of 13 | 0 | 3.8 (-2.4) | 6.4 (-0.6) | 4.0 (-2.7) | 3.9 (-1.1) |
+| The drawing's eave height; the file's lens | 9 of 13 | 1.9 (+0.4) | 0 | 5.8 (+2.3) | 1.3 (+0.1) | 2.5 (+0.7) |
+| **The lidar eave height; the file's lens** | 9 of 13 | 2.1 (+1.1) | 1.1 (+0.8) | 6.4 (+3.7) | 2.9 (+1.6) | 2.5 (+1.4) |
+| The lidar eave height; no lens | 9 of 13 | 4.4 (+3.4) | 1.1 (+0.8) | 7.7 (+6.0) | 5.2 (+3.9) | 3.0 (+2.2) |
+| The lidar eave, then the agreeing side; the file's lens | 9 of 13 | 1.9 (+0.1) | 1.1 (+0.8) | 6.2 (+2.7) | 2.2 (+0.6) | 2.6 (+1.1) |
+| The lidar eave, then the agreeing side; no lens | 9 of 13 | 3.7 (+1.6) | 1.1 (+0.8) | 7.6 (+4.2) | 3.5 (+2.0) | 3.1 (+1.6) |
+| The drawing's length and the lidar eave; no lens | 10 of 13 | 0 | 2.1 (+1.7) | 5.2 (+2.5) | 1.6 (+0.5) | 2.3 (+1.0) |
+
+`gpt-6.1-sol`'s corners, on the placings every ruler measured (7 in repeat 1, 8 in repeat 2; the
+two repeats are the two numbers):
+
+| Ruler | Measured, of 13 | Wall length | Openings area | Siding | Opening trim |
+|---|---|---|---|---|---|
+| The drawing's wall length; the file's lens | 11, 11 | 0 | 5.9, 7.4 | 2.2, 3.1 | 2.7, 8.1 |
+| The drawing's wall length; no lens | 7, 8 | 0 | 6.8, 8.2 | 9.4, 6.7 | 5.7, 9.8 |
+| The lidar eave height; the file's lens | 10, 10 | 2.7, 3.0 | 4.9, 7.0 | 3.7, 4.7 | 1.6, 6.8 |
+| The lidar eave height; no lens | 7, 8 | 12.0, 7.1 | 16.7, 12.9 | 12.6, 8.7 | 5.1, 8.6 |
+| The lidar eave, then the agreeing side; the file's lens | 10, 10 | 2.1, 2.4 | 4.7, 7.1 | 2.1, 3.2 | 1.6, 7.1 |
+| The drawing's length and the lidar eave; no lens | 12, 11 | 0 | 4.6, 6.8 | 1.0, 3.1 | 1.6, 7.3 |
+
+`claude-opus-5-5` and `gpt-6-luna` place corners too loosely for any ruler: with the lidar eave
+and the file's lens the wall's length is 9 to 12 % off for `claude-opus-5-5` and 17 to 18 % for
+`gpt-6-luna`, and with no lens they are refused on 10 or 11 of 13 photos and 50 to 60 % off on
+most of the rest (the run's file has every row).
+
+What the tables say:
+
+1. **The lidar eave sizes a photo about as well as the drawing's own length.** With the file's
+   lens and an engineer's corners every quantity is within 1.2 points of section 109's baseline,
+   and the wall's length comes out 2.1 % off without anyone naming a side. The signed errors are
+   all positive (+1 to +4 %): the lidar eave is 0.8 % high on these houses and the photo's own
+   length adds its share.
+2. **The height is a shorter ruler than the length, so the lens matters more.** Without a lens
+   the engineer's corners still give 4.4 % on length and 5.2 % on siding. A model's corners do
+   not: 7 to 12 % on length, 13 to 17 % on openings, and 3 to 4 photos fewer measured. A lens
+   is asked for when a model places the corners, or both dimensions are given.
+3. **Both dimensions known is the best case and needs no lens.** The wall is then a rectangle of
+   two given numbers, and the photo only has to place the openings on it: siding 1.6 %
+   (engineer), 1.0 to 3.1 % (`gpt-6.1-sol`), and the photo with no lens whose verticals are
+   parallel (refused under either ruler alone, section 109.5) is measured. On all of
+   `gpt-6.1-sol`'s placings, not only the shared ones, its openings under both rulers are 12.1 %
+   in repeat 1 (6.8 % in repeat 2): the extra photos it then measures are its worst corners.
+
+### 152.4 Does the photo's length say which side this is?
+
+With the height as the ruler the photo gives a length, and the outline has four or more sides
+with widths. Of the facades with stored lidar, two are a whole side of their outline (the rest
+are wings and walls behind porches, about half a side wide).
+
+| Corners placed by | Lens | Whole-side placings: photo's length against that side, % apart | Other placings: against their nearest side, % apart | Within 10 %: whole side / other |
+|---|---|---|---|---|
+| The engineer | the file's | 0.0, 1.8, 3.4, 3.8 | 44.6 to 54.8 | 4 of 4 / 0 of 5 |
+| The engineer | none | 1.8, 3.8, 5.0, 6.3 | 43.5 to 55.5 | 4 of 4 / 0 of 5 |
+| `gpt-6.1-sol`, repeat 1 | the file's | 1.1, 3.2, 3.4, 4.3, 11.1 | 46.2 to 53.1 | 4 of 5 / 0 of 5 |
+| `gpt-6.1-sol`, repeat 2 | the file's | 1.7, 3.1, 3.5, 4.1, 13.8 | 45.4 to 53.0 | 4 of 5 / 0 of 5 |
+| `gpt-6.1-sol`, repeat 1 | none | 0.2, 3.4, 4.2, 12.5 | 42.5 to 51.5 | 3 of 4 / 0 of 3 |
+| `gpt-6.1-sol`, repeat 2 | none | 3.1, 3.9, 13.6, 13.9 | 45.4 to 50.8 | 2 of 4 / 0 of 4 |
+
+The tolerance is 10 % (`basis.geo.facade.SIDE_MATCH_PCT`): it takes every whole-side placing of
+the engineer's and none of the others at 5, 10, 15, 20 and 30 % alike, so these data do not
+choose it. It is set from the two sources' own errors (the photo's length 2 to 5 %, the lidar
+side's width 4 %, section 109.4). Using the agreeing side as a second ruler moves the numbers
+little (siding 2.9 to 2.2 % for the engineer; 152.3).
+
+What this does **not** show: the whole-side placings are one wall of one house for the engineer
+(4 photos) and one more wall for the models; the other walls here are far from any side (over
+40 %), so nothing measures how often a wall that is not a side lands within 10 % of one by
+chance. And the length cannot tell two sides of the same width apart: the west wall of that
+house (34.8 ft in the outline) agreed with the east side (35.9 ft), which is as near. So the
+match is offered to the engineer as a check ("this length agrees with the north and south
+sides"), and nothing is priced on it.
+
+### 152.5 What was built
+
+| Where | What |
+|---|---|
+| `basis.geo.facade.measure` | `wall_height_m`, alone or with `wall_length_m`. Alone: the photo's shape gives the length. Both: the wall is the rectangle given, no lens is needed, and with a lens `ruler_gap_pct` says how far the height the photo gives the length is from the height given (the practitioners' second-dimension check, 152.1). The length alone is the arithmetic it was |
+| `basis.geo.facade.focal_from_rulers` | The lens two known dimensions imply (the wall's two directions in the camera frame must be perpendicular and in the given ratio), used for the view angle so the 70 degree refusal still applies with no lens |
+| `basis.geo.facade.matching_sides` | The outline's sides whose width is within 10 % of a length, nearest first |
+| `basis.domain.traced` (the engineer's facade measurement, docs/api/OVERRIDES.md 4.1) | `facade.wall_height_ft` with `wall_height_from`, alone or with the length; the record gains `ruler`, `length_ft` and `ruler_gap_pct` when a height is given, and its sentence says which dimension was given and which measured. A body with the length alone is accepted and recorded exactly as before |
+| `evals.measure_facade_rulers` | This section's harness (no model call) |
+
+No new setting: the new input is part of the facade measurement, which `GEO_FACADE` (off)
+already gates, and no body that was accepted before changes. The app does not send the height
+yet (`web/FRONTEND_BACKLOG.md` section 24 says what the tool can do with it). Nothing drafts a
+wall from an uploaded photo by itself.
+
+### 152.6 Why uploaded photos are not drafted automatically
+
+The one client study's stored photos were opened and counted (counts only; nothing of the
+property is written here): 52 photos, 13 labelled exterior. **None carries a lens, a position, a
+direction or a date in its file** (51 arrive resized to 800 x 600), and about 2 of the 13
+exterior photos show a house wall from end to end; the rest document site items (a sign, a
+driveway, a shed, a condenser, meters). So for that study:
+
+* no photo can be matched to an outline side by its metadata, and the published single-photo
+  methods need exactly that metadata as their start (152.1);
+* with no lens, a model's corners under one ruler are 7 to 17 % off (152.3), so an automatic
+  draft would need both rulers, which needs the side;
+* most photos are of assets, not walls.
+
+The measured path for a wall is therefore: the street side from a street view, which is a
+controlled capture with a known lens and position (sections 145 to 149), and the engineer's
+facade mode for any other photo, where the lidar eave now sizes the wall without choosing a
+side. One client study is one sample; other firms' photos may keep their EXIF.
+
+### 152.7 Verified, and not
+
+Verified:
+
+* The numbers in 152.3 and 152.4, from one run of the harness on the recorded corners, re-run
+  with the same rows (728 rows, 437 measured).
+* 44 unit tests of the geometry (`tests/unit/geo/test_facade_rulers.py`): a synthetic wall
+  photographed at 5 turns and 2 tilts comes back under the height alone and under both with no
+  lens; the lens two rulers imply is the true one at three fields of view; `ruler_gap_pct` is 0
+  for consistent rulers and +10 for a length 10 % long; the refusals hold; the length alone
+  gives the same object with or without the new argument; the side match at, inside and outside
+  its tolerance. Seven deliberate mistakes in the code were each caught by a test.
+* The record (`tests/unit/domain/test_traced_facade.py`, 18 added), the decision route on
+  Postgres (`tests/api/test_facade_measurement_api.py`, 1 added), the harness
+  (`tests/unit/evals/test_measure_facade_rulers.py`, 11).
+* The existing path: section 109's and 111's tests pass unchanged, and
+  `web/tests/fixtures/facade-reference.json` (27 walls the browser's port is checked against)
+  did not change.
+
+Not verified, or open:
+
+* **The set is tiny.** 9 engineer placings on 4 facades of 2 houses, 8 of them on one house;
+  the side match rests on one wall. Every percentage here is a first measurement.
+* The building's one eave height is used for every wall. A check made beside this work (168
+  of the 199 houses of section 138 with a wall height and lidar ground beside the building;
+  `$BASIS_EVAL_DATA_DIR/lidar_coverage/grade_2026-12-15/`) found the ground from a building's
+  lowest wall to its highest differs by 0.62 m at the median and 2.15 m at the 90th percentile:
+  on a sloped lot the downhill wall is taller than `eave_main_m`. A per-wall height is not
+  built. (The same check compared the shell's ground, the median of ground points 2 to 15 m
+  out, with ground 0.5 to 4 m from the walls on the 6 measured houses that kept their
+  drawings' eave: 2.3 % against 2.8 %, so the shell's ground stays.) A wall under a lower eave
+  (a porch, a one-storey wing) is also not the main eave.
+* Anything off the wall's plane (a porch, a bay, a recessed door) reads wrong, as in 109.
+* No client photo was measured; no paid call was made; no model was asked to place corners
+  with the height in its prompt.
+* `ruler_gap_pct` is recorded and written in the sentence but raises no review flag (that would
+  be a new review reason in the catalogue and the app).
+* The browser's port measures by the length only.
+
+**Records.** `$BASIS_EVAL_DATA_DIR/verification/measure_facade_rulers/v1/rulers_2026-12-15`
+(`rulers.json`, `rulers.md`); the research notes in
+`$BASIS_EVAL_DATA_DIR/measure_research/ground_photos_2026-12-15/`.

@@ -124,3 +124,32 @@ async def test_a_bad_facade_and_a_foreign_photo_are_422(
     assert response.status_code == 422
     assert response.json()["errors"][0]["type"] == "correction_target"
     await assert_nothing_written(sessionmaker, sid, Stage.ASSETS_REVIEW, 2)
+
+
+async def test_a_facade_sized_by_its_height_is_accepted_and_one_with_no_ruler_is_422(
+    facade_api: Api, seed: Seed, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    """EVAL_REPORT 152: the wall's height from grade to the eave (the lidar shell's) is a
+    ruler as its length is; with both, no lens is needed."""
+    sid = await study_at(facade_api, seed, Stage.ASSETS_REVIEW, revision=2)
+    targets = await seed.outputs(sid, revision=2)
+    none = on_photo(targets["photo"])
+    del none["facade"]["wall_length_ft"], none["facade"]["wall_length_from"]
+    response = await reject(facade_api, sid, targets["asset"], {"measurement": none})
+    assert response.status_code == 422, response.text
+    errors = response.json()["errors"]
+    assert {e["type"] for e in errors} == {"correction_value"}
+    said = " ".join(e["detail"] for e in errors)
+    assert "measurement.facade.wall_height_ft or wall_length_ft is required" in said
+    await assert_nothing_written(sessionmaker, sid, Stage.ASSETS_REVIEW, 2)
+    by_height = copy.deepcopy(none)
+    by_height["facade"] |= {
+        "wall_height_ft": 3.2 / 0.3048,
+        "wall_height_from": "the lidar shell's eave",
+    }
+    del by_height["facade"]["lens"]  # tilted and turned: the wall's own lines give the lens
+    response = await reject(facade_api, sid, targets["asset"], {"measurement": by_height})
+    assert response.status_code == 202, response.text
+    async with sessionmaker() as session:
+        [row] = (await session.scalars(select(Correction))).all()
+    assert row.after == {"measurement": by_height}
