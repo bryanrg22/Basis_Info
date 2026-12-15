@@ -7,16 +7,19 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
 
 from basis.geo import outline as ol
+from basis.geo import shell
 from evals import outline_eval as oe
 from evals import outline_points as op
 
 from ..geo.test_parcels_and_lidar import LAT, LON, box_m
-from ..geo.test_shell import cloud, points
+from ..geo.test_shell import cloud, points, stack
+from ..geo.test_wall_planes import wall
 
 SQ = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]
 L_SHAPE = [(0.0, 0.0), (10.0, 0.0), (10.0, 5.0), (5.0, 5.0), (5.0, 10.0), (0.0, 10.0)]
@@ -141,6 +144,54 @@ def test_rebuild_reproduces_derives_outline_and_quantities(roof_class: int) -> N
         assert ol.signed_area(rings[cid][0]) == pytest.approx(17 * 11, rel=0.05), cid
     for cid in ("alpha-2L", "lines", "lines+square"):
         assert 0.88 * 17 * 11 < ol.signed_area(rings[cid][0]) < 17 * 11, cid
+
+
+@pytest.mark.parametrize("how", ["keep", "drop"])
+def test_rebuild_fits_the_planes_as_derive_does_under_wall_planes(how: str) -> None:
+    """``GEO_SHELL_WALL_PLANES`` (EVAL_REPORT 150) reaches the rebuilt building: its shell and
+    its planes are derive's own, with the wall's plane (keep) or without it (drop)."""
+    pts = points(stack(cloud(), wall(-5.0)))
+    b = oe.rebuild(pts, LON, LAT, box_m(40), wall_planes=how)  # type: ignore[arg-type]
+    s = shell.derive(pts, LON, LAT, box_m(40), wall_planes=how)  # type: ignore[arg-type]
+    assert b is not None and oe.check_rebuild(b)
+    assert b.shell.roof_area_m2 == s.roof_area_m2 and b.shell.roof_outline_m == s.roof_outline_m
+    slopes = [shell.plane_slope_deg(normal) for normal, _ in b.planes]
+    assert (max(slopes) > 85.0) == (how == "keep")
+    assert all(slope <= shell.WALL_ANGLE_DEG for slope in slopes) == (how == "drop")
+    assert int(b.plane_of.max()) == len(b.planes) - 1
+
+
+@pytest.mark.parametrize("how", ["keep", "drop"])
+def test_rebuild_gives_the_setting_to_both_plane_fits_of_an_own_classified_roof(
+    how: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An own-classified roof's edge is grown on a first plane fit, and derive gives that fit
+    the setting too: so does the rebuild, or its cells could differ from the shell's."""
+    seen: list[object] = []
+    fit = shell._planes_on
+
+    def spy(pts: Any, *args: Any, **kw: Any) -> Any:
+        seen.append((args, kw))
+        return fit(pts, *args, **kw)
+
+    pts = points(cloud(roof="hip", density=6.0, roof_class=1))
+    monkeypatch.setattr(shell, "_planes_on", spy)
+    b = oe.rebuild(pts, LON, LAT, box_m(40), wall_planes=how)  # type: ignore[arg-type]
+    assert b is not None and b.classification == "own" and oe.check_rebuild(b)
+    # derive's two fits (seed and setting by position), then the rebuild's two (by name).
+    assert seen == [
+        ((shell.RANSAC_SEED, how, shell.WALL_ANGLE_DEG), {}),
+        ((shell.RANSAC_SEED, how, shell.WALL_ANGLE_DEG), {}),
+        ((), {"wall_planes": how}),
+        ((), {"wall_planes": how}),
+    ]
+
+
+def test_rebuild_s_default_is_derive_s_the_shell_as_it_was() -> None:
+    pts = points(stack(cloud(), wall(-5.0)))
+    b = oe.rebuild(pts, LON, LAT, box_m(40))
+    assert b is not None and b.shell == shell.derive(pts, LON, LAT, box_m(40))
+    assert max(shell.plane_slope_deg(normal) for normal, _ in b.planes) > 85.0
 
 
 def ring_simple(ring: list[tuple[float, float]]) -> bool:

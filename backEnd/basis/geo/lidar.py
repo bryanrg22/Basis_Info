@@ -98,8 +98,10 @@ OUTLINE_TOLERANCE_M: Final = CELL_M * math.sqrt(2)
 # How the roof outline is drawn: the traced cells (EVAL_REPORT 104.2), or the alpha shape of
 # the roof's points at ALPHA_SPACINGS mean point spacings (EVAL_REPORT 128.3 and 129.2: on 33
 # houses with a county's roof outlines, overlap 0.769 against the cells' 0.745 as placed and
-# 0.853 against 0.805 with the datum difference; area error 9 % against 21 %).
-OutlineMethod = Literal["grid", "alpha"]
+# 0.853 against 0.805 with the datum difference; area error 9 % against 21 %), or the fitted
+# outline (EVAL_REPORT 139: squared lines along the cells' boundary, each on the outermost roof
+# points beside it; :func:`fitted_ring`).
+OutlineMethod = Literal["grid", "alpha", "fitted"]
 ALPHA_SPACINGS: Final = 1.5
 NO_SHIFT: Final = (0.0, 0.0)
 CREDIT: Final = "U.S. Geological Survey, 3D Elevation Program (3DEP) lidar"
@@ -469,6 +471,29 @@ def alpha_ring(
     return simple if usable else ring if shapes.is_simple_ccw(ring) else []
 
 
+def fitted_ring(
+    mask: NDArray[np.bool_],
+    east: NDArray[np.float64],
+    north: NDArray[np.float64],
+    *,
+    west_m: float,
+    south_m: float,
+) -> list[tuple[float, float]]:
+    """The roof outline as squared lines fitted to the building's cells and roof points
+    (ground metres east and north; :func:`basis.geo.outline.fitted_outline`, EVAL_REPORT 139):
+    the cells' boundary says which edges the roof has, and each edge sits on the outermost
+    roof points beside it. Empty where no such ring can be drawn (fewer than three roof
+    points, lines that do not close into a simple ring): the caller keeps the cells' outline."""
+    from basis.geo import outline as shapes
+
+    if east.size < 3:
+        return []
+    ring = shapes.fitted_outline(
+        mask, np.column_stack([east, north]), west=west_m, south=south_m, cell=CELL_M
+    )
+    return ring if len(ring) >= 3 and shapes.is_simple_ccw(ring) else []
+
+
 def measure(
     points: Points,
     lon: float,
@@ -572,9 +597,13 @@ def measure_drawn(
     drawn_as = "grid"
     if outline == "alpha":
         drawn = alpha_ring(east[is_b][on], north[is_b][on], footprint)
-        if drawn:
-            ring = tuple(from_mercator(cx + e / k, cy + n / k) for e, n in drawn)
-            drawn_as = "alpha"
+    elif outline == "fitted":
+        drawn = fitted_ring(mask, east[is_b][on], north[is_b][on], west_m=west_m, south_m=south_m)
+    else:
+        drawn = []
+    if drawn:
+        ring = tuple(from_mercator(cx + e / k, cy + n / k) for e, n in drawn)
+        drawn_as = outline
     return (
         int(inside.sum()),
         area,

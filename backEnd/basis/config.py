@@ -985,6 +985,17 @@ class Settings(BaseSettings):
     # abs) but the walls' perimeter and face worse (5.8 to 7.5 %, 6.4 to 11.9 %; neither
     # interval excludes zero): the alpha shape sits half a point spacing inside the roof's
     # edge, and on one house the main eave was read from another edge.
+    # fitted (EVAL_REPORT 139) draws squared lines along the cells' boundary, each placed on
+    # the outermost roof points beside it (basis.geo.outline.fitted_outline; the cells'
+    # outline where no ring can be fitted). Against the grid on the same houses: overlap with
+    # 33 county outlines 0.829 against 0.805 (+0.024, 95 % +-0.007; 25 houses better, 1 worse),
+    # 11.8 corners against 18.4 (the county's 11.6), 96 % of them right angles against 12 %;
+    # on six measured houses the long side 6.9 % mean abs against 13.7 (the one interval that
+    # excludes zero), the perimeter 4.8 against 5.8 and the wall face 5.8 against 6.4; with 1 %
+    # of the points left out the roof perimeter moves a median 0.32 % against 0.83 %. Off
+    # because the walls' gain is inside its interval on six houses and because of section
+    # 139.7: a jog of 1 to 1.5 m is drawn in one read and not in another, so 21 of 145 houses
+    # move over 5 % between reads against the grid's 10 (over 10 %: 4 against 1).
     public_geo: bool = False
     geo_task_queue: str = "basis-geo"
     geo_extent_m: float = Field(default=160.0, ge=20, le=1000)
@@ -1011,7 +1022,7 @@ class Settings(BaseSettings):
     # source MEASURE_DRAFTS_SIZE_CHECK compares the drafted roof with. Never drafted or
     # priced from (section 105: it loses to the lidar as an outline). A source that fails
     # is an incident and the shell is stored all the same.
-    geo_lidar_outline: Literal["grid", "alpha"] = "grid"
+    geo_lidar_outline: Literal["grid", "alpha", "fitted"] = "grid"
     geo_shell: bool = False
     geo_shell_pieces: Literal["all", "one"] = "one"
     # GEO_SHELL_OLD_CLASSES (read; EVAL_REPORT 134.1): read lets the shell's own classification
