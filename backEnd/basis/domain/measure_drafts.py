@@ -100,6 +100,24 @@ SIZE_UNCHECKED: Final = "not checked: no building footprint on record at the pin
 # where the re-reads do not agree.
 WallHeightUse = Literal["eave", "reread"]
 WALL_HEIGHT_NOT_REREAD: Final = "one read: the shell was stored without re-reads"
+# The member of a draft's record holding the settings it was drafted under (EVAL_REPORT 161).
+SETTINGS: Final = "settings"
+
+
+def draft_settings(
+    cut_roof: CutRoof, size_check: SizeCheck, wall_height: WallHeightUse
+) -> dict[str, str]:
+    """The three settings that decide what a shell drafts, by the name ``config.py`` documents
+    each under (EVAL_REPORT 161). Written on every row :func:`exterior_drafts` drafted or
+    refused, whatever their values: ``size_check`` and ``wall_height`` on a row say what a
+    rule found, and are there only when the rule is on, so without these a row drafted with a
+    rule off reads the same as one the rule let through."""
+    return {
+        "MEASURE_DRAFTS_CUT_ROOF": cut_roof,
+        "MEASURE_DRAFTS_SIZE_CHECK": size_check,
+        "MEASURE_DRAFTS_WALL_HEIGHT": wall_height,
+    }
+
 
 # The method's measured mean absolute error per drafted quantity, in percent, with the section
 # that measured it. Exterior: M1 on the HABS houses standing unchanged (EVAL_REPORT 105.1, six
@@ -392,8 +410,13 @@ def exterior_drafts(
     read, as before, and says that.
 
     A shell whose roof was kept to the footprint on record (``GEO_SHELL_KEEP``, EVAL_REPORT
-    154) says so on every drafted row (``inputs["kept_to_footprint"]``, :func:`kept_text`)."""
+    154) says so on every drafted row (``inputs["kept_to_footprint"]``, :func:`kept_text`).
+
+    Every drafted row carries the three settings it was drafted under
+    (:func:`draft_settings`, EVAL_REPORT 161): on its inputs by their names, and on its record
+    (``inputs["draft"]["settings"]``), which stays when the engineer makes the row theirs."""
     shell = source.shell
+    in_force = draft_settings(cut_roof, size_check, wall_height)
     drafts: dict[str, Draft] = {}
     skipped: dict[str, str] = {}
     verdict = size_verdict(shell, source.structure) if size_check == "refuse" else None
@@ -420,6 +443,7 @@ def exterior_drafts(
             missing=None if old is not None else missing.get(label),
             factor=factor,
             factor_reason=reason,
+            extra={SETTINGS: dict(in_force)},
         )
         tail = f" x {factor} ({reason})" if factor != 1 else ""
         formula = (
@@ -435,6 +459,7 @@ def exterior_drafts(
             "draft_factor": format(factor, "f"),
             "draft_expected_error_pct": format(error[0], "f"),
             "gather_id": source.gather_id,
+            **in_force,
         }
         if size_check == "refuse":
             inputs["size_check"] = SIZE_UNCHECKED if verdict is None else verdict.text
@@ -996,6 +1021,7 @@ __all__ = [
     "INTERIOR_ROOM_TYPES",
     "QUANTITY_SOURCE",
     "ROW_QUANTITY",
+    "SETTINGS",
     "SHELL_DRAWN_BY",
     "BuildingWalls",
     "Draft",
@@ -1008,6 +1034,7 @@ __all__ = [
     "building_walls",
     "descends_from_draft",
     "draft_record",
+    "draft_settings",
     "exposure_usd",
     "exterior_drafts",
     "pending",

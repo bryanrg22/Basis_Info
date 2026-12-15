@@ -28337,3 +28337,220 @@ were not read end to end.
 
 **Records.** `$BASIS_EVAL_DATA_DIR/verification/session_reviews/v1/reviews_2026-12-15`:
 `outline_shape_again.json`, `address_checks_again.json` and its log.
+
+## 161. Which sources a house's measurements stand on: what is recorded, and what was not (2026-12-15)
+
+Bryan asked: for the houses, do we say which ones used Google Earth and which did not, which
+used the lidar and which did not; are we logging and tracing everything correctly? This section
+is the answer for the product's own records (not for an evaluation's files, which section 159
+covers): what a study's rows said before, four gaps found by reading the code that runs and
+then shown by running it, what is recorded now, and what still is not. No model call, nothing
+spent, no new setting, no migration (`geo_gathers.lidar`, `takeoffs.inputs` and
+`study_events.detail` are jsonb with no constraint on their members).
+
+**What the established work does.** Two references were looked up before the design, both by
+their own published pages and neither read end to end here. The IRS Cost Segregation Audit
+Techniques Guide, chapter 4, lists thirteen principal elements of a quality study; two of them
+are a detailed description of the methodology and the use of appropriate documentation, and
+the guide treats a quality study as one that is both accurate and well documented. For Basis
+that means a quantity on the schedule has to say which method and which source produced it.
+The W3C provenance model (PROV-DM, PROV-O) records the same thing in general form: an entity
+`wasGeneratedBy` an activity, the activity `used` other entities, and each relation carries
+attributes. Here the entity is a takeoff row or a stored shell, the activity is the gather or
+the pricing step, what it used is the lidar survey or the appraisal's formula, and the
+attributes are the settings in force. The design below follows that shape: the result names
+its source, the reason when a source was not used, and the settings it was produced under, on
+the record itself rather than in a log. The list across studies is paged by keyset, as the
+other operator lists are (`GET /v1/ops/client-errors`, `GET /v1/ops/demo-requests`).
+
+### 161.1 What was already recorded
+
+| Question | Where it was answered before this section | Gap |
+|---|---|---|
+| Did the study have property captures (the Google Earth views)? | `property_captures` (one row a capture, with its status and code) and the `capture.*` timeline events | None for one study. No view across studies |
+| Did the engineer save street views? | `saved_street_views` and `property.street_view_saved` / `_removed` | None for one study. No view across studies |
+| Did a gather use the lidar, and which? | `geo_gathers.lidar` (the record: survey, year, shell) and `geo_gathers.sources` (each source's outcome), served by `GET .../property/public` | The timeline's `geo.completed` said only how many views and how many failed sources: gap A |
+| Under which settings was the lidar read and the shell drawn? | The shell's record marks a setting only where it changed the shell (`kept_to_footprint`, `wall_height`, `outline_method`) | A rule that did not fire left no mark, so a record did not say which rules it was produced under: gap B |
+| Under which draft rules was a row drafted? | `takeoff.inputs.size_check` and `wall_height`, only while the rule was on; nothing for the cut-roof rule | A row drafted with a rule off read the same as one the rule let through: gap B |
+| Why did a row not come from the lidar? | `takeoff.inputs.draft_not_used`, with one code for every cause (`BASIS-MEASURE-004`) | No gather, no lidar at the address and `GEO_SHELL` off were one sentence; and an older gather's shell could be used: gap C |
+| Which row came from which source? | `takeoff.inputs.quantity_source`, `drawn_by`, `gather_id` and the measurement record's `image.source` | None for one row. No view across studies: gap D |
+
+### 161.2 The four gaps, as found
+
+Each was read in the code and then run.
+
+* **A. The timeline did not say what the gather found about the lidar.**
+  `PgGeoStore.finish` wrote `detail = {gather_id, views, failed}`. A gather with the lidar
+  read and one with none at the address wrote the same event.
+* **B. The settings in force were not stored with the result.** `GatherConfig` (fifteen
+  settings that shape the lidar source chosen and the shell drawn) was read from the
+  deployment and never written. The three draft settings were visible on a row only through
+  what a rule found.
+* **C. "No lidar at this address" was not said, and an older shell could be used.**
+  `exterior_source` walked the study's ten newest succeeded gathers and skipped every one with
+  no shell. So (1) a study with no gather, a study whose gather found no lidar and a study
+  gathered with `GEO_SHELL` off all read "no public records gather stored a building shell
+  (GEO_SHELL)", as if a setting were off; and (2) a study gathered twice at the same pin, the
+  second time with no lidar found (or with the read failing), was drafted from the first
+  gather's shell. **The second is a defect and it was real**: run on main's
+  `draft_inputs.py` (origin/main f184aef4), on Postgres, with a shell gathered first and a
+  gather with a lidar outcome of `none` an hour later at the same point, `exterior_source`
+  returned the older gather's shell with no reason. That check was a throwaway test, not kept;
+  the kept regression tests are in 161.5.
+* **D. No view across studies.** Every fact above is per study. An operator asking "which
+  houses used the lidar" had to open each one.
+
+### 161.3 What is recorded now
+
+One pure function reads a gather's stored record (`basis.geo.trace.lidar_trace`), and the
+timeline, the choice of a shell and the operators' list all use it, so they cannot disagree.
+Its outcome words are what the gatherer distinguishes:
+
+| `outcome` | Meaning | Also set |
+|---|---|---|
+| `used` | A lidar record was stored | `source` (`us-3dep-lidar`, or `us-noaa-digital-coast-lidar` where the federal index had none), `project`, `year`, `shell` (`drafted`, `refused`, `unread`, `off`), `shell_code` (the first part refused), `footprint_on_record` |
+| `none` | The sources asked have no lidar at the point | `source` (the last asked), `code` `BASIS-GEO-010` |
+| `failed` | The lidar could not be read | `source`, `code` (the failure's) |
+| `off` | The gather did not ask (`GEO_LIDAR` off) | nothing |
+
+* **A.** `geo.completed` keeps `gather_id`, `views` and `failed` as they were and adds
+  `detail.lidar` with those members (docs/api/TIMELINE_AND_AUDIT.md). The source ids are the
+  ones `GET .../property/public` already lists in `sources`; no other name is introduced. The
+  geo events were missing from the event vocabulary in `study_event.py` and are now there.
+* **B.** The gather stores `lidar.settings`: fifteen settings by the names `config.py`
+  documents (`GEO_LIDAR`, `GEO_LIDAR_MAX_NODES`, `GEO_LIDAR_DATUM`, `GEO_LIDAR_OUTLINE`,
+  `GEO_LIDAR_AREA`, `GEO_LIDAR_FALLBACK`, `GEO_LIDAR_SUFFIX_YEAR`, `GEO_SHELL`,
+  `GEO_SHELL_PIECES`, `GEO_SHELL_OLD_CLASSES`, `GEO_SHELL_WALL_PLANES`,
+  `GEO_SHELL_SIDE_GRADES`, `GEO_SHELL_KEEP`, `GEO_SHELL_HEIGHT_READS`, `GEO_STRUCTURE`). A
+  gather that stores no lidar record has nowhere on the row to put them, so they go on its
+  `geo.completed` event (`detail.lidar.settings`); a gather with a record does not repeat them
+  there. Every row a stored shell was read for, drafted or refused, carries
+  `MEASURE_DRAFTS_CUT_ROOF`, `MEASURE_DRAFTS_SIZE_CHECK` and `MEASURE_DRAFTS_WALL_HEIGHT` on
+  its inputs whatever their values, and a drafted row's `draft` record carries the same three
+  as `settings`, which stays when the engineer verifies or replaces the draft (the flat
+  inputs are rewritten then; the record is kept). The quantities are unchanged: the tests
+  that compared a record made under two settings now require the two to differ in exactly
+  the one recorded setting and in nothing else.
+* **C.** `exterior_choice` (docs/api/MEASURE_DRAFTS.md has the table of sentences and codes).
+  The rule: **the newest succeeded gather that asked for the lidar decides, whatever it
+  found.** `draft_not_used_code` is the cause's own code where the catalogue has one
+  (`BASIS-GEO-010` no lidar; `-005`, `-006`, `-011` a failed read or an unread shell; `-004`,
+  `-015` a failed gather) and `BASIS-MEASURE-004` otherwise. No code was added to the
+  catalogue. The two other readers of "the shell the drafts would use" follow the same rule
+  through the same function, so the three cannot name different gathers: the walls offered
+  for a wall photo on `GET .../property/public` (`GEO_FACADE`, section 157) and the check of
+  a `facade.building` sent at the assets review. After a newer gather with no lidar the walls
+  of the older shell are no longer offered, and a measurement naming that older gather is
+  refused with the reason.
+* **D.** `GET /v1/ops/measure-sources` (docs/api/MEASURE_SOURCES.md): operators only, one row
+  a study, newest first, paged, optional firm filter. No address, owner or coordinate. Seven
+  queries a page whatever its size (counted in a test, one study against six).
+
+### 161.4 Why the newest gather that asked decides
+
+* The Property page and `GET .../property/public` show the newest gather. Rows drafted from an
+  older one stand on a record the engineer no longer sees.
+* An older gather was read under the settings of its day. The newest is the one the
+  deployment would produce now.
+* The fall-back is safe: the row keeps the appraisal's formula and says why. Nothing is
+  substituted, and the engineer can measure the quantity.
+* A gather that did not ask for the lidar (`GEO_LIDAR` off) says nothing about the lidar, and
+  a gather that failed as a whole stored nothing. Neither is "the newest record of the lidar",
+  so both are passed over and the shell before them stands. This is what keeps a deployment
+  that turns the lidar off for a while, or a failed retry, from discarding good drafts.
+* The other reading, "the newest gather that has a shell", is what the code did. It answers
+  "is there any shell to use" and hides that the latest look at the address found none.
+
+What this changes for a study already priced: nothing until its assets are processed again.
+Then a study whose newest lidar-asking gather has no shell loses drafts it had from an older
+gather; its rows return to the formula with the reason. How many stored studies are in that
+state was not counted (no production data was read for this section).
+
+### 161.5 Tests and planted mistakes
+
+| Test file | Tests | Postgres |
+|---|---|---|
+| `tests/unit/geo/test_lidar_trace.py` | 23 | no |
+| `tests/unit/geo/test_draft_settings_recorded.py` | 12 | no |
+| `tests/unit/db/test_measure_source_rows.py` | 35 | no |
+| `tests/integration/db/test_exterior_choice.py` | 20 | yes |
+| `tests/integration/db/test_geo_completed_lidar.py` | 9 | yes |
+| `tests/unit/activities/test_measure_source_trace_pipeline.py` | 7 | yes |
+| `tests/api/test_measure_sources.py` | 34 | yes |
+
+Changed: eight comparisons in six files under `tests/unit/geo` (helper
+`recorded_settings.py`), one expected sentence in `test_measure_drafts_pipeline.py`, the
+known-routes list, the web fixture the API's serializers write
+(`web/tests/fixtures/measure-drafts-api.json`), the sample API's drafted rows to match it, and
+`web/tests/measure-drafts-display.test.cjs` (the app's hint on each new sentence, as the app
+is today).
+
+**Planted mistakes.** 42 mistakes were planted in the new code, one at a time, each restored
+before the next: 20 in the pure code (the trace, the gatherer's settings, the draft settings,
+the row counts, the cursor), run against `tests/unit/geo` and `tests/unit/db`, and 22 in the
+code that needs Postgres (the choice of a gather, `process_assets`, the store's event, the
+list's queries, the route), run against the four Postgres files above. **41 were caught by a
+failing test; 1 survived.**
+
+| Area | Planted | Caught |
+|---|---|---|
+| The lidar trace (`basis/geo/trace.py`) | 6 | 5 |
+| The gatherer's settings (`basis/geo/gather.py`) | 4 | 4 |
+| The draft settings (`basis/domain/measure_drafts.py`) | 3 | 3 |
+| The row counts, the summaries, the cursor (pure parts of the list) | 7 | 7 |
+| The choice of a gather (`draft_inputs.py`), the old defect put back among them | 7 | 7 |
+| `process_assets` (the code and the settings on a row) | 3 | 3 |
+| The store's event (`pg_store.py`) | 2 | 2 |
+| The list's queries and the route | 10 | 10 |
+
+The survivor: `footprint_on_record` also required that a footprint record with an outline
+carry no code. No test failed without it because no stored record has both (a footprint found
+is stored with its outline, one not found or not read with a code and no outline), so the
+clause was dead and was removed rather than tested. One mistake (a cursor that repeats the
+last study of a tie) was caught the first time only by the suite's two-minute timeout, the
+pages looping for ever; the paging test now bounds its pages and fails by assertion in
+seconds. Planting also showed a missing case, added before the run: an older shell with a
+newer gather that read the lidar but stored no shell, or an unread one.
+
+### 161.6 What is still not recorded
+
+* **A Street View panorama the engineer opened but did not save.** The street viewer runs in
+  the browser; the server learns of a view only when it is saved
+  (`property.street_view_saved`). A house looked at from the street and not saved leaves no
+  record.
+* **A wall photo the measure tool refused.** A facade that cannot be measured (too oblique,
+  not a quadrilateral, hidden) is answered with its code and nothing is written to the study;
+  the API log has the request, and the browser's error report if it sent one.
+* **The version of the code.** `llm_calls`, the service heartbeats and the browser error
+  reports carry the build's sha. A gather, a takeoff and a timeline event do not, so a stored
+  shell or a priced row does not say which build produced it. The settings now recorded cover
+  what a setting changes, not what a code change does.
+* **The settings of a gather that failed as a whole.** `geo.failed` carries the code and the
+  reason only.
+* **Per-part refusal codes on a row.** A row a stored shell refused, or a draft rule refused,
+  keeps `BASIS-MEASURE-004`; the part's own code is inside the sentence, not in
+  `draft_not_used_code`.
+* **Events and gathers written before this section** have no `detail.lidar` and no
+  `lidar.settings`; nothing was backfilled. The operators' list reads an old gather's record
+  as it reads a new one and shows `settings` null.
+
+### 161.7 What is and is not verified
+
+Verified by running: every test above; the defect on main's code; the gates (ruff, format,
+mypy, the error catalogue, the OpenAPI document, the rule fingerprints, the client-data
+guard); the unit suite; on Postgres the database suite (`tests/integration/db`), the
+activities suite (`tests/unit/activities`), the API suite with the Schemathesis contract test
+and the new route, and the measure-drafts lifecycle test; the whole web test suite. The
+recorded Temporal histories and the rule fingerprints do not contain takeoff inputs, so
+neither moved.
+
+Not verified: a live gather against the real public sources (the gatherer's tests use
+recorded tiles and mocked servers); the operators' list on production-sized data (its queries
+were counted, not timed); the app's screens (none was built or changed: the app's hint was run
+on the new sentences in a node test only, and two of them read poorly, which
+`web/FRONTEND_BACKLOG.md` section 36 records); the rest of the integration and slow suite
+(the Temporal lifecycle and failure suites beyond the one file named), which this change does
+not touch: the workflow and the activities' contracts are as they were.
+
+**Records.** This section and `backEnd/tests/LEDGER.md`. There is no run file: nothing was
+measured on eval data.

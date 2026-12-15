@@ -499,9 +499,11 @@ class _Prepared:
     renovations_version: int | None = None
     # EVAL_REPORT 110 (basis.activities.draft_inputs): the shell the exterior drafts come from
     # (MEASURE_DRAFTS_EXTERIOR) or why there is none, and each room's draft
-    # (MEASURE_DRAFTS_INTERIOR), by room id. Empty with the settings off.
+    # (MEASURE_DRAFTS_INTERIOR), by room id. Empty with the settings off. ``exterior_code``:
+    # the catalogue code of the cause there is no shell, where it has one (EVAL_REPORT 161).
     exterior: md.ShellSource | None = None
     exterior_reason: str | None = None
+    exterior_code: str | None = None
     room_drafts: dict[uuid.UUID, md.RoomDraft] = field(default_factory=dict)
     # EVAL_REPORT 119 (basis.activities.item_links): the engineer's links between rows (the
     # same item as another row, or its own item), carried and corrected.
@@ -704,10 +706,9 @@ async def _prepare(
                 f"${input.budget_remaining_usd:.4f} remains",
                 E.BUDGET_CLASSIFY,
             )
-    exterior: md.ShellSource | None = None
-    exterior_reason: str | None = None
+    exterior = draft_inputs.ExteriorChoice(None)
     if settings.measure_drafts_exterior:
-        exterior, exterior_reason = await draft_inputs.exterior_source(session, study_id)
+        exterior = await draft_inputs.exterior_choice(session, study_id)
     drafted_rooms: dict[uuid.UUID, md.RoomDraft] = {}
     if settings.measure_drafts_interior:
         drafted_rooms = await draft_inputs.room_drafts(
@@ -760,8 +761,9 @@ async def _prepare(
         annotations,
         membership,
         renovations_version,
-        exterior=exterior,
-        exterior_reason=exterior_reason,
+        exterior=exterior.source,
+        exterior_reason=exterior.reason,
+        exterior_code=exterior.code,
         room_drafts=drafted_rooms,
         links=links,
         roots=roots,
@@ -838,6 +840,7 @@ async def _write(
         values=await load_index_values(session, settings),
         exterior=prepared.exterior,
         exterior_reason=prepared.exterior_reason,
+        exterior_code=prepared.exterior_code,
         room_drafts=prepared.room_drafts,
     )
     # The shell's drafts measure its outlines (geometry, as an engineer's trace: off the event
@@ -1856,6 +1859,12 @@ class TakeoffPlan:
     drafts: dict[str, md.Draft] = field(default_factory=dict)
     drafts_not_used: dict[str, str] = field(default_factory=dict)
     room_drafts: dict[uuid.UUID, md.RoomDraft] = field(default_factory=dict)
+    # EVAL_REPORT 161. The catalogue code of the cause no shell was drafted from, where the
+    # cause has one of its own (no lidar at the address, a read that failed); and the three
+    # draft settings in force, when a shell was read under them (empty when there was none:
+    # no rule ran).
+    drafts_not_used_code: str | None = None
+    draft_settings: dict[str, str] = field(default_factory=dict)
 
     @classmethod
     def build(
@@ -1868,12 +1877,14 @@ class TakeoffPlan:
         *,
         exterior: md.ShellSource | None = None,
         exterior_reason: str | None = None,
+        exterior_code: str | None = None,
         room_drafts: dict[uuid.UUID, md.RoomDraft] | None = None,
     ) -> TakeoffPlan:
         """``values``: the store's index values (:func:`load_index_values`); the released
         book's alone when None (tests, and a process without a database). ``exterior`` and
         ``room_drafts``: what the drafts come from (EVAL_REPORT 110), only read with their
-        settings on; ``exterior_reason`` why there is no shell."""
+        settings on; ``exterior_reason`` why there is no shell, and ``exterior_code`` the
+        catalogue code of that cause where it has one."""
         property_class, class_source = property_class_for(intake, settings)
         values = values or book_values()
         areas: dict[uuid.UUID, RoomArea] = {}
@@ -1929,12 +1940,20 @@ class TakeoffPlan:
             study_inputs["cost_year_conversion"] = index.year_conversion
         drafts: dict[str, md.Draft] = {}
         not_used: dict[str, str] = {}
+        not_used_code: str | None = None
+        in_force: dict[str, str] = {}
         if settings.measure_drafts_exterior:
             if exterior is None:
                 not_used = dict.fromkeys(
                     md.EXTERIOR_ERROR_PCT, exterior_reason or "no building shell"
                 )
+                not_used_code = exterior_code
             else:
+                in_force = md.draft_settings(
+                    settings.measure_drafts_cut_roof,
+                    settings.measure_drafts_size_check,
+                    settings.measure_drafts_wall_height,
+                )
                 drafts, not_used = md.exterior_drafts(
                     exterior,
                     quantities,
@@ -1958,6 +1977,8 @@ class TakeoffPlan:
             drafts,
             not_used,
             dict(room_drafts or {}) if settings.measure_drafts_interior else {},
+            not_used_code,
+            in_force,
         )
 
 
@@ -2368,14 +2389,19 @@ def _item_takeoff(
 
 def _not_used(takeoff: Takeoff, plan: TakeoffPlan, key: str) -> Takeoff:
     """A shell label's row with why the lidar shell did not draft it (MEASURE_DRAFTS_EXTERIOR
-    on; the catalogue's MEASURE_EXTERIOR_NOT_DRAFTED). Unchanged with the setting off."""
+    on). Unchanged with the setting off. The code is the cause's own where there is no shell
+    for a cause the catalogue names (no lidar at the address, a lidar read or a gather that
+    failed, a shell that could not be read: EVAL_REPORT 161), else the catalogue's
+    MEASURE_EXTERIOR_NOT_DRAFTED. A row a stored shell refused also carries the three draft
+    settings it was read under, as a drafted row does."""
     reason = plan.drafts_not_used.get(key)
     if reason is None:
         return takeoff
     inputs = {
         **takeoff.inputs,
         "draft_not_used": reason,
-        "draft_not_used_code": E.MEASURE_EXTERIOR_NOT_DRAFTED,
+        "draft_not_used_code": plan.drafts_not_used_code or E.MEASURE_EXTERIOR_NOT_DRAFTED,
+        **plan.draft_settings,
     }
     return Takeoff(**{**_fields(takeoff), "inputs": inputs})
 

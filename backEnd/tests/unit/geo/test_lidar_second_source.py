@@ -16,6 +16,7 @@ from basis.geo import lidar, noaa, shell
 from basis.geo.gather import GatherConfig
 from basis.geo.http import SourceError
 
+from .recorded_settings import lidar_differs_only_in
 from .test_gather import LAT, LON, servers, setup, shell_points
 from .test_lidar_read_area import BASE, BIG, HOUSE, metres, no_parcel_layer
 from .test_structures_and_size_check import feature
@@ -134,7 +135,9 @@ async def test_federal_lidar_is_gathered_exactly_as_before(
     assert readers.second_reads == [] and len(readers.federal_shells) == 2
     for record in (plain, stored):
         record["shell"].pop("seconds")
-    assert stored == plain and "source" not in stored and "source_name" not in stored
+    # The same record but for the setting it says it ran under (EVAL_REPORT 161).
+    lidar_differs_only_in(plain, stored, GEO_LIDAR_FALLBACK=("off", "noaa"))
+    assert "source" not in stored and "source_name" not in stored
     assert stored["credit"] == lidar.CREDIT and stored["terms_class"] == "public-domain"
     for outcome in (*was, *now):
         outcome.pop("seconds")

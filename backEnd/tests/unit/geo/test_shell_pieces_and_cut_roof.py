@@ -26,6 +26,7 @@ from basis.errors.codes import E
 from basis.geo import lidar, shell
 from basis.geo.gather import GatherConfig
 
+from .recorded_settings import draft_differs_only_in, inputs_without_settings
 from .test_gather import servers, setup, shell_points
 from .test_parcels_and_lidar import LAT, LON, box_m
 from .test_shell import cloud, derive, points, stack
@@ -314,12 +315,9 @@ def test_a_roof_inside_the_area_is_drafted_the_same_with_either_setting() -> Non
     assert set(plain[0]) == {"siding", "roof", "gutter"} and plain[1] == refuse[1] == {}
     for label, draft in plain[0].items():
         other = refuse[0][label]
-        assert (draft.quantity, draft.formula, draft.inputs, draft.record) == (
-            other.quantity,
-            other.formula,
-            other.inputs,
-            other.record,
-        )
+        # The same row but for the setting it says it was drafted under (EVAL_REPORT 161).
+        draft_differs_only_in(draft, other, measure_drafts_cut_roof=("draft", "refuse"))
+        assert inputs_without_settings(draft.inputs) == inputs_without_settings(other.inputs)
 
 
 def test_refuse_reads_only_the_flag_the_shell_stored() -> None:

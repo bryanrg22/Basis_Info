@@ -31,10 +31,39 @@ A drafted row's takeoff carries:
 | `draft_factor`, `shape_quantity` | the factor applied to the shape (siding 0.85: the 15 % openings share; roof: the lidar planes' slope factor, `roof_area / roof_plan`), and the shape's own quantity. The row's quantity is the shape's times the factor |
 | `replaced_formula`, `replaced_quantity` / `replaced_missing_input` | what today's formulas wrote (or the missing input that held the row: an interior countertop's `cabinet_run`) |
 | `draft_expected_error_pct` | the method's measured mean absolute error for that quantity |
-| `draft_not_used` (+ `draft_not_used_code` `BASIS-MEASURE-004`) | on a roof, siding or gutter row with `MEASURE_DRAFTS_EXTERIOR` on and no draft: why (no pin, the pin not confirmed or moved since the gather, no shell stored, a part the shell refused, a shell stored before the outline was kept, with `MEASURE_DRAFTS_CUT_ROOF=refuse` a roof at the edge of the area read, with `MEASURE_DRAFTS_SIZE_CHECK=refuse` a roof under half or over twice the footprint on record, or on a siding row with `MEASURE_DRAFTS_WALL_HEIGHT=reread` a wall height that did not hold when the points were read again) |
+| `draft_not_used` (+ `draft_not_used_code`) | on a roof, siding or gutter row with `MEASURE_DRAFTS_EXTERIOR` on and no draft: why, and the code of the cause (the table under this one). The causes: no pin, the pin not confirmed or moved since the gather, no gather or none that succeeded, no lidar at the address, a lidar read that failed, lidar read with no shell beside it, a shell that could not be read, a part the shell refused, a shell stored before the outline was kept, with `MEASURE_DRAFTS_CUT_ROOF=refuse` a roof at the edge of the area read, with `MEASURE_DRAFTS_SIZE_CHECK=refuse` a roof under half or over twice the footprint on record, or on a siding row with `MEASURE_DRAFTS_WALL_HEIGHT=reread` a wall height that did not hold when the points were read again) |
 | `kept_to_footprint` | on a roof, siding or gutter row drafted from a shell whose roof was kept to the footprint on record (`GEO_SHELL_KEEP`, docs/api/PUBLIC_GEO.md, EVAL_REPORT 154): what was done, in words ("the roof the lidar first gave was 2.34 times the building footprint on record at the pin (374.0 m2 against 160.0 m2, USA Structures), so it was read again from the points within 2 m of that footprint: a neighbouring roof or a tree joined to it is left out, and so is any part of this building the footprint does not show"). Absent on every other row |
+| `MEASURE_DRAFTS_CUT_ROOF`, `MEASURE_DRAFTS_SIZE_CHECK`, `MEASURE_DRAFTS_WALL_HEIGHT` | on every roof, siding or gutter row a stored shell was read for, drafted or refused, whatever the values (EVAL_REPORT 161): the three draft settings in force when the row was written, by setting name (`"MEASURE_DRAFTS_CUT_ROOF": "refuse"`). A drafted row's `draft` record carries the same three as `draft.settings`, which stays when the engineer verifies or replaces the draft. Before, a row said what a rule found only while the rule was on, so a row drafted with a rule off read like one the rule let through. Absent where no shell was read (no pin, no gather, no lidar): no rule ran |
 | `size_check` | on a drafted roof, siding or gutter row with `MEASURE_DRAFTS_SIZE_CHECK=refuse`: the comparison in words ("the drafted roof is 1.10 times the building footprint on record at the pin (187.2 m2 against 170.0 m2, USA Structures)"), or "not checked: no building footprint on record at the pin" |
 | `wall_height` | on a drafted siding row with `MEASURE_DRAFTS_WALL_HEIGHT=reread` (the default; EVAL_REPORT 135): the wall height the row is drafted on, in words ("read 9 times, each leaving out 1 % of the points: 9 within 10 % of their median 3.02 m (2.98 to 3.05 m); one read of all the points: 3.01 m"), or "one read: the shell was stored without re-reads" for a gather made before `GEO_SHELL_HEIGHT_READS`. The siding is drafted on the median; where fewer than 85 % of the re-reads are within 10 % of it the row is not drafted and `draft_not_used` carries the same sentence. The roof and gutter rows do not use the height |
+
+**Why a row was not drafted** (`draft_not_used`, `draft_not_used_code`; EVAL_REPORT 161,
+`basis.activities.draft_inputs.exterior_choice`). The drafts stand on the newest succeeded
+gather that asked for the lidar, taken at the pin's point: the gather the Property page shows.
+A gather that did not ask (`GEO_LIDAR` off) or failed as a whole says nothing about the lidar
+and is passed over. Until section 161 any gather without a shell was passed over, so a study
+whose newest gather found no lidar was drafted from an older gather's shell, and the first
+three sentences below all read "no public records gather stored a building shell (GEO_SHELL)".
+
+| `draft_not_used` | `draft_not_used_code` |
+|---|---|
+| the study has no pin on the building | `BASIS-MEASURE-004` |
+| the pin is not confirmed (nothing is measured before it) | `BASIS-MEASURE-004` |
+| no public records gather has been made for this study | `BASIS-MEASURE-004` |
+| no public records gather has finished yet | `BASIS-MEASURE-004` |
+| no public records gather has succeeded: the newest failed (`<code>`) | the gather's code (`BASIS-GEO-004`, `-015`) |
+| no public records gather asked for the lidar (GEO_LIDAR) | `BASIS-MEASURE-004` |
+| the newest public records gather found no lidar at this address (BASIS-GEO-010) | `BASIS-GEO-010` |
+| the lidar could not be read at the newest public records gather (`<code>`) | the failure's code (`BASIS-GEO-005`, `-006`, `-011`, ...) |
+| the newest public records gather read the lidar but stored no building shell (GEO_SHELL is off) | `BASIS-MEASURE-004` |
+| the shell could not be read (`<code>`) | the shell's code (`BASIS-GEO-011`) |
+| the newest shell was gathered around an earlier pin; the newest lidar read was gathered around an earlier pin | `BASIS-MEASURE-004` |
+| a part the stored shell refused, or a draft rule refused (the cut roof, the size check, the wall height re-reads), in its own words | `BASIS-MEASURE-004` |
+
+The code is the cause's own where the catalogue has one for it; every other cause keeps
+`BASIS-MEASURE-004`, the general "not drafted" code, as before. The sentence is for the
+engineer; count by the code, or across studies with `GET /v1/ops/measure-sources`
+(docs/api/MEASURE_SOURCES.md).
 
 `takeoff.inputs.draft`:
 
@@ -52,7 +81,7 @@ A drafted row's takeoff carries:
 ```
 
 `replaces` is today's `{formula, quantity}` or `{missing_input}`; an exterior record adds
-`factor` and `factor_reason`. `error_source` names the evaluation that measured the expected
+`factor`, `factor_reason` and `settings` (the three draft settings in force, by setting name). `error_source` names the evaluation that measured the expected
 error, for operators and the audit trail. The takeoff's `formula` and `assumptions`, which reach
 the evidence export, say only the sample ("expected error about 20.8 % (measured on 3 kitchens)"),
 never an internal report. `exposure_usd` is the expected error times the row's priced total

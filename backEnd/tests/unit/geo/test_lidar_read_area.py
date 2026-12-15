@@ -19,6 +19,7 @@ from basis.geo.gather import GatherConfig, Gatherer, lot_part, widen_to_footprin
 from basis.geo.geometry import to_mercator
 from basis.geo.http import SourceError
 
+from .recorded_settings import lidar_differs_only_in
 from .test_gather import LAT, LON, rect, servers, setup, shell_points, sources
 from .test_structures_and_size_check import feature, square
 
@@ -207,7 +208,9 @@ async def test_a_house_is_gathered_exactly_as_before(
     assert (readers.summaries[-1], readers.shells[-1]) == before and asked == 1
     for record in (plain, stored):
         record["shell"].pop("seconds")
-    assert stored == plain and "area" not in stored
+    # The same record but for the setting it says it ran under (EVAL_REPORT 161).
+    lidar_differs_only_in(plain, stored, GEO_LIDAR_AREA=("fixed", "footprint"))
+    assert "area" not in stored
 
 
 async def test_a_larger_read_that_fails_reads_the_area_as_it_was_and_says_so(
@@ -282,7 +285,8 @@ async def test_a_parcels_area_is_never_grown(
     assert west + east == pytest.approx(70, abs=0.5)  # the 50 m lot and 10 m each side
     for record in (plain, stored):
         record["shell"].pop("seconds")
-    assert stored == plain and "area" not in stored
+    lidar_differs_only_in(plain, stored, GEO_LIDAR_AREA=("fixed", "footprint"))
+    assert "area" not in stored
     order = [[o["kind"] for o in got if o["kind"] in ("structure", "lidar")] for got in (was, now)]
     assert order == [["lidar", "structure"], ["lidar", "structure"]]  # asked after, as before
 

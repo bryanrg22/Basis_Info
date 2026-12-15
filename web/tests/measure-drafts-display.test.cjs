@@ -89,6 +89,13 @@ test('5. a row not drafted says why and the fix',()=>{
  for(const r of ['the newest shell was gathered around an earlier pin','no public records gather stored a building shell (GEO_SHELL)','the shell could not be read (BASIS-GEO-012)'])assert.match(MD.notUsedHint(r).fix,/^Gather the public records again/,r);
  assert.equal(MD.notUsedHint('no public records gather stored a building shell (GEO_SHELL)').why,'Basis did not draft it: no public records gather stored a building shell.');
  const other=MD.notUsedHint('no walls drafted (BASIS-GEO-020)');assert.equal(other.why,'Basis could not draft it from the lidar: no walls drafted (BASIS-GEO-020).');assert.equal(other.fix,'Measure it yourself with Measure.');assert.equal(other.to,null);
+ // The sentences the API writes since EVAL_REPORT 161 (basis/activities/draft_inputs.py), on the hint as it is:
+ // a gather to make or make again sends the engineer to the Property page; no lidar at the address and the
+ // shell setting off do not (gathering again finds the same), so the fix is to measure it.
+ for(const r of ['no public records gather has been made for this study','no public records gather has succeeded: the newest failed (BASIS-GEO-015)','no public records gather has finished yet','the lidar could not be read at the newest public records gather (BASIS-GEO-011)','the newest lidar read was gathered around an earlier pin'])
+  assert.deepEqual([MD.notUsedHint(r).to,MD.notUsedHint(r).why],['property',`Basis did not draft it: ${r}.`],r);
+ for(const r of ['the newest public records gather found no lidar at this address (BASIS-GEO-010)','the newest public records gather read the lidar but stored no building shell (GEO_SHELL is off)'])
+  assert.deepEqual([MD.notUsedHint(r).to,MD.notUsedHint(r).fix],[null,'Measure it yourself with Measure.'],r);
  assert.equal(MD.notUsedHint(null),null);
  const card=MD.cardHtml({id:'s',label:'siding',takeoff:{inputs:{draft_not_used:'the pin is not confirmed (nothing is measured before it)',draft_not_used_code:'BASIS-MEASURE-004'}}},{open:true,propertyHref:'#property/s1'});
  assert.match(text(card),/Not drafted Basis did not draft it: the pin is not confirmed\. Confirm the pin on the Property page/);assert.match(card,/href="#property\/s1">Property page</);
@@ -147,7 +154,7 @@ test('the sample (drafts on, pin confirmed) follows the API: records, exposure, 
 // serializers on Postgres; ids and times as placeholders). The app's code runs on those rows, and
 // the sample's drafted rows carry the same fields, so the sample cannot drift from the API unseen.
 const REAL=require('./fixtures/measure-drafts-api.json');
-const DRAFT_INPUTS=['quantity_source','draft','measurement','shape_quantity','draft_factor','draft_not_used','draft_not_used_code','replaced_quantity','replaced_formula','replaced_missing_input'];
+const DRAFT_INPUTS=['quantity_source','draft','measurement','shape_quantity','draft_factor','draft_not_used','draft_not_used_code','replaced_quantity','replaced_formula','replaced_missing_input','MEASURE_DRAFTS_CUT_ROOF','MEASURE_DRAFTS_SIZE_CHECK','MEASURE_DRAFTS_WALL_HEIGHT'];
 const kindOf=a=>{const d=MD.draftOf(a);return d?(MD.interior(d)?'interior':'exterior'):a.takeoff?.inputs?.draft_not_used?'not drafted':null};
 const fieldsBy=(rows,pick)=>{const m={};for(const a of rows){const k=kindOf(a);if(k)for(const f of Object.keys(pick(a)||{}))(m[k]||=new Set()).add(f)}return Object.fromEntries(Object.entries(m).map(([k,v])=>[k,[...v].sort()]))};
 

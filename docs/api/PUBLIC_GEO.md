@@ -208,6 +208,20 @@ no lidar, as before. A survey is found in an index bundled with the code
 (`basis/geo/noaa_ept.json`; `python -m basis.geo.noaa --write` rewrites it from NOAA's
 catalogue). `off` is the gather as before.
 
+**The settings the lidar was read under** (`lidar.settings` on the stored record;
+EVAL_REPORT 161): every setting that shapes which lidar is chosen and what shell is drawn, by
+setting name, with the value in force when the gather ran: `GEO_LIDAR`, `GEO_LIDAR_MAX_NODES`,
+`GEO_LIDAR_DATUM`, `GEO_LIDAR_OUTLINE`, `GEO_LIDAR_AREA`, `GEO_LIDAR_FALLBACK`,
+`GEO_LIDAR_SUFFIX_YEAR`, `GEO_SHELL`, `GEO_SHELL_PIECES`, `GEO_SHELL_OLD_CLASSES`,
+`GEO_SHELL_WALL_PLANES`, `GEO_SHELL_SIDE_GRADES`, `GEO_SHELL_KEEP`, `GEO_SHELL_HEIGHT_READS`
+and `GEO_STRUCTURE`. The shell's own record marks a setting only where it changed the shell, so
+before this a result did not say which rules it was produced under when a rule did not fire.
+This route does not return `settings`; operators read it on `GET /v1/ops/measure-sources`
+(docs/api/MEASURE_SOURCES.md). A gather that stores no lidar record (none at the address, a
+failed read, `GEO_LIDAR` off) writes the same settings on its `geo.completed` timeline event
+(`detail.lidar.settings`, docs/api/TIMELINE_AND_AUDIT.md), which also says in a few words what
+the gather found (`detail.lidar.outcome`). A gather made before section 161 has neither.
+
 ## 3. Failures (operators)
 
 Each source is asked on its own: one failing never stops the others. A failure is the source's

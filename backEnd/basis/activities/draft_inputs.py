@@ -1,9 +1,11 @@
 """What ``process_assets`` drafts from (EVAL_REPORT 110; :mod:`basis.domain.measure_drafts`).
 
-* :func:`exterior_source` (``MEASURE_DRAFTS_EXTERIOR``): the building shell of the study's
-  newest gather that stored one, only when the pin is confirmed and the gather was taken at the
-  pin's current point (a pin moved since makes it a shell of another place, as the public
-  route's ``stale``). Otherwise the reason, written on the roof, siding and gutter rows.
+* :func:`exterior_choice` (``MEASURE_DRAFTS_EXTERIOR``): the building shell of the study's
+  newest succeeded gather that asked for the lidar (EVAL_REPORT 161: until then, of the newest
+  that stored a shell), only when the pin is confirmed and the gather was taken at the pin's
+  current point (a pin moved since makes it a shell of another place, as the public route's
+  ``stale``). Otherwise the reason, written on the roof, siding and gutter rows, with the code
+  of its cause where there is one. :func:`exterior_source` is the same without the code.
 * :func:`room_drafts` (``MEASURE_DRAFTS_INTERIOR``): each room's draft, from the drafts the
   workflow passed (``ProcessAssetsInput.room_drafts``, keyed by the room ``measure_rooms``
   measured, followed along ``rooms.carried_from``), else from the rejected revision's rows
@@ -17,6 +19,7 @@ from __future__ import annotations
 import math
 import uuid
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any, Final
 
 from sqlalchemy import select
@@ -26,6 +29,8 @@ from basis.db.models import Asset, Component, GeoGather, PropertyPin, Room, Take
 from basis.db.repositories.room import RoomRepository
 from basis.domain import measure_drafts as md
 from basis.domain.rooms import normalize_room_type
+from basis.errors.codes import E
+from basis.geo import trace
 from basis.workflow.contracts import RoomDraftOut
 
 SAME_POINT_M: Final = 1.0  # as the property routes decide a view or gather is the pin's
@@ -39,32 +44,100 @@ def _near(lat1: float, lon1: float, lat2: float, lon2: float) -> bool:
     return math.hypot(north, east) <= SAME_POINT_M
 
 
-async def exterior_source(
-    session: AsyncSession, study_id: uuid.UUID
-) -> tuple[md.ShellSource | None, str | None]:
-    """``(the shell to draft from, None)`` or ``(None, why there is none)``."""
+@dataclass(frozen=True, slots=True)
+class ExteriorChoice:
+    """The shell the exterior drafts stand on, or why there is none: the sentence written on
+    the roof, siding and gutter rows (``draft_not_used``) and, where the cause has a
+    catalogue code of its own (no lidar at the address, a lidar read that failed, a shell that
+    could not be read, a gather that failed), that code (``draft_not_used_code``)."""
+
+    source: md.ShellSource | None
+    reason: str | None = None
+    code: str | None = None
+
+
+def _coded(why: str, code: str | None) -> ExteriorChoice:
+    """No shell, for a cause with a catalogue code: the code after the sentence and beside it."""
+    return ExteriorChoice(None, why if code is None else f"{why} ({code})", code)
+
+
+async def exterior_choice(session: AsyncSession, study_id: uuid.UUID) -> ExteriorChoice:
+    """Which gather the exterior drafts stand on (EVAL_REPORT 161).
+
+    **The newest succeeded gather that asked for the lidar decides**, whatever it found. Until
+    section 161 a gather without a shell was passed over, so the shell of an older gather was
+    drafted from while a newer gather of the same pin had found no lidar, or had failed to
+    read it: the rows then stood on a record the Property page no longer shows, read under
+    the settings of another day. A gather that did not ask (``GEO_LIDAR`` off) says nothing
+    about the lidar and is passed over; a gather that failed as a whole stored nothing and is
+    not the newest record either.
+
+    Then, of that gather: taken around an earlier pin, it is of another place; with no lidar
+    at the address, a lidar read that failed, no shell beside the lidar (``GEO_SHELL`` off)
+    or a shell whose points could not be read, there is nothing to draft from and the reason
+    says which."""
     pin = await session.get(PropertyPin, study_id)
     if pin is None or pin.lat is None or pin.lon is None:
-        return None, "the study has no pin on the building"
+        return ExteriorChoice(None, "the study has no pin on the building")
     if not pin.confirmed:
-        return None, "the pin is not confirmed (nothing is measured before it)"
+        return ExteriorChoice(None, "the pin is not confirmed (nothing is measured before it)")
     rows = await session.scalars(
         select(GeoGather)
         .where(GeoGather.study_id == study_id, GeoGather.status == "succeeded")
         .order_by(GeoGather.finished_at.desc(), GeoGather.id)
         .limit(10)
     )
+    succeeded = 0
     for gather in rows:
-        lidar = gather.lidar if isinstance(gather.lidar, dict) else None
-        shell = None if lidar is None else lidar.get("shell")
-        if not isinstance(shell, dict):
+        succeeded += 1
+        found = trace.lidar_trace(gather.sources, gather.lidar)
+        if found["outcome"] == "off":
             continue
+        lidar = gather.lidar if isinstance(gather.lidar, dict) else {}
+        shell = lidar.get("shell")
         if not _near(gather.lat, gather.lon, pin.lat, pin.lon):
-            return None, "the newest shell was gathered around an earlier pin"
+            what = "shell" if isinstance(shell, dict) else "lidar read"
+            return ExteriorChoice(None, f"the newest {what} was gathered around an earlier pin")
+        if found["outcome"] == "none":
+            return _coded(
+                "the newest public records gather found no lidar at this address",
+                found["code"] or E.GEO_NO_LIDAR,
+            )
+        if found["outcome"] == "failed":
+            return _coded(
+                "the lidar could not be read at the newest public records gather", found["code"]
+            )
+        if not isinstance(shell, dict):
+            return ExteriorChoice(
+                None,
+                "the newest public records gather read the lidar but stored no building "
+                "shell (GEO_SHELL is off)",
+            )
         if shell.get("method") is None:
-            return None, f"the shell could not be read ({shell.get('code')})"
-        return shell_source(str(gather.id), lidar or {}, shell), None
-    return None, "no public records gather stored a building shell (GEO_SHELL)"
+            return _coded("the shell could not be read", found["shell_code"])
+        return ExteriorChoice(shell_source(str(gather.id), lidar, shell))
+    if succeeded:
+        return ExteriorChoice(None, "no public records gather asked for the lidar (GEO_LIDAR)")
+    newest = await session.scalar(
+        select(GeoGather)
+        .where(GeoGather.study_id == study_id)
+        .order_by(GeoGather.created_at.desc(), GeoGather.id)
+        .limit(1)
+    )
+    if newest is None:
+        return ExteriorChoice(None, "no public records gather has been made for this study")
+    if newest.status == "failed":
+        return _coded("no public records gather has succeeded: the newest failed", newest.code)
+    return ExteriorChoice(None, "no public records gather has finished yet")
+
+
+async def exterior_source(
+    session: AsyncSession, study_id: uuid.UUID
+) -> tuple[md.ShellSource | None, str | None]:
+    """``(the shell to draft from, None)`` or ``(None, why there is none)``
+    (:func:`exterior_choice` without the code)."""
+    choice = await exterior_choice(session, study_id)
+    return choice.source, choice.reason
 
 
 def shell_source(
@@ -189,4 +262,4 @@ async def _previous_records(
     return out
 
 
-__all__ = ["exterior_source", "room_drafts"]
+__all__ = ["ExteriorChoice", "exterior_choice", "exterior_source", "room_drafts"]

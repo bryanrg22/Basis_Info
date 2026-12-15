@@ -13358,6 +13358,138 @@
         ]
       }
     },
+    "/v1/ops/measure-sources": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Which sources each study's outside measurements stand on (platform operators)",
+        "description": "One row a study, newest first, any firm (`org_id` keeps one firm's): the pin (placed, confirmed, the typed-address check), the newest gather of the public records with its lidar outcome (used, none at the address, failed or not asked; the source, the survey and its year; the building shell and the first part it refused; whether the footprint on record was found), the counts of property captures and saved street views, and of the current revision's roof, siding and gutter rows how many stand on a lidar draft and how many kept the formula, with the reasons. No address, owner or coordinate. `next_cursor` continues with older studies. Operators only (`OPS_OPERATOR_UIDS`); a firm role never grants it (docs/api/MEASURE_SOURCES.md).",
+        "operationId": "list_measure_sources_v1_ops_measure_sources_get",
+        "security": [
+          {
+            "FirebaseIdToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "Studies per page.",
+              "default": 50,
+              "title": "Limit"
+            },
+            "description": "Studies per page."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Opaque `next_cursor` of the previous page.",
+              "title": "Cursor"
+            },
+            "description": "Opaque `next_cursor` of the previous page."
+          },
+          {
+            "name": "org_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this firm's studies.",
+              "title": "Org Id"
+            },
+            "description": "Only this firm's studies."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeasureSourcePageOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed, expired or revoked bearer token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed (`errors` lists each field), or an `Idempotency-Key` was reused with a different request.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A dependency (the database) is unavailable; see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Your role is too low for this action (the study or firm is visible to you); `no-firm`: you are not a member of any firm; `email-unverified`: your sign-in does not verify the invited email.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/studies/{study_id}/property/site-drafts": {
       "post": {
         "tags": [
@@ -25498,6 +25630,464 @@
           "display_name"
         ],
         "title": "MeUser"
+      },
+      "MeasureExteriorOut": {
+        "properties": {
+          "rows": {
+            "type": "integer",
+            "title": "Rows"
+          },
+          "from_lidar_draft": {
+            "type": "integer",
+            "title": "From Lidar Draft",
+            "description": "Rows whose inputs keep a draft drawn from the lidar shell: still unverified, verified, or replaced by the engineer's own measurement."
+          },
+          "drafts_unverified": {
+            "type": "integer",
+            "title": "Drafts Unverified",
+            "description": "Of those, the ones nobody has verified."
+          },
+          "not_drafted": {
+            "type": "integer",
+            "title": "Not Drafted",
+            "description": "Rows the lidar did not draft (`MEASURE_DRAFTS_EXTERIOR` on): they keep the appraisal's formula, with the reason."
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/MeasureReasonOut"
+            },
+            "type": "array",
+            "title": "Reasons",
+            "description": "Why, most rows first."
+          }
+        },
+        "type": "object",
+        "required": [
+          "rows",
+          "from_lidar_draft",
+          "drafts_unverified",
+          "not_drafted",
+          "reasons"
+        ],
+        "title": "MeasureExteriorOut",
+        "description": "The roof, siding and gutter rows of the study's current revision. A second row of a\nquantity measured once (quantity 0) is not counted."
+      },
+      "MeasureGatherOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Requested At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "stale": {
+            "type": "boolean",
+            "title": "Stale",
+            "description": "Gathered at another point than the pin's current one (more than 1 m away)."
+          },
+          "lidar": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MeasureLidarOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until the gather has succeeded."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "code",
+          "requested_at",
+          "finished_at",
+          "stale",
+          "lidar"
+        ],
+        "title": "MeasureGatherOut"
+      },
+      "MeasureLidarOut": {
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "used",
+              "none",
+              "failed",
+              "off"
+            ],
+            "title": "Outcome",
+            "description": "`used`: a lidar record was stored. `none`: the sources asked have no lidar at the point. `failed`: the lidar could not be read. `off`: the gather did not ask (`GEO_LIDAR` off)."
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source",
+            "description": "The lidar source's id: the federal index (`us-3dep-lidar`) or the second source read where the federal index had none (`us-noaa-digital-coast-lidar`). For `none` and `failed`, the last source asked. Null for `off`."
+          },
+          "project": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project",
+            "description": "The survey's name, with `used`."
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year",
+            "description": "The survey's year, with `used` and where it is known."
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code",
+            "description": "With `none` or `failed`, why (`BASIS-GEO-<nnn>`). With `used`, the summary's own code (no building near the pin, or a building at the edge of the area read), else null."
+          },
+          "shell": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "drafted",
+                  "refused",
+                  "unread",
+                  "off"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shell",
+            "description": "With `used`, the building shell beside the lidar: `drafted`, `refused` (a part was refused: `shell_code`), `unread` (its points could not be read) or `off` (`GEO_SHELL` off). Null otherwise."
+          },
+          "shell_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shell Code",
+            "description": "The first part the shell refused, or why it could not be read."
+          },
+          "footprint_on_record": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Footprint On Record",
+            "description": "Whether the building footprint on record was found at the pin (`GEO_STRUCTURE`); null when the gather did not ask."
+          },
+          "settings": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settings",
+            "description": "The lidar settings the gather ran under, by setting name, as stored with its lidar record. Null for a gather made before they were stored, and for a gather with no lidar record (its `geo.completed` timeline event carries them)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "outcome",
+          "source",
+          "project",
+          "year",
+          "code",
+          "shell",
+          "shell_code",
+          "footprint_on_record",
+          "settings"
+        ],
+        "title": "MeasureLidarOut",
+        "description": "What the newest gather says about the lidar (`basis.geo.trace.lidar_trace`): the same\nmember the `geo.completed` timeline event carries."
+      },
+      "MeasurePinOut": {
+        "properties": {
+          "placed": {
+            "type": "boolean",
+            "title": "Placed",
+            "description": "The pin has a point (not an address alone)."
+          },
+          "confirmed": {
+            "type": "boolean",
+            "title": "Confirmed",
+            "description": "The engineer confirmed it is on the building."
+          },
+          "check": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check",
+            "description": "The typed-address check of the search's point (`CAPTURE_PIN_CHECK`): `on_building`, `moved`, `refused` or `unchecked`; null when nothing checked this point (the engineer placed it, or the check is off)."
+          },
+          "check_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check Code",
+            "description": "The check's `BASIS-GEO-<nnn>`, when it has one."
+          }
+        },
+        "type": "object",
+        "required": [
+          "placed",
+          "confirmed",
+          "check",
+          "check_code"
+        ],
+        "title": "MeasurePinOut",
+        "description": "The study's pin, without its address or its point."
+      },
+      "MeasureReasonOut": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "description": "`takeoff.inputs.draft_not_used`, as written on the rows."
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code",
+            "description": "`takeoff.inputs.draft_not_used_code`."
+          },
+          "rows": {
+            "type": "integer",
+            "title": "Rows"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason",
+          "code",
+          "rows"
+        ],
+        "title": "MeasureReasonOut"
+      },
+      "MeasureSourceOut": {
+        "properties": {
+          "study_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Study Id"
+          },
+          "property_name": {
+            "type": "string",
+            "title": "Property Name"
+          },
+          "status": {
+            "$ref": "#/components/schemas/StudyStatus"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision",
+            "description": "The study's current revision: the rows counted."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "org_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Org Id"
+          },
+          "firm_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Firm Name"
+          },
+          "pin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MeasurePinOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the study has no pin."
+          },
+          "gathers": {
+            "type": "integer",
+            "title": "Gathers",
+            "description": "How many gathers of the public records the study has."
+          },
+          "gather": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MeasureGatherOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest gather, whatever its status (as `GET .../property/public` shows it). The drafts stand on the newest succeeded gather that asked for the lidar, which is this one unless it has not succeeded or did not ask."
+          },
+          "captures": {
+            "type": "integer",
+            "title": "Captures",
+            "description": "Property captures of the study, any status."
+          },
+          "captures_succeeded": {
+            "type": "integer",
+            "title": "Captures Succeeded"
+          },
+          "saved_street_views": {
+            "type": "integer",
+            "title": "Saved Street Views"
+          },
+          "exterior": {
+            "$ref": "#/components/schemas/MeasureExteriorOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "study_id",
+          "property_name",
+          "status",
+          "revision",
+          "created_at",
+          "org_id",
+          "firm_name",
+          "pin",
+          "gathers",
+          "gather",
+          "captures",
+          "captures_succeeded",
+          "saved_street_views",
+          "exterior"
+        ],
+        "title": "MeasureSourceOut"
+      },
+      "MeasureSourcePageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MeasureSourceOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor",
+            "description": "Continues with older studies; null on the last."
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "MeasureSourcePageOut"
       },
       "MemberList": {
         "properties": {
