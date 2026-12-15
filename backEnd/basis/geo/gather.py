@@ -14,7 +14,9 @@ In order, each source on its own (one failing never stops the others):
    tiles beside it (:mod:`.shell`, EVAL_REPORT 105; stored, never priced). ``GEO_LIDAR_DATUM``
    places both on WGS 84 (:mod:`.datum`) and ``GEO_LIDAR_OUTLINE`` chooses how the roof outline
    is drawn (EVAL_REPORT 129); the summary then records ``datum_shift_m`` and each outline its
-   ``outline_method``. With the defaults nothing is added to what is stored.
+   ``outline_method``. With ``GEO_STRUCTURE`` and a shell, the building footprint on record at
+   the pin is stored beside it as ``structure`` (:mod:`.structures`, EVAL_REPORT 133): a
+   second source the drafts are checked against, never drafted from.
 5. **The site check** against the appraisal (:mod:`.site_check`), recorded on the timeline.
 
 Each source's outcome (``ok``, ``blank``: the point is outside its coverage, ``none``: nothing
@@ -36,7 +38,7 @@ from datetime import UTC, datetime
 from typing import Any, Final
 
 from basis.errors.codes import E
-from basis.geo import datum, imagery, lidar, parcels, registry, shell, site_check
+from basis.geo import datum, imagery, lidar, parcels, registry, shell, site_check, structures
 from basis.geo.geometry import geojson_bounds, to_mercator
 from basis.geo.http import PoliteClient, SourceError
 from basis.geo.lidar import OutlineMethod
@@ -64,6 +66,7 @@ class GatherConfig:
     lidar_datum: str = "off"
     lidar_outline: OutlineMethod = "grid"
     shell_pieces: Pieces = "all"
+    structure: bool = False
 
     @classmethod
     def of(cls, settings: Any) -> GatherConfig:
@@ -78,6 +81,7 @@ class GatherConfig:
             lidar_datum=settings.geo_lidar_datum,
             lidar_outline=settings.geo_lidar_outline,
             shell_pieces=settings.geo_shell_pieces,
+            structure=settings.geo_structure,
         )
 
 
@@ -432,7 +436,37 @@ class Gatherer:
             out["code"] = None
         if self._config.shell:
             out["shell"] = await self._shell(row, box, shift, asked)
+            if self._config.structure:
+                out["structure"] = await self._structure(row, outcomes)
         return out
+
+    async def _structure(self, row: GatherRow, outcomes: list[dict[str, Any]]) -> dict[str, Any]:
+        """``GEO_STRUCTURE``: the building footprint on record at the pin (EVAL_REPORT 133),
+        kept beside the shell for the drafts' size check. A source that fails is an incident
+        like any other and leaves its code here; the shell is stored either way."""
+        self._beat("structure")
+        started = time.monotonic()
+        try:
+            found = await structures.structure_at(self._client, row.lon, row.lat)
+        except SourceError as exc:
+            await self._failed(row, outcomes, structures.SOURCE, "structure", exc, started)
+            return {"source": structures.SOURCE, "code": exc.code}
+        seconds = round(time.monotonic() - started, 2)
+        if found is None:
+            outcomes.append(
+                {
+                    "source": structures.SOURCE,
+                    "kind": "structure",
+                    "status": "none",
+                    "code": E.GEO_NO_STRUCTURE,
+                    "seconds": seconds,
+                }
+            )
+            return {"source": structures.SOURCE, "code": E.GEO_NO_STRUCTURE}
+        outcomes.append(
+            {"source": structures.SOURCE, "kind": "structure", "status": "ok", "seconds": seconds}
+        )
+        return structures.as_record(found)
 
     async def _shell(
         self,

@@ -23893,3 +23893,156 @@ carries `pieces: "one"` and, inside the plate, `datum_shift_m`.
 **Not verified.** The terrain reading on more than one house, and a headed run; the datum
 move in a second county (129's list stands). No live study was run with the four on.
 
+## 133. A second source for the lidar draft: the size check against the footprint on record (2026-12-15)
+
+Section 130 left 22 wrong drafts in 199 houses and section 131 took 9 of them away. Of the 13
+that remained, 11 are roofs joined to a neighbour's or to trees, or only part of a roof: the
+shell is confident and wrong, and nothing in the product compared it with anything. Section
+130.3 had measured a check for that and not built it. This section builds it.
+
+**The answer first.** The same 199 houses, through the product's own reader and drafting code:
+
+| Of the 199 houses | Sections 131 and 132 (before) | With the size check |
+|---|---|---|
+| A draft that follows the roof | 135 (68 %) | 134 (67 %, 61 to 73) |
+| A wrong draft | 13 (7 %) | 2 (1 %, 0 to 4) |
+| A draft the picture does not settle | 12 (6 %) | 7 (4 %, 2 to 7) |
+| No draft: refused, the rows keep today's formula | 28 (14 %) | 45 (23 %, 17 to 29) |
+| No draft: no lidar | 11 (6 %) | 11 (6 %) |
+
+17 houses lose their draft: 11 a reader had called wrong, 5 the picture did not settle, 1 read
+as following the roof. Both settings are on by default.
+
+**The standard.** A measurement drawn from one sensor is accepted against an independent
+source before it is used: building-extraction work scores a detected footprint against a
+reference by overlap and by area (the ISPRS benchmark's 50 % overlap for "the same building",
+used in 130.3), and a ratio test against a coarse independent estimate is the ordinary gross
+error check (a value outside a plausible band of the reference is rejected, not averaged).
+The independent source here is the one national layer of building footprints that answers
+per point: USA Structures (Oak Ridge National Laboratory and FEMA; the hosted view states
+CC BY 4.0, data.gov lists it as a US government work; section 105). Section 130.3 calibrated
+it against a county's own outlines on 32 houses: the same building on 32 of 32, its area off
+by 12.6 % on average and 44 % at worst. So it cannot say an outline is right to a few
+percent, and it can say that a roof of a quarter or four times its size is not this
+building's. It is a reference only: section 105 scored it as an outline source and it lost
+to the lidar, and nothing is drafted or priced from it.
+
+**What was built.**
+
+| Setting | Default | What it does |
+|---|---|---|
+| `GEO_STRUCTURE` | `true` | With `GEO_SHELL`, the gather asks the layer for the footprint at the pin (`basis.geo.structures`: the footprint that holds the pin, the smallest where footprints overlap; else the nearest outline within 10 m; else none) and stores it beside the shell as `lidar.structure`. One request. A source that fails is an incident and the shell is stored all the same; no footprint there is `BASIS-GEO-027` |
+| `MEASURE_DRAFTS_SIZE_CHECK` | `refuse` | When a study's rows are drafted, the drafted roof's plan area (the outline the rows are drawn from, eaves included) is divided by the footprint's. Under 0.5 or over 2, no roof, siding or gutter row is drafted from the shell and each keeps today's formula with the comparison as its reason; inside, each drafted row carries the comparison (`size_check`); with nothing on record the drafts stand and say they were not checked. `off`: the drafts as before |
+
+The rule is 130.3's, set before any picture was read (`AREA_AGREES`, 0.5 to 2, from the
+footprint's own measured error) and not moved here. The ratio is computed when the rows are
+drafted, from what the gather stored, so the range can change without a new gather. No
+migration (the footprint is a key of the stored lidar record), one new code, no route change.
+
+### 133.1 The measurement
+
+`evals/lidar_setups.py` (new): a stored coverage run's houses scored again under named
+product setups, side by side. Each house's cached points go through `shell.derive` and
+`exterior_drafts` as the gather and `process_assets` call them. The footprint on record was
+asked for every house through the product's reader (`structures.structure_at`), live.
+
+| Setup | In the product's settings |
+|---|---|
+| 131 on (the baseline) | `GEO_SHELL_PIECES=one`, `MEASURE_DRAFTS_CUT_ROOF=refuse` |
+| size check | the same, and `GEO_STRUCTURE=true`, `MEASURE_DRAFTS_SIZE_CHECK=refuse` |
+
+| Setup | Houses with all three rows | Some rows | Refused | Siding, roof, gutter rows |
+|---|---|---|---|---|
+| 131 on | 160 | 0 | 28 | 160, 160, 160 |
+| size check | 143 | 0 | 45 | 143, 143, 143 |
+
+(188 houses have points; the other 11 have no lidar and 1 draw has no dwelling.)
+
+**The reader.** 188 of 188 houses were answered with a footprint, and on all 188 it is the
+polygon section 130 used as its reference (area equal to 0.5 m2). That is by construction:
+section 130's pin is a point inside that footprint. A request takes 0.20 s (median of 8,
+worst 0.26 s) and returns 1.3 kB; $0.
+
+**The 17 houses refused**, by what a reader had made of the draft (the readings of 130.3
+and 131, made on the baseline's drafts; no draft changes shape under the check, so each
+reading still describes the draft it was made on):
+
+| Reading of the draft | Refused by the check | Still drafted |
+|---|---|---|
+| Wrong | 11 | 2 |
+| Follows the roof | 1 | 51 |
+| The picture does not settle it | 5 | 7 |
+| Not opened (overlap 0.5 or more with the footprint) | 0 | 83 |
+
+The 2 wrong drafts it does not catch are a roof with two tree crowns joined to it (1.67
+times the footprint) and a roof 1.96 times it. The 1 right draft it refuses is a roof of
+99 m2 where the layer has a footprint of 600 m2: the layer's polygon is the one that is
+wrong there, and the row falls back to the formula.
+
+**The rule beside its alternatives**, on the baseline's 160 drafts (how many drafts of each
+reading a rule would refuse):
+
+| Rule | Refused | Wrong (of 13) | Follows the roof (of 52) | Not settled (of 12) | Not opened (of 83) |
+|---|---|---|---|---|---|
+| **Roof 0.5 to 2 times the footprint (built)** | 17 | 11 | 1 | 5 | 0 |
+| Roof 0.4 to 2.5 times | 11 | 7 | 1 | 3 | 0 |
+| Roof 0.6 to 1.67 times | 23 | 12 | 4 | 6 | 1 |
+| Roof 0.67 to 1.5 times | 28 | 13 | 6 | 8 | 1 |
+| Roof 0.5 to 1.5 times | 27 | 13 | 5 | 8 | 1 |
+| Roof 0.75 to 1.33 times | 46 | 13 | 13 | 8 | 12 |
+| Overlap with the footprint at least 0.1 | 5 | 2 | 1 | 2 | 0 |
+| Overlap at least 0.3 | 19 | 6 | 7 | 6 | 0 |
+| Overlap at least 0.5 | 57 | 12 | 33 | 12 | 0 |
+| Roof 0.5 to 2 times, and overlap at least 0.2 | 22 | 11 | 4 | 7 | 0 |
+
+A tighter range catches the last 2 wrong drafts and refuses 4 to 5 more right ones; overlap
+refuses right drafts wherever the layer's polygon is offset (it is drawn from imagery, the
+roof leans in it) and catches fewer wrong ones than the area does. The built rule is the one
+chosen before the readings, and it is also the best of these.
+
+**Why refuse and not flag.** A drafted row is already held for the engineer to verify. A
+draft that is under half or over twice the building's size is further from the truth than
+the formula it replaces (32 % low on wall face, 19 % on roof, 49 % on gutter: sections 105
+and 110), so it is not offered as the starting point; the row says what was compared, and
+the engineer measures it by hand as before.
+
+### 133.2 Tests, cost, what is and is not verified
+
+| Test file | Tests | Covers |
+|---|---|---|
+| `tests/unit/geo/test_structures_and_size_check.py` (new) | 32 | which footprint a point takes; slivers, malformed geometry, a multipolygon; the request and every unusable answer; the gather storing the footprint, never asking when off or with no shell, and a missing footprint or failed source leaving its code and the shell; the verdict and the range's ends; outside the range no row and the reason on each; inside it the drafts as before with the comparison; nothing on record; off, the drafts byte for byte as before; a row already refused keeps its reason; the settings and `.env.example` |
+| `tests/unit/activities/test_measure_drafts_pipeline.py` (changed) | 4 more | `process_assets` on Postgres with a footprint stored beside the shell: agreeing, 9 times too large, the check off, nothing on record |
+| `tests/unit/evals/test_lidar_setups.py` (new) | 12 | the harness: setups, one house, the reader, readings held only for the draft read, the summary, the candidate rules, a whole run read-only on its source |
+
+| Run | Result |
+|---|---|
+| Unit suite (`not integration and not slow`, provider keys unset, local Postgres) | 7,750 passed, 16 skipped (7,706 before: the 32 and 12 new tests) |
+| The pipeline file on Postgres | 25 passed |
+| ruff, ruff format, plain mypy, error catalogue (412 codes), OpenAPI, rule fingerprints | clean |
+
+Cost: $0 (188 requests to a public layer, one a second).
+
+**Verified.** Every count above from `setups.json`; the footprint picked is section 130's on
+188 of 188; the product's verdict is what the harness scores (the same function).
+
+**Suspected, not verified.**
+
+- That the 83 unopened drafts follow the roof (130.3 opened 18 of that group, all 18 did).
+  The readings are one reader's, and every house the rule flags was opened while most it
+  does not flag were not: the count of wrong drafts among those it leaves is a floor.
+- That a pin from a typed address lands inside the building's footprint as section 130's
+  pins do. A pin in the yard takes the nearest outline within 10 m, which may be a shed or
+  the neighbour's; section 130's sample cannot show how often.
+
+**Not done.**
+
+- No building that is not a dwelling.
+- The check uses area only. A roof of the right size over the wrong building passes it
+  (none was seen: the pin is inside the footprint here).
+- `GET .../property/public` does not return `structure` (`web/FRONTEND_BACKLOG.md`).
+- The 45 refused houses get today's formula. Sections 134 onward take the causes one by one.
+
+**Records.** `$BASIS_EVAL_DATA_DIR/verification/lidar_setups/v1/size_check_2026-12-15`
+(`setups.json` and `.md`, `structures.json`: each house's footprint as the product's reader
+returned it), over the houses of `lidar_coverage/v1/lidar_coverage_2026-12-14`.
+

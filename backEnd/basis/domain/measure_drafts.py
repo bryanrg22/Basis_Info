@@ -87,6 +87,14 @@ CUT_ROOF_REASON: Final = (
     "block of attached roofs"
 )
 
+# The second-source size check (MEASURE_DRAFTS_SIZE_CHECK, EVAL_REPORT 133). The footprint on
+# record is off by 13 % in area on average against a county's own outlines and by 44 % at worst
+# (section 130.3), so a drafted roof under half or over twice it is not the footprint's error:
+# the shell drew part of the building, or the building and what stands beside it.
+SizeCheck = Literal["off", "refuse"]
+SIZE_AGREES: Final = (Decimal("0.5"), Decimal("2"))
+SIZE_UNCHECKED: Final = "not checked: no building footprint on record at the pin"
+
 # The method's measured mean absolute error per drafted quantity, in percent, with the section
 # that measured it. Exterior: M1 on the HABS houses standing unchanged (EVAL_REPORT 105.1, six
 # houses; roof and gutter two). Interior: claude-sonnet-5-5 with the reference prompt on the
@@ -232,6 +240,9 @@ class ShellSource:
     project: str | None
     year: int | None
     shell: Mapping[str, Any]
+    #: The building footprint on record the gather stored beside the shell (``GEO_STRUCTURE``),
+    #: or None: no gather asked, or one made before the setting.
+    structure: Mapping[str, Any] | None = None
 
     @property
     def text(self) -> str:
@@ -296,6 +307,7 @@ def exterior_drafts(
     missing: Mapping[str, str],
     *,
     cut_roof: CutRoof = "draft",
+    size_check: SizeCheck = "off",
 ) -> tuple[dict[str, Draft], dict[str, str]]:
     """``(drafts by label, why each label was not drafted)`` from a stored shell. ``replaced``:
     today's derived quantity per label; ``missing``: the missing input of a label today's
@@ -305,10 +317,17 @@ def exterior_drafts(
     ``cut_roof`` (``MEASURE_DRAFTS_CUT_ROOF``, EVAL_REPORT 131.2): what a shell whose roof
     comes within 1 m of the edge of the area read (``reaches_box_edge``) drafts. Its walls are
     never drafted. ``draft``: its roof and gutters are, as before, from a roof the area read
-    may have cut or that runs into its neighbours'; ``refuse``: they are not, and say why."""
+    may have cut or that runs into its neighbours'; ``refuse``: they are not, and say why.
+
+    ``size_check`` (``MEASURE_DRAFTS_SIZE_CHECK``, EVAL_REPORT 133): ``refuse`` compares the
+    drafted roof's plan area with the building footprint on record at the pin
+    (:func:`size_verdict`). Under half or over twice it, no row is drafted and each says why;
+    otherwise every drafted row carries the comparison (``inputs["size_check"]``), or that
+    there was nothing to compare with."""
     shell = source.shell
     drafts: dict[str, Draft] = {}
     skipped: dict[str, str] = {}
+    verdict = size_verdict(shell, source.structure) if size_check == "refuse" else None
 
     def done(
         label: str, shape: traced.Traced, factor: Decimal, reason: str | None, what: str
@@ -342,6 +361,8 @@ def exterior_drafts(
             "draft_expected_error_pct": format(error[0], "f"),
             "gather_id": source.gather_id,
         }
+        if size_check == "refuse":
+            inputs["size_check"] = SIZE_UNCHECKED if verdict is None else verdict.text
         if old is not None:
             inputs["replaced_formula"] = old.formula
             inputs["replaced_quantity"] = f"{old.quantity} {old.unit}"
@@ -452,7 +473,67 @@ def exterior_drafts(
             skipped["gutter"] = "the eaves do not make a valid measurement"
         else:
             done("gutter", shape, Decimal(1), None, f"{len(eaves)} eave edges of the roof outline")
+    if verdict is not None and not verdict.agrees:
+        # Not this building's roof by the second source: nothing is drafted from the shell. A
+        # row the shell had already refused keeps its own reason.
+        reason = f"{verdict.text}: it may not be this building's roof"
+        return {}, {label: skipped.get(label, reason) for label in EXTERIOR_ERROR_PCT}
     return drafts, skipped
+
+
+@dataclass(frozen=True, slots=True)
+class SizeVerdict:
+    ratio: Decimal  # the drafted roof's plan area over the footprint on record
+    roof_m2: Decimal
+    footprint_m2: Decimal
+    name: str
+
+    @property
+    def agrees(self) -> bool:
+        return SIZE_AGREES[0] <= self.ratio <= SIZE_AGREES[1]
+
+    @property
+    def text(self) -> str:
+        return (
+            f"the drafted roof is {self.ratio} times the building footprint on record at "
+            f"the pin ({self.roof_m2} m2 against {self.footprint_m2} m2, {self.name})"
+        )
+
+
+def _ring_m2(ring: Sequence[Sequence[float]]) -> Decimal:
+    """The area of a lon/lat ring in square metres on a local plane at its own latitude (a
+    building is tens of metres across: the plane's error is far under a tenth of a percent)."""
+    lat0 = math.radians(sum(p[1] for p in ring) / len(ring))
+    k = 6_371_008.8 * math.cos(lat0)
+    xy = [(math.radians(p[0]) * k, math.radians(p[1]) * 6_371_008.8) for p in ring]
+    twice = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(xy, [*xy[1:], xy[0]], strict=True))
+    return Decimal(str(abs(twice) / 2))
+
+
+def size_verdict(
+    shell: Mapping[str, Any], structure: Mapping[str, Any] | None
+) -> SizeVerdict | None:
+    """The drafted roof's plan area against the footprint on record, or None when there is
+    nothing to compare: no footprint stored (none at the pin, the source failed, a gather made
+    before ``GEO_STRUCTURE``) or no roof on the shell. The roof is the outline the rows are
+    drafted from, eaves included; a shell stored before the outline was kept gives its cells'
+    plan area."""
+    if not isinstance(structure, Mapping):
+        return None
+    footprint = _dec(structure.get("area_m2"))
+    if footprint is None or footprint <= 0:
+        return None
+    ring = _ring(shell.get("roof_outline"))
+    roof = _ring_m2(ring) if ring is not None else _dec(shell.get("roof_plan_m2"))
+    if roof is None or roof <= 0:
+        return None
+    name = structure.get("name")
+    return SizeVerdict(
+        ratio=(roof / footprint).quantize(QUANTUM, rounding=ROUND_HALF_UP),
+        roof_m2=roof.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP),
+        footprint_m2=footprint.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP),
+        name=name if isinstance(name, str) and name else "a second source",
+    )
 
 
 def measured_on(error_source: str) -> str:

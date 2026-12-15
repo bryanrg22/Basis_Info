@@ -748,8 +748,19 @@ class Settings(BaseSettings):
     # larger than the area, 4 roofs joined to their neighbours', 1 tree): refuse takes the drafts a
     # reader called wrong from 22 to 13 and changes no draft the reader called right. Turned on
     # 2026-12-15; draft is the behaviour before it.
+    # MEASURE_DRAFTS_SIZE_CHECK (refuse; EVAL_REPORT 133): compare the drafted roof's plan area
+    # with the building footprint on record at the pin, stored by the gather (GEO_STRUCTURE).
+    # Under half or over twice it, no roof, siding or gutter row is drafted from the shell
+    # and each says why (`draft_not_used`); inside the range each drafted row carries the
+    # comparison (`size_check`), and with no footprint on record the drafts stand and say
+    # they were not checked. The footprint's own area is off by 13 % on average and 44 % at
+    # worst (130.3), so the range is not its error. On section 130's 199 houses, through the
+    # product's reader and this code: drafts a reader called wrong 13 to 2, drafts read as
+    # following the roof 135 to 134, unsettled 12 to 7, houses drafted 160 to 143. off: no
+    # comparison, the drafts as before.
     measure_drafts_exterior: bool = False
     measure_drafts_cut_roof: Literal["draft", "refuse"] = "refuse"
+    measure_drafts_size_check: Literal["off", "refuse"] = "refuse"
     measure_drafts_interior: bool = False
     measure_drafts_carry: bool = True
     measure_interior_model: str = "claude-sonnet-5-5"
@@ -983,9 +994,16 @@ class Settings(BaseSettings):
     # the roof row 93 SF); with one, none. The 8 measured houses and 36 county-outline houses are in
     # one piece: the same shell either way. Both mended houses are still wrong for other reasons
     # (trees joined; sparse points).
+    # GEO_STRUCTURE (true; EVAL_REPORT 133): with GEO_SHELL, also store the building footprint
+    # on record at the pin beside the shell (USA Structures, Oak Ridge National Laboratory
+    # and FEMA; one request a gather, 188 of 188 answered in section 133's run): the second
+    # source MEASURE_DRAFTS_SIZE_CHECK compares the drafted roof with. Never drafted or
+    # priced from (section 105: it loses to the lidar as an outline). A source that fails
+    # is an incident and the shell is stored all the same.
     geo_lidar_outline: Literal["grid", "alpha"] = "grid"
     geo_shell: bool = False
     geo_shell_pieces: Literal["all", "one"] = "one"
+    geo_structure: bool = True
     geo_facade: bool = False
     geo_site_tolerance_pct: float = Field(default=5.0, gt=0, le=100)
     geo_recent_hours: float = Field(default=12.0, ge=0, le=720)

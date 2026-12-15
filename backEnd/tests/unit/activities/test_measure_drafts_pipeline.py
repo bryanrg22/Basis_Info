@@ -145,6 +145,7 @@ async def seed_shell(
     confirmed: bool = True,
     moved: bool = False,
     record: dict[str, Any] | None = None,
+    structure: dict[str, Any] | None = None,
 ) -> uuid.UUID:
     gather_id = uuid.uuid4()
     async with session_scope(deps.sessionmaker) as session:
@@ -167,7 +168,8 @@ async def seed_shell(
                 lat=LAT,
                 lon=LON,
                 lidar={"project": "IA_Test_2020", "year": 2020}
-                | ({} if record == {} else {"shell": record or SHELL}),
+                | ({} if record == {} else {"shell": record or SHELL})
+                | ({} if structure is None else {"structure": structure}),
                 finished_at=datetime.now(UTC),
             )
         )
@@ -398,6 +400,59 @@ async def test_a_roof_cut_by_the_area_read_is_drafted_or_keeps_todays_row_by_the
         assert takeoff.inputs["draft_not_used"] == reason
         assert takeoff.inputs["draft_not_used_code"] == E.MEASURE_EXTERIOR_NOT_DRAFTED
         assert md.DRAFT not in takeoff.inputs and traced.MEASUREMENT not in takeoff.inputs
+
+
+@pytest.mark.parametrize(
+    ("area_m2", "setting", "drafted"),
+    [
+        (170.0, None, True),  # the roof is 1.1 times the footprint on record
+        (20.0, None, False),  # 9 times: not this building's roof
+        (20.0, "off", True),  # the check off: drafted as before
+        (None, None, True),  # nothing on record: the drafts stand, unchecked
+    ],
+)
+async def test_the_size_check_reads_the_footprint_the_gather_stored(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    area_m2: float | None,
+    setting: str | None,
+    drafted: bool,
+) -> None:
+    """MEASURE_DRAFTS_SIZE_CHECK (EVAL_REPORT 133) through ``process_assets``: the footprint
+    stored beside the shell (``lidar.structure``) reaches the drafts; unset, the check is on."""
+    structure = (
+        None
+        if area_m2 is None
+        else {"source": "us-usa-structures", "name": "USA Structures", "area_m2": area_m2}
+    )
+    await seed_extraction(deps, analyzed, MEASURED_FIELDS)
+    await add_exterior(deps, analyzed)
+    await seed_shell(deps, analyzed, structure=structure)
+    extra = {} if setting is None else {"measure_drafts_size_check": setting}
+    on = settings_for(deps, measure_drafts_exterior=True, **extra)
+    await activity_env.run(ProcessAssets(on).run, process(analyzed))
+    rows = await rows_by_label(deps, analyzed.study_id, 1)
+    takeoffs = [rows[k][0][1] for k in ("roof", "siding", "gutter")]
+    verdict = md.size_verdict(SHELL, structure)
+    if not drafted:
+        assert verdict is not None and not verdict.agrees
+        assert rows["roof"][0][1].quantity == D("2018.36")  # today's
+        for takeoff in takeoffs:
+            assert takeoff.inputs["draft_not_used"] == (
+                f"{verdict.text}: it may not be this building's roof"
+            )
+            assert takeoff.inputs["draft_not_used_code"] == E.MEASURE_EXTERIOR_NOT_DRAFTED
+            assert md.DRAFT not in takeoff.inputs and "size_check" not in takeoff.inputs
+        return
+    for takeoff in takeoffs:
+        assert takeoff.inputs["quantity_source"] == "draft"
+        if setting == "off":
+            assert "size_check" not in takeoff.inputs
+        elif verdict is None:
+            assert takeoff.inputs["size_check"] == md.SIZE_UNCHECKED
+        else:
+            assert verdict.agrees and takeoff.inputs["size_check"] == verdict.text
 
 
 async def exterior_revision_two(
