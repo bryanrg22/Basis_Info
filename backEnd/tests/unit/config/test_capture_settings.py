@@ -5,6 +5,7 @@ Chromium flags are a comma list (empty is unset); an empty text setting is its d
 from __future__ import annotations
 
 import pytest
+from pydantic import ValidationError
 
 from basis.config import ConfigError, Settings
 
@@ -48,6 +49,18 @@ def test_the_chromium_flags_are_a_comma_list(monkeypatch: pytest.MonkeyPatch) ->
     assert settings().capture_chromium_args == ("--use-angle=swiftshader", "--enable-gpu")
     monkeypatch.setenv("CAPTURE_CHROMIUM_ARGS", "")
     assert settings().capture_chromium_args is None
+
+
+def test_the_visitor_rule_defaults_to_the_ids_shape_and_reaches_the_worker() -> None:
+    from basis.capture.runner import CaptureOptions
+
+    assert settings().street_view_visitor_rule == "id_shape"  # EVAL_REPORT 145.3
+    assert CaptureOptions.of(settings()).street_visitor_rule == "id_shape"
+    old = settings(street_view_visitor_rule="prefixes")
+    assert CaptureOptions.of(old).street_visitor_rule == "prefixes"
+    assert CaptureOptions().street_visitor_rule == "prefixes"  # section 98's capture exactly
+    with pytest.raises(ValidationError):
+        settings(street_view_visitor_rule="length")
 
 
 def test_empty_text_settings_are_the_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
