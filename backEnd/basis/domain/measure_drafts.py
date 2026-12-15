@@ -574,6 +574,79 @@ def exterior_drafts(
 
 
 @dataclass(frozen=True, slots=True)
+class BuildingWalls:
+    """The whole building's walls as the siding draft measures them: what a wall measured on a
+    photo is completed with (``measurement.facade.building``, EVAL_REPORT 157)."""
+
+    gather_id: str
+    walls_ft: Decimal  # every wall's length together
+    height_ft: Decimal  # the height the siding draft uses
+    gross_sf: Decimal  # the two multiplied: the wall face before any opening
+    error_pct: Decimal  # the measured error of a siding drafted from the shell
+    source: str
+
+    def body(self) -> dict[str, Any]:
+        """The ``building`` member as a facade measurement takes it."""
+        return {
+            "walls_ft": float(self.walls_ft),
+            "height_ft": float(self.height_ft),
+            "from": self.source,
+            "gather_id": self.gather_id,
+            "error_pct": float(self.error_pct),
+        }
+
+    def differs(self, given: Mapping[str, Any]) -> str | None:
+        """Why a measurement's ``building`` is not this one (None when it is): the walls, the
+        height and the error are this shell's to the cent, never the sender's own."""
+        for key, mine in (
+            ("walls_ft", self.walls_ft),
+            ("height_ft", self.height_ft),
+            ("error_pct", self.error_pct),
+        ):
+            got = _dec(given.get(key))
+            if got is None or abs(got - mine) > Decimal("0.005"):
+                return (
+                    f"{key} must be {mine.normalize():f}, the shell's own, got {given.get(key)!r}"
+                )
+        return None
+
+
+def building_walls(
+    source: ShellSource,
+    *,
+    cut_roof: CutRoof = "draft",
+    size_check: SizeCheck = "off",
+    wall_height: WallHeightUse = "eave",
+) -> BuildingWalls | str:
+    """The building's walls from a stored shell, or why there are none. They are the siding
+    draft's own (:func:`exterior_drafts` under the same settings): the same outline, the same
+    height, refused where that draft is refused, so a wall measured on a photo is completed
+    with exactly what the lidar row would have been."""
+    drafts, skipped = exterior_drafts(
+        source, {}, {}, cut_roof=cut_roof, size_check=size_check, wall_height=wall_height
+    )
+    draft = drafts.get("siding")
+    shape = None if draft is None else draft.shape
+    if shape is None or shape.length_ft is None or shape.height_ft is None:
+        return skipped.get("siding", "no siding is drafted from the shell")
+    name = source.source_name or "USGS 3DEP lidar"
+    when = f" ({source.year})" if source.year is not None else ""
+    text = f"the lidar shell's walls and wall height, {name}"
+    project = f" {source.project}" if source.project else ""
+    if len(text) + len(project) + len(when) <= traced.MAX_VIEW_TEXT:
+        text += project
+    height = Decimal(str(shape.height_ft))
+    return BuildingWalls(
+        gather_id=source.gather_id,
+        walls_ft=shape.length_ft,
+        height_ft=height,
+        gross_sf=_q(shape.length_ft * height),
+        error_pct=EXTERIOR_ERROR_PCT["siding"][0],
+        source=text + when,
+    )
+
+
+@dataclass(frozen=True, slots=True)
 class SizeVerdict:
     ratio: Decimal  # the drafted roof's plan area over the footprint on record
     roof_m2: Decimal
@@ -924,6 +997,7 @@ __all__ = [
     "QUANTITY_SOURCE",
     "ROW_QUANTITY",
     "SHELL_DRAWN_BY",
+    "BuildingWalls",
     "Draft",
     "RoomDraft",
     "ShellSource",
@@ -931,6 +1005,7 @@ __all__ = [
     "answer_quantities",
     "blocker_message",
     "blocking_threshold",
+    "building_walls",
     "descends_from_draft",
     "draft_record",
     "exposure_usd",

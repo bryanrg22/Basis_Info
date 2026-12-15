@@ -27593,6 +27593,188 @@ Not verified:
 files and `readings_built_rule.json`. The 19 houses of 154.8: `suffix_year_keep.json` and its
 script in the folder above the run (`lidar_coverage/keep_2026-12-15`).
 
+## 157. A wall measured on a photo, completed with the rest of the building (2026-12-15)
+
+The question: sections 109, 111 and 152 measure one wall on a ground photo (its face, its
+openings, its trim), sized by a ruler from the lidar. The siding row is the whole building's.
+How does the one wall an engineer measured reach that row, and how much better is the row for
+it? No model was called and nothing was spent: recorded corners, the houses' drawings and the
+stored lidar points.
+
+| | The answer |
+|---|---|
+| What happened before | A facade saved on the siding row replaced the building's siding with that one wall's face (a tenth to a fifth of it). Nothing added the other walls. `GEO_FACADE` is off, so no study has such a row |
+| What a photo of one wall can add to the lidar's row | That wall's real openings in place of the assumed 15 %. Nothing else: the walls' lengths and height already come from the lidar, which is what took siding from 32.5 % off to 6.4 % (sections 105, 132) |
+| Is 15 % right? | On 8 drawn walls of 5 houses the openings are 18.0 % of the face together, 12.0 to 23.2 % wall by wall. The assumed share puts a wall's net face 5.1 % off on average, 10.7 % at worst |
+| Can one measured wall's share stand for the other walls? | No. It was 2.53 points off for another wall of the same house against 2.73 for the assumed 15 %, nearer in 4 of 8 pairs. Not built |
+| So what is built | The wall as measured, plus the other walls from the lidar less 15 %: `measurement.facade.building` |
+| How much better is the row for one measured wall | With the engineer's corners (9 placings, 4 walls, 2 houses): the row's error on that wall's account goes from 10.8 SF to 4.2 SF, that is 2.7 % of the wall to 1.0 %; nearer on 8, farther on 1 |
+| How much does the row move | 0.36 % a wall; at that rate, about 1.5 % with four walls measured. The lidar's own 6.4 % is still nearly all of the row's error |
+| With a model's corners instead | 13.0 SF to 9.2 SF, nearer on 36 of 50, farther on 14. An engineer's corners are what make it worth doing |
+| Is a claim "from the lidar" checked? | Yes. A `building` that names a gather must be the study's shell, to the cent, or the request is a 422 |
+| What it costs | Arithmetic: no request, no model call |
+| What shipped | The member, the shell's walls ready to send (`lidar.shell.building_walls`), the check; all under `GEO_FACADE` (off). No new setting |
+| The weak point | 9 engineer placings on 4 walls of 2 houses. And the 18.0 % against 15 % says the lidar row itself may read about 3.7 % high on houses like these; 5 historic houses do not settle that, and the share is not changed here |
+
+### 157.1 The standard
+
+| Who | What they do | What we take from it |
+|---|---|---|
+| Facade enrichment of city models (Texture2LoD3, CVPRW 2025; ISPRS Annals 2019 and 2025 on LoD2 to LoD3) | The building model's wall planes are the base. A photo is rectified onto the plane of the wall it shows, and windows and doors found there are added to that wall only; the other walls stay as the model has them | The lidar shell is the building; a photo refines the wall it shows and no other |
+| Siding take-off guides (a construction estimating text; Hover; two contractor guides) | Wall area is perimeter times height. On openings there is no one rule: some deduct every window and door, some deduct none and treat them as the waste allowance, some skip openings under 9 or 10 SF | A flat share for unmeasured walls is ordinary practice; the row says in words which walls were measured and which assumed |
+| Energy-code prototype houses (PNNL, NIST TN 1765) | Window area is set as a share of wall or floor area; 15 % of wall is one long-standing figure (an LBL prototype of 1985) | 15 % is a convention, not a measurement. 157.3 measures it |
+
+Sources read: books.byui.edu/construction_estimat/exterior_finishes_es,
+hover.to/blog/how-to-measure-siding, simplywise.com/blog/siding-squares-calculator,
+buildersontario.com/how-to-measure-siding-square-footage, arxiv.org/abs/2504.05249,
+isprs-annals.copernicus.org/articles/X-4-W6-2025/225/2025,
+isprs-annals.copernicus.org/articles/IV-2-W5/37/2019, the PNNL reports 18806 and 18038,
+NIST TN 1765. Not found: a published accuracy for opening area measured on a rectified photo
+of a house wall, or a survey of real window-to-wall shares for houses by age.
+
+### 157.2 What was wrong before
+
+`basis.domain.traced` measures a facade as one wall and its quantity is that wall's net face.
+The assets review saves a measurement on a row, and the facade's row is the siding. So a
+facade saved there replaced a building's siding (about 2,800 to 3,000 SF on the two houses
+below) with one wall's (280 to 600 SF). Section 109 recorded the quantity as "one wall" and
+nothing recorded that the row is the building's. It was found by reading what the row would
+say, not by a failing test. The whole path is behind `GEO_FACADE`, off since section 109.
+
+### 157.3 The assumed share against the drawings
+
+The lidar siding row is walls times height less 15 % (`WALL_OPENINGS_SHARE`). The 8 walls
+drawn for section 109 (5 HABS houses, each opening dimensioned on the elevation):
+
+| Wall | Face, SF | Openings, SF | Share | The net face under 15 % |
+|---|---|---|---|---|
+| ga0157-east | 552.4 | 102.2 | 18.5 % | +4.3 % |
+| ga0157-west | 555.9 | 99.8 | 17.9 % | +3.6 % |
+| md1464-east | 566.2 | 131.3 | 23.2 % | +10.7 % |
+| mo1222-north | 349.4 | 81.2 | 23.2 % | +10.7 % |
+| mo1224-east | 351.2 | 59.5 | 17.0 % | +2.4 % |
+| mo1857-north | 321.8 | 38.7 | 12.0 % | -3.4 % |
+| mo1857-south | 322.2 | 39.0 | 12.1 % | -3.3 % |
+| mo1857-west | 720.2 | 121.1 | 16.8 % | +2.2 % |
+
+Together 18.0 % (672.8 of 3,739.3 SF). Six of the eight are above 15 %. If these walls were
+typical the row would read 0.85 / 0.82, about 3.7 % high. They are the walls a historic survey
+chose to draw, mostly fronts, on five houses: not a sample of anything, so the share stays.
+It is a question for a larger set (157.8).
+
+### 157.4 One wall's share does not tell another's
+
+The tempting next step is to take the measured wall's share for the walls nobody measured.
+Two houses have more than one drawn wall (ga0157: two; mo1857: three), which gives 8 ordered
+pairs. Another wall of the same house was 2.53 points of share off, the assumed 15 % was 2.73,
+and the other wall was the nearer in 4 of 8. A front tells nothing reliable about a side or a
+back (mo1857's west is 16.8 %, its north and south 12 %). Not built: the other walls keep the
+assumed share and the row says so.
+
+### 157.5 The building's row with one wall measured
+
+Each recorded placing of a wall on a photo (the engineer's 13 clicks files; 78 answers three
+models gave in section 109's paid run, 26 each, replayed) went through `traced.measure` as an engineer would send
+it: the wall's four corners, its openings, the ruler the lidar's wall height, and `building`
+from the house's stored lidar shell, exactly as `lidar.shell.building_walls` gives it. Truth
+for a wall is the drawing: the row should change by 15 % of that wall's face less its drawn
+openings. "Today" is the row with no wall measured, which is that much wrong on this wall's
+account; "with the wall measured" is what is still wrong after.
+
+| Whose corners | Lens | Placings | Measured | Walls | Houses | Wrong on this wall's account, today | With the wall measured | Nearer | Farther | The row moves |
+|---|---|---|---|---|---|---|---|---|---|---|
+| The engineer | From the photo's file where it has one | 13 | 9 | 4 | 2 | 10.8 SF (2.7 % of the wall, 0.38 % of the row) | 4.2 SF (1.0 %, 0.15 %) | 8 | 1 | 0.36 % |
+| The engineer | None (solved from the wall's own lines) | 13 | 9 | 4 | 2 | 10.8 SF (2.7 %, 0.38 %) | 4.5 SF (1.1 %, 0.16 %) | 8 | 1 | 0.37 % |
+| A model's recorded corners | From the photo's file where it has one | 78 | 50 | 5 | 3 | 13.0 SF (3.7 %, 0.51 %) | 9.2 SF (2.7 %, 0.39 %) | 36 | 14 | 0.74 % |
+| A model's recorded corners | None | 78 | 23 | 5 | 3 | 12.7 SF (3.4 %, 0.49 %) | 6.6 SF (1.6 %, 0.25 %) | 19 | 4 | 0.57 % |
+
+Columns: Placings is recorded placings tried; Measured is those the product accepted; Nearer
+and Farther count measured placings whose row ended nearer to or farther from the drawing's
+than today's row; The row moves is the mean change of the siding row.
+
+The four engineer placings not measured: a photo with no lens in its file taken level, which
+the metrology refuses (`BASIS-GEO-024`); two walls the engineer marked as not placeable on
+their photo; one house with no stored lidar. The one farther: mo1224-east, where the placing
+takes 17.6 SF off the row and the drawing calls for 6.9. The largest miss that still counts as
+nearer: mo1857-west on a photo that also shows the north wall, 0.9 SF taken off against 13.0.
+
+What it means for a study: measuring a wall is worth 0.2 to 0.4 % of the siding row. It is a
+verification with a small correction, not a new source of accuracy; the row's expected error
+stays about the lidar's (6.5 % on these rows against 6.4 % with no wall measured, because the
+measured wall's corners add a little and remove none of the building's). It also fixes 157.2,
+which is the larger matter.
+
+### 157.6 What shipped
+
+- `measurement.facade.building` (`basis.domain.traced`): `walls_ft`, `height_ft`, `from`,
+  optional `gather_id` and `error_pct`. Quantity = the wall's net face as measured + (walls x
+  height - the wall's gross face) x 0.85. The wall's own `gross_sf`, `openings_sf`, `net_sf`
+  and `trim_lf` are recorded as before; `facade_measured.building` holds every part. Refused:
+  a wall half as long as all the walls or longer, a wall with more face than the building.
+- The expected error is the row's: 0.15 of the wall's gross error plus its openings' error,
+  plus `error_pct` of the building's net face; unknown (`measure:ERROR_UNKNOWN`) when the
+  building's error is not stated. The assumed share's error is not in it and the sentence
+  says so.
+- The sentence on the row says how much was measured, on which photo, and that the other
+  walls' openings are assumed (docs/api/OVERRIDES.md 4.1 has an example).
+- `basis.domain.measure_drafts.building_walls`: the siding draft's own walls and height from
+  the stored shell, under the deployment's draft settings, so it is refused wherever the
+  siding draft is (no walls, no eave, re-reads that disagree, the size check).
+- `GET .../property/public`: `lidar.shell.building_walls`, with `GEO_FACADE`, only for the
+  gather the study's drafts use.
+- `POST .../decisions`: a `building` that names a gather is checked against the study's
+  shell: the gather, then `walls_ft`, `height_ft` and `error_pct` to the cent; a 422 names
+  the shell's value. A `building` with no gather is the engineer's own and unchecked.
+- A body without `building` measures and reads exactly as before (asserted record for
+  record). No new setting: the member is part of the facade measurement, off with it.
+- Not built: the app sending it (`web/FRONTEND_BACKLOG.md`); a second measured wall added to
+  the first; a measured wall's share spread to the others (157.4); any change to the 15 %.
+
+### 157.7 Tests
+
+`tests/unit/geo/test_facade_building.py` (35 tests): the arithmetic against worked numbers, a
+body without `building` unchanged, both rulers and both units, the stored body measuring back
+to the same record, 17 malformed buildings, the two refusals, the expected error and flags,
+the sentence, an edit keeping its original, and `building_walls` against the siding draft in
+every case the draft is refused. `tests/unit/evals/test_measure_facade_building.py` (12
+tests): the harness on a synthetic photographed wall. `tests/api/test_facade_measurement_api.py`
+(3 tests added, 7 in all, on Postgres): offered, accepted and stored; refused when it is not
+the study's shell; not offered for another gather, with the setting off or the pin
+unconfirmed. Twenty-four mistakes were planted one at a time in the arithmetic, the refusals,
+the error, the sentence, the shell's walls, the route's check and the public route. The first
+pass caught 23; the one that passed (the walls offered under a gather that is not the study's
+shell) showed a missing test, which was added, and all 24 then failed a test. The CI unit
+shard run locally: 8,715 passed, 1 skipped; the Postgres API suites for decisions, drafts,
+public records and the contract: 567 passed, 1 skipped; the web tests: 691 passed.
+
+### 157.8 What is and is not verified
+
+Verified: the tables above, from one harness run made twice with byte-identical results. The
+existing facade path is unchanged without `building` (asserted in tests; the traced, facade,
+drafts and public-records suites pass).
+
+Not verified:
+
+* **An engineer measuring on a client photo.** The placings are recorded clicks on HABS
+  photos. The client photos carry no lens data (section 152), so they are measured by the
+  wall's own lines or refused when taken level.
+* **A small set.** 9 engineer placings on 4 walls of 2 houses; 8 drawn walls of 5 houses for
+  the share. The direction (nearer on 8 of 9) is what to trust, not the decimals.
+* **The 15 %.** The drawn walls say 18.0 %. Changing the formula's share needs walls from
+  ordinary houses, all four sides, not fronts of historic ones.
+* **More than one wall.** One wall a measurement. A second wall on another photo replaces
+  the first on the row; adding them is the next step and needs the walls matched to the
+  shell's sides (section 152 matches a wall's length to a side).
+* **The app.** The facade tool does not send `building`; until it does, saving a facade on
+  the siding row still stores one wall (157.2). Recorded in `web/FRONTEND_BACKLOG.md`.
+* **The row's whole error.** No house here has all four walls drawn, so the row against a
+  whole building's true net siding is section 105's 6.4 %, not measured again.
+
+**Records.** `$BASIS_EVAL_DATA_DIR/verification/measure_facade_building/v1/building_2026-12-15`:
+`building.json`, `building.md`, `run.json`; the second run beside it in
+`measure_truth/work/building_2026-12-15`. The planted mistakes: the script and its output are
+not kept in the tree (the list is in 157.7).
+
 ## 158. A review of the Street View measurement (section 145): what it adds to the lidar (2026-12-15)
 
 The question, Bryan's: the Street View work was done in a separate session. Is it right, what

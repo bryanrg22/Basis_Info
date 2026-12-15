@@ -15818,6 +15818,51 @@
         ],
         "title": "BuildingRcnOut"
       },
+      "BuildingWallsOut": {
+        "properties": {
+          "gather_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Gather Id"
+          },
+          "walls_ft": {
+            "type": "number",
+            "title": "Walls Ft",
+            "description": "Every wall's length together, in feet."
+          },
+          "height_ft": {
+            "type": "number",
+            "title": "Height Ft",
+            "description": "The wall height the siding draft uses, in feet."
+          },
+          "gross_sf": {
+            "type": "number",
+            "title": "Gross Sf",
+            "description": "The two multiplied: the wall face before any opening."
+          },
+          "error_pct": {
+            "type": "number",
+            "title": "Error Pct",
+            "description": "The measured error of a siding drafted from the lidar shell, in percent."
+          },
+          "from": {
+            "type": "string",
+            "title": "From",
+            "description": "Where the two dimensions come from."
+          }
+        },
+        "type": "object",
+        "required": [
+          "gather_id",
+          "walls_ft",
+          "height_ft",
+          "gross_sf",
+          "error_pct",
+          "from"
+        ],
+        "title": "BuildingWallsOut",
+        "description": "The whole building's walls as the siding draft measures them (EVAL_REPORT 157): what a\nwall measured on a photo is completed with. Send `walls_ft`, `height_ft`, `from`,\n`gather_id` and `error_pct` as `measurement.facade.building` (docs/api/OVERRIDES.md 4.1)."
+      },
       "CallOut": {
         "properties": {
           "id": {
@@ -30705,6 +30750,17 @@
             "title": "Kept To Footprint",
             "description": "True when the roof the lidar first gave was over 1.5 times the building footprint on record, and this shell was read again from the points within 2 m of that footprint (`GEO_SHELL_KEEP`, EVAL_REPORT 154): a neighbouring roof or a tree joined to it is left out, and so is any part of the building the footprint does not show.",
             "default": false
+          },
+          "building_walls": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BuildingWallsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `GEO_FACADE`, where this gather's shell is the one the study's exterior drafts use and its siding can be drafted: the building's walls for a facade measurement's `building` (EVAL_REPORT 157). Null otherwise."
           }
         },
         "type": "object",

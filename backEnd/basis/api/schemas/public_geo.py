@@ -148,6 +148,21 @@ class ShellSideOut(ResponseModel):
     )
 
 
+class BuildingWallsOut(ResponseModel):
+    """The whole building's walls as the siding draft measures them (EVAL_REPORT 157): what a
+    wall measured on a photo is completed with. Send `walls_ft`, `height_ft`, `from`,
+    `gather_id` and `error_pct` as `measurement.facade.building` (docs/api/OVERRIDES.md 4.1)."""
+
+    gather_id: uuid.UUID
+    walls_ft: float = Field(description="Every wall's length together, in feet.")
+    height_ft: float = Field(description="The wall height the siding draft uses, in feet.")
+    gross_sf: float = Field(description="The two multiplied: the wall face before any opening.")
+    error_pct: float = Field(
+        description="The measured error of a siding drafted from the lidar shell, in percent."
+    )
+    from_: str = Field(alias="from", description="Where the two dimensions come from.")
+
+
 class ShellOut(ResponseModel):
     """The building shell drafted from the lidar (`GEO_SHELL`, EVAL_REPORT 105), unpriced: what
     the measure tool offers as a facade's wall length (EVAL_REPORT 111)."""
@@ -171,6 +186,12 @@ class ShellOut(ResponseModel):
         "that footprint (`GEO_SHELL_KEEP`, EVAL_REPORT 154): a neighbouring roof or a tree "
         "joined to it is left out, and so is any part of the building the footprint does not "
         "show.",
+    )
+    building_walls: BuildingWallsOut | None = Field(
+        default=None,
+        description="With `GEO_FACADE`, where this gather's shell is the one the study's "
+        "exterior drafts use and its siding can be drafted: the building's walls for a facade "
+        "measurement's `building` (EVAL_REPORT 157). Null otherwise.",
     )
 
 
