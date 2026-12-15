@@ -1,0 +1,162 @@
+{
+ "schema": "measure_truth/v1",
+ "id": "ia0174",
+ "name": "Merchants' National Bank",
+ "loc_url": "https://www.loc.gov/pictures/item/ia0174/",
+ "survey_number": "HABS IA-77",
+ "drawing_date": "1991",
+ "address": "833 Fourth Avenue (north-west corner of Fourth Avenue and Broad Street), Grinnell, Poweshiek County, IA",
+ "location": {
+  "lat": 41.743468,
+  "lon": -92.724416,
+  "how": "the bank's roof on the lidar height map (IA_SouthCentral_3_2020): the 13 x 23 m block 11 to 12 m tall at the coordinates the National Historic Landmark listing gives (41.74333, -92.724375), its centre taken by hand"
+ },
+ "standing": {
+  "status": "unchanged",
+  "source": "lidar IA_SouthCentral_3_2020 (points read by the product's reader)",
+  "year": 2020,
+  "note": "A block about 13 m by 23 m and 11 to 12 m tall stands where the landmark's coordinates fall, against the drawn 42'-9\" x 75'-11 3/4\" (13.03 x 23.16 m) and 39'-2 7/8\" (11.96 m) to the parapet top. National Historic Landmark (1976). The north end was already joined to the 1974 addition when it was drawn (sheet 3 note: 'north end of plan open to addition - 1974'); the lidar shows it and lower stores joined to the bank as one roof block."
+ },
+ "passes": {
+  "a": "pass A: the 400 dpi sheet read from crops by the transcriber (2026-12-15)",
+  "b": "pass B: the same reader again after the other buildings were done (2026-12-15), the overall strings re-read from fresh crops and checked against the drawing's own scale, not looking at pass A's file",
+  "disagreements": []
+ },
+ "sheets": {
+  "2": "south facade (heights in feet and metres), site/roof plan",
+  "3": "main floor plan, 1/4\" = 1'-0\", ordinate strings on two sides: 75'-11 3/4\" and 42'-9\" overall",
+  "4": "west facade, ordinate heights at the side: 0, 8'-4\", 24'-6\", 39'-2 7/8\" (11.96 m)",
+  "5": "section A-A (long), 39'-2 7/8\" to the parapet top printed beside it; the roof deck drawn, not dimensioned",
+  "6": "section B-B",
+  "7": "section D-D and lower floor plan"
+ },
+ "stories": 1,
+ "roof_shape": "flat behind a parapet (terracotta cresting on the parapet), skylight curbs on the deck",
+ "plan": {
+  "sheet": "3",
+  "scale": "1/4\" = 1'-0\"",
+  "chain": [
+   {
+    "dir": "E",
+    "length": {
+     "ft": 75.9792,
+     "text": "75'-11 3/4\"",
+     "how": "printed",
+     "sheet": "3",
+     "note": "top ordinate string, 0 to 75'-11 3/4\" (23.16 m)"
+    },
+    "label": "top (west) wall"
+   },
+   {
+    "dir": "S",
+    "length": {
+     "ft": 42.75,
+     "text": "42'-9\"",
+     "how": "printed",
+     "sheet": "3",
+     "note": "left ordinate string, 0 to 42'-9\" (13.03 m)"
+    },
+    "label": "right (north) end, open to the 1974 addition"
+   },
+   {
+    "dir": "W",
+    "length": {
+     "ft": 75.9792,
+     "how": "derived",
+     "sheet": "3",
+     "note": "the opposite wall's printed 75'-11 3/4\"; the west facade (sheet 4) prints the same length"
+    },
+    "label": "bottom (east) wall on Broad Street"
+   },
+   {
+    "dir": "N",
+    "length": {
+     "ft": 42.75,
+     "how": "derived",
+     "sheet": "3",
+     "note": "the opposite end's printed 42'-9\"; a rectangle"
+    },
+    "label": "left (south) front on Fourth Avenue"
+   }
+  ],
+  "overall": {
+   "ew": {
+    "ft": 75.9792,
+    "text": "75'-11 3/4\"",
+    "how": "printed",
+    "sheet": "3"
+   },
+   "ns": {
+    "ft": 42.75,
+    "text": "42'-9\"",
+    "how": "printed",
+    "sheet": "3"
+   }
+  },
+  "excluded": [
+   "the entrance frame on the south front: piers projecting about 1'-8\" (scaled) beyond the wall over the middle third of the front"
+  ],
+  "north": "right (the entrance, on the south front, is at the sheet's left; sheet 4 names the long side the west facade)",
+  "note": "A plain rectangle; the walls' outer faces are the ordinate strings' 0 and their ends."
+ },
+ "floors": [
+  {
+   "level": "first",
+   "finished": true,
+   "same_as_ground": true,
+   "note": "one tall banking hall; a lower floor below grade"
+  }
+ ],
+ "heights": {
+  "eave": {
+   "above_grade_ft": 35.3,
+   "how": "scaled",
+   "sheet": "5",
+   "elevation": "section A-A",
+   "scale": "1/4\" = 1'-0\"",
+   "note": "roof deck (the line the skylight curbs stand on) scaled from the grade line: 3,539 px at 100.3 px a foot = 35.3 ft. From the printed parapet top instead (39'-2 7/8\" less the 3.3 ft scaled between deck and coping) it is 36.0 ft; the drawing's grade-to-coping distance scales 0.7 ft short of its own printed 39'-2 7/8\", so the deck is uncertain by about 0.7 ft."
+  },
+  "ridge": {
+   "above_grade_ft": 39.2396,
+   "text": "39'-2 7/8\"",
+   "datum_text": "0'-0\"",
+   "how": "printed",
+   "sheet": "4",
+   "elevation": "west facade",
+   "note": "parapet top (the coping; the cresting ornaments rise above it); the grade is printed '0' on the same ordinate string; section A-A prints the same 39'-2 7/8\" (11.96 m)"
+  },
+  "readings": [
+   {
+    "what": "parapet top",
+    "text": "39'-2 7/8\"",
+    "datum_text": "0",
+    "sheet": "5",
+    "elevation": "section A-A"
+   },
+   {
+    "what": "window head",
+    "text": "24'-6\"",
+    "datum_text": "0",
+    "sheet": "4",
+    "elevation": "west facade"
+   },
+   {
+    "what": "window sill",
+    "text": "8'-4\"",
+    "datum_text": "0",
+    "sheet": "4",
+    "elevation": "west facade"
+   }
+  ]
+ },
+ "roof": {
+  "overhang": {
+   "ft": 0.0,
+   "how": "derived",
+   "sheet": "5",
+   "note": "a parapet wall: the wall's outside face is the roof's edge"
+  },
+  "note": "flat roof behind the parapet, drained inside the parapet (no gutter on the drawings)"
+ },
+ "flags": []
+}

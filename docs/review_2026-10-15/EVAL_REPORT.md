@@ -24616,6 +24616,8 @@ not asked when the lidar failed).
   3.0 to 29.4 m (median 6.4 m on the large sample) and none was checked.
 - **A parapet is read as the wall height.** On a flat roof the "main eave" is the roof's edge;
   whether that is the wall's top or the roof deck behind a parapet was not looked at.
+- Section 156 measures both against HABS drawings of four buildings that are not houses: the
+  shell reads the roof deck, not the parapet top, and a joined downtown block is drafted whole.
 - **Blocks of attached buildings with no parcel** are drafted whole (136.5). The typed-address
   and parcel work (sections 140 to 144) is where the unit's lot would come from.
 - **Footprints that hold several roofs** draft the one at the pin (136.5).
@@ -27692,7 +27694,7 @@ Alabama one, reached 284 MB before the disk filled; its first 152 MB showed a he
 system record before the points, and the test of a system stated after the points was added
 for it (the full tile was never read).
 
-Not measured: the other 11 houses of the plan, the positions check (none of h068, h125, h308
+Not measured in this run (155.7 adds six houses, read later): the other 11 houses of the plan, the positions check (none of h068, h125, h308
 was downloaded), any State Plane tile, any tile in feet, any pin across two or four tiles, the
 virtual point cloud lookup on a real unit, a real cap or deadline refusal.
 
@@ -27710,7 +27712,8 @@ g0781 by listed size). No money is spent: the source is free and needs no key.
 
 ### 155.5 The default
 
-`noaa`, unchanged: the third source is off. It is built and tested, and on the one house read
+`noaa`, unchanged: the third source is off (155.7 measures six more houses and keeps this
+default). It is built and tested, and on the one house read
 it drafted a roof that one reader could not call right or wrong. Turning it on needs the
 measurement this section did not finish (at least ten houses and the positions check, on a
 machine with room for 2 GB of tiles) and an answer to the download speed: a read that takes up
@@ -27745,6 +27748,276 @@ server.
 **Records.** `$BASIS_EVAL_DATA_DIR/lidar_coverage/usgs_tiles_2026-12-15/`: `run1/` (the one
 house, `third_source.json` and `.md`, `readings.json`, the picture), `probe/` (the work units
 and tile listings at the 22 houses, the download logs), the cached tile, and the scripts.
+
+### 155.7 Six more houses, read later the same day
+
+Run by the reviewer of this branch, after the section above was written, to add evidence
+before the branch was offered for merging. Six more of the 15 houses were chosen by listed tile
+size (the smallest, so the disk would hold them: 20 to 118 MB a house), read through the same
+harness and the product's reader, shell and drafts with today's settings, one house at a time
+in two lanes. All six were read; with g0072 that is 7 of the 15.
+
+| House | Work unit (flown) | System the tile states | Tiles | Bytes | Download | Decode and cut | Peak memory | Points per m2 | Rows drafted | Roof / footprint | Overlap | Reading |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| g0072 (ID) | ID_SouthernGaps_2_D23 (2023) | UTM zone 11N | 1 | 76 MB | 622 s | 0.7 s | 499 MB | 13.9 | roof, gutter | 1.10 | 0.62 | unclear (155.3) |
+| g0212 (MT) | MT_StatewideP6_3_D24 (2024) | Montana State Plane (Lambert) | 1 | 27 MB | 225 s | 0.3 s | 443 MB | 4.4 | siding, roof, gutter | 1.01 | 0.68 | fits |
+| g0348 (ID) | ID_SouthernGaps_2_D23 (2023) | UTM zone 11N | 1 | 80 MB | 687 s | 0.6 s | 552 MB | 14.2 | siding, roof, gutter | 1.44 | 0.68 | fits: the roof patch is larger than the footprint on record to the south |
+| g0415 (WA) | WA_ColumbiaValley_4_2018 (2019) | UTM zone 11N | 1 | 57 MB | 459 s | 0.4 s | 618 MB | 17.5 | siding, roof, gutter | 1.22 | 0.63 | fits, loosely: a part to the north the footprint leaves out |
+| g0656 (ME) | ME_Eastern_B2_2017 (2017) | UTM zone 19N | 2 | 118 MB | 985 s | 0.8 s | 559 MB | 7.3 | siding, roof, gutter | 1.47 | 0.16 | unclear: under tree crowns, and the footprint sits beside it |
+| g0702 (TX) | TX_Hurricane_B2_2018 (2019) | UTM zone 14N | 1 | 70 MB | 577 s | 0.4 s | 560 MB | 6.8 | siding, roof, gutter | 0.91 | 0.26 | unclear: tree crowns over the west of the roof |
+| g0781 (MT) | MT_Statewide_P5_5_D23 (2023) | Montana State Plane (Lambert) | 1 | 20 MB | 160 s | 0.4 s | 560 MB | 5.1 | siding, roof, gutter | 0.92 | 0.71 | fits: the footprint on record sits about 2 m west |
+
+What the seven show.
+
+- **Every tile was read.** Seven tiles lists from the products API, eight tiles, five work
+  units, two kinds of system: UTM, and a State Plane Lambert zone (both Montana houses), which
+  is the path `basis/geo/lcc.py` was written for and had only been run on synthetic tiles. The
+  pin across two tiles (g0656) was read and joined.
+- **Every house drafted a roof** (7 of 7), a gutter (7) and siding on 6; g0072's siding is
+  refused because its wall height did not hold across the nine reads (section 135). Every
+  drafted roof is inside the size check's range (0.91 to 1.47 of the footprint on record).
+- **One reader's readings, one pass: 4 fit, 3 unclear, 0 wrong.** The reader is the reviewer,
+  on the harness's pictures; the three unclear ones are roofs under or beside tree crowns.
+- **Position.** On the five houses where the roof patch is clear in the points, the patch lies
+  on the federal footprint on record to within about 2 m (overlap 0.62 to 0.71 on four, and
+  the fifth is g0072). That is an independent check that the tiles' coordinates are converted
+  correctly, Lambert included: a wrong zone or unit would put the points tens of metres or more
+  away. It is not the positions check of 155.3 (the same pin read from both sources), which is
+  still not run.
+- **No tile has a building class** (0 of 7): the shell classified every roof itself.
+- **Speed is as 155.4 predicted.** Every download ran at 116 to 124 KB/s. The harness allows a
+  long download; under the product's default deadline of 600 s, four of the seven finish
+  (g0212, g0415, g0702, g0781: the four 155.4 named from the listed sizes) and three would be
+  refused with the deadline's code.
+- **Memory.** 443 to 618 MB at the peak for 20 to 118 MB of tiles.
+
+Still not measured: the other 8 houses (tiles of 81 to 385 MB), a tile in feet, the virtual
+point cloud lookup on a real unit, a real cap or deadline refusal, the positions check, and a
+second reader. The default stays `noaa`: the reads work and the drafts are sound on the houses
+that could be read, but a read that takes 3 to 16 minutes, and is refused for 3 houses in 7 at
+the default deadline, is not a gather step as the gather runs today. What would change that is
+fetching a tile in parallel parts (the server accepts range requests; not built).
+
+**Records.** `usgs_tiles_2026-12-15/run2/` (the seven houses, `third_source.json` and `.md`,
+`readings.json`, the pictures and the sheet), with the two lanes as run in `run2a/` and
+`run2b/`.
+
+## 156. The lidar shell against measured drawings of buildings that are not houses (2026-12-15)
+
+The question: section 136.9 left the shell's commercial numbers compared with nothing
+measured, and did not say whether a flat roof's "main eave" is the top of a parapet or the roof
+deck behind it. Here the shell is scored, with the product's settings of today, against the
+Historic American Buildings Survey's measured drawings of buildings that are not houses
+(Library of Congress, public domain), the way sections 103 and 105 scored it on six houses.
+It is a measurement: nothing in `backEnd/basis/` changed. No model was called and nothing was
+spent.
+
+| | The answer |
+|---|---|
+| How many buildings passed the three conditions? | 4 of 15 candidates read: a bank (Iowa), a two-storey store and office block (Oklahoma), a two-storey school (Kansas), a six-storey armory and office building (Illinois). The brief aimed for 6 to 10; this set is smaller and says so |
+| Parapet or deck? | The deck. On the one parapet building the shell read as itself (the armory), its wall height is 0.5 % from the printed roof deck and 6.3 % under the parapet top (n = 1). The synthetic parapet building in the tests reads the deck too |
+| Where the shell reads the building alone | The school (a hip roof): perimeter +5.5 %, long side +2.1 %, footprint -3.5 %, wall height -5.0 % against the eave, wall face +0.2 % (n = 1). In line with the six houses (5.8, 13.7, 20.8, 2.3 and 6.4 % mean absolute) |
+| Where it does not | Both downtown buildings are joined to their neighbours. The shell read the whole block: roof plan 4.6 times the bank's and 10.1 times the store block's, perimeter 2.7 and 4.1 times |
+| What a study gets | The school: siding, roof and gutter drafted. The bank: all three refused by the size check. The armory: all three refused (BASIS-GEO-017, a roof at the edge of the area read). The store block: all three drafted, from the whole block |
+| A defect, with evidence (not fixed) | The store block's draft passes the size check because the footprint on record is the whole block too (ratio 0.89). The study gets 28,853 SF of siding against 9,576 SF of wall to the parapet top (3.0 times), 40,512 SF of roof against a 4,000 SF footprint, and 610 LF of gutter on a roof the drawings drain without one. Section 136.5 already names "blocks of attached buildings with no parcel"; this is the first measured case |
+| Gutters | None of the three parapet buildings has a gutter on its drawings. The shell drafts one anyway: every flat roof edge is an eave (131 m, 186 m and 312 m). Only the store block's reaches a study |
+| Today's formula (M0) | Where it could run (2 buildings with every floor transcribed): plan quantities within 6 %, because it is fed the drawings' own floor area; wall height 47 to 77 % low (9 ft a storey against storeys of 13 to 35 ft) |
+| Same numbers twice? | Yes. The score stage run twice gave identical results; every building's shell read again from its kept points equals the gather's stored shell |
+
+### 156.1 The standard
+
+| Who | What they do | What we take from it |
+|---|---|---|
+| Commercial takeoff practice (VDCI, Meltplan and Procore guides; GAF and EagleView roof reports) | A parapet wall is its own line, measured up from the roof deck; the coping on its top is taken in linear feet; the outside wall face runs to the coping | Two heights are true at once: grade to the deck (where the roof membrane meets the wall) and grade to the parapet top (the outside face). Both are scored |
+| Liu et al., building heights from USGS 3DEP lidar (PE&RS, DOI 10.14358/PERS.25-00156R4) | Heights against USA Structures: R2 0.87 and 0.86, mean absolute error 1.8 and 2.2 m | The published height error on public lidar for all building types; ours is measured against drawings instead |
+| EagleView's CompassData study | 98.77 % linear and 98.43 % area accuracy against surveyed roofs | The industry figure for roof measurement from the air, residential in the main |
+| USGS 3DEP quality level 2 | 10 cm vertical RMSE on bare ground | The lidar itself is not the limit at these sizes |
+| HABS/HAER drawing standards (Secretary of the Interior's Standards for Architectural and Engineering Documentation) | Measured drawings from field measurement, with dimension strings and levels; some sheets reproduce original construction drawings, marked as not field verified | A written string is the truth tier "printed"; a scaled one is "scaled"; the armory's sheets are construction drawings and are flagged as such |
+
+Which truth each shell number is compared with, on a parapet roof:
+
+| Shell number | Truth |
+|---|---|
+| perimeter, long side, footprint (walls: the roof outline less the 18 in overhang prior) | the plan's outside wall outline from the dimension strings |
+| wall height (the median of the nine re-reads of the main eave, what the siding draft uses) | grade to the roof deck, and separately grade to the parapet top |
+| wall face (perimeter times that height) | perimeter times the deck, and perimeter times the parapet top |
+| roof plan (the roof outline's area) | the outside wall outline (a parapet has no overhang) |
+| roof surface, gutter | none: a roof behind a parapet drains through scuppers or inside drains |
+
+On a pitched roof (the school) the houses' truths are unchanged.
+
+### 156.2 The set and the candidates
+
+Conditions, all three needed: (a) a plan with dimension strings and an elevation or section
+with a written height; (b) still standing with the outside footprint and height unchanged;
+(c) public lidar the product's reader finds.
+
+| Building | State | Survey | Roof | Kept? | Why |
+|---|---|---|---|---|---|
+| ia0174 Merchants' National Bank, Grinnell | IA | HABS IA-77, 1991 | flat, parapet | kept | strings 75'-11 3/4" by 42'-9"; parapet top 39'-2 7/8" printed; National Historic Landmark; the lidar shows the drawn block at the drawn height (about 11.7 m on a height map read by eye, against 11.96 m) |
+| ok0013 Gray Brothers Block, Guthrie | OK | HABS OK-12, 1973 | flat, parapet | kept | strings on four sides; a storey string to the parapet top; in the Guthrie historic district; the lidar shows a two-storey block of the drawn size at the corner |
+| ks0160 Monroe Elementary School, Topeka | KS | HABS KS-67, 1993 | hip with a flat deck | kept | strings on four sides; levels printed on the east elevation; a national historical park; the shell's roof matches the drawn size |
+| il1145 State Armory and Office Building, Springfield | IL | HABS IL-1265-C | flat, parapet | kept | the 1936 construction drawings, strings on four sides, roof and walk levels and a parapet section; the footprint on record and the lidar follow the drawn outline |
+| ga1183 English Avenue School, Atlanta | GA | HABS | parapet | dropped (a) | no dimension strings on the plans |
+| ks0202 Weaver Hotel, Waterville | KS | HABS | flat | dropped (a) | plans dimensioned, no written height on any elevation or section |
+| il1143 Stratton Building, Springfield | IL | HABS | flat | dropped (a) | plans of the north wing only; no dimensioned plan of the whole outline |
+| ia0076 City Fire Department headquarters, Mason City | IA | HABS | flat | dropped (b) | mitigation drawings; standing not established |
+| fl0120 Ybor cigar factory, Tampa | FL | HABS | hip | dropped (a) | no height strings seen on the elevations |
+| la0647 Wheatley school | LA | HABS | | dropped (b) | demolished in 2011 (sheets not read) |
+| il1074 | IL | HABS | | dropped (b) | reported demolished; not confirmed (sheets not read) |
+| ca0212, ca4637, wa0483, oh1932 | CA, WA, OH | HABS | | not finished | screened, sheets not read before the time ran out |
+| ok0019, ok0023, ga0208, ga0209, mo0432, nv0473, nv0474, ar0032 to ar0039, ky0317, ar0120 | | HABS | | not pursued | attached blocks, pitched roofs or no strings on the previews |
+
+Dropped by reason: 4 by (a), 3 by (b) (one of them not established rather than refuted), none
+by (c); the rest were not read to a decision. The set has 3 parapet roofs, 1 over 2,000 m2
+(the armory, 5,020 m2 drawn) and 3 of several storeys.
+
+How each truth was read: the 400 dpi master sheets were opened as images and the strings read
+from crops by the transcriber; each building was read a second time from fresh crops after
+the others were done. The second pass agreed on every string. Two findings are recorded in the
+files: the school's auditorium label reads 70'-2 1/2" where the overall and the drawing make
+it 72'-2 1/2" (the wall scales 72.4 ft; flagged as derived), and the armory's reproduction is
+at about 0.73 of its titled scale, so only its printed strings are used.
+
+Tiers, as the houses have them: plans printed on all four. Heights: the armory's deck printed
+(64'-3" over a walk at -3'-7 7/8"), its parapet top derived from the printed section
+(+4'-11"); the bank's parapet top printed, its deck scaled (35.3 ft, uncertain by about 0.7 ft);
+the store block's parapet top derived from a printed storey string with the sidewalk scaled
+(36.83 ft), its deck scaled (34.0 ft); the school's eave derived from the printed 26'-8" with
+the grade scaled 2.0 to 2.8 ft below the floor (mean 2.4 ft used, about 1.4 % either way).
+
+Standing was checked by the lidar (the drawn block at the drawn height and place) and, for
+three, by their landmark or park listing. No building's outside was checked against
+photographs newer than its lidar survey (2015 to 2022).
+
+The truths are `backEnd/evals/fixtures/measure_truth_commercial/<id>.json` (the houses'
+format, `measure_truth/v1`; `stories` may now be up to 12). The sheets are kept in
+`$BASIS_EVAL_DATA_DIR/measure_truth/commercial_sheets/`, not in the repository.
+
+### 156.3 The numbers
+
+The harness is `evals.measure_commercial` (component `measure_commercial`, version v1). The
+gather is the product's own (`evals.lidar_gathers.gather_one`) with the settings of today; the
+score stage reads each shell again from the kept points and checks it equals the gather's.
+
+Mean errors, signed percent of the truth (value against truth):
+
+| Quantity | n | Shell mean abs % | Shell per building | Houses (105) mean abs % | n M0 | M0 mean abs % |
+|---|---|---|---|---|---|---|
+| perimeter | 3 | 161.5 | school +5.5; bank +168.3 and store block +310.8 (whole block) | 5.8 | 2 | 1.4 |
+| long side | 3 | 132.3 | school +2.1; bank +117.1, store block +277.7 | 13.7 | 2 | 5.7 |
+| footprint | 3 | 433.6 | school -3.5; bank +431.7, store block +865.5 | 20.8 | 2 | 0.1 |
+| wall height, against the roof deck | 3 | 7.9 | armory +0.5; bank -16.7, store block -6.5 | | 2 | 60.8 |
+| wall height, against the parapet top | 3 | 15.0 | armory -6.3; bank -25.1, store block -13.7 | | 2 | 64.1 |
+| wall height, against the eave | 1 | 5.0 | school -5.0 | 2.3 | | |
+| wall face, against the wall to the deck | 2 | 203.8 | bank +123.5, store block +284.2 | | 2 | 61.2 |
+| wall face, against the wall to the parapet top | 2 | 177.9 | bank +101.1, store block +254.7 | | 2 | 64.5 |
+| wall face, against the wall to the eave | 1 | 0.2 | school +0.2 | 6.4 | | |
+| roof plan | 3 | 460.4 | armory +14.2 (a lower block joined on the west); bank +461.4, store block +905.7 | 8.6 | 2 | 6.7 |
+| roof surface | 0 | | no truth on any building | 10.4 | | |
+| gutter | 0 | | no truth: the three parapet roofs have none; the school's hips were not derived | 6.2 | | |
+
+The means mix two different things and should be read per building: where the shell read the
+building alone (the school, and the armory's height), its errors are those of the houses; where
+the building is joined to its neighbours (the bank and the store block), the shell measured
+the block. The bank's and the store block's heights are the block's main eave, which on the
+bank is a lower neighbour's (8.96 m against the bank's deck of 10.76 m).
+
+M0 runs only where every storey's floor is transcribed (the bank and the store block); its plan
+numbers are near the truth because it is given the drawings' own floor area, so they show
+nothing about the formula's plan. Its heights show the 9 ft storey: the bank's one storey is a
+35 ft hall.
+
+The shell's gutter where the truth has none: the bank 131 m, the armory 312 m, the store block
+186 m (all of the block). The school's shell drafts 143 m.
+
+The pictures (`pictures/`, one a building, north up, 10 m bar), opened and read:
+
+* **ia0174**: the footprint on record (yellow) is the whole city block. The shell's roof
+  (magenta) is an L at the block's south end: the bank under the pin and the lower stores and
+  addition joined to its west and north.
+* **ok0013**: the shell's roof and the footprint on record both outline the whole downtown
+  block, about 95 by 40 m; the pin is near the north-east corner, where the store block is.
+* **il1145**: the footprint on record follows the armory's stepped outline; the shell's roof
+  follows it too and adds a lower block on the west side, which touches the edge of the area
+  read (BASIS-GEO-017).
+* **ks0160**: the shell's roof follows the school, skewed about 20 degrees off north as the
+  plan's north arrow has it, with a stepped edge from the grid outline. The footprint on record
+  is a rectangle rotated off the building and offset to the east. The points are sparse (2015
+  survey).
+
+### 156.4 What a study gets
+
+Through the activity's own source (`shell_source`) and `basis.domain.measure_drafts.exterior_drafts`
+with the product's drafting settings, as `evals.lidar_setups.score` does:
+
+| Building | Rows drafted | Refused (why) | Size ratio | Against the truth |
+|---|---|---|---|---|
+| ks0160 school | siding 12,552 SF, roof 14,143 SF, gutter 468 LF | | 0.86 | wall face to the eave 14,753 SF (the siding row is net of openings); no roof surface or gutter truth |
+| ok0013 store block | siding 28,853 SF, roof 40,512 SF, gutter 610 LF | | 0.89 | wall face to the parapet top 9,576 SF; footprint 4,000 SF; no gutter on the drawings |
+| ia0174 bank | | all three: the roof is 0.25 times the footprint on record (the whole block, 6,673 m2) | 0.25 | refused, but because the record is the block, not because the roof is wrong |
+| il1145 armory | | all three: BASIS-GEO-017, the roof reaches the edge of the area read | 1.14 | the walls would have been 14 % large on the roof plan |
+
+So of 4 buildings, 1 draft is right in size (the school), 1 is wrong by three to ten times and
+reaches the study (the store block), and 2 are refused.
+
+### 156.5 Tests
+
+| Test file | Tests | Covers |
+|---|---|---|
+| `tests/unit/evals/test_measure_commercial.py` (new) | 18 | the parapet truths (deck, coping, two wall faces, no gutter); a pitched roof keeps the houses' truths; a building with no heights has only its plan; the four committed buildings load and declare every finding; a synthetic parapet building through the product's shell (the overhang taken off, the deck read, the flat edges drafted as gutter); the re-read equal to the gather's and deterministic; the comparison with the gather to 1e-9 and a moved re-read named; M0 on the same truths and only with every storey's floor; means and worst; the product's settings; a building end to end and with its points missing; the picture; the stages' arguments and a candidate screened by its pin |
+
+Gates: `ruff check`, `ruff format --check`, `mypy`, the error catalogue, the OpenAPI document,
+the rule fingerprints and the client-data guard; the test command of the brief over the new
+file, `tests/unit/evals` and `tests/unit/geo`. Results are in the pull request.
+
+### 156.6 What is and is not verified
+
+Verified: the numbers above, from the score stage run twice with identical results; every
+shell read again from its kept points equals the gather's stored shell (code, roof plan,
+perimeter, eave, roof area, gutter, wall face, footprint, the re-reads' median and agreement);
+the pictures opened and described; the truths read twice from the sheets.
+
+Not verified:
+
+* **Four buildings, not six to ten.** One measures the shell on a building read alone with
+  every quantity (the school), and one gives a parapet height on a building read alone (the
+  armory). Every mean above has n of 3 or fewer.
+* **Scaled heights.** The bank's deck and the store block's deck and grade are scaled from the
+  drawings, the school's grade too; each is uncertain by about 0.5 to 1 ft.
+* **The armory's drawings** are the 1936 construction drawings, not a field survey; its
+  renovation was not checked for changes to the outside after the 2017 survey.
+* **One re-read moved.** On the armory, one of the nine wall-height re-reads came out 21.39 m
+  in the gather and 20.79 m from the kept points; the median and the count that agree are
+  the same. Not explained.
+* **Standing since the lidar.** No photograph newer than each survey was checked.
+* **The roof surface and the gutter** have no truth on any building here.
+* **The school's second floor and the armory's upper floors** were not transcribed, so M0 is
+  not scored on them.
+* **Not fixed:** the store block's whole-block draft. The fix belongs with the attached-block
+  work of section 136.5 (a unit's lot or a footprint for each unit), not in this measurement.
+
+### 156.7 Checked again before merging
+
+The section was written in a separate session. Before it merged, three things were checked
+from its records:
+
+* **The numbers.** The score stage run again on main as it stood after sections 153, 154 and
+  157 merged: `measure_commercial.json` equal to the recorded file in every value except the
+  seconds each building took.
+* **A truth.** The school's first-floor plan (sheet 3) opened and its strings read again: the
+  top overall 173'-11 5/8", the four segments under it 50'-7 1/4", 70'-2 1/2", 6'-11 3/4" and
+  44'-2 1/8", which sum to 171'-11 5/8", 2'-0" short of the overall. So the 70'-2 1/2" label
+  is the slip the file records, and 72'-2 1/2" is right. The bottom overall reads 174'-2 1/8"
+  and the right side 61'-4 7/8", as transcribed. The other three buildings' sheets were not
+  opened again.
+* **The pictures.** The store block's and the school's opened: the store block's roof and the
+  footprint on record both follow the whole block, with the pin in its north-east corner; the
+  school's roof follows the building and the footprint on record is a rectangle turned off it.
+
+**Records.** `$BASIS_EVAL_DATA_DIR/verification/measure_commercial/v1/measure_commercial_2026-12-15`:
+`measure_commercial.json`, `measure_commercial.md`, `pictures/`, and `score_again/` (the second
+score run). The gathers and kept points: `$BASIS_EVAL_DATA_DIR/measure_truth/geo_commercial/`.
 
 ## 157. A wall measured on a photo, completed with the rest of the building (2026-12-15)
 
@@ -27927,3 +28200,188 @@ Not verified:
 `building.json`, `building.md`, `run.json`; the second run beside it in
 `measure_truth/work/building_2026-12-15`. The planted mistakes: the script and its output are
 not kept in the tree (the list is in 157.7).
+
+## 158. A review of the Street View measurement (section 145): what it adds to the lidar (2026-12-15)
+
+The question, Bryan's: the Street View work was done in a separate session. Is it right, what
+did it gain, does it repeat what the lidar already gives, and why do its pictures look so bad?
+This section checks section 145 from its own records. No model was called, no panorama was
+loaded, nothing was spent.
+
+| | The answer |
+|---|---|
+| Do its numbers hold? | Yes. Its recorded houses scored again from the stored cases, labels and captures give the same file, value for value |
+| What did it gain for wall height? | Nothing the lidar does not give. Its best methods take the distance and the ground from the lidar, and the one thing it found (a wall on a slope needs its own ground) is a lidar change, built since as section 153 |
+| How much of its accuracy is independent evidence? | Three comparisons with measured drawings on two houses. The rest is scored against the lidar, which the best methods also use |
+| How sensitive is it to the panorama's stated position? | The outline-based heights move 6 % for 1.5 m and 11 to 12 % for 3 m (24 % at worst). The published position error is 4 to 6 m. Section 145 did not measure this |
+| Which street heights do not depend on position or lidar? | The ones from the panorama's own depth map. They are the only candidate where there is no lidar, on 4 houses, scored against the lidar |
+| Who placed the points? | The session itself, reading gridded crops: not a person, one reading, and not shown to be blind to the lidar's numbers |
+| Was the "checked" rule tested? | No. Its 10 % line was set on the same 6 houses it is scored on |
+| Why did the pictures look bad? | They drew every edge of the lidar roof, front and back, each at its own height, through the house, with every method's number. They were working drawings. Redrawn here: the one wall the camera sees |
+| What is in the product from it? | Two things, neither a measurement: a visitor's photo is refused by its id's shape (on), and the capture can keep the panorama's own lookup (off) |
+| What could Street View still give that the lidar cannot? | Storeys, window and door counts, materials, a wall picture with a known lens for the facade tool, and a check that the outline is the house seen. None is proven: all were read by the session on 8 houses |
+| What should happen next | No street height in the product. The one test worth its cost is a model reading storeys, openings and materials on these views, which is the paid run section 145.11 describes (about $38): held, not approved |
+
+### 158.1 What section 145 did, and the re-score
+
+Section 145 captured the panorama nearest 9 houses (8 measured), placed the eave and the wall's
+foot on each rendered view, and worked out the wall's height 13 ways: a distance to the eave
+(lidar roof outline, federal footprint, the panorama's depth map, two panoramas) times the
+angle, above a ground (lidar, the road, the labelled foot, the depth map's foot).
+
+`evals.street_measure score` on a copy of the recorded run, with the recorded labels and
+captures: `scores.json` equal to the recorded file, every value. So the tables in 145.5 are
+what the code gives.
+
+### 158.2 What is independent in its accuracy
+
+The headline of section 145 is a wall height "within 2 to 5 % of the drawings and 5.5 % of the
+lidar's wall height". Looking at what each comparison rests on:
+
+| Comparison | Houses | What it rests on |
+|---|---|---|
+| Against measured drawings, the drawn eave | 2 (mo1222, mo1223) | Independent. Street 2.0 % off, the lidar's own eave 3.7 % off |
+| Against a transcribed wall | 1 (mo1222) | Independent. Street +0.4 %, the lidar's own eave +0.6 % |
+| Against the lidar's wall height | 6 | Not independent for the best rows: "roof outline, lidar datum" takes its distance from the lidar's roof outline and both its grounds from the lidar, and the truth is the lidar's eave over the same lidar grade. What is compared is the angle to the eave read on the picture |
+
+On the two houses with drawings the street and the lidar's own eave are both right to a few
+percent, and two houses do not separate 2.0 from 3.7. Nothing in section 145 shows a street
+height more accurate than the lidar; it shows the two agree where the lidar is used to place
+the street reading.
+
+The comparison section 145 led with, street 5.5 % against "lidar eave" 13.5 %, was a finding
+about the lidar: the product's eave stood over the building's median ground, and on a slope a
+wall's own ground is lower (h001 -23 %, h002 -37 %). Section 145.8 said so and passed it on.
+Section 153 built it (`GEO_SHELL_SIDE_GRADES`: each side's own wall height). The two were not
+compared number for number here: 145's truth takes the ground 0.5 to 5 m in front of the seen
+wall, 153 a strip along each side.
+
+One house goes the other way and is worth keeping in mind for section 153: on mo1222 the
+drawing's wall is 4.06 m, the lidar's eave over the median ground 4.09 m (+0.6 %), and over
+the grade in front of the wall 4.34 m (+6.8 %). A hedge and a porch stand in front of that
+wall, and section 145.2 already notes that the grade under a planted bed reads high.
+
+### 158.3 The panorama's position: measured here
+
+Every outline-based height is a distance from the camera to the outline times a tangent, so an
+error in where the panorama says it stands goes straight into the height. The literature
+section 145.1 cites puts that error at 4 to 6 m; section 145 did not measure what it costs.
+`evals.street_measure shift` (new) scores each house again with the camera moved 1.5 and 3 m
+toward and away from the house, everything else as recorded:
+
+| Method | Houses | Moved 1.5 m: mean change (worst) | Moved 3 m: mean change (worst) |
+|---|---|---|---|
+| Roof outline distance, lidar datum | 6 | 6.1 to 6.2 % (11.9 %) | 11.3 to 12.1 % (23.8 %) |
+| Footprint distance, lidar datum | 6 | 5.7 % (10.0 %) | 10.7 to 11.0 % (20.1 %) |
+| Roof outline distance, road datum | 7 | 4.9 to 5.1 % (11.4 %) | 9.2 to 9.8 % (22.8 %) |
+| Footprint distance, labelled foot | 4 | 7.9 % (14.5 %) | 7.1 to 15.8 % (28.9 %) |
+| Depth map distance, labelled foot | 4 | 3.5 % (7.1 %) | 5.1 to 7.1 % (14.1 %) |
+| Depth map distance, lidar datum | 6 | 0 | 0 |
+| Depth map distance, road datum | 8 | 0 | 0 |
+| Depth map distance, depth map foot | 4 | 0 where still scored (3 houses, 1 the other way) | not scored: the wall is looked for at the footprint's distance and is no longer found |
+
+Columns: the change is the size of the move in the method's height, as a share of that height,
+over the houses still scored after the move; the range is the two directions.
+
+So the rows section 145 ranks best (roof outline, lidar datum: 7.5 % mean absolute) are within
+their error only if the panorama stood within about 1.5 m of where it says. On these six
+houses it evidently did, or the rows would not agree with the lidar. That is six houses, not a
+property of the source. The depth-map rows do not move because they use the panorama's own
+distances; they are the only street heights that need neither the position nor the lidar, and
+the depth map comes from an undocumented lookup (145.1).
+
+### 158.4 The labels and the rule
+
+- **The labeller is the session.** Each label file's `by` reads "session labeller": the same
+  session that built the harness placed the eave and foot points on gridded crops. One
+  reading, no second reader, and nothing records that the points were placed before the
+  lidar's numbers were seen. Section 145.2 says "one labeller"; it does not say the labeller
+  was not a person.
+- **The checked rule was fitted to its own test.** "Checked" (the outline where the depth map's
+  distance is within 10 % of the footprint's, the depth map otherwise) was written after the
+  per-house table and is scored on the same six houses. Its 5.5 % is a description of those
+  houses, not a forecast. One of the six is 19.4 % off (h004); the other five average 2.6 %.
+- **No model read anything.** Storeys (4 of 4), opening counts (2 of 2), materials and site
+  items are the session's reading. Section 145.10 says this.
+
+### 158.5 The pictures
+
+The pictures Bryan saw are `drawn0.png` of each house: every edge of the lidar roof outline,
+front, sides and back, each at its own eave height (so the outline does not close and the back
+edges cross the front of the house), the whole footprint on the ground, and 15 lines of method
+names in a corner. They were made for finding which edge a method took. Nobody should be shown
+them, and nothing in the app draws them: the app's street panel (section 126) is a viewer with
+no measuring lines.
+
+`evals.street_measure draw` now writes two pictures a house:
+
+- `drawn0.png`: the one wall the camera sees. The lidar roof's edge over that wall (red; the
+  pieces a grid-traced outline breaks one straight eave into are joined), the wall as the
+  footprint and the lidar place it (yellow: its foot at the lidar grade, its top at the lidar
+  eave, its two corners), the points placed on the picture, and up to three heights in feet
+  and metres: read on this picture, from the lidar, from the drawings.
+- `drawn0_every_edge.png`: the old working drawing.
+
+What the eight redrawn pictures show (opened and read):
+
+| House | The yellow wall against the wall in the picture |
+|---|---|
+| mo1222 | On the porch front; its top on the gutter line; its foot in the lawn just in front of the hedge |
+| mo1223 | On the porch front, top on the eave line; a street tree stands in front |
+| h001 | On the brick wall, top on the gutter, foot at the planted bed |
+| h002 | On the gable wall through brush, about half a metre right of the wall's corners |
+| va1914 | Shifted right by roughly a third of the wall's width, its top below the eave the points mark: the panorama's position or heading is off, the case 158.3 measures. The outline-based row is 15 % low here (3.87 m against the lidar's 4.57 m); section 145's checked rule drops the outline on this house, because the depth map's distance disagrees, and reads 4.53 m from the depth map and the labelled foot |
+| h004 | A short line on the gravel drive, well in front of the building seen 45 m away: the outline is not that building |
+| h005 | A narrow strip at a garage's corner, a wall seen nearly end on behind four vehicles; the lidar's eave line stands over a different roof to the right. Section 145 refuses this house |
+| md1464 | No lidar: one line at road level along the fence |
+
+Four of eight sit on the wall. The other four are the failures section 145.9 lists, and the
+new drawing makes each visible at a glance, which the old one did not.
+
+A fault found and fixed on the way: `_segment_px` drew every segment at its first point's
+height, so nothing that rises could be drawn (the corners came out as dots). It only ever drew
+level lines before, so no recorded number or picture was wrong.
+
+### 158.6 What overlaps the lidar work, and what does not
+
+| Section 145 finding | Where it stands |
+|---|---|
+| A wall's own height on a slope | Lidar: built, section 153 |
+| The openings share (23.2 % on two drawn walls, 13.3 % on one picture, against 15 %) | The same two drawn walls are in section 157.3 (8 walls, 18.0 %). Not changed in either |
+| A check of the outline against the picture (h004, h005) | Street only. The lidar's own checks (the footprint size check 133, the kept roof 154) do not see what the street sees. Not built: it needs the depth map |
+| Houses with no lidar | After the second lidar source (137) 4 of 199 houses have none. A street height there would be the depth map's, 5.5 % on 4 houses against the lidar. Too few to build on |
+| A street picture as the wall photo for the facade tool (109, 152, 157) | One house in 145 (h001, -3.6 %). The rendered view has a known field of view, which the client's photos lack (152). The most promising overlap, and not measured beyond that one house |
+| Storeys, opening counts, materials, site items | Street only, read by the session, no model |
+
+### 158.7 What changed in the repository
+
+- `evals.street_measure`: `seen_lines`, `_same_eave`, the new `draw_case` (the old drawing
+  kept behind `every_edge`), `position_shift`, `shift_table` and the `shift` stage;
+  `_segment_px` follows a rising segment.
+- `tests/unit/evals/test_street_measure.py`: 14 tests added (41 in all). Twelve mistakes were
+  planted in the new code one at a time; the first pass caught 11, the one that passed (an edge
+  turned 90 degrees joined to the eave line) showed a test whose turned edge was also too far
+  away, which was tightened, and all 12 then failed a test.
+- No product code changed. No setting changed.
+
+### 158.8 What is and is not verified
+
+Verified: the re-score (equal files), the position table (one run), the eight redrawn
+pictures (each opened).
+
+Not verified:
+
+* **The panoramas' real position errors.** 158.3 measures what an error would cost, not how
+  large the errors are on these houses. The pictures suggest under about 1.5 m on four houses
+  and, by the picture, a few metres on va1914 (not measured).
+* **The labels.** Nobody placed the points a second time. A person, or a model on the paid
+  run, would be the check.
+* **Section 153 against 145's wall truth**, number for number, and whether mo1222's +6.8 %
+  shows up in 153's per-side height (it uses a different strip of ground).
+* **The transcript.** The session's 4,960 messages were not read end to end: the review is of
+  what it recorded (section 145, its code, tests, run files and pictures) and its last
+  messages, which show it stopped waiting for the paid run's approval.
+
+**Records.** `$BASIS_EVAL_DATA_DIR/verification/street_measure/v1/review_2026-12-15`:
+`review.json`, `position_shift.json`, `sheet_seen_wall.png` (the eight pictures on one sheet),
+`before_after_mo1222.png`, and each house's two drawings.
