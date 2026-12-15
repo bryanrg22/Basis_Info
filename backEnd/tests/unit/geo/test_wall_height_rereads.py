@@ -301,20 +301,20 @@ async def test_the_gather_stores_the_rereads_beside_the_shell_it_stored_before(
     on = GatherConfig(**BASE, shell_pieces="one", shell_old_classes="read", shell_height_reads=5)
     store, gatherer, gid, _ = setup(tmp_path, servers(), on)
     calls: list[dict[str, Any]] = []
-    real = shell.reread_wall_height
+    real = shell.reread_one
 
-    def spy(*a: Any, **kw: Any) -> shell.WallHeight:
-        calls.append(kw)
+    def spy(*a: Any, **kw: Any) -> float | None:
+        calls.append({**kw, "k": a[4]})
         return real(*a, **kw)
 
-    monkeypatch.setattr(shell, "reread_wall_height", spy)
+    monkeypatch.setattr(shell, "reread_one", spy)
     assert await gatherer.run(gid) == "succeeded"
     got = store.finished[gid]["lidar"]["shell"]
     stored = got["wall_height"]
     assert stored["reads"] == 5 and len(stored["heights_m"]) == 5 and stored["steady"] is True
     assert stored["median_m"] == pytest.approx(got["eave_main_m"], abs=0.05)
-    assert len(calls) == 1 and calls[0]["reads"] == 5
-    assert (calls[0]["pieces"], calls[0]["old_classes"]) == ("one", "read")  # as the shell's read
+    assert [c["k"] for c in calls] == [0, 1, 2, 3, 4]  # one call a re-read (section 136)
+    assert all((c["pieces"], c["old_classes"]) == ("one", "read") for c in calls)  # as the shell's
     drop = {"wall_height", "seconds", "pieces", "old_classes"}
     assert {k: v for k, v in got.items() if k not in drop} == {
         k: v for k, v in plain.items() if k not in drop
@@ -344,10 +344,10 @@ async def test_a_shell_with_no_eave_is_not_read_again(
 
     monkeypatch.setattr(shell, "read_points", nothing)
 
-    def never(*_a: Any, **_kw: Any) -> shell.WallHeight:
+    def never(*_a: Any, **_kw: Any) -> float | None:
         raise AssertionError("a refused shell is not read again")
 
-    monkeypatch.setattr(shell, "reread_wall_height", never)
+    monkeypatch.setattr(shell, "reread_one", never)
     store, gatherer, gid, _ = setup(tmp_path, servers(), GatherConfig(**BASE, shell_height_reads=9))
     assert await gatherer.run(gid) == "succeeded"
     assert "wall_height" not in store.finished[gid]["lidar"]["shell"]

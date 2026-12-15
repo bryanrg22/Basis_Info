@@ -1298,21 +1298,26 @@ def reread_wall_height(
     (:func:`weigh_rereads`). Deterministic: the seeds are fixed. CPU: call on a thread."""
     if reads < 1:
         raise ValueError("at least one re-read")
-    heights: list[float | None] = []
-    for k in range(reads):
-        keep = np.random.default_rng(REREAD_SEED + k).random(points.x.size) >= REREAD_DROP
-        part = ShellPoints(
-            points.x[keep],
-            points.y[keep],
-            points.z[keep],
-            points.cls[keep],
-            points.return_number[keep],
-            points.number_of_returns[keep],
-            points.project,
-        )
-        again = derive(part, lon, lat, box, plane_seed=RANSAC_SEED + 1 + k, **settings)
-        heights.append(again.eave_main_m)
-    return weigh_rereads(heights)
+    return weigh_rereads([reread_one(points, lon, lat, box, k, **settings) for k in range(reads)])
+
+
+def reread_one(
+    points: ShellPoints, lon: float, lat: float, box: Sequence[float], k: int, **settings: Any
+) -> float | None:
+    """Re-read number ``k`` of :func:`reread_wall_height`: its main eave height, or ``None``.
+    Its own call so a caller can report progress between re-reads (a large roof takes a
+    while). CPU: call on a thread."""
+    keep = np.random.default_rng(REREAD_SEED + k).random(points.x.size) >= REREAD_DROP
+    part = ShellPoints(
+        points.x[keep],
+        points.y[keep],
+        points.z[keep],
+        points.cls[keep],
+        points.return_number[keep],
+        points.number_of_returns[keep],
+        points.project,
+    )
+    return derive(part, lon, lat, box, plane_seed=RANSAC_SEED + 1 + k, **settings).eave_main_m
 
 
 def wall_height_record(w: WallHeight) -> dict[str, Any]:
@@ -1390,6 +1395,7 @@ __all__ = [
     "Shell",
     "ShellPoints",
     "WallHeight",
+    "reread_one",
     "reread_wall_height",
     "wall_height_record",
     "weigh_rereads",
