@@ -332,3 +332,42 @@ def test_the_checked_height_takes_the_outline_only_where_the_picture_agrees() ->
     road_only = {**porch, "methods": {"depth / road": 4.0, "roof / lidar": 3.0}}
     assert sm.checked(road_only) is None  # never the road, never the unchecked outline
     assert sm.checked({"methods": m}) == 3.2  # no depth map: nothing checks the outline
+
+
+def _unit(x0: float) -> list[tuple[float, float]]:
+    """One 6 m wide, 10 m deep unit of a row, its front on y = 0 facing the street (south)."""
+    return [(x0, 0.0), (x0 + 6, 0.0), (x0 + 6, 10.0), (x0, 10.0), (x0, 0.0)]
+
+
+def test_a_row_house_is_measured_on_its_own_front_and_never_through_a_party_wall() -> None:
+    left, middle, right = _unit(0), _unit(6), _unit(12)
+    party = sm.party_walls(middle, [left, right])
+    assert party == {1, 3}  # the east and west walls; the front (0) and back (2) are its own
+    assert sm.party_walls(left, [middle]) == {1}
+    # the street's camera straight in front: the middle unit's own 6 m front
+    seen = sm.seen_wall((9.0, -15.0), middle, party)
+    assert seen is not None and seen.edge == ((6.0, 0.0), (12.0, 0.0))
+    assert seen.distance_m == pytest.approx(15.0) and seen.obliquity_deg == pytest.approx(0.0)
+    # a camera far along the row: the ray to the unit's centre enters through the neighbour
+    assert sm.seen_wall((-30.0, 4.0), middle, party) is None
+    # a detached house (no neighbours) seen from the same place is its side wall
+    assert sm.seen_wall((-30.0, 4.0), middle) is not None
+
+
+def test_a_neighbour_a_little_apart_is_not_a_party_wall() -> None:
+    assert sm.party_walls(_unit(6), [_unit(0.0 - 1.0)]) == set()  # a 1 m gap
+    assert sm.party_walls(_unit(6), [_unit(0.0 - 0.3)]) == {3}  # within the 0.5 m tolerance
+
+
+def test_a_front_with_no_eave_is_refused_with_its_reason_not_a_typical_height() -> None:
+    """A commercial front under a parapet (or a blurred house) has no eave to read: the
+    harness refuses with the labeller's reason and scores no method (145.9)."""
+    out = sm.score_house(
+        {"house": "c001"}, {"visible": "a storefront under a flat parapet: no eave"}, None
+    )
+    assert out == {
+        "house": "c001",
+        "by": None,
+        "refused": "a storefront under a flat parapet: no eave",
+    }
+    assert "methods" not in out and sm.checked(out) is None

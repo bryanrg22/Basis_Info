@@ -138,8 +138,41 @@ def centroid(ring: Sequence[tuple[float, float]]) -> tuple[float, float]:
     return (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
 
 
-def seen_wall(cam: tuple[float, float], ring: Sequence[tuple[float, float]]) -> Seen | None:
-    """The footprint edge the ray from the camera to the footprint's centre crosses first."""
+def party_walls(
+    ring: Sequence[tuple[float, float]],
+    others: Sequence[Sequence[tuple[float, float]]],
+    tolerance_m: float = 0.5,
+) -> set[int]:
+    """The edges of an attached house's footprint that lie along a neighbour's (a row house's
+    party walls, 145.9): both ends within ``tolerance_m`` of one of the neighbour's edges. A
+    party wall is never a wall the street sees."""
+    pts = list(ring[:-1]) if ring[0] == ring[-1] else list(ring)
+
+    def near(p: tuple[float, float], a: tuple[float, float], b: tuple[float, float]) -> bool:
+        ex, ey = b[0] - a[0], b[1] - a[1]
+        n = ex * ex + ey * ey
+        t = 0.0 if n == 0 else max(0.0, min(1.0, ((p[0] - a[0]) * ex + (p[1] - a[1]) * ey) / n))
+        return math.hypot(p[0] - a[0] - t * ex, p[1] - a[1] - t * ey) <= tolerance_m
+
+    out: set[int] = set()
+    for other in others:
+        o = list(other[:-1]) if other[0] == other[-1] else list(other)
+        edges = [(o[j], o[(j + 1) % len(o)]) for j in range(len(o))]
+        for i in range(len(pts)):
+            a, b = pts[i], pts[(i + 1) % len(pts)]
+            if any(near(a, *e) and near(b, *e) for e in edges):
+                out.add(i)
+    return out
+
+
+def seen_wall(
+    cam: tuple[float, float],
+    ring: Sequence[tuple[float, float]],
+    party: set[int] | frozenset[int] = frozenset(),
+) -> Seen | None:
+    """The footprint edge the ray from the camera to the footprint's centre crosses first;
+    None when it crosses none, or when that edge is a party wall (:func:`party_walls`: the
+    camera looks through the neighbour, so the house's own front is not in view)."""
     c = centroid(ring)
     az = math.degrees(math.atan2(c[0] - cam[0], c[1] - cam[1])) % 360
     pts = list(ring[:-1]) if ring[0] == ring[-1] else list(ring)
@@ -148,7 +181,7 @@ def seen_wall(cam: tuple[float, float], ring: Sequence[tuple[float, float]]) -> 
         d = sp.ray_hits_ring(cam, az, [pts[i], pts[(i + 1) % len(pts)], pts[i]])
         if d is not None and (best is None or d < best[0]):
             best = (d, i)
-    if best is None:
+    if best is None or best[1] in party:
         return None
     a, b = pts[best[1]], pts[(best[1] + 1) % len(pts)]
     ex, ey = b[0] - a[0], b[1] - a[1]

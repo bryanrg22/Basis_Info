@@ -25063,7 +25063,8 @@ records).
 | Corner lot or two streets | va1914 | the nearest panorama, on the side street, saw a lower wing; the drawn main eave is 2.6 m higher | the seen wall is measured as itself (-0.9 % from the lidar wall); the drawn eave is not compared (`seen_wall_is_a_lower_wing`) |
 | Wrong side or the neighbour's house | mo1222 | the structures query's first footprint was the neighbour's, 14 m west; the view showed the neighbour | the harness takes the product's own pick at the pin (`structures.pick`); found by opening the picture |
 | Pin off by tens of metres | simulation, 176 houses | the view misses the house: 10 m 2.9 %, 20 m 36.5 %, 30 m 52.2 %, 59 m (the median offset) 64.1 %, 100 m 70.4 % | the product's capture aims at the pin; aiming at the footprint's centre is a follow-up |
-| Attached rows and commercial fronts | none in the captured sample | not measured | not done |
+| Attached rows and apartment blocks | the federal structures' occupancy on the 199 population houses; a scripted row | 23 of 199 (11.6 %) are multi-family: 19 have a panorama within 50 m and 22 within 100 m, the camera a median 12.2 m from the footprint (17.4 m for single-family), 6 farther than 30 m; 5 of the 23 footprints are whole complexes of 1,390 to 13,162 m2, of which the street sees one face. None was captured and measured | a row house's party walls (edges along a neighbour's, within 0.5 m) are never the seen wall: the harness measures the unit's own front, or refuses when the ray enters through the neighbour (`party_walls`, `seen_wall`, tests) |
+| Commercial fronts | the same occupancy | none of the 199 population houses is commercial (one temporary lodging); none measured | a front with no eave to read (a parapet, a storefront, a blurred house) is refused with the labeller's reason and no method is scored (test) |
 | Night or indoor panoramas | coverage; h000 | 2.4 % of nearest panoramas are a visitor's (often indoor); no night panorama among the 18 official ones | PR #240 refuses visitors' ids by shape; a black frame is refused (existing test) |
 | A sloping street | lidar rise (139 houses) | the seen wall's grade over 0.5 m from the camera's ground on 30.2 %, over 1 m on 12.9 % | the road is never the datum in the checked policy |
 | A refused or rate-limited load | capture tests | a sorry page, "not a robot", HTTP 429 stop the run at once | `evals.street_capture` stops at the first block signal (tests); the product's governor and `BASIS-CAPTURE-020` (existing) |
@@ -25079,7 +25080,7 @@ records).
   storeys, openings and materials on the same views, three models, three repeats) waits on Bryan.
 - **The lidar wall truth is a model** (2.3 % on six measured houses, section 105), and on h004
   it may be of a house that has since changed.
-- **Attached rows and commercial fronts** were not in the sample.
+- **Attached rows and commercial fronts** were not captured or measured: 145.9 gives their share and coverage from the occupancy and tests the party-wall and no-eave refusals; the population sample holds no commercial building.
 - **The product's capture keeping the lookup** was tested with a scripted browser; it was not
   run live (the eval capture, which keeps the same answer the same way, was).
 
