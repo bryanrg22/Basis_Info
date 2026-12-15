@@ -1053,19 +1053,204 @@ def summary(args: argparse.Namespace) -> int:
     return 0
 
 
+SHIFTS_M: Final = (-3.0, -1.5, 1.5, 3.0)
+
+
+def position_shift(
+    case: dict[str, Any], labels: dict[str, Any], meta: sp.Meta | None
+) -> dict[str, Any] | None:
+    """How far each method's height moves when the panorama's stated position is off (EVAL_REPORT
+    158.3): the house scored again with the camera moved :data:`SHIFTS_M` metres along the line
+    to the footprint's centre (positive: toward the house), everything else as recorded. A
+    method that places the eave by the outline moves with the camera; one that places it by the
+    panorama's own depth map does not. None where the house has no method to score."""
+    base = score_house(case, labels, meta)
+    if not base.get("methods"):
+        return None
+    c = centroid([(float(q[0]), float(q[1])) for q in case["footprint_local_m"]])
+    x, y = (float(v) for v in case["camera_local_m"])
+    d = math.hypot(c[0] - x, c[1] - y)
+    if d == 0:
+        return None
+    ux, uy = (c[0] - x) / d, (c[1] - y) / d
+    moved: dict[float, dict[str, float | None]] = {}
+    for shift in SHIFTS_M:
+        other = {**case, "camera_local_m": [x + shift * ux, y + shift * uy]}
+        moved[shift] = score_house(other, labels, meta).get("methods") or {}
+    out: dict[str, Any] = {"house": case["house"], "methods": {}}
+    for name, height in base["methods"].items():
+        if height is None or "camera" in name or name.startswith("two"):
+            continue
+        out["methods"][name] = {
+            "height_m": height,
+            "change_pct": {
+                f"{shift:+.1f}": (
+                    None
+                    if moved[shift].get(name) is None
+                    else 100 * (float(moved[shift][name] or 0.0) - height) / height
+                )
+                for shift in SHIFTS_M
+            },
+        }
+    return out
+
+
+def shift(args: argparse.Namespace) -> int:
+    """The ``shift`` stage: :func:`position_shift` for every labelled house of a run, written
+    to ``position_shift.json`` with the mean size of the change per method and shift."""
+    run, labels_dir, captures = Path(args.run), Path(args.labels), Path(args.captures)
+    rows = []
+    for case_path in sorted(run.glob("*/case.json")):
+        case = json.loads(case_path.read_text())
+        lp = labels_dir / f"{case['house']}.json"
+        if case.get("outcome") != "prepared" or not lp.is_file():
+            continue
+        metas = _capture_metas(captures / case["house"])
+        meta = metas.get(case["views"][0]["pano"]) if case.get("views") else None
+        row = position_shift(case, json.loads(lp.read_text()), meta)
+        if row is not None:
+            rows.append(row)
+    table = shift_table(rows)
+    (run / "position_shift.json").write_text(json.dumps({"rows": rows, "table": table}, indent=1))
+    for line in table:
+        print(json.dumps(line))
+    return 0
+
+
+def shift_table(rows: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Per method: the houses it scored, and for each shift the mean and the largest size of
+    the change in its height (percent), over the houses still scored after the move."""
+    names: list[str] = []
+    for r in rows:
+        names += [n for n in r["methods"] if n not in names]
+    out = []
+    for name in names:
+        have = [r["methods"][name] for r in rows if name in r["methods"]]
+        line: dict[str, Any] = {"method": name, "houses": len(have)}
+        for shift in SHIFTS_M:
+            key = f"{shift:+.1f}"
+            sizes = [abs(h["change_pct"][key]) for h in have if h["change_pct"][key] is not None]
+            line[key] = (
+                None
+                if not sizes
+                else {"mean_pct": statistics.mean(sizes), "worst_pct": max(sizes), "n": len(sizes)}
+            )
+        out.append(line)
+    return out
+
+
 def _segment_px(
     view: sp.View, cam: tuple[float, float, float], a: Sequence[float], b: Sequence[float]
 ) -> list[tuple[float, float]]:
     """A 3D segment (metres east, north, up) sampled and projected into ``view``, the points
     behind the camera dropped."""
     pts = np.array(
-        [
-            [a[0] + t * (b[0] - a[0]) - cam[0], a[1] + t * (b[1] - a[1]) - cam[1], a[2] - cam[2]]
-            for t in np.linspace(0, 1, 24)
-        ]
+        [[a[i] + t * (b[i] - a[i]) - cam[i] for i in range(3)] for t in np.linspace(0, 1, 24)]
     )
     xy, front = view.pixel(pts)
     return [(float(x), float(y)) for (x, y), f in zip(xy, front, strict=True) if f]
+
+
+EAVE_LINE_OFFSET_M: Final = 1.0
+EAVE_LINE_TURN_DEG: Final = 10.0
+EAVE_LINE_HEIGHT_M: Final = 0.3
+
+
+def _same_eave(hit: dict[str, Any], edges: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """``hit`` and the outline's other edges on the same eave line: a roof outline traced from
+    a grid breaks one straight eave into several edges, and only the piece the ray crosses
+    would be drawn otherwise. An edge is on the line when it runs within
+    :data:`EAVE_LINE_TURN_DEG` of ``hit``, lies within :data:`EAVE_LINE_OFFSET_M` of its line,
+    and, where both have their own eave height, stands within :data:`EAVE_LINE_HEIGHT_M`."""
+    (ax, ay), (bx, by) = hit["start"], hit["end"]
+    length = math.hypot(bx - ax, by - ay)
+    if length == 0:
+        return [hit]
+    ux, uy = (bx - ax) / length, (by - ay) / length
+    out = []
+    for e in edges:
+        if e is hit:
+            out.append(e)
+            continue
+        (cx, cy), (dx, dy) = e["start"], e["end"]
+        own = math.hypot(dx - cx, dy - cy)
+        if own == 0 or e.get("kind") != hit.get("kind"):
+            continue
+        turn = math.degrees(math.asin(min(1.0, abs(ux * (dy - cy) - uy * (dx - cx)) / own)))
+        mx, my = (cx + dx) / 2 - ax, (cy + dy) / 2 - ay
+        offset = abs(ux * my - uy * mx)
+        a, b = hit.get("height_m"), e.get("height_m")
+        level = a is None or b is None or abs(a - b) <= EAVE_LINE_HEIGHT_M
+        if turn <= EAVE_LINE_TURN_DEG and offset <= EAVE_LINE_OFFSET_M and level:
+            out.append(e)
+    return out
+
+
+def seen_lines(
+    case: dict[str, Any], labels: dict[str, Any] | None
+) -> dict[str, list[list[tuple[float, float]]]]:
+    """What the lidar and the footprint say about the one wall the camera sees, as pixel lines
+    in view 0. ``eave``: the roof outline's edge the eave's ray crosses, at its own eave
+    elevation (the edge :func:`eave_truth` scores against). ``wall``: the footprint's seen edge
+    at the wall's lidar grade, the same edge at that eave elevation, and the two corners
+    between them: the wall as the sources have it. Every other edge of the roof and footprint
+    (the sides, the back seen through the house) is left out. Empty without lidar ground under
+    the camera, a shell ground or a wall grade: there is then nothing to place the lines by."""
+    cam_ground = case.get("camera_ground_m")
+    shell_rec = case.get("shell") or {}
+    ground = shell_rec.get("ground_m")
+    wall_z = case.get("wall_ground_m")
+    out: dict[str, list[list[tuple[float, float]]]] = {"eave": [], "wall": []}
+    if cam_ground is None or ground is None or wall_z is None or not case.get("views"):
+        return out
+    view = _view_of(case["views"][0])
+    h_cam, _ = camera_height(case["views"][0])
+    cam = (*case["camera_local_m"], cam_ground + h_cam)
+    eave = (labels or {}).get("eave0") or []
+    if eave:
+        az = mid_azimuth([sp.azimuth_deg(_ray_at(case, 0, q)) for q in eave])
+    else:
+        c = centroid([(float(q[0]), float(q[1])) for q in case["footprint_local_m"]])
+        az = math.degrees(math.atan2(c[0] - cam[0], c[1] - cam[1])) % 360
+    best: tuple[float, dict[str, Any]] | None = None
+    for e in shell_rec.get("edges", []):
+        d = sp.ray_hits_ring(cam[:2], az, [tuple(e["start"]), tuple(e["end"]), tuple(e["start"])])
+        if d is not None and (best is None or d < best[0]):
+            best = (d, e)
+    height, _ = eave_truth(case, az)
+    if height is None:
+        return out
+    top = ground + height
+    if best is not None:
+        for e in _same_eave(best[1], shell_rec.get("edges", [])):
+            line = _segment_px(view, cam, (*e["start"], top), (*e["end"], top))
+            if len(line) > 1:
+                out["eave"].append(line)
+    edge = (case.get("seen") or {}).get("edge")
+    if edge:
+        a, b = edge
+        for start, end in (
+            ((*a, wall_z), (*b, wall_z)),
+            ((*a, top), (*b, top)),
+            ((*a, wall_z), (*a, top)),
+            ((*b, wall_z), (*b, top)),
+        ):
+            line = _segment_px(view, cam, start, end)
+            if len(line) > 1:
+                out["wall"].append(line)
+    return out
+
+
+RED: Final = (230, 30, 30)
+ORANGE: Final = (255, 150, 0)
+YELLOW: Final = (250, 230, 0)
+GREEN: Final = (0, 220, 0)
+BLUE: Final = (40, 120, 255)
+FT_PER_M: Final = 3.28084
+
+
+def _both(m: float) -> str:
+    return f"{m * FT_PER_M:.1f} ft ({m:.2f} m)"
 
 
 def draw_case(
@@ -1074,12 +1259,23 @@ def draw_case(
     row: dict[str, Any] | None,
     view_png: Path,
     out_png: Path,
+    every_edge: bool = False,
 ) -> None:
-    """The view with what each source says drawn on it (step 8 of the brief): the lidar roof
-    outline at each edge's eave elevation (red: eave edges, orange: rakes at the shell's main
-    eave), the federal footprint at the wall's lidar grade (yellow), the labelled eave points
-    (green) and wall-foot points (blue), and the methods' heights as text."""
-    from PIL import ImageDraw
+    """The view with what each source says drawn on it (step 8 of the brief).
+
+    By default only the wall the camera sees (:func:`seen_lines`): the lidar roof's edge over
+    it (red), the wall as the footprint and the lidar have it (yellow: its foot at the lidar
+    grade, its top at the lidar eave, its two corners), the labelled eave points (green) and
+    wall-foot points (blue), and three heights in words. A panorama's stated position is a
+    few metres off, so the lines sit near the wall and not on it: how far off is the thing to
+    look at.
+
+    ``every_edge`` is the working drawing: every edge of the lidar roof outline at its own eave
+    elevation (red: eave edges, orange: rakes at the shell's main eave), front and back, the
+    whole footprint at the wall's lidar grade (yellow), and every method's height as text. The
+    edges stand at different heights and the back ones show through the house, so it reads as
+    scattered lines: it is for finding which edge a method took, not for showing anyone."""
+    from PIL import ImageDraw, ImageFont
 
     img = Image.open(view_png).convert("RGB")
     d = ImageDraw.Draw(img)
@@ -1092,11 +1288,15 @@ def draw_case(
         # no lidar: the camera at its height over the road, the footprint drawn at road level
         cam0 = (*case["camera_local_m"], h_cam)
         ring0 = case.get("footprint_local_m") or []
-        for a, b in zip(ring0, ring0[1:], strict=False):
+        edge = (case.get("seen") or {}).get("edge")
+        pairs = list(zip(ring0, ring0[1:], strict=False))
+        if not every_edge:
+            pairs = [(edge[0], edge[1])] if edge else []
+        for a, b in pairs:
             line = _segment_px(view, cam0, (*a, 0.0), (*b, 0.0))
             if len(line) > 1:
-                d.line(line, fill=(250, 230, 0), width=2)
-    if cam_ground is not None:
+                d.line(line, fill=YELLOW, width=2 if every_edge else 4)
+    if cam_ground is not None and every_edge:
         cam = (*case["camera_local_m"], cam_ground + h_cam)
         for e in shell_rec.get("edges", []):
             if ground is None:
@@ -1107,32 +1307,66 @@ def draw_case(
             z = ground + height
             line = _segment_px(view, cam, (*e["start"], z), (*e["end"], z))
             if len(line) > 1:
-                colour = (230, 30, 30) if e["kind"] == "eave" else (255, 150, 0)
-                d.line(line, fill=colour, width=3)
+                d.line(line, fill=RED if e["kind"] == "eave" else ORANGE, width=3)
         wall_z = case.get("wall_ground_m")
         if wall_z is not None:
             ring = case["footprint_local_m"]
             for a, b in zip(ring, ring[1:], strict=False):
                 line = _segment_px(view, cam, (*a, wall_z), (*b, wall_z))
                 if len(line) > 1:
-                    d.line(line, fill=(250, 230, 0), width=2)
-    for key, colour in (("eave0", (0, 220, 0)), ("base0", (40, 120, 255))):
+                    d.line(line, fill=YELLOW, width=2)
+    if cam_ground is not None and not every_edge:
+        seen = seen_lines(case, labels)
+        for colour, lines_px, width in ((YELLOW, seen["wall"], 3), (RED, seen["eave"], 4)):
+            for line in lines_px:
+                d.line(line, fill=(0, 0, 0), width=width + 4)  # a dark edge, to read on any wall
+            for line in lines_px:
+                d.line(line, fill=colour, width=width)
+    for key, colour in (("eave0", GREEN), ("base0", BLUE)):
         for x, y in (labels or {}).get(key) or []:
-            d.ellipse((x - 6, y - 6, x + 6, y + 6), outline=colour, width=3)
-    lines = [f"{case['house']}  pano {case['pano']['date']}  camera {h_cam:.2f} m"]
-    if row is not None:
-        for k in ("lidar_m", "lidar_wall_m", "habs_m", "habs_wall_m"):
-            if row.get(k) is not None:
-                lines.append(f"{k} {row[k]:.2f} m")
-        for k, v in (row.get("methods") or {}).items():
-            if v is not None:
-                lines.append(f"{k}: {v:.2f} m")
-        if row.get("refused"):
-            lines.append(f"refused: {row['refused']}")
-    box_h = 16 * len(lines) + 8
-    d.rectangle((0, 0, 330, box_h), fill=(0, 0, 0))
-    for i, text in enumerate(lines):
-        d.text((6, 4 + 16 * i), text, fill=(255, 255, 255))
+            d.ellipse((x - 8, y - 8, x + 8, y + 8), outline=(0, 0, 0), width=5)
+            d.ellipse((x - 7, y - 7, x + 7, y + 7), outline=colour, width=3)
+    if every_edge:
+        lines = [f"{case['house']}  pano {case['pano']['date']}  camera {h_cam:.2f} m"]
+        if row is not None:
+            for k in ("lidar_m", "lidar_wall_m", "habs_m", "habs_wall_m"):
+                if row.get(k) is not None:
+                    lines.append(f"{k} {row[k]:.2f} m")
+            for k, v in (row.get("methods") or {}).items():
+                if v is not None:
+                    lines.append(f"{k}: {v:.2f} m")
+            if row.get("refused"):
+                lines.append(f"refused: {row['refused']}")
+        box_h = 16 * len(lines) + 8
+        d.rectangle((0, 0, 330, box_h), fill=(0, 0, 0))
+        for i, text in enumerate(lines):
+            d.text((6, 4 + 16 * i), text, fill=(255, 255, 255))
+        img.save(out_png)
+        return
+    font = ImageFont.load_default(size=20)
+    said: list[tuple[tuple[int, int, int] | None, str]] = []
+    if row is not None and not row.get("refused"):
+        street = checked(row)
+        if street is not None:
+            said.append((GREEN, f"Wall height read on this picture: {_both(street)}"))
+        else:
+            said.append((None, "Not read on this picture: the outline and the picture disagree"))
+        if row.get("lidar_wall_m") is not None:
+            said.append((RED, f"From the lidar, this wall: {_both(row['lidar_wall_m'])}"))
+        drawn = row.get("habs_wall_m") or row.get("habs_m")
+        if drawn is not None:
+            said.append((None, f"From the measured drawings: {_both(drawn)}"))
+    elif row is not None:
+        said.append((None, f"Not measured: {str(row['refused'])[:70]}"))
+    said.append((YELLOW, "Yellow: the wall as the building outline and the lidar place it"))
+    box_h = 30 * len(said) + 12
+    top = img.height - box_h
+    d.rectangle((0, top, 760, img.height), fill=(0, 0, 0))
+    for i, (swatch, text) in enumerate(said):
+        y = top + 8 + 30 * i
+        if swatch is not None:
+            d.rectangle((10, y + 4, 26, y + 20), fill=swatch)
+        d.text((36, y), text, fill=(255, 255, 255), font=font)
     img.save(out_png)
 
 
@@ -1147,13 +1381,10 @@ def draw(args: argparse.Namespace) -> int:
             continue
         lp = Path(args.labels) / f"{case['house']}.json"
         labels = json.loads(lp.read_text()) if lp.is_file() else None
-        draw_case(
-            case,
-            labels,
-            scores.get(case["house"]),
-            case_path.parent / "view0.png",
-            case_path.parent / "drawn0.png",
-        )
+        row = scores.get(case["house"])
+        folder = case_path.parent
+        draw_case(case, labels, row, folder / "view0.png", folder / "drawn0.png")
+        draw_case(case, labels, row, folder / "view0.png", folder / "drawn0_every_edge.png", True)
     return 0
 
 
@@ -1214,6 +1445,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     dr = sub.add_parser("draw")
     dr.add_argument("--run", required=True)
     dr.add_argument("--labels", required=True)
+    ps = sub.add_parser("shift")
+    ps.add_argument("--run", required=True)
+    ps.add_argument("--labels", required=True)
+    ps.add_argument("--captures", required=True)
     sh = sub.add_parser("sheet")
     sh.add_argument("--view", required=True)
     sh.add_argument("--out", required=True)
@@ -1229,6 +1464,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return draw(args)
     if args.stage == "summary":
         return summary(args)
+    if args.stage == "shift":
+        return shift(args)
     return sheet(args)
 
 
