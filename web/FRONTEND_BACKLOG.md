@@ -1092,7 +1092,9 @@ A search puts a typed address where its index puts it: on the building, on the s
 on the lot's centre or on a neighbour, and the lidar measures the building at the pin. With
 `CAPTURE_PIN_CHECK` the capture now checks the searched point against the building footprints
 and address points on record and stores the answer on the pin as `placement_check`
-(docs/api/PROPERTY_CAPTURE.md section 1, "The placement check"). `GET .../property` and
+(docs/api/PROPERTY_CAPTURE.md section 1, "The placement check"); the default is `move`, so a
+check that ties the address to a building puts the pin on it before the views are taken.
+`GET .../property` and
 `PUT .../property/pin` already return it; the page does not use it. Nothing below is built.
 
 * **Draw the building under the pin.** On the "Is this the right house?" step, draw
@@ -1116,6 +1118,12 @@ and address points on record and stores the answer on the pin as `placement_chec
   * `disagreement` set: say it first ("The search put the pin on another building").
   * `address_point.direction_dropped`: "Matched only without East or West: check the
     street".
+  * `address_point.spelling_close`: "Matched a street one letter from the spelling typed:
+    check the street" (the check found the address under a corrected spelling).
+  * `refused` with code `BASIS-GEO-028` while the pin sits on a building: the record names
+    no building here, so the pin is on a building nothing ties to the address (in section
+    140 the pin alone was on another building more often than on the house). Say "Nothing on
+    record ties this address to the building under the pin" rather than nothing.
 * **No provider names.** The page names no source; the building footprint needs its credit
   where it is drawn (`basis.geo.structures.CREDIT`, the same credit the size check's footprint
   carries). The address points are public domain.

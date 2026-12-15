@@ -1346,7 +1346,7 @@ async def run_fixes(args: argparse.Namespace) -> int:
                 if address.point is not None:
                     if ground_m(pin, address.point) > NEAR_QUERY_M - 30:
                         far, _ = await near_pin(client, cache, address.point)
-                        union += footprints_of(far)
+                        union = pc.merge_footprints(union, footprints_of(far))
                     res["nad_point"] = {
                         **_fix_row(
                             pc.pick_building(

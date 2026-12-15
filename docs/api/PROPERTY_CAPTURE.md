@@ -36,7 +36,7 @@ The capture's search fills a pin that has only an address: `source: search`,
 A search puts a typed address where its index puts it, which is not always on the building:
 on the street in front, on the lot's centre, or on a neighbour. The lidar shell measures the
 building at the pin, so a pin off the building measures the wrong roof or none. With
-`CAPTURE_PIN_CHECK` at `record` or `move`, the capture asks, right after the search lands and
+`CAPTURE_PIN_CHECK` at `move` (the default since section 140) or `record`, the capture asks, right after the search lands and
 before the pin is stored, which building the typed address names near that point, and stores
 the answer on the pin as `placement_check` (null when nothing checked the point: the engineer
 placed it, the check is `off`, or the pin predates migration `0043`):
@@ -54,7 +54,9 @@ placed it, the check is `off`, or the pin predates migration `0043`):
 
 Two spellings of one address are compared after USPS Publication 28's abbreviations (suffixes,
 directions, ordinals, route names); a unit is dropped; a post office box or a rural route box has
-no house number, so only the point's own building can answer for it. The sources are the
+no house number, so only the point's own building can answer for it. A hyphenated house
+number (Queens' "101-34") is asked for by each run of its digits, since the address points keep
+its first part as a prefix, and the full number picks the record. The sources are the
 national building footprints (USA Structures, the same layer as the size check, credit in
 `basis.geo.structures.CREDIT`) and the USDOT National Address Database (`sources.json`
 `us-nad-address-points`, public domain); both are free and keyless, one request each per capture

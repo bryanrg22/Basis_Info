@@ -274,6 +274,39 @@ async def test_the_query_sends_the_number_and_radius_and_reads_the_answer() -> N
     assert params["geometry"] == f"{at(40, 0)[0]},{at(40, 0)[1]}" and params["f"] == "geojson"
 
 
+@pytest.mark.parametrize(
+    ("number", "where"),
+    [
+        ("805", "Add_Number = 805"),
+        ("12A", "Add_Number = 12"),
+        ("101-34", "Add_Number IN (34, 101)"),
+        ("89-40", "Add_Number IN (40, 89)"),
+        ("PO Box", None),
+    ],
+)
+def test_the_number_clause_asks_for_every_run_of_digits(number: str, where: str | None) -> None:
+    assert pc.number_where(number) == where
+
+
+async def test_a_hyphenated_number_finds_the_point_stored_with_a_prefix() -> None:
+    """Queens' "101-34 104 Street": the address points keep "101-" as a prefix and 34 as the
+    number. Asked for 101 alone, the service answered nothing that matched (EVAL_REPORT
+    140.5); the record now comes back and the full number picks it, not 101-32 beside it."""
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked = request.url.params["where"]
+        features = [nad("101-32", "104 Street", 0, 10), nad("101-34", "104 Street", 0, 20)]
+        body = features if "34" in asked else []
+        return httpx.Response(200, json={"type": "FeatureCollection", "features": body})
+
+    client = PoliteClient(host_interval_s=0, transport=httpx.MockTransport(answer))
+    try:
+        got = await pc.address_point(client, "101-34", "104 Street", at(0, 0))
+    finally:
+        await client.aclose()
+    assert got.point == pytest.approx(at(0, 20)) and got.candidates == 1
+
+
 async def test_no_house_number_asks_nothing() -> None:
     client = PoliteClient(
         host_interval_s=0, transport=httpx.MockTransport(lambda r: httpx.Response(500))
@@ -597,6 +630,48 @@ async def test_end_to_end_a_far_address_point_reads_the_footprints_round_it() ->
     assert len(calls) == 2 and got["status"] == "moved" and got["by"] == "address_point"
     assert got["moved_m"] == pytest.approx(306, abs=1)
     assert got["disagreement"] is None  # the pin was on no building
+
+
+def test_footprints_read_twice_are_kept_once() -> None:
+    house, shed = keyed(90, 0, 12, "805 Example Dr"), fp(110, 0, 8)
+    assert pc.merge_footprints([house, shed], [shed, house], []) == [house, shed]
+
+
+@pytest.mark.parametrize("point_east", [96.0, 140.0])
+async def test_end_to_end_the_far_reads_overlap_and_the_house_is_still_one_building(
+    point_east: float,
+) -> None:
+    """The first read (round the pin) and the second (round the far address point) both
+    return the house. Listed twice, the house was its own runner-up "as near", so the address
+    point's building was refused as ambiguous (and two copies of one record refused the
+    recorded address): EVAL_REPORT 140.5. With the point 2 m off the house the address point
+    ties it; with the point 20 m off, beyond its reach, the house's recorded address does."""
+    house = keyed(90, -6, 12, "805 Example Dr")  # 90 to 102 m east
+    neighbour = keyed(60, -6, 12, "807 Example Dr")
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.host == httpx.URL(pc.NAD_URL).host:
+            body = {"features": [nad("805", "Example Dr", point_east, -8)]}
+            return httpx.Response(200, json=body)
+        features = [feature_of(house, "805 EXAMPLE DR"), feature_of(neighbour, "807 EXAMPLE DR")]
+        return httpx.Response(200, json={"type": "FeatureCollection", "features": features})
+
+    client = PoliteClient(host_interval_s=0, transport=httpx.MockTransport(answer))
+    try:
+        got = await pc.check_pin(
+            client,
+            "805 Example Dr",
+            at(0, 0),
+            radius_m=pc.PIN_RADIUS_M,
+            margin_m=pc.PIN_MARGIN_M,
+            use_pin=pc.PIN_DECIDES,
+        )
+    finally:
+        await client.aclose()
+    assert [s["source"] for s in got["sources"]].count(pc.structures.SOURCE) == 2
+    assert got["status"] == "moved", got["why"]
+    assert got["by"] == ("address_point" if point_east == 96.0 else "recorded_address")
+    assert pc.inside(got["point"], house.ring)
 
 
 def test_a_recorded_address_key_and_an_unreadable_one() -> None:

@@ -307,6 +307,21 @@ def pick_address_point(
     )
 
 
+def number_where(number: str) -> str | None:
+    """The address-point query's number clause. A hyphenated number (Queens' "101-34") is
+    stored with its first part as a prefix and ``Add_Number`` 34, so every run of digits is
+    asked for; the full number then picks the record (EVAL_REPORT 140.5). ``None`` when the
+    number has no digits."""
+    runs = sorted({int(d) for d in re.findall(r"\d+", number)})
+    if not runs:
+        return None
+    return (
+        f"Add_Number = {runs[0]}"
+        if len(runs) == 1
+        else f"Add_Number IN ({', '.join(map(str, runs))})"
+    )
+
+
 async def address_point(
     client: PoliteClient,
     number: str,
@@ -317,11 +332,11 @@ async def address_point(
 ) -> AddressPoint:
     """NAD's point for ``number street`` within ``radius_m`` of ``near`` (lon, lat). Raises
     :class:`SourceError` when the service does not answer usably."""
-    digits = re.match(r"\d+", number.strip())
-    if digits is None:
+    where = number_where(number)
+    if where is None:
         return AddressPoint(None, "the address has no house number", E.GEO_PIN_NO_ADDRESS_POINT)
     params: dict[str, str | int | float] = {
-        "where": f"Add_Number = {int(digits[0])}",
+        "where": where,
         "geometry": f"{near[0]},{near[1]}",
         "geometryType": "esriGeometryPoint",
         "inSR": "4326",
@@ -637,6 +652,13 @@ def footprints_from(features: Sequence[Mapping[str, Any]]) -> list[Footprint]:
     return out
 
 
+def merge_footprints(*reads: Sequence[Footprint]) -> list[Footprint]:
+    """The footprints of several reads, each once. Two reads round nearby points return the
+    same footprints, and a building listed twice is "another building as near" to the pick,
+    so the address point's own building would be refused as ambiguous (EVAL_REPORT 140.5)."""
+    return list(dict.fromkeys(f for read in reads for f in read))
+
+
 async def footprints_near(
     client: PoliteClient, at: tuple[float, float], radius_m: float = NEAR_M
 ) -> list[Footprint]:
@@ -727,7 +749,9 @@ async def check_pin(
             if found.point is not None and ground_m(pin, found.point) > NEAR_M - POINT_RADIUS_M:
                 started = time.monotonic()
                 try:
-                    footprints = [*footprints, *await footprints_near(client, found.point)]
+                    footprints = merge_footprints(
+                        footprints, await footprints_near(client, found.point)
+                    )
                 except SourceError as exc:
                     sources.append(_outcome(structures.SOURCE, started, "failed", exc.code))
                 else:
