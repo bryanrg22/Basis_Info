@@ -98,11 +98,14 @@ plane: its points belong to no plane, so they neither multiply the roof's area n
 which edges are eaves. The outline and the plan area do not change. The stored shell then
 carries `wall_planes` (`drop`), which this route does not return. `keep` is the shell as before.
 
-**A project named by its work unit** (`GEO_LIDAR_SUFFIX_YEAR`, default false; EVAL_REPORT 134.2):
+**A project named by its work unit** (`GEO_LIDAR_SUFFIX_YEAR`, default true; EVAL_REPORT 134.2,
+154.8):
 the projects published since 2021 end in a letter and two digits (`AL_SWCentral_1_B22`) and
 carry no four-digit year, so they rank after every dated project and their `year` is null.
-True reads the two digits as the year (2022) for the ranking and for `year`. It is off because
-it was measured and does not draft more often or closer to the footprint on record.
+True reads the two digits as the year (2022) for the ranking and for `year`, so the newest
+survey is the one read. It was off until the joined roofs of the denser new surveys were read
+again kept to the footprint (`GEO_SHELL_KEEP`); with that it drafts as often as the older
+survey (18 of 19 houses against 17). False ranks such a project after every dated one.
 
 **The footprint on record** (`GEO_STRUCTURE`, default true, with `GEO_SHELL`; EVAL_REPORT 133):
 the gather also asks the national building-footprint layer (USA Structures, Oak Ridge National
@@ -140,6 +143,22 @@ is 0.5 m or more from the building's and `eave_main_m` otherwise (the rule,
 setting `off`. On the walls measured another way the rule is 3.3 % off against 7.4 % for the
 one height, and changes nothing on a level lot; about a third of houses have a side over the
 line. The siding draft still uses the building's height (docs/api/MEASURE_DRAFTS.md).
+
+**A roof kept to the footprint on record** (`GEO_SHELL_KEEP`, default `larger`, with `GEO_SHELL`
+and `GEO_STRUCTURE`; EVAL_REPORT 154): the lidar joins a roof to a neighbour's roof or to a tree
+crown that touches it. Where the roof's outline holds over 1.5 times the footprint on record,
+the shell is read a second time from the points inside that footprint or within 2 m of it. The
+footprint is first moved, by up to 4 m, onto the roof the lidar saw, and only where the move
+covers a tenth more of the footprint (a footprint that sits right stays where it is drawn). The
+second read replaces the first where it finds a building; otherwise the first stands. The
+stored shell then carries `kept_to_footprint`: `method`, `why` (`larger`), `roof_before_m2`,
+`footprint_m2`, `over`, `margin_m`, `align` and `moved_m` (`[east, north]`, metres), and this
+route returns `shell.kept_to_footprint: true` (false on every other shell). The wall-height
+re-reads and each side's ground are read on the kept building. What a kept shell leaves out is
+anything outside the footprint's 2 m margin, a neighbour's roof and a tree, and also any part
+of this building the footprint does not show; a page that draws the outline should say it was
+kept to the footprint. With the setting on the footprint is asked for before the shell (the
+same one request as before). `off`: the roof as the lidar gives it.
 
 **The area of lidar read** (`GEO_LIDAR_AREA`, default `footprint`, with `GEO_SHELL` and
 `GEO_STRUCTURE`; EVAL_REPORT 136): the lidar is read over the parcel under the pin plus 10 m,

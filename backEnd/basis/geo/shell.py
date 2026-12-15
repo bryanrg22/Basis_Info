@@ -81,7 +81,7 @@ from __future__ import annotations
 import asyncio
 import io
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final, Literal
 
@@ -177,6 +177,25 @@ WallPlanes = Literal["keep", "drop"]
 #: lower slope lies between the two; on the 1,016 planes of section 150's roofs 4 lie between
 #: 60 and 72.5 degrees and none between 72.5 and 80.
 WALL_ANGLE_DEG: Final = 72.5
+#: EVAL_REPORT 154: how far outside a footprint on record a point may still be the building's
+#: when the roof is kept to it (:func:`derive`'s ``keep_to``).
+KEEP_MARGIN_M: Final = 2.0
+#: How far a footprint on record may be moved to sit on the roof the lidar saw.
+KEEP_ALIGN_M: Final = 4.0
+KeepAlign = Literal["off", "edges", "overlap", "clear"]
+#: ``clear`` moves a footprint only when the move covers more roof by this share of the
+#: footprint's own cells: about what a 1.5 m move of a house's footprint uncovers, twice the
+#: 0.7 m the layer's footprints sit from a county's outlines at the median (EVAL_REPORT 154).
+KEEP_CLEAR_GAIN: Final = 0.10
+#: Measured (EVAL_REPORT 154): on the county's houses no footprint is 1.5 m off and ``clear``
+#: moves none; on 15 of the coverage houses it moves one, and a reader found the move right on
+#: 11 and wrong on 1 (no roof under the pin; refused either way). ``edges`` and ``overlap``
+#: move footprints that sit right, and leave them farther from the county's outlines.
+KEEP_ALIGN: Final[KeepAlign] = "clear"
+KeepWhen = Literal["off", "larger", "always"]
+#: The first roof is read again, kept to the footprint, when it holds more than this many
+#: times the footprint's area.
+KEEP_OVER: Final = 1.5
 
 
 # ------------------------------------------------------------------ the points
@@ -370,6 +389,10 @@ class Shell:
     # to sit on the pin's datum.
     outline_method: str = "grid"
     datum_shift_m: tuple[float, float] = lidar.NO_SHIFT
+    # EVAL_REPORT 154: the building's points were kept to a footprint on record, and the
+    # metres east and north that footprint was moved by to sit on the roof the lidar saw.
+    kept_to_footprint: bool = False
+    footprint_moved_m: tuple[float, float] = (0.0, 0.0)
 
 
 # ------------------------------------------------------------------ geometry helpers
@@ -771,6 +794,111 @@ def split_necks(
     return np.asarray(joined == joined[ci[0], cj[0]])
 
 
+def footprint_cells(
+    ring_lonlat: Sequence[Sequence[float]],
+    pin_mercator: tuple[float, float],
+    k: float,
+    *,
+    west: float,
+    south: float,
+    nx: int,
+    ny: int,
+) -> NDArray[np.bool_] | None:
+    """The 0.5 m cells whose centre is inside a footprint (``[lon, lat]`` corners, WGS 84), on
+    :func:`derive`'s grid (``west``, ``south``: the grid's corner in metres east and north of
+    the pin; ``k``: the Mercator scale at the pin). ``None`` for a ring of under three corners
+    or one that holds no cell of the grid."""
+    corners = [c for c in ring_lonlat if len(c) >= 2]
+    if len(corners) < 3:
+        return None
+    ring = np.array(
+        [
+            ((x - pin_mercator[0]) * k, (y - pin_mercator[1]) * k)
+            for x, y in (to_mercator(float(c[0]), float(c[1])) for c in corners)
+        ]
+    )
+    xs = west + (np.arange(nx) + 0.5) * CELL_M
+    ys = south + (np.arange(ny) + 0.5) * CELL_M
+    inside = np.zeros((nx, ny), dtype=bool)
+    # Only the cells of the ring's own bounding box are tested: a grown area is 400 cells wide.
+    i0, i1 = (int(v) for v in np.searchsorted(xs, [ring[:, 0].min(), ring[:, 0].max()]))
+    j0, j1 = (int(v) for v in np.searchsorted(ys, [ring[:, 1].min(), ring[:, 1].max()]))
+    if i1 > i0 and j1 > j0:
+        gx, gy = np.meshgrid(xs[i0:i1], ys[j0:j1], indexing="ij")
+        hit = points_in_ring(np.column_stack([gx.ravel(), gy.ravel()]), ring)
+        inside[i0:i1, j0:j1] = hit.reshape(gx.shape)
+    return inside if inside.any() else None
+
+
+def shift_cells(mask: NDArray[np.bool_], di: int, dj: int) -> NDArray[np.bool_]:
+    """``mask`` moved ``di`` cells east and ``dj`` north; what leaves the grid is lost."""
+    out = np.zeros_like(mask)
+    nx, ny = mask.shape
+    if abs(di) >= nx or abs(dj) >= ny:
+        return out
+    out[max(di, 0) : nx + min(di, 0), max(dj, 0) : ny + min(dj, 0)] = mask[
+        max(-di, 0) : nx + min(-di, 0), max(-dj, 0) : ny + min(-dj, 0)
+    ]
+    return out
+
+
+def _rim(mask: NDArray[np.bool_]) -> NDArray[np.bool_]:
+    from scipy import ndimage
+
+    return np.asarray(mask & ~ndimage.binary_erosion(mask, border_value=0))
+
+
+def align_cells(
+    footprint: NDArray[np.bool_],
+    roof: NDArray[np.bool_],
+    reach: int,
+    by: KeepAlign = "edges",
+) -> tuple[int, int]:
+    """How many cells east and north to move a footprint's cells so they sit on the roof the
+    lidar saw, searched ``reach`` cells each way (EVAL_REPORT 154: a footprint drawn from an
+    aerial picture sits where the roof leans in that picture, metres from the walls).
+    ``edges``: the move that puts most of the footprint's rim, one cell thick each way, on
+    the roof's rim; a side where a tree or another roof is joined has no rim to match, the
+    free sides place it. ``overlap``: the move that covers most roof cells. ``clear``: that
+    move, and only when it covers more than the footprint does where it is drawn by
+    :data:`KEEP_CLEAR_GAIN` of the footprint's cells. Of moves within 1 % of the best the
+    shortest is taken, so a footprint that fits where it is stays."""
+    from scipy import ndimage
+
+    if reach <= 0 or by == "off" or not roof.any():
+        return 0, 0
+    ii, jj = np.nonzero(footprint)
+    i0, i1 = max(int(ii.min()) - reach - 2, 0), int(ii.max()) + reach + 3
+    j0, j1 = max(int(jj.min()) - reach - 2, 0), int(jj.max()) + reach + 3
+    foot, seen = footprint[i0:i1, j0:j1], roof[i0:i1, j0:j1]
+    # The roof as cells, closed and filled as the building's own mask is.
+    whole = np.asarray(
+        ndimage.binary_fill_holes(
+            ndimage.binary_closing(seen, structure=np.ones((3, 3)), border_value=0)
+        )
+    )
+    if by == "edges":
+        a = np.asarray(ndimage.binary_dilation(_rim(foot), structure=np.ones((3, 3))))
+        b = _rim(whole)
+    else:
+        a, b = foot, whole
+    scores: list[tuple[int, int, int, int]] = []
+    for di in range(-reach, reach + 1):
+        for dj in range(-reach, reach + 1):
+            scores.append((int((shift_cells(a, di, dj) & b).sum()), di * di + dj * dj, di, dj))
+    best = max(score for score, _, _, _ in scores)
+    if best <= 0:
+        return 0, 0
+    if by == "clear":
+        here = next(score for score, far, _, _ in scores if far == 0)
+        if best - here < KEEP_CLEAR_GAIN * int(foot.sum()):
+            return 0, 0
+    _, _, di, dj = min(
+        (far, -score, di, dj) for score, far, di, dj in scores if score >= 0.99 * best
+    )
+    return di, dj
+
+
 def _grid_component(
     e: NDArray[np.float64],
     n: NDArray[np.float64],
@@ -850,6 +978,10 @@ def derive(
     plane_seed: int = RANSAC_SEED,
     wall_planes: WallPlanes = "keep",
     wall_angle_deg: float = WALL_ANGLE_DEG,
+    keep_to: Sequence[Sequence[float]] | None = None,
+    keep_margin_m: float = KEEP_MARGIN_M,
+    keep_align: KeepAlign = "off",
+    keep_align_m: float = KEEP_ALIGN_M,
 ) -> Shell:
     """The shell of the building under the pin (the module docstring has the steps).
 
@@ -871,7 +1003,12 @@ def derive(
     fitted plane steeper than :data:`WALL_ANGLE_DEG` out of the roof's planes, where the roof's
     edge is grown and where its area, pitch and eaves are read (:func:`drop_wall_planes`);
     ``wall_angle_deg`` is that angle (the product never passes it: section 150 compared 60,
-    72.5 and 80)."""
+    72.5 and 80). ``keep_to`` (EVAL_REPORT 154; the default is the shell as it was): a
+    building footprint on record, ``[lon, lat]`` corners; only points inside it or within
+    ``keep_margin_m`` of it can be the building's (:func:`footprint_cells`), so a tree or a
+    neighbour's roof joined to this one is left out; ``keep_align`` first moves the footprint
+    up to ``keep_align_m`` onto the roof the lidar saw (:func:`align_cells`). A footprint that
+    holds no cell of the area read keeps nothing out."""
     from scipy import ndimage
 
     if overhang_m < 0:
@@ -916,6 +1053,31 @@ def derive(
         return refuse(E.GEO_SHELL_NO_BUILDING, "no lidar point in the area read")
     ci = np.clip(((east - west_m) / CELL_M).astype(np.int64), 0, nx - 1)
     cj = np.clip(((north - south_m) / CELL_M).astype(np.int64), 0, ny - 1)
+    on_record = (
+        None
+        if keep_to is None
+        else footprint_cells(keep_to, (cx, cy), k, west=west_m, south=south_m, nx=nx, ny=ny)
+    )
+    moved = (0.0, 0.0)
+
+    def in_footprint(candidates: NDArray[np.bool_]) -> NDArray[np.bool_] | None:
+        """Which points lie in the footprint on record, moved onto ``candidates`` and widened
+        by the margin; ``None`` when no footprint keeps anything out."""
+        nonlocal moved
+        if on_record is None:
+            return None
+        allowed = on_record
+        if keep_align != "off":
+            seen = np.zeros((nx, ny), dtype=bool)
+            seen[ci[candidates], cj[candidates]] = True
+            di, dj = align_cells(allowed, seen, int(round(keep_align_m / CELL_M)), keep_align)
+            allowed, moved = shift_cells(allowed, di, dj), (di * CELL_M, dj * CELL_M)
+        widen = int(round(keep_margin_m / CELL_M))
+        if widen > 0:
+            allowed = ndimage.binary_dilation(allowed, structure=_disk(widen))
+        return np.asarray(allowed[ci, cj])
+
+    kept: NDArray[np.bool_] | None = None
 
     # Step 1: the building's points.
     chosen: Literal["lidar", "own"] | None = None
@@ -924,6 +1086,9 @@ def derive(
     grown = 0
     if classification in ("auto", "lidar"):
         is_b = cls == lidar.BUILDING
+        kept = in_footprint(is_b)
+        if kept is not None:
+            is_b = is_b & kept
         found = component(is_b)
         if found is not None:
             chosen, roof_pts = "lidar", is_b
@@ -948,16 +1113,18 @@ def derive(
                 E.GEO_SHELL_NO_GROUND,
                 "the project has no ground-classified points to measure heights from",
             )
-        found = component(own.roof)
+        kept = in_footprint(own.roof)
+        own_roof = own.roof if kept is None else own.roof & kept
+        found = component(own_roof)
         if found is not None:
-            chosen, roof_pts = "own", own.roof
+            chosen, roof_pts = "own", own_roof
             if grow_edges:
                 # The roof's edge is where a pulse hits the eave and the ground (two returns),
                 # so the returns rule drops it: grow it back from the points above the ground
                 # within GROW_M of the roof that lie on the plane of the roof cell nearest them
                 # (EVAL_REPORT 105.2). A tree beside the roof is not on its planes.
                 seed_mask = found[0]
-                seed = own.roof & seed_mask[ci, cj]
+                seed = own_roof & seed_mask[ci, cj]
                 pts0 = np.column_stack([east[seed], north[seed], z[seed]])
                 planes0, plane_of0 = _planes_on(pts0, plane_seed, wall_planes, wall_angle_deg)
                 if planes0:
@@ -965,7 +1132,9 @@ def derive(
                     zone = ndimage.binary_dilation(
                         seed_mask, iterations=int(round(GROW_M / CELL_M))
                     )
-                    near = own.above & ~own.roof & zone[ci, cj]
+                    near = own.above & ~own_roof & zone[ci, cj]
+                    if kept is not None:
+                        near = near & kept
                     idx = np.nonzero(near)[0]
                     if idx.size:
                         _, (ii, jj) = ndimage.distance_transform_edt(
@@ -980,9 +1149,9 @@ def derive(
                         add[idx[on_plane]] = True
                         grown = int(add.sum())
                         if grown:
-                            regrown = component(own.roof | add)
+                            regrown = component(own_roof | add)
                             if regrown is not None:
-                                found, roof_pts = regrown, own.roof | add
+                                found, roof_pts = regrown, own_roof | add
     if found is None or roof_pts is None or chosen is None:
         return refuse(
             E.GEO_SHELL_NO_BUILDING,
@@ -1187,6 +1356,8 @@ def derive(
         distance_m=distance,
         outline_method=drawn_as,
         datum_shift_m=placed,
+        kept_to_footprint=kept is not None,
+        footprint_moved_m=moved,
     )
 
 
@@ -1383,6 +1554,87 @@ def reread_one(
         points.project,
     )
     return derive(part, lon, lat, box, plane_seed=RANSAC_SEED + 1 + k, **settings).eave_main_m
+
+
+@dataclass(frozen=True, slots=True)
+class Kept:
+    """What :func:`derive_kept` read: the shell, :func:`derive`'s keywords for it (a re-read
+    of the same building passes them), and what was done when the roof was kept to the
+    footprint on record (``None`` when it was not)."""
+
+    shell: Shell
+    how: dict[str, Any]
+    note: dict[str, Any] | None = None
+
+
+def _footprint_ring(footprint: object) -> tuple[tuple[tuple[float, float], ...], float] | None:
+    if not isinstance(footprint, Mapping):
+        return None
+    ring, area = footprint.get("outline"), footprint.get("area_m2")
+    if not isinstance(ring, list) or isinstance(area, bool) or not isinstance(area, (int, float)):
+        return None
+    try:
+        corners = tuple((float(c[0]), float(c[1])) for c in ring)
+    except (TypeError, ValueError, IndexError):
+        return None
+    if len(corners) < 3 or not math.isfinite(area) or area <= 0:
+        return None
+    return corners, float(area)
+
+
+def derive_kept(
+    points: ShellPoints,
+    lon: float,
+    lat: float,
+    box: Sequence[float],
+    footprint: object,
+    *,
+    when: KeepWhen = "larger",
+    over: float = KEEP_OVER,
+    margin_m: float = KEEP_MARGIN_M,
+    align: KeepAlign = KEEP_ALIGN,
+    **how: Any,
+) -> Kept:
+    """:func:`derive`, and where the roof it finds is more than this building's, the same read
+    again with the points kept to the footprint on record (EVAL_REPORT 154).
+
+    ``footprint`` is the stored footprint (:func:`basis.geo.structures.as_record`: ``outline``
+    and ``area_m2``); anything else, or ``when="off"``, is :func:`derive` alone. ``larger``:
+    the read is made again when the first roof's outline holds more than ``over`` times the
+    footprint's area; ``always``: on every building with a footprint. The second read
+    replaces the first only when it finds a building; ``note`` then says why it was made, the
+    two areas and how the footprint was moved."""
+    first = derive(points, lon, lat, box, **how)
+    on_record = None if when == "off" else _footprint_ring(footprint)
+    if on_record is None:
+        return Kept(first, dict(how))
+    ring, area = on_record
+    roof = ring_area(first.roof_outline_m) if len(first.roof_outline_m) >= 3 else first.roof_plan_m2
+    why: str | None = None
+    if when == "always":
+        why = "always"
+    elif roof is not None and roof > over * area:
+        why = "larger"
+    if why is None:
+        return Kept(first, dict(how))
+    kept_how = {**how, "keep_to": ring, "keep_margin_m": margin_m, "keep_align": align}
+    again = derive(points, lon, lat, box, **kept_how)
+    if again.roof_plan_m2 is None or not again.kept_to_footprint:
+        return Kept(first, dict(how))
+    return Kept(
+        again,
+        kept_how,
+        {
+            "method": "basis.geo.shell.derive_kept (EVAL_REPORT 154)",
+            "why": why,
+            "roof_before_m2": None if roof is None else round(roof, 1),
+            "footprint_m2": round(area, 1),
+            "over": over,
+            "margin_m": margin_m,
+            "align": align,
+            "moved_m": [again.footprint_moved_m[0], again.footprint_moved_m[1]],
+        },
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1591,6 +1843,13 @@ __all__ = [
     "wall_height_record",
     "weigh_rereads",
     "decode_laz_returns",
+    "derive_kept",
+    "footprint_cells",
+    "align_cells",
+    "shift_cells",
+    "Kept",
+    "KEEP_MARGIN_M",
+    "KEEP_OVER",
     "derive",
     "fit_planes",
     "local_normals",

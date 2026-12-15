@@ -73,6 +73,8 @@ class Setup:
     #: ``GEO_SHELL_HEIGHT_READS`` and ``MEASURE_DRAFTS_WALL_HEIGHT`` (section 135).
     height_reads: int = 1
     wall_height: md.WallHeightUse = "eave"
+    #: ``GEO_SHELL_KEEP`` (section 154): the roof read again kept to the footprint on record.
+    keep: shell.KeepWhen = "off"
 
 
 SETUPS: Final[dict[str, Setup]] = {
@@ -174,20 +176,24 @@ def score(
     outlines' overlap). The shell is derived once per distinct set of arguments. Pure."""
     box = lc.mercator_box(box_lonlat)
     year = None if project is None else lidar.project_year(project)
-    derived: dict[tuple[tuple[str, Any], ...], shell.Shell] = {}
+    derived: dict[tuple[Any, ...], shell.Kept] = {}
     reread: dict[tuple[Any, ...], shell.WallHeight] = {}
     out: dict[str, dict[str, Any]] = {}
     for setup in setups:
-        key = tuple(sorted(setup.derive.items()))
+        key = (*sorted(setup.derive.items()), setup.keep)
         if key not in derived:
-            derived[key] = shell.derive(points, pin[0], pin[1], box, **setup.derive)
-        drafted = derived[key]
+            derived[key] = shell.derive_kept(
+                points, pin[0], pin[1], box, structure, when=setup.keep, **setup.derive
+            )
+        drafted, how = derived[key].shell, derived[key].how
         stored = shell.as_record(drafted)
+        if derived[key].note is not None:
+            stored["kept_to_footprint"] = derived[key].note
         if setup.height_reads > 1 and drafted.eave_main_m is not None:  # as the gather does
             again = (*key, setup.height_reads)
             if again not in reread:
                 reread[again] = shell.reread_wall_height(
-                    points, pin[0], pin[1], box, reads=setup.height_reads, **setup.derive
+                    points, pin[0], pin[1], box, reads=setup.height_reads, **how
                 )
             stored["wall_height"] = shell.wall_height_record(reread[again])
         source = md.ShellSource("coverage", project, year, stored, structure)
@@ -212,6 +218,11 @@ def score(
             "steepest_plane_deg": max((p.slope_deg for p in drafted.planes), default=None),
             "eave_main_m": drafted.eave_main_m,
             **({"wall_height": stored["wall_height"]} if "wall_height" in stored else {}),
+            **(
+                {"kept_to_footprint": stored["kept_to_footprint"]}
+                if "kept_to_footprint" in stored
+                else {}
+            ),
             "quantities": {
                 label: f"{drafts[label].record['quantity']} {drafts[label].record['unit']}"
                 for label in labels

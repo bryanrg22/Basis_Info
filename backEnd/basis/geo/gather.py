@@ -54,7 +54,7 @@ from basis.geo.geometry import geojson_bounds, to_mercator
 from basis.geo.http import PoliteClient, SourceError
 from basis.geo.lidar import OutlineMethod
 from basis.geo.registry import Source
-from basis.geo.shell import OldClasses, Pieces, WallPlanes
+from basis.geo.shell import KeepWhen, OldClasses, Pieces, WallPlanes
 from basis.geo.store import GatherRow, GeoStore, Incident, ViewRecord
 from basis.storage import Storage
 
@@ -90,6 +90,9 @@ class GatherConfig:
     #: ``GEO_SHELL_SIDE_GRADES`` (EVAL_REPORT 153): the ground at each side of the building,
     #: kept beside the shell. ``off``: the shell as it was.
     shell_side_grades: Literal["off", "read"] = "off"
+    #: ``GEO_SHELL_KEEP`` (EVAL_REPORT 154): a roof over 1.5 times the footprint on record is
+    #: read again with its points kept to that footprint. ``off``: the shell as it was.
+    shell_keep: KeepWhen = "off"
     lidar_suffix_year: bool = False
     structure: bool = False
     shell_height_reads: int = 1
@@ -112,6 +115,7 @@ class GatherConfig:
             shell_old_classes=settings.geo_shell_old_classes,
             shell_wall_planes=settings.geo_shell_wall_planes,
             shell_side_grades=settings.geo_shell_side_grades,
+            shell_keep=settings.geo_shell_keep,
             lidar_suffix_year=settings.geo_lidar_suffix_year,
             structure=settings.geo_structure,
             shell_height_reads=settings.geo_shell_height_reads,
@@ -597,7 +601,11 @@ class Gatherer:
         else:
             out["code"] = None
         if self._config.shell:
-            out["shell"] = await self._shell(row, box, shift, asked, second)
+            if self._config.structure and self._config.shell_keep != "off" and on_record is None:
+                # GEO_SHELL_KEEP (EVAL_REPORT 154): the shell needs the footprint on record,
+                # so the same one request is made before it.
+                on_record = await self._structure(row, outcomes)
+            out["shell"] = await self._shell(row, box, shift, asked, second, on_record)
             if self._config.structure:
                 out["structure"] = (
                     on_record if on_record is not None else await self._structure(row, outcomes)
@@ -650,11 +658,13 @@ class Gatherer:
         shift: tuple[float, float] = lidar.NO_SHIFT,
         asked: OutlineMethod = "grid",
         second: shell.PointsRead | None = None,
+        on_record: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """``GEO_SHELL``: the building shell drafted from the same lidar (EVAL_REPORT 105), kept
         beside the summary; nothing prices it. The tiles are read a second time, with their
         return numbers (the summary's reader drops them); ``second`` is the second source's
-        points, already read with them (EVAL_REPORT 137)."""
+        points, already read with them (EVAL_REPORT 137). ``on_record`` is the footprint on
+        record, which ``GEO_SHELL_KEEP`` keeps a roof larger than it to (EVAL_REPORT 154)."""
         self._beat("lidar shell")
         started = time.monotonic()
         read = second
@@ -681,10 +691,21 @@ class Gatherer:
             "old_classes": self._config.shell_old_classes,
             "wall_planes": self._config.shell_wall_planes,
         }
-        got = await asyncio.to_thread(
-            shell.derive, read.points, row.lon, row.lat, (x0, y0, x1, y1), **how
+        kept = await asyncio.to_thread(
+            shell.derive_kept,
+            read.points,
+            row.lon,
+            row.lat,
+            (x0, y0, x1, y1),
+            on_record,
+            when=self._config.shell_keep,
+            **how,
         )
+        # A roof kept to the footprint is re-read below as it was read here.
+        got, how = kept.shell, kept.how
         record = shell.as_record(got)
+        if kept.note is not None:
+            record["kept_to_footprint"] = kept.note
         if self._config.shell_height_reads > 1 and got.eave_main_m is not None:
             # GEO_SHELL_HEIGHT_READS (EVAL_REPORT 135): the wall height read again, kept
             # beside the one read; the shell itself is the shell it was.

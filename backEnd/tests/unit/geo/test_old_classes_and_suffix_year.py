@@ -211,15 +211,16 @@ def test_the_settings_and_their_defaults() -> None:
     from basis.config import Settings
 
     plain = Settings(_env_file=None, env="test")
-    assert (plain.geo_shell_old_classes, plain.geo_lidar_suffix_year) == ("read", False)
+    # The newer project first since section 154.8 (it was off after section 134.2).
+    assert (plain.geo_shell_old_classes, plain.geo_lidar_suffix_year) == ("read", True)
     config = GatherConfig.of(plain)
-    assert (config.shell_old_classes, config.lidar_suffix_year) == ("read", False)
+    assert (config.shell_old_classes, config.lidar_suffix_year) == ("read", True)
     assert (GatherConfig().shell_old_classes, GatherConfig().lidar_suffix_year) == ("off", False)
     other = Settings(
-        _env_file=None, env="test", geo_shell_old_classes="off", geo_lidar_suffix_year=True
+        _env_file=None, env="test", geo_shell_old_classes="off", geo_lidar_suffix_year=False
     )
     config = GatherConfig.of(other)
-    assert (config.shell_old_classes, config.lidar_suffix_year) == ("off", True)
+    assert (config.shell_old_classes, config.lidar_suffix_year) == ("off", False)
     with pytest.raises(ValueError):
         Settings(_env_file=None, env="test", geo_shell_old_classes="all")  # type: ignore[arg-type]
     text = (Path(__file__).resolve().parents[3] / ".env.example").read_text()

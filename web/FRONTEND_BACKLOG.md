@@ -635,6 +635,19 @@ metrology ported from `basis/geo/facade.py` and checked against the server's num
   buttons beside Undo; each corner's label says the keys. Tested in
   `web/tests/measure-drafts-display.test.cjs` and checked with real key presses in the browser.
 
+**A roof kept to the footprint on record (EVAL_REPORT 154, December 2026; the API returns it,
+the app does not show it):** `lidar.shell.kept_to_footprint` from `GET .../property/public` is
+true when the lidar's first roof was over 1.5 times the building footprint on record and the
+shell was read again from the points near that footprint, and each roof, siding and gutter row
+drafted from such a shell carries `inputs.kept_to_footprint`, a sentence that says what was
+done. What the app can do with them:
+
+* Where the outline is drawn (the property page, the measure tool's wall lengths), say beside
+  it that it was kept to the footprint on record, so the engineer knows a wing or an addition
+  the footprint does not show would be missing.
+* On the row, show the sentence with the other draft notes (`size_check`, `wall_height`).
+  About one house in seven gets it.
+
 **A side's own wall height on a sloping lot (EVAL_REPORT 153, December 2026; the API returns it,
 the app does not use it):** each of `lidar.shell.sides[]` from `GET .../property/public` now
 carries `grade_m` and `wall_height_m` (null on a gather made before this). What the tool can do
