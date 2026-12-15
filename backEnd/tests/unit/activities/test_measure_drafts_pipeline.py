@@ -361,6 +361,44 @@ async def test_a_shell_part_refused_keeps_that_row_today_and_drafts_the_rest(
     assert rows["siding"][0][1].inputs["quantity_source"] == "draft"
 
 
+@pytest.mark.parametrize("cut_roof", ["draft", "refuse"])
+async def test_a_roof_cut_by_the_area_read_is_drafted_or_keeps_todays_row_by_the_setting(
+    deps: Deps, analyzed: SeededStudy, activity_env: Env, cut_roof: str
+) -> None:
+    """MEASURE_DRAFTS_CUT_ROOF (EVAL_REPORT 131.2): the gable house read in a 16 m square,
+    which cuts its 17 m roof. ``draft`` (the default) is the path as it was: the roof and the
+    gutters are drafted from the piece read; ``refuse`` keeps today's rows with the reason."""
+    from ..geo.test_parcels_and_lidar import box_m
+    from ..geo.test_shell import points
+
+    cut = shell.as_record(shell.derive(points(cloud()), LON, LAT, box_m(8.0), overhang_m=0.5))
+    assert cut["reaches_box_edge"] is True
+    await seed_extraction(deps, analyzed, MEASURED_FIELDS)
+    await add_exterior(deps, analyzed)
+    gather_id = await seed_shell(deps, analyzed, record=cut)
+    extra = {} if cut_roof == "draft" else {"measure_drafts_cut_roof": "refuse"}
+    on = settings_for(deps, measure_drafts_exterior=True, **extra)
+    await activity_env.run(ProcessAssets(on).run, process(analyzed))
+    rows = await rows_by_label(deps, analyzed.study_id, 1)
+    roof_t, siding_t, gutter_t = (rows[k][0][1] for k in ("roof", "siding", "gutter"))
+    # The walls were never drafted from a roof at the edge.
+    assert E.GEO_LIDAR_FOOTPRINT_UNCERTAIN in siding_t.inputs["draft_not_used"]
+    if cut_roof == "draft":
+        source = md.ShellSource(str(gather_id), "IA_Test_2020", 2020, cut)
+        expected, _ = md.exterior_drafts(source, {}, {})
+        whole, _ = md.exterior_drafts(md.ShellSource("g", "IA_Test_2020", 2020, SHELL), {}, {})
+        assert roof_t.inputs["quantity_source"] == "draft"
+        assert roof_t.quantity == expected["roof"].quantity < whole["roof"].quantity
+        assert gutter_t.quantity == expected["gutter"].quantity
+        return
+    reason = f"{md.CUT_ROOF_REASON} ({E.GEO_LIDAR_FOOTPRINT_UNCERTAIN})"
+    assert roof_t.quantity == D("2018.36")  # today's
+    for takeoff in (roof_t, gutter_t):
+        assert takeoff.inputs["draft_not_used"] == reason
+        assert takeoff.inputs["draft_not_used_code"] == E.MEASURE_EXTERIOR_NOT_DRAFTED
+        assert md.DRAFT not in takeoff.inputs and traced.MEASUREMENT not in takeoff.inputs
+
+
 async def exterior_revision_two(
     deps: Deps, seeded: SeededStudy, activity_env: Env, after: Any
 ) -> tuple[Takeoff, Asset, Any]:

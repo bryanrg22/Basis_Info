@@ -72,7 +72,10 @@ side's width as a facade's wall length, to be checked. `shell` is null without `
 gather made before it. `GEO_LIDAR_DATUM` and `GEO_LIDAR_OUTLINE` (both off by default) place and draw the
 shell's roof outline as they do the summary's; the walls, eaves and gutters follow it. The stored
 summary and shell then carry `datum_shift_m` (`[east, north]` metres the points were moved) and
-`outline_method` (`alpha`), which this route does not return yet.
+`outline_method` (`alpha`), which this route does not return yet. `GEO_SHELL_PIECES=one`
+(default `all`; EVAL_REPORT 131.1) keeps the shell's roof to one connected piece, so the
+outline and the roof's area are the same roof; the stored shell then carries `pieces` (`one`),
+which this route does not return either.
 
 ## 3. Failures (operators)
 

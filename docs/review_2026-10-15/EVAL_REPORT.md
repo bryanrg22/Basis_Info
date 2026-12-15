@@ -23396,3 +23396,458 @@ roof-height factor against section 128.1's numbers.
 **Records.** `evals.outline_product` (`$BASIS_EVAL_DATA_DIR/verification/outline_product/v1`,
 two runs); the live capture's views and reading in
 `$BASIS_EVAL_DATA_DIR/verification/earth_ruler/2026-12-13`.
+
+## 130. Lidar coverage: at how many addresses the outside is measured, and what happens at the rest (2026-12-14)
+
+Sections 105, 110, 128 and 129 measured how close a lidar shell's quantities are on houses
+that have one. None asked how many addresses have one. Bryan asked (2026-12-14): at every
+address, is every source there; when the lidar is not, what happens and what is the accuracy.
+This section measures it. No product code changed; nothing paid; every source is public.
+
+**The answer in one table.** 199 houses drawn across the country in proportion to where
+people live, each read through the product's own reader and drafting code, and every draft
+that disagreed with a second source opened as a picture:
+
+| What a study gets for siding, roof and gutter | Houses of 199 | Share (95 % interval) |
+|---|---|---|
+| A draft that follows the house's roof in the points | 135 | 68 % (61 to 74) |
+| A draft that is wrong (the picture shows it is not this building's roof) | 22 | 11 % (7 to 16) |
+| A draft the picture does not settle | 12 | 6 % (3 to 10) |
+| No draft: the shell was refused, the rows keep the appraisal formula | 19 | 10 % (6 to 14) |
+| No draft: no lidar at the address, the rows keep the appraisal formula | 11 | 6 % (3 to 10) |
+
+Of the 135, 51 were opened and 84 were not: those 84 overlap the federal footprint by 0.5 or
+more, and the first 18 of that group opened all follow the roof. "Follows the roof" is one
+reader's eye on a picture, not a measurement against a drawing: how far a good draft is from
+the truth is sections 105 and 110 (wall face 6.4 % on six houses, roof 11 % and gutter 6 % on
+two), and a row that keeps the appraisal formula is 32.5 % low on wall face, 18.8 % low on
+roof and 49 % low on gutter there.
+
+**The standard, as found.** USGS reports 3DEP lidar available or in progress for 98.3 % of the
+nation at the end of fiscal 2024; that is land area and includes work not yet published. What
+the product can read is narrower: the Entwine index of the public bucket (2,287 projects).
+Coverage that matters to a study is by where buildings are, so the sample is weighted by
+population (the 2020 Census centres of population by block group, the Bureau's own file). A
+sample's first *n* draws are themselves a sample (draws with replacement, seeded). Shares
+carry Wilson 95 % intervals. Two outlines are "the same building" at an overlap (intersection
+over union) of 0.5, the usual building-extraction rule. The second source is FEMA and Oak
+Ridge's USA Structures (public domain, one national layer); section 105 already scored it as
+an outline source and it lost to lidar, so here it is a reference, not a fallback.
+
+**The harness.** `evals/lidar_coverage.py`, five stages, each leaves files:
+
+| Stage | What it does | Network |
+|---|---|---|
+| `availability` | Every block group's centre of population against the index, ranked by the product's `rank_projects`; beside it what the registry's parcel layers and photographs can cover | the index, once |
+| `houses` | Draws block groups by population (seed 130), takes the nearest dwelling of 50 m2 or more in USA Structures as the house, reads the tiles with `shell.read_points`, derives with `shell.derive` defaults, drafts with `exterior_drafts`; keeps the points | tiles, about 5 MB a house |
+| `calibrate` | The federal footprint against Fairfax County's own outlines on the 33 houses of section 128 | 33 queries |
+| `newer` | Re-reads each house whose first project would change if a two-digit year at the end of a name were read | tiles |
+| `report` | The tables below and the run record | none |
+
+What the sample is and is not: dwellings only (no commercial building); the pin is the centre
+of the federal footprint, not a geocoded address; no parcel is supplied, so the area read is
+the product's 80 m box, which is the case wherever the registry has no parcel layer.
+
+### 130.1 Where the index lists a project (all 240,942 block groups, 334.7 million people)
+
+A project's outline holds the centre of population of block groups where **93.2 % of people**
+live. 6.8 % have none. 39.6 % are under more than one project.
+
+| Newest project at the point, by the year in its name | Share of people |
+|---|---|
+| 2020 or later | 14.4 % |
+| 2017 to 2019 | 58.5 % |
+| 2013 to 2016 | 10.7 % |
+| 2012 or earlier | 2.6 % |
+| No year in the project's name | 6.9 % |
+| No project | 6.8 % |
+
+| Lowest ten states | Share of people with a project |
+|---|---|
+| OR | 43.3 % |
+| WA | 60.6 % |
+| ID | 63.5 % |
+| NC | 64.3 % |
+| MT | 65.3 % |
+| MD | 65.6 % |
+| ND | 79.0 % |
+| AK | 82.6 % |
+| SD | 84.7 % |
+| LA | 85.7 % |
+
+The index is not all the lidar there is (Oregon and Washington have state programmes): a
+second index was not read.
+
+**The other sources, at most.** The registry (`basis/geo/sources.json`) counted where an
+entry's box holds the point and the entry is national or the point's own state's: an open
+parcel layer for 26.4 % of people; the best government photograph is sharp (15 cm or finer)
+for 34.0 %, fair (to 35 cm) for 4.5 % and the coarse national one for 61.5 %. A lidar project,
+a parcel layer and a sharp photograph together: 19.3 %. These are upper limits (a box is not
+a coverage map); the entries were not asked.
+
+### 130.2 What the product does at 199 houses
+
+200 draws; one had no dwelling within 1,600 m and is left out.
+
+| Outcome | Houses | Share (95 %) | What the product does |
+|---|---|---|---|
+| Siding, roof and gutter all drafted | 159 | 80 % (74 to 85) | Each row is priced on the drafted measurement and flagged for the engineer |
+| Roof and gutter drafted, walls refused | 10 | 5 % (3 to 9) | Siding keeps the appraisal formula and says why |
+| Shell refused | 19 | 10 % (6 to 14) | Every row keeps the appraisal formula and carries the refusal's code |
+| A project is listed but has no point in the area read | 2 | 1 % (0 to 4) | The gather records no lidar; every row keeps the formula |
+| No project | 9 | 5 % (2 to 8) | The same |
+| The tile source failed | 0 | 0 % (0 to 2) | (An incident is recorded; every row keeps the formula) |
+
+No lidar on 11 of 199 (5.5 %) agrees with the 6.8 % of 130.1. A second project had to be read
+on 3 houses. The lidar summary that is on by default found a building on 48 of 199 (24 %): it
+needs the project's own building class, which 139 of the 188 areas read do not have.
+
+| Drafted, by | Houses | All three rows (95 %) | At least one row (95 %) |
+|---|---|---|---|
+| Under 2 points a m2 | 6 | 33 % (10 to 70) | 50 % (19 to 81) |
+| 2 to under 8 points a m2 | 113 | 87 % (79 to 92) | 90 % (83 to 94) |
+| 8 or more points a m2 | 69 | 86 % (75 to 92) | 93 % (84 to 97) |
+| Project of 2020 or later | 31 | 81 % (64 to 91) | 90 % (75 to 97) |
+| 2017 to 2019 | 120 | 90 % (83 to 94) | 95 % (90 to 98) |
+| 2013 to 2016 | 20 | 80 % (58 to 92) | 80 % (58 to 92) |
+| 2012 or earlier | 5 | 40 % (12 to 77) | 40 % (12 to 77) |
+| No year in the name | 12 | 67 % (39 to 86) | 75 % (47 to 91) |
+| The project classified buildings | 49 | 88 % (76 to 94) | 94 % (83 to 98) |
+| No building class | 139 | 83 % (76 to 89) | 88 % (82 to 93) |
+| Single-family dwelling | 160 | 84 % (77 to 89) | 87 % (81 to 91) |
+| Multi-family dwelling | 23 | 65 % (45 to 81) | 83 % (63 to 93) |
+| Manufactured home | 8 | 75 % (41 to 93) | 75 % (41 to 93) |
+
+(Points a m2 is over the whole area read. The occupancy is USA Structures' own.) Density above
+2 points a m2 does not separate the outcomes; under 2, and projects of 2012 or earlier, are
+too few houses to say more than that they look worse.
+
+**Why 19 shells were refused**, each opened with its points
+(`diagnostics/why018.py`, `classes.py` in the run):
+
+| Reason | Houses | Code |
+|---|---|---|
+| Trees over more than a quarter of the roof (the product's own rule) | 5 | `GEO_SHELL_UNDER_TREES` |
+| The roof is under trees: few single returns at roof height, or the project classed it vegetation | 3 | `GEO_SHELL_NO_BUILDING` |
+| No structure in the points at the footprint (built after the survey, a wrong footprint, or a project that keeps only ground points) | 4 | `GEO_SHELL_NO_BUILDING` |
+| The roof's points carry a class the roof finder excludes: 7 on a 2007 Florida project (two houses), 17 on the New York City project | 3 | `GEO_SHELL_NO_BUILDING` |
+| A clear roof whose points fail the planarity test (both houses read from one 2016 statewide project) | 2 | `GEO_SHELL_NO_BUILDING` |
+| Sparse, old points (0.4 points a m2 from 2006; 1.9 from 2014) | 2 | `GEO_SHELL_NO_BUILDING` |
+
+On the three excluded-class houses the points inside the footprint in that class sit 7.6,
+13.8 and 20.0 m above the ground and 40 to 97 % are single returns: they are the roof.
+
+### 130.3 Is a draft right? The federal footprint, and every disagreement opened
+
+The reference first (`calibrate`): on the 33 county-measured houses of section 128 a federal
+footprint lies over the pin on 32; its overlap with the county's own outline is 0.768 on
+average (lowest 0.542), the same building on 32 of 32, and its area is off by 12.6 % on
+average (worst 44 % under, 34 % over). So it tells which building and roughly how large; it
+does not tell whether an outline is right to a few percent.
+
+On the 169 houses with a drafted row:
+
+| The drafted roof against the federal footprint | Houses of 169 |
+|---|---|
+| Overlap 0.5 or more (the same building) | 102 (60 %, 53 to 67) |
+| Roof area within 0.5 to 2 times the footprint's | 144 (85 %, 79 to 90) |
+| More than 2 times | 16 (9 %, 6 to 15) |
+| Under 0.5 times | 9 (5 %, 3 to 10) |
+
+Overlap: mean 0.532, median 0.573. Moving the lidar onto the pin's datum (section 129.1)
+changes it by -0.001 (95 % ±0.013, 166 houses): the federal footprint is too loose a
+reference to see a 1 m move.
+
+Every one of the 67 houses that were partly drafted, outside 0.5 to 2 times, or under 0.5
+overlap was opened as a picture (points by class and height, the drafted roof, the federal
+footprint, the pin), and the first 18 of the other 102
+(`picture_readings.json`, `overlays/sheet_*.png` in the run):
+
+| Group | Houses | Follows the roof | Wrong | Not settled |
+|---|---|---|---|---|
+| Roof and gutter drafted, walls refused | 10 | 0 | 10 | 0 |
+| All rows drafted, roof over 2 times the footprint | 10 | 0 | 6 | 4 |
+| All rows drafted, roof under 0.5 times | 6 | 1 | 4 | 1 |
+| All rows drafted, similar size, overlap under 0.5 | 41 | 32 | 2 | 7 |
+| All rows drafted, overlap 0.5 or more: opened | 18 | 18 | 0 | 0 |
+| The same: not opened | 84 | | | |
+
+In the 32, the outline follows one roof in the points and the federal footprint is the one
+that is offset or simplified.
+
+| Why a draft is wrong | Houses of 22 |
+|---|---|
+| The roof is joined to the neighbours' roofs or to trees | 11 |
+| The building is larger than the 80 m area read and is cut at its edge | 4 |
+| Only part of the roof was found (sparse points) | 3 |
+| The roof's cells are in more than one piece and the outline drew a small piece | 2 |
+| Something else at the pin was drafted (a tree; a small object where the points show no building) | 2 |
+
+### 130.4 Four defects in the product this found (none fixed here)
+
+1. **The outline of a roof in more than one piece.** `split_necks` can return cells in more
+   than one 4-connected piece; `lidar.trace_outline` assumes one and draws the piece with the
+   lowest corner. On 4 of 169 shells the cells are in pieces (first written here as 3: section
+   131.1 says why the diagnostic missed one); on 2 the piece drawn is not the
+   roof (`diagnostics/parts.py`, `outline_vs_cells.py`: on every other shell the outline's
+   area is 0.94 to 1.06 of the cells'). One of them: the cells are 380 m2, the outline is a
+   three-corner sliver of 8 m2, and the roof row is drafted at 93 SF on a house whose federal
+   footprint is 2,317 SF. The record carries both numbers and nothing compares them.
+2. **A roof that reaches the edge of the area read.** The walls are refused
+   (`GEO_LIDAR_FOOTPRINT_UNCERTAIN`, 9 houses; one more by `GEO_SHELL_WALLS_UNREAD`) and the
+   roof and gutter rows are still drafted from the cut or joined outline. All 10 are wrong by
+   the picture: 4 are buildings larger than 80 m (4 of the 23 multi-family dwellings read),
+   the others roofs joined to their neighbours.
+3. **Point classes from before the current class table.** `NOT_ROOF` drops classes 7, 17 and
+   18. On two old projects the roof's points carry 7 or 17 (130.2). Suspected, not verified:
+   these projects use the older meanings (17 and 18 for points in the overlap of two flight
+   lines); the specification that would confirm it could not be fetched.
+4. **The newest projects are ranked as undated.** `lidar.project_year` reads a four-digit
+   year; 236 of the 2,287 names end in a letter and two digits instead (`_B22`, `_D23`). In
+   the USGS work-unit table the collection ended in that year on 138 of the 236 and the next
+   year on 76. 130.5 measures what reading it would change.
+
+A fifth thing, not a defect in the code: nothing compares a draft with a second source. The
+size check of 130.3 (roof within 0.5 to 2 times the federal footprint) flags 25 of the 169
+drafts; by the picture 19 of those are wrong, 5 not settled and 1 right, and it misses 3 of
+the 22 wrong drafts. That is a candidate measured on one reader's pictures, not built.
+
+### 130.5 Reading the newer project (a candidate, not built)
+
+Reading the two-digit year would change the project read first for 12.5 % of people (130.1's
+count), to one a median 5 years newer. 19 of the 199 houses change project; each was re-read:
+
+| The same 19 houses | As the product ranks | Ranked by the two-digit year |
+|---|---|---|
+| All three rows drafted | 17 (89 %, 69 to 97) | 15 (79 %, 57 to 91) |
+| At least one row drafted | 17 (89 %, 69 to 97) | 18 (95 %, 75 to 99) |
+| Points a m2, median | 6.4 | 16.0 |
+| Year of the project, median | 2018 | 2022 |
+| Overlap with the federal footprint, median | 0.62 | 0.59 |
+
+One house went from refused to drafted (the older project there keeps only ground points);
+three went from all rows to roof and gutter only (the roof reaches the area's edge in the
+denser points; their pictures were not opened). Overlap, paired on 17 houses: -0.076 (95 %
+±0.103). So the newer project is four years newer and two and a half times denser, and on 19
+houses it does not draft more often or closer to the footprint. What it would give is a
+building as it stands now; whether that is worth the three it loses is not shown by this run.
+
+### 130.6 Tests, cost, what is and is not verified
+
+| Test file | Tests | Covers |
+|---|---|---|
+| `tests/unit/evals/test_lidar_coverage.py` | 65 | the Census file; the seeded draw and its prefix; the boxed index equal to `rank_projects`; the registry's other sources by state; the two-digit-year candidate and the ranking restored after it; the house picked and the widening search; one house scored end to end on synthetic clouds (drafted, unclassified roof, no building, no plane, no point); every failure outcome; the Wilson interval; every summary and the report's text |
+
+The boxed index gave the product's own ranking on 3,000 of 3,000 real block groups.
+
+Cost: $0. Time: `availability` 10 s; `houses` 72 minutes for 200 (a house: 20 s median and
+41 s worst to read the tiles, 5.3 MB median and 21.8 MB worst, 18 tiles median; 0.09 s median
+and 5.0 s worst to derive the shell); 1.2 GB read in all; `newer` about 9 minutes for 19 houses.
+
+| Run | Result |
+|---|---|
+| Unit suite (`not integration and not slow`, provider keys unset, local Postgres) | 7,672 passed, 16 skipped |
+| ruff, ruff format, plain mypy (548 files) | clean |
+
+Without the local Postgres the same selection reports 17 errors: database tests on main under
+`tests/integration/db/` that carry no `integration` mark. Not from this change; not changed.
+
+**Verified.** Every count in 130.1, 130.2 and 130.5 from the harness's files; the refusal
+reasons and the four defects' mechanisms from the points of the houses named; every flagged
+picture opened.
+
+**Suspected, not verified.**
+
+- That the excluded classes are the older overlap classes (defect 3).
+- That the two houses failing planarity do so because their scan lines are far apart.
+- That the 84 unopened drafts follow the roof like the 18 opened.
+- That the lowest states have lidar the index does not list.
+
+**Not done.**
+
+- No defect is fixed and no setting added: this section is measurement. (Section 131 fixes
+  defects 1 and 2 behind settings.)
+- No commercial building; no geocoded address (the pin is the footprint's centre); no parcel
+  (the area read is always the 80 m box).
+- No measured truth at these houses: "follows the roof" is a reading of a picture.
+- The registry's parcel layers and photographs were counted by box, not asked.
+- The three houses that lose their walls on the newer project were not opened.
+
+**Records.** `$BASIS_EVAL_DATA_DIR/verification/lidar_coverage/v1/lidar_coverage_2026-12-14`
+(the report, each house's points and result, the overlays, the picture readings, the
+diagnostic scripts); the Census file, the index and the work-unit table as read on
+2026-12-14 in `$BASIS_EVAL_DATA_DIR/lidar_coverage/source`.
+
+## 131. Two shell defects fixed behind settings: a roof in pieces, and a roof at the edge of the area read (2026-12-14)
+
+Section 130.4 found four defects and fixed none. This section fixes the two that draft a
+wrong roof, each behind a setting that is off by default, and scores both on section 130's
+199 houses.
+
+**The answer first.**
+
+| Setting | Default | On, it | On the 199 houses |
+|---|---|---|---|
+| `GEO_SHELL_PIECES=one` | `all` | keeps the shell's roof to one connected piece, so the outline drawn and the roof's area are the same roof | 4 shells change; the 2 whose outline was a sliver of the roof are mended (a roof row of 93 SF becomes 4,036 SF); both are still wrong by the picture for other reasons |
+| `MEASURE_DRAFTS_CUT_ROOF=refuse` | `draft` | drafts no roof and no gutter row from a roof that comes within 1 m of the edge of the area read | 9 houses lose those rows; all 9 were wrong by the picture; drafts a reader called wrong fall from 22 to 13 |
+
+| Of the 199 houses | Today | Both on |
+|---|---|---|
+| A draft that follows the roof | 135 (68 %) | 135 (68 %) |
+| A wrong draft | 22 (11 %) | 13 (7 %, 4 to 11) |
+| A draft the picture does not settle | 12 (6 %) | 12 (6 %) |
+| No draft: refused, the rows keep today's formula | 19 (10 %) | 28 (14 %, 10 to 20) |
+| No draft: no lidar | 11 (6 %) | 11 (6 %) |
+
+With both settings off every one of the 188 houses with points scores exactly as section 130
+stored it, and the shell of the 8 measured houses (section 105) is byte for byte main's.
+
+**The standard.**
+
+- *One outline per connected region.* Turning a labelled raster into polygons gives one
+  polygon per connected region, and the object is the region under the query point (GDAL's
+  polygonize, `scipy.ndimage.label`). Objects that touch are separated by growing regions
+  from markers inside the mask (scikit-image's watershed example: the distance transform, one
+  marker per object, `watershed(-distance, markers, mask=image)`), where each region is
+  connected by how it is grown.
+- *An object cut by the edge of the field is not measured.* scikit-image `clear_border`
+  ("clear objects connected to the label image border"), MATLAB `imclearborder`, ImageJ's
+  "exclude on edges". The product's own lidar summary already calls such a footprint
+  uncertain (`GEO_LIDAR_FOOTPRINT_UNCERTAIN`, section 104) and the shell refuses its walls.
+
+The scikit-image API page and watershed example were found by a web search on 2026-12-14;
+GDAL, MATLAB and ImageJ are cited from their documentation as known, not re-read.
+
+**The harness.** `python -m evals.lidar_coverage fixes --out DIR --from RUN [--readings FILE]`
+scores every cached house of a coverage run under four setups (`today`, `one piece`,
+`no cut roof`, `both`), with the area of the outline drawn beside the area of the roof's
+cells (section 130's size check used the cells' area and could not see a wrong outline), and
+counts the houses where `today` is not the stored result. 78 seconds for 188 houses; $0.
+
+### 131.1 A roof in pieces (`GEO_SHELL_PIECES`)
+
+`shell.split_necks` erodes the mask, gives every cell to the nearest eroded part in a
+straight line and keeps the pin's part. A straight line crosses gaps: cells on the far side
+of a neighbour can be nearer the pin's part than the neighbour's, and come back with it in a
+piece of their own. `lidar.trace_outline` draws one ring from the lowest corner, so the
+outline is whichever piece is southernmost, while the roof's plan area, planes, slope and
+eave edges are read from every piece.
+
+| Candidate for "the pin's part, in one piece" | On the 4 shells in pieces |
+|---|---|
+| The piece holding the pin's eroded part (built) | the main piece on all 4 |
+| The largest piece | the same piece on all 4 |
+| The piece holding the pin's own cell | the same piece on all 4 |
+| Cells given by distance inside the mask instead (regions grown from the eroded parts) | not measured |
+
+The three measured candidates cannot be told apart on these houses
+(`diagnostics/pieces.py`). The first is built because it is the split's own definition (the
+eroded part nearest the pin), it always exists, and it is one piece by construction (an
+eroded part is one labelled region inside its own part). The pin's cell can be on a stray
+piece under the 20 m2 minimum, which would refuse a building the split had found (a pin on
+a stray piece is tested on a mask: the built rule returns the building). The fourth moves the cut line on all 43 shells the split cuts, where nothing
+measured says the line is wrong; it needs scikit-image (not a dependency) or code of our own.
+
+| House | Roof cells, by piece (m2) | Outline today (m2) | Outline with `one` (m2) | Roof row today | With `one` | Picture, with `one` |
+|---|---|---|---|---|---|---|
+| h020 (AZ) | 363.5, 16.2 | 8.3 | 359.5 | 92.79 SF | 4,036.46 SF | wrong: the house and two tree crowns on its west side (federal footprint 215 m2) |
+| h186 (MN) | 86.0, 0.5, 0.2 | 0.5 | 80.4 | 5.98 SF | 963.49 SF | wrong: a ragged part of a 282 m2 building, sparse points |
+| h052 (VA) | 247.2, 0.5 | 249.6 | 249.6 | 2,977.70 SF | 2,982.80 SF | follows the roof (the outline is unchanged) |
+| h122 (TX) | 3,460.5, 1.2 | 3,457.6 | 3,457.6 | 38,268.63 SF | 38,001.40 SF | wrong either way: larger than the area read (131.2) |
+
+Shells whose outline is not within 10 % of the roof's cells: 2 of 169 today, 0 with `one`.
+h186 also gains its siding row (its walls could not be drawn inside a 0.5 m2 outline).
+
+Three things this showed:
+
+1. **Mending the outline did not make either house right.** Each was wrong twice: the
+   sliver hid a roof joined to trees (h020) and a roof half found (h186). The count of
+   drafts a reader calls wrong is 22 with the setting off and 22 with it on. What the
+   setting buys is that the outline, the walls and the roof's area describe one roof.
+2. **Section 130.4 undercounted: 4 shells are in pieces, not 3.** Its diagnostic watched
+   the mask given to `trace_outline`, which the walls' raster offset also calls; on h052 it
+   saw the walls' mask. `diagnostics/pieces.py` watches `split_necks` itself. 130.4 is
+   corrected.
+3. **The main eave is not stable on a roof with several eave levels (new; not fixed).** On
+   h052, leaving out two cells (2 of 2,405 roof points) changed the planes found from 11 to
+   10 and the main eave from 5.63 m to 7.01 m: the siding row from 3,408.62 to 4,243.23 SF
+   (+24 %) on an unchanged outline (`diagnostics/eave_by_pieces.py`). One house; the cause
+   (the plane search or the weighted median between two levels) was not traced.
+
+On the houses with a reference the setting changes nothing: the 8 measured houses of
+section 105 and the 36 county-outline houses of section 128 are each in one piece, and the
+stored shell is equal key for key (`diagnostics/measured.py`). Sections 105 and 128's
+accuracy figures stand with it on.
+
+### 131.2 A roof at the edge of the area read (`MEASURE_DRAFTS_CUT_ROOF`)
+
+The shell refuses the walls of a roof within 1 m of the edge of the area read (it may be
+cut there, or be a block of attached roofs) and `exterior_drafts` still drafted the roof and
+gutter rows from that outline. `refuse` drafts neither; the rows keep today's formula and
+carry `draft_not_used` with the reason and `BASIS-GEO-017`.
+
+It is in the draft step, not the shell: the stored shell is unchanged (the Property page can
+still show what was read), and shells stored before the setting are covered.
+
+| Setup | All three rows | Roof and gutter only | Nothing drafted | Siding rows | Roof rows | Gutter rows |
+|---|---|---|---|---|---|---|
+| Today | 159 | 10 | 19 | 159 | 169 | 167 |
+| `GEO_SHELL_PIECES=one` | 160 | 9 | 19 | 160 | 169 | 167 |
+| `MEASURE_DRAFTS_CUT_ROOF=refuse` | 159 | 1 | 28 | 159 | 160 | 160 |
+| Both | 160 | 0 | 28 | 160 | 160 | 160 |
+
+(11 more houses have no lidar and one draw found no dwelling, under every setup.)
+
+The 9 houses at the edge, by section 130's pictures: 4 buildings larger than the 80 m area
+(all multi-family), 4 roofs joined to their neighbours', 1 tree drafted where the points show
+no roof at the footprint. No draft a reader called right changes under any setup.
+
+One of the 36 county-outline houses (ffx17) is at the edge and loses its roof and gutter
+drafts; section 128 had already set it aside as no correspondence (the outline covers 96 %
+of the county's house and the house 38 % of the outline). None of the 8 measured houses is
+at the edge (`diagnostics/measured_edge.py`).
+
+**Not built: reading a wider area.** 4 of the 9 are larger than the area read and a wider
+read might draft them; the other 5 would still be joined or wrong. Not measured.
+
+### 131.3 Tests, cost, what is and is not verified
+
+| Test file | Tests | Covers |
+|---|---|---|
+| `tests/unit/geo/test_shell_pieces_and_cut_roof.py` (new) | 26 | the split on masks: two pieces today, one with `one`, the default equal to main's split written out, a part already whole unchanged, no neck and no split, a pin on the stray piece, three parts with strays on both sides; the shell on points (a house, a neighbour at a neck and the neighbour's canopy round the house): today's wrong outline pinned, `one` equal to the shell with no canopy; five houses and a neck-cut pair equal under either setting; the alpha outline; the gather passing and recording the setting; both settings' defaults, wiring, refused values and `.env.example`; a cut roof drafted today, nothing drafted under `refuse` with the reason and code, a roof inside the area equal under either setting, the flag read only when it is `true`, a refused building equal; the reason names no internal module |
+| `tests/unit/activities/test_measure_drafts_pipeline.py` (changed) | 2 more | `process_assets` on Postgres with a cut roof's shell: `draft` writes the roof and gutter drafts as before, `refuse` keeps today's 2,018.36 SF roof with `draft_not_used` and its code on both rows |
+| `tests/unit/evals/test_lidar_coverage.py` (changed) | 8 more | the fixes stage: a house equal under every setup and equal to the houses stage; a roof in pieces seen by the outline's area and mended; a roof at the edge; the summary's counts, changes and readings; a right draft that a setup changes is named; the stage reads another run's houses without writing to it, and fails when `today` is not the stored result |
+
+| Run | Result |
+|---|---|
+| `tests/unit/geo/test_shell_unchanged.py` with the private point cache | 15 passed: the default shell is byte for byte main's on the 8 measured houses |
+| Unit suite (`not integration and not slow`, provider keys unset, local Postgres) | 7,706 passed, 16 skipped (7,672 before: the 26 and 8 new tests) |
+| `(integration or slow) and not eval_data` (local Postgres, provider keys unset) | 2,323 passed, 8 skipped, 105 subtests passed (30 min 25 s) |
+| Web tests (`node --test web/tests/*.test.cjs`; nothing in `web/` changed) | 691 passed |
+| ruff, ruff format, plain mypy, error catalogue, OpenAPI, rule fingerprints | clean |
+| Client-data guard on the staged change | no problems (`.env.example` re-pinned: two names, values empty) |
+
+Cost: $0. No route, schema, migration or workflow changes; `docs/ERROR_CODES.md` regenerated
+(one description).
+
+**Verified.** Every count above from `fixes.json`; `today` equal to the stored result on 188
+of 188 houses; the mechanism on the four houses' own masks; the three changed pictures
+opened (`overlays/*_one_piece.png`, `picture_readings_fixes.json`).
+
+**Suspected, not verified.**
+
+- That the west side of h020's outline is trees and not part of the house (one reader, a
+  picture of points).
+- That the fourth candidate would give the pin's building the same piece.
+
+**Not done.**
+
+- Neither setting is turned on: both defaults are today's behaviour, the maintainer's to change.
+- Defects 3 and 4 of 130.4, the size check against a second source, and the wider read.
+- The unstable main eave (131.1, 3).
+- The route does not return the stored shell's `pieces` (like `outline_method` and
+  `datum_shift_m`, section 129).
+
+**Records.** `$BASIS_EVAL_DATA_DIR/verification/lidar_coverage/v1/lidar_fixes_2026-12-14`
+(`fixes.json` and `.md`, the overlays, the readings, the diagnostic scripts), over the houses
+of `lidar_coverage_2026-12-14`.

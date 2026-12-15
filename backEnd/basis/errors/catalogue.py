@@ -5104,8 +5104,10 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         "process_assets",
         "basis.domain.measure_drafts",
         "`MEASURE_DRAFTS_EXTERIOR` is on but a shell quantity was not drafted: no gather "
-        "stored a shell (`GEO_SHELL`), the pin is not confirmed or moved since, or the shell "
-        "refused that part (EVAL_REPORT 110). The row keeps today's formula.",
+        "stored a shell (`GEO_SHELL`), the pin is not confirmed or moved since, the shell "
+        "refused that part (EVAL_REPORT 110), or, with `MEASURE_DRAFTS_CUT_ROOF=refuse`, its "
+        "roof reaches the edge of the area read (EVAL_REPORT 131). The row keeps today's "
+        "formula.",
         "`takeoff.inputs.draft_not_used` names the reason on the roof, siding or gutter row.",
         "Confirm the pin and gather the public records again with `GEO_SHELL` on, or measure "
         "the quantity in the measure tool.",

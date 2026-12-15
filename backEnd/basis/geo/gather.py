@@ -41,6 +41,7 @@ from basis.geo.geometry import geojson_bounds, to_mercator
 from basis.geo.http import PoliteClient, SourceError
 from basis.geo.lidar import OutlineMethod
 from basis.geo.registry import Source
+from basis.geo.shell import Pieces
 from basis.geo.store import GatherRow, GeoStore, Incident, ViewRecord
 from basis.storage import Storage
 
@@ -62,6 +63,7 @@ class GatherConfig:
     shell: bool = False
     lidar_datum: str = "off"
     lidar_outline: OutlineMethod = "grid"
+    shell_pieces: Pieces = "all"
 
     @classmethod
     def of(cls, settings: Any) -> GatherConfig:
@@ -75,6 +77,7 @@ class GatherConfig:
             shell=settings.geo_shell,
             lidar_datum=settings.geo_lidar_datum,
             lidar_outline=settings.geo_lidar_outline,
+            shell_pieces=settings.geo_shell_pieces,
         )
 
 
@@ -461,10 +464,13 @@ class Gatherer:
             (x0, y0, x1, y1),
             shift_m=shift,
             outline=asked,
+            pieces=self._config.shell_pieces,
         )
         record = shell.as_record(got)
         if asked != "grid":
             record["outline_method"] = got.outline_method
+        if self._config.shell_pieces != "all":
+            record["pieces"] = self._config.shell_pieces
         if shift != lidar.NO_SHIFT:
             record["datum_shift_m"] = [round(shift[0], 3), round(shift[1], 3)]
         record.update(

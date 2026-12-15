@@ -740,7 +740,16 @@ class Settings(BaseSettings):
     # drafts changed after a reopen, one by 29 %). A room of the same type with the same photos,
     # at today's MEASURE_INTERIOR_MODEL and prompt version, takes the latest earlier draft with
     # no call. false: every execution asks again, as before.
+    # MEASURE_DRAFTS_CUT_ROOF (draft; EVAL_REPORT 131.2): what a shell whose roof comes within
+    # 1 m of the edge of the area read drafts. Its walls were never drafted; its roof and
+    # gutter rows were, from a roof the area may have cut or that runs into its neighbours'.
+    # refuse: they are not, and the rows keep today's formula with the reason
+    # (`draft_not_used`). On section 130's 199 houses 9 shells are at the edge and all 9
+    # drafts are wrong by the picture (4 buildings larger than the area, 4 roofs joined to
+    # their neighbours', 1 tree): refuse takes the drafts a reader called wrong from 22 to 13
+    # and changes no draft the reader called right. Off: the maintainer's to turn on.
     measure_drafts_exterior: bool = False
+    measure_drafts_cut_roof: Literal["draft", "refuse"] = "draft"
     measure_drafts_interior: bool = False
     measure_drafts_carry: bool = True
     measure_interior_model: str = "claude-sonnet-5-5"
@@ -966,8 +975,18 @@ class Settings(BaseSettings):
     geo_lidar: bool = True
     geo_lidar_max_nodes: int = Field(default=64, ge=1, le=1000)
     geo_lidar_datum: Literal["off", "nad83"] = "off"
+    # GEO_SHELL_PIECES (all; EVAL_REPORT 131.1): one keeps the shell's roof to one connected
+    # piece after the neck split (the piece holding the pin's eroded part). The split gives
+    # each cell to the nearest part in a straight line, so stray cells beyond a neighbour can
+    # come back with the pin's part; the outline is drawn round one piece only, the
+    # southernmost, while the roof's plan, planes and gutters are read from them all. On
+    # section 130's 169 drafted shells 4 are in pieces and on 2 the outline is not the roof
+    # (one: cells 380 m2, outline 8 m2, the roof row 93 SF); with one, none. The 8 measured
+    # houses and 36 county-outline houses are in one piece: the same shell either way. Both
+    # mended houses are still wrong for other reasons (trees joined; sparse points).
     geo_lidar_outline: Literal["grid", "alpha"] = "grid"
     geo_shell: bool = False
+    geo_shell_pieces: Literal["all", "one"] = "all"
     geo_facade: bool = False
     geo_site_tolerance_pct: float = Field(default=5.0, gt=0, le=100)
     geo_recent_hours: float = Field(default=12.0, ge=0, le=720)
