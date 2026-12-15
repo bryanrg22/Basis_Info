@@ -146,6 +146,7 @@ async def seed_shell(
     moved: bool = False,
     record: dict[str, Any] | None = None,
     structure: dict[str, Any] | None = None,
+    lidar: dict[str, Any] | None = None,
 ) -> uuid.UUID:
     gather_id = uuid.uuid4()
     async with session_scope(deps.sessionmaker) as session:
@@ -167,7 +168,7 @@ async def seed_shell(
                 pin_version=1,
                 lat=LAT,
                 lon=LON,
-                lidar={"project": "IA_Test_2020", "year": 2020}
+                lidar=(lidar or {"project": "IA_Test_2020", "year": 2020})
                 | ({} if record == {} else {"shell": record or SHELL})
                 | ({} if structure is None else {"structure": structure}),
                 finished_at=datetime.now(UTC),
@@ -784,3 +785,37 @@ async def test_a_typed_roof_on_the_second_row_is_not_counted_twice_with_drafts_o
     rows = (await rows_by_label(deps, analyzed.study_id, 2))["roof"]
     quantities = sorted(t.quantity for _, t in rows)
     assert quantities == [D("0"), D("2500.00")], quantities  # not formula + 2,500
+
+
+async def test_a_shell_from_the_second_lidar_source_names_that_source_on_its_drafts(
+    deps: Deps, analyzed: SeededStudy, activity_env: Env
+) -> None:
+    """``GEO_LIDAR_FALLBACK`` (EVAL_REPORT 137): the drafted row says whose points it is from.
+    The quantities are the shell's, whichever source read it."""
+    await seed_extraction(deps, analyzed, MEASURED_FIELDS)
+    await add_exterior(deps, analyzed)
+    survey = "NOAA 6209: 2015 NCFMP Lidar: Statewide North Carolina (Phase 3)"
+    record = {
+        "project": survey,
+        "year": 2015,
+        "source": "us-noaa-digital-coast-lidar",
+        "source_name": "NOAA Digital Coast lidar",
+    }
+    gather_id = await seed_shell(deps, analyzed, lidar=record)
+    on = settings_for(deps, measure_drafts_exterior=True)
+    await activity_env.run(ProcessAssets(on).run, process(analyzed))
+    rows = await rows_by_label(deps, analyzed.study_id, 1)
+    (_, roof_t), _ = rows["roof"]
+    named = f"NOAA Digital Coast lidar, {survey} (2015), public records gather {gather_id}"
+    assert roof_t.inputs[md.DRAFT]["source"] == named
+    assert roof_t.inputs[traced.MEASUREMENT]["image"]["source"].startswith(f"{named}: ")
+    assert "USGS" not in str(roof_t.inputs)
+    federal_source = md.ShellSource(str(gather_id), "IA_Test_2020", 2020, SHELL)
+    federal, _ = md.exterior_drafts(federal_source, {}, {})
+    assert roof_t.quantity == federal["roof"].quantity
+    assert federal_source.text == (
+        f"USGS 3DEP lidar IA_Test_2020 (2020), public records gather {gather_id}"
+    )
+    # a source with no survey name still names the source
+    bare = md.ShellSource("g", None, None, SHELL, None, "NOAA Digital Coast lidar")
+    assert bare.text == "NOAA Digital Coast lidar, public records gather g"

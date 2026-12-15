@@ -24654,6 +24654,223 @@ not asked when the lidar failed).
 `large_2026-12-15` (`buildings.json` and `.md`, the cached points, `pictures/`), and beside
 them `lots.json`, `lots_score.json`, `live_gather.json` and the scripts that made them.
 
+## 137. A second lidar source where the federal index has none (2026-12-15)
+
+**What this section is.** Section 130 found no lidar at about 6 in 100 addresses (11 of the
+199 houses), worst in Oregon and Washington, and nothing there but the appraisal formula. This
+section adds a second public source for those addresses, behind `GEO_LIDAR_FALLBACK` (default
+`noaa`; `off` is the gather as before), and measures what it gives on 71 houses with no federal
+lidar.
+
+**Result in one table.** 71 houses where the federal index lists no lidar at the pin (60 drawn
+by population, 11 from the 199-house run):
+
+| | No second source (before) | NOAA's surveys read (now) |
+|---|---|---|
+| Houses with lidar read | 0 | 49 (69 %) |
+| Houses with a roof drafted | 0 | 39 (55 %) |
+| ... one reader's reading of those 39 pictures | | 30 fit, 7 unclear, 2 wrong |
+| Read and refused (thin old survey, size check, wall height) | | 10 |
+| No survey at the pin, or no point in the area | 71 | 22 (31 %) |
+
+On 22 houses that both sources cover, the second source's points land 0.14 m from the federal
+ones at the median, and never more than 1.0 m.
+
+### 137.1 The standard
+
+- **Why the federal index has gaps.** The product reads the USGS 3DEP point tiles that Hobu
+  publishes as Entwine Point Tiles (EPT) on AWS, found through their `resources.geojson`
+  index. That index lists no project for 6.8 % of people (22.8 million, by Census block-group
+  centres of population): Oregon 43 % covered, Washington 61 %, Idaho 64 %, North Carolina
+  64 %, Montana 65 %, Maryland 66 %. Two causes, both checked against the USGS index service:
+  state and consortium surveys that USGS holds only as whole "legacy" tiles (the Oregon Lidar
+  Consortium, North Carolina's 2015 statewide survey, Maryland's counties, Puget Sound), and
+  new USGS work units published as tiles but not yet converted to EPT.
+- **The second national archive is NOAA's Digital Coast.** NOAA's Office for Coastal
+  Management serves about a thousand surveys from a public bucket in the same EPT layout
+  (`ept.json`, a JSON hierarchy, laszip nodes), listed on the AWS open-data registry
+  (registry.opendata.aws/noaa-coastal-lidar): "open to the public and can be used as desired",
+  credit requested. It is where the state surveys above are published as points. Its outlines
+  hold 70 % of the people the federal index misses (62 % with a survey from 2008 on).
+- **Sources read and not used.** Microsoft's Planetary Computer copy of 3DEP lists no project
+  the federal index lacks and lacks five it has. USGS's own tiles for the new work units are
+  whole files of 54 to 90 MB with no spatial index (about ten minutes a tile at the speed
+  measured). Washington's and Oregon's state portals serve whole files or a surface raster.
+  No national surface model exists outside Alaska. The notes are in the run's folder.
+- **Coordinates.** A survey is in its own projected system: 18 of the 1,003 are in Web
+  Mercator like the federal tiles, the rest in a UTM zone of NAD 83. The conversion is the
+  Transverse Mercator method of EPSG Guidance Note 7-2 (method 9807, the Krueger series after
+  Karney 2011), written out in `basis/geo/tm.py` so that one formula needs no projection
+  library, and checked against the Ordnance Survey's and Snyder's worked examples. A survey
+  in any other system, or whose height unit its text does not name, is passed over, never read
+  on a guess.
+
+### 137.2 What was built
+
+- `basis/geo/noaa.py`: finds the surveys whose outline holds the pin (newest first, the
+  federal ranking's rule), reads the same area through the same octree walk and client, and
+  returns the points in the frame the federal reader returns them in, so the shell, the
+  re-reads, the size check and the drafts are the same code.
+- `basis/geo/noaa_ept.json`: NOAA's catalogue (190 MB) cut down to what a lookup needs: 1,003
+  surveys (flown 1996 to 2025, 509 of them from 2012 on) with outlines simplified to about
+  500 m, 2.5 MB. `python -m basis.geo.noaa --write` fetches the catalogue and rewrites it. On
+  3,000 block groups the federal index does not cover, the bundled index names the same first
+  survey as NOAA's exact outlines on 2,989; on 4 an older survey comes first, on 2 it asks a
+  survey that has no point there, and no survey is missed.
+- The gather (`GEO_LIDAR_FALLBACK=noaa`, with `GEO_SHELL`): only when the federal index has no
+  lidar in the area, the second source is read once, for the summary and the shell. The stored
+  record names it: `source` (`us-noaa-digital-coast-lidar`), `source_name`, the survey as
+  `project`, its year, NOAA's `credit`, `terms_class` `open-with-credit`, `terms_url`. A record
+  from the federal source holds exactly what it held. A second source that fails is its own
+  incident; no survey there is an outcome, as it was.
+- The drafts name the source the points came from ("NOAA Digital Coast lidar, NOAA 6209: 2015
+  NCFMP Lidar: ... (2015)") where they used to say "USGS 3DEP lidar" for every shell. Found by
+  reading a live gather's output; the quantities do not change.
+
+### 137.3 Are the points in the right place
+
+A reader that projects coordinates can be wrong by metres with nothing looking wrong. The
+check: houses of the 199-house run that the federal tiles cover and a NOAA survey from 2008
+on also holds (at most two a survey), read from NOAA over the same area, and the displacement
+between the two height pictures found by correlation (1 m cells, whole-cell shifts up to 12 m,
+a parabola through the peak; the method finds a known shift to 0.5 m on synthetic clouds).
+
+| | |
+|---|---|
+| Houses tried | 24 |
+| Read from both sources | 23 (one had no NOAA point in the area) |
+| Pictures that match | 22, from 18 surveys in 9 coordinate systems |
+| Displacement, median | 0.14 m (east 0.01 m, north 0.00 m) |
+| Displacement, largest | 1.0 m |
+| Within 0.5 m | 20 of 22 |
+| Within 1.0 m | 21 of 22 (the other is 1.01 m) |
+| No match | 1: a 2004 survey of 0.6 points per m2 against a 2020 one of 29 |
+
+Where the two sources serve the same survey (four houses in California, two surveys) the
+displacement is 0.01 m or less and the correlation 0.99 to 1.00. The two houses over 0.5 m are
+2011 and 2012 surveys against 2019 and 2018 ones, with correlations of 0.56 and 0.80:
+different flights of the same place.
+The systems checked are EPSG 3723, 3726, 6339, 6340, 6341, 6345, 6346, 6347 and 6348 (UTM
+zones 10, 11, 12, 16, 17, 18 and 19).
+
+### 137.4 What it gives on houses with no federal lidar
+
+The harness (`evals.lidar_second_source`): block groups drawn by population (seed 137) and
+kept where the federal index has no project at the house's pin (60), plus the 11 houses of the
+199-house run with no federal lidar. At each, the product's 80 m area through the reader, then
+the product's shell, nine re-reads and drafts with the defaults, the size check on.
+
+| What the second source came to | Houses | |
+|---|---|---|
+| A roof drafted | 39 | siding too on 37, gutter on 39 |
+| Read, the draft refused | 4 | the size check on 3 (2.82, 2.07 and 0.14 times the footprint), the wall height on 1 |
+| Read, the shell refused | 6 | 5 are surveys of 2000 to 2006 with under 1 point per m2 |
+| No point in the area | 1 | Hawaii |
+| No survey at the pin | 21 | Texas 5, Montana 4, Idaho 3, Maine 2, Washington 2, five other states 1 each |
+
+| Survey flown | Drafted | Draft refused | Shell refused |
+|---|---|---|---|
+| 2012 on | 37 | 4 | 1 |
+| Before 2012 | 2 | 0 | 5 |
+
+By state, drafted of read: Oregon 4 of 4, Florida 8 of 8, Maryland 9 of 11, North Carolina 7
+of 10, Washington 5 of 7, California 4 of 5, South Carolina 1 of 2, Illinois 1 of 1,
+Pennsylvania 0 of 1.
+
+A read took 10.9 s at the median (most 26.9 s), 22 requests (most 53) and 4.5 MB (most
+11.0 MB). The points: 7.6 per m2 at the median; 21 surveys were read, flown 2000 to 2025
+(median 2018). A building class is present in 24 of the 49 reads; the others class ground and
+nothing else, and the shell's own classification finds the roof, as on a federal project
+without the class.
+
+**Against the footprint on record** (the only reference these houses have): the 39 drafted
+roofs overlap it 0.67 at the median, under 0.5 on 9; the area is within 20 % on 22.
+
+**One reader's reading of the 39 pictures** (the points, the drafted outline and the footprint
+on record drawn together; the same kind of reading as section 130's, by the same reader, with
+no measured truth):
+
+| Reading | Houses | |
+|---|---|---|
+| Fits: the outline is the roof in the points | 30 | |
+| Unclear | 7 | the outline and the footprint on record sit apart, or the roof is under trees, and the picture does not settle which is right |
+| Wrong | 2 | one outline takes in a second roof beside the house (1.6 times the footprint, under the size check's limit); one is a neighbour's roof: the survey is from 2010 and there is no building at the pin in it |
+
+### 137.5 The product's own gather, live
+
+`Gatherer.run` with the product's defaults at three of those pins, the setting off and on:
+
+| Pin | Off | On |
+|---|---|---|
+| North Carolina, 2015 survey | no lidar, 38 s, 8 requests | roof, siding and gutter drafted (roof 185 m2, footprint on record 139 m2); 73 s, 41 requests; the NOAA read 32 s |
+| Oregon, 2015 survey | no lidar, 37 s, 7 requests | all three rows (roof 295 m2, footprint 265 m2); 51 s, 28 requests; the NOAA read 20 s |
+| Washington, 2000 survey | no lidar, 26 s, 3 requests | read (0.7 points per m2) and the shell refused, `BASIS-GEO-019`; 65 s, 19 requests |
+
+No incident at any; the source list shows the federal source with no lidar and then the second
+source; the record carries NOAA's credit. The Oregon roof is the harness's to the square metre
+(295.25); the North Carolina one is 185.0 against 186.25, the gather's datum shift applied.
+
+### 137.6 The default
+
+`noaa`. The addresses it touches had no lidar at all: a draft the engineer checks on about
+half of them, the formula as before on the rest, at one more read of about 11 s only where
+the federal index has nothing. Positions agree with the federal source to a metre. The two
+wrong drafts in 39 are the kinds the federal source produces too (13 wrong in 199 after
+section 131), and every draft is unverified until the engineer checks it.
+
+On the 199 houses of section 130: 11 had no federal lidar; the second source reads 7 of them
+and drafts 5.
+
+### 137.7 What is still open
+
+- **22 of 71 houses still have no lidar** (31 %): no NOAA survey in Idaho, Montana, most of
+  Texas and inland Washington. The new USGS work units cover most of them, as whole tiles of
+  54 to 90 MB; reading those is not built.
+- **Old surveys.** A survey flown before the building was built drafts a neighbour's roof or
+  nothing. Nothing compares the survey's year with the year built on the appraisal. The draft
+  shows the survey's year. One of the two wrong drafts is this, and its outline does not touch
+  the footprint on record at all (overlap 0.0): a rule on that was not tried.
+- **The footprint on record is a weaker reference here.** The outline and the footprint sit
+  metres apart on 7 houses, and the positions check says the points are not what moved.
+- **The bundled index goes stale.** A survey NOAA adds is not read until the file is
+  rewritten. Nothing rewrites it on a schedule.
+- **Surveys not in a UTM zone or Web Mercator** are passed over. None was met in 72 reads;
+  how many of the 1,003 that is was not counted.
+- **Commercial buildings** from this source were not tested, and the grown area of section 136
+  was exercised with it only in a unit test.
+- **Wall heights** from this source were compared with nothing measured.
+
+### 137.8 Tests, what is and is not verified
+
+| Test file | Tests | Covers |
+|---|---|---|
+| `tests/unit/geo/test_tm.py` (new) | 16 | the projection against the Ordnance Survey's and Snyder's worked examples, the meridian's length, forward then inverse across a zone and beyond, survey feet, the southern false northing, reading a dataset's text in both forms, texts that are refused, the horizontal unit not taken from the vertical system |
+| `tests/unit/geo/test_noaa.py` (new) | 16 | the packaged index whole and pointing at NOAA's bucket, the surveys the research read, the ranking, a point in an outline's box but outside it, the index built from the catalogue, titles, a nearly empty catalogue refused, a survey read only in a system and units its text states, a UTM survey giving the shell the federal tiles would, heights in feet, a Web Mercator survey, only the area asked for, the newest survey with a point, no survey and no points, a failing source, a record's year |
+| `tests/unit/geo/test_lidar_second_source.py` (new) | 9 | the gather: the second source read once and named, with its credit and terms; off, no lidar as before; federal lidar gathered exactly as before; no survey an outcome; a failing second source its own incident; the grown area and its fallback to the square; not asked without the shell; the summary measured as the federal one is; the setting and the example file |
+| `tests/unit/evals/test_lidar_second_source.py` (new) | 16 | the harness: a read cached, the outcomes, a house through the product's shell and drafts, the summary and its readings, the score stage's files and run record, the height picture, a known shift found (five shifts), pictures that do not match counted apart, the positions stage, the command line |
+| `tests/unit/activities/test_measure_drafts_pipeline.py` (changed) | 1 added | a drafted row names the second source, never "USGS"; the same quantities |
+
+| Run | Result |
+|---|---|
+| The CI unit shard locally (integration tests included, local Postgres) | 8,168 passed, 1 skipped, 15 deselected (556 s) |
+| ruff, ruff format, plain mypy (554 files), catalogue, OpenAPI, fingerprints | clean |
+
+**Verified.** Every count above from `second_source.json`, `positions.json`,
+`index_check.json` and `live_gather.json`; the 43 pictures read (the 39 drafted and the 4 with
+a roof the draft refused); the three live gathers.
+
+**Suspected, not verified.**
+
+- That a drafted roof read as fitting is the right area: no house here has a drawing.
+- That the readings would be another reader's: one reader, from pictures.
+- The share of real studies this reaches: the houses are drawn by population, not from
+  studies.
+
+**Records.** `$BASIS_EVAL_DATA_DIR/verification/lidar_second_source/v1/houses_2026-12-15`
+(`second_source.json` and `.md`, `readings.json`, the cached points, `pictures/`) and
+`positions_2026-12-15` (`positions.json`, the cached points); beside them `index_check.json`,
+`live_gather.json`, the research notes and the scripts that made them.
+
 ## 145. Street View as a measuring surface: what a street picture can measure for the report (2026-12-15)
 
 **The question.** The exterior quantities (siding, trim, openings, storeys) come from the lidar
