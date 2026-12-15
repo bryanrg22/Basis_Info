@@ -635,6 +635,27 @@ metrology ported from `basis/geo/facade.py` and checked against the server's num
   buttons beside Undo; each corner's label says the keys. Tested in
   `web/tests/measure-drafts-display.test.cjs` and checked with real key presses in the browser.
 
+**A wall on a photo completed with the rest of the building (EVAL_REPORT 157, December 2026;
+the API takes it, the app does not send it):** the Facade mode measures one wall, and saving it
+on the building's siding row replaces the whole building's siding with that one wall. The API
+now takes `measurement.facade.building` (docs/api/OVERRIDES.md 4.1), and
+`lidar.shell.building_walls` from `GET .../property/public` is that block ready to send
+(without its `gross_sf`). What the app can do with it:
+
+* In Facade mode on the siding row, when `building_walls` is there, send it as
+  `facade.building` and show the result as two parts: this wall as measured, and the other
+  walls from the lidar less 15 % openings (assumed). The saved quantity is then the building's.
+  The server refuses a `building` that is not the study's shell, so the app sends it as given.
+* Show `facade_measured.building.measured_pct` ("this wall is 21 % of the building's walls")
+  so the engineer sees how much of the row is measured and how much assumed.
+* When there is no `building_walls` (no shell, pin not confirmed, siding refused), say that the
+  saved quantity is this one wall only, or let the engineer type the building's walls and
+  height (`building` without `gather_id`; the row is then flagged, its error unknown).
+* The browser's own arithmetic (`live/property-model.js`) does not know `building`; the server's
+  record has the numbers.
+* The facade's ruler can be `lidar.shell.building_walls.height_ft` (`wall_height_ft`, EVAL_REPORT
+  152), so nobody picks a side.
+
 **A roof kept to the footprint on record (EVAL_REPORT 154, December 2026; the API returns it,
 the app does not show it):** `lidar.shell.kept_to_footprint` from `GET .../property/public` is
 true when the lidar's first roof was over 1.5 times the building footprint on record and the
