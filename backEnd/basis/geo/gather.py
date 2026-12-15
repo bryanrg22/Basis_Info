@@ -40,6 +40,7 @@ from typing import Any, Final, Literal
 from basis.errors.codes import E
 from basis.geo import (
     datum,
+    facade,
     imagery,
     lidar,
     noaa,
@@ -86,6 +87,9 @@ class GatherConfig:
     #: ``GEO_SHELL_WALL_PLANES`` (EVAL_REPORT 150): a fitted plane steeper than a wall's angle
     #: is not a roof plane. ``keep``: the shell as it was.
     shell_wall_planes: WallPlanes = "keep"
+    #: ``GEO_SHELL_SIDE_GRADES`` (EVAL_REPORT 153): the ground at each side of the building,
+    #: kept beside the shell. ``off``: the shell as it was.
+    shell_side_grades: Literal["off", "read"] = "off"
     lidar_suffix_year: bool = False
     structure: bool = False
     shell_height_reads: int = 1
@@ -107,6 +111,7 @@ class GatherConfig:
             shell_pieces=settings.geo_shell_pieces,
             shell_old_classes=settings.geo_shell_old_classes,
             shell_wall_planes=settings.geo_shell_wall_planes,
+            shell_side_grades=settings.geo_shell_side_grades,
             lidar_suffix_year=settings.geo_lidar_suffix_year,
             structure=settings.geo_structure,
             shell_height_reads=settings.geo_shell_height_reads,
@@ -695,6 +700,15 @@ class Gatherer:
                 )
             again = shell.weigh_rereads(heights)
             record["wall_height"] = shell.wall_height_record(again)
+        if self._config.shell_side_grades == "read" and got.eave_main_m is not None:
+            # GEO_SHELL_SIDE_GRADES (EVAL_REPORT 153): each side's own ground, kept beside the
+            # shell; the shell itself is the shell it was.
+            named = [(name, az) for name, az, _, _ in facade.sides(list(got.wall_outline_m))]
+            if named:
+                grades = await asyncio.to_thread(
+                    shell.side_grades, read.points, row.lon, row.lat, got, named
+                )
+                record["side_grades"] = shell.side_grades_record(grades)
         if asked != "grid":
             record["outline_method"] = got.outline_method
         if self._config.shell_pieces != "all":

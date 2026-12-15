@@ -26767,7 +26767,7 @@ The run was made twice; the scores are identical.
 | A second lidar source (137) | the same, where the federal index has no lidar | its points land 0.14 m from the federal ones | a roof drafted on 55 % of houses with no federal lidar | on |
 | The footprint on record (133, 136) | a second opinion on the draft's size; the area to read for a large building | wrong drafts from 13 to 2 of 199, one fitting draft refused; 44 of 53 large buildings drafted | wherever the federal layer has the building | on |
 | The fitted outline (139) | a squarer outline to show and to edit | overlap with county outlines 0.829 against 0.805; 96 % right angles against 12 %; not steadier | wherever there is a shell | off |
-| A typed address to the right building (140 to 144) | the pin the lidar is read at | not in this section: sections 140 to 144 measure it and land with their own change | | not on main when this was written |
+| A typed address to the right building (140) | the pin the lidar is read at | from a street-range pin the product drafted the house 6 times in 115 and another building 24 times; after the check 58 and 2, against 61 and 1 from the building's centre on the same houses. The product's own search: 13 of 29 before, 14 after (140) | the check named the house on 190 of 228 pins, another building on 15 and refused 23 (the 400 run); 157 of 400 houses have no address on record for their footprint | on (`CAPTURE_PIN_CHECK=move`), added after this section's run; no live capture has run with it |
 | Street view (145) | the seen wall's height over its own grade; storeys, openings; a check that the outline is the house seen | wall height 2 to 5 % of the drawings with the panorama's depth map, 9 to 23 % without it (8 houses, one labeller) | a panorama within 50 m of 83 % of houses | the lookup is kept behind `CAPTURE_STREET_LOOKUP` (off); no height in the product (it needs a click or a model) |
 | Ground photos (109, 111, 152) | one wall's openings, net siding and trim; with the lidar eave as the ruler, its length too | siding 2.9 %, openings 6.4 %, length 2.1 % (the engineer's 9 placings) | only a wall the engineer has a photo of end to end | the engineer's facade mode, `GEO_FACADE` off |
 
@@ -26776,7 +26776,7 @@ The run was made twice; the scores are identical.
 | Quantity | The sources | How they agree | What follows |
 |---|---|---|---|
 | Wall height | lidar eave over the building's ground; street view over the seen wall's grade; 9 ft a storey | on the drawings: lidar 2.0 %, street 2 to 5 %, formula 19 % | the lidar is the default source; the street confirms it on flat lots |
-| Wall height on a sloped lot | the same two | the seen wall's grade is over 0.5 m from the building's ground on 16.6 % of walls (145.6); from a building's lowest wall to its highest the ground differs 0.62 m at the median and 2.15 m at the 90th percentile (152.7) | **a per-wall height is the open item two sections found separately**; no measured house is on a slope, so it could not be scored |
+| Wall height on a sloped lot | the same two | the seen wall's grade is over 0.5 m from the building's ground on 16.6 % of walls (145.6); from a building's lowest wall to its highest the ground differs 0.62 m at the median and 2.15 m at the 90th percentile (152.7) | **a per-wall height is the open item two sections found separately**; no measured house is on a slope, so it could not be scored. Built since, and scored against the street's heights: section 153 |
 | A wall's length | the lidar side's width; the photo sized by the lidar eave | where the wall is a whole side the two are 0 to 3.8 % apart (4 placings of one wall); a wing or a wall behind a porch is 44 to 55 % from any side | the photo's length, with the agreeing side shown to the engineer as a check (152.4) |
 | The building's size | the lidar roof; the footprint on record | the size check (133) | on by default |
 | Which house this is | the lidar outline; the street panorama's depth | the street's distance disagreed with the outline on 2 of 8 houses, both real (an outline off the house seen; a view blocked) | not built into the product |
@@ -26812,7 +26812,8 @@ an examiner can follow, not in the split between recovery classes.
 1. **2 wrong drafts in 199** pass the size check (h020, h179), and 8 more are not settled by
    the picture. One fitting house is refused by it (h139).
 2. **43 of 199 are refused** and keep the formula; 4 have no lidar from either source.
-3. **A per-wall height** for sloped lots is not built (151.3).
+3. **A per-wall height** for sloped lots is not built (151.3). (Built since: section 153; the
+   siding row still uses the building's one height.)
 4. **The roof surface rests on 2 measured houses** (10.4 %), and "follows the roof" on the 199
    is one reader's eye on a picture.
 5. **No building that is not a house has a measured truth**: 93 were read (136) and agree with
@@ -26825,8 +26826,9 @@ an examiner can follow, not in the split between recovery classes.
 8. Smaller, recorded where found: the datum move changes which roof is taken on one house
    (h017, 138); a courtyard's inner walls; roofs steeper than 72.5 degrees (150); the footprint
    from lidar (151.1).
-9. **Every test here pinned the building's centre**, not a typed address: sections 140 to 144
-   measure the address to the pin.
+9. **Every test here pinned the building's centre**, not a typed address. Section 140 measured
+   the address to the pin afterwards and built the check; from a checked pin the product
+   drafts within a few houses of what it drafts from the centre (58 against 61 of 115).
 
 ### 151.6 Verified, and not
 
@@ -27072,3 +27074,248 @@ Not verified, or open:
 **Records.** `$BASIS_EVAL_DATA_DIR/verification/measure_facade_rulers/v1/rulers_2026-12-15`
 (`rulers.json`, `rulers.md`); the research notes in
 `$BASIS_EVAL_DATA_DIR/measure_research/ground_photos_2026-12-15/`.
+
+## 153. A wall's own height on a sloping lot (2026-12-15)
+
+The question: the lidar shell gives a building one wall height, the main eave above the median
+ground around it. Sections 145.8 and 152.7 each found, separately, that this is wrong for one
+wall on a sloping lot (a downhill wall read 22 and 28 % short against the street's height), and
+section 151.3 listed a per-wall height as the open item. It matters for the ground photos: the
+wall's height is the ruler that sizes a photo of that wall (section 152), so a ruler 28 % short
+makes the wall's length, its siding and every opening 28 % short. No model was called and
+nothing was spent.
+
+| | The answer |
+|---|---|
+| Can the lidar give each side its own height? | Yes: the main eave above the ground points 0.5 to 2 m outside the roof outline in front of that side |
+| Is a side's own height better? | On the two sloped walls measured another way: -22 and -28 % become -2 and -3 %. On 7 drawn walls of level lots it is worse (5.4 % against 3.7 %): there the difference is noise |
+| So what is the rule? | A side takes its own height only where its ground is 0.5 m or more from the building's; otherwise the building's one height, exactly as before |
+| How does the rule score? | All 11 walls: 3.3 % against 7.4 %, 9 within 5 % against 7. The 7 level walls: unchanged |
+| How often does it apply? | 91 of 632 sides (14 %), on 50 of 158 houses (32 %); the wall's height moves 19 % at the median on those sides |
+| What it costs | 0.001 s a house; no network call |
+| What shipped | `GEO_SHELL_SIDE_GRADES` (default `read`): each side's ground kept beside the shell, and `grade_m` and `wall_height_m` on each side in the API. The siding row is not changed |
+| The weak point | Two sloped walls, both measured by the street picture, not by a drawing. The 0.5 m line sits in a gap between 0.37 m (the largest level wall) and 0.63 m (the smallest sloped wall) |
+
+### 153.1 The standard
+
+| Who | What they do | What we take from it |
+|---|---|---|
+| The building codes (IBC and IRC, "grade plane") | A building's height is taken from the average finished ground adjoining it at the exterior walls; where the ground slopes away, from the lowest points between the building and a line 6 ft (1.83 m) out | Grade is read next to the wall, within about 6 ft, not from the lot at large |
+| Siding take-offs (estimating texts; the aerial wall reports sold to contractors) | Elevation by elevation: each wall's own height times its length, a wall report giving area facet by facet | One height a building is a shortcut that holds on level ground only |
+| Our own two sources | 145.6: the seen wall's grade is over 0.5 m from the shell's ground on 16.6 % of houses. 152.7: from a building's lowest wall to its highest the ground differs 0.62 m at the median | The size of the question, measured twice before this section |
+
+Sources read: the grade plane definition (designingbuildings.co.uk/wiki/Grade_plane; the
+Massachusetts amendment of IBC 502.1 at regulations.justia.com; nfsa.org/?p=9138), an
+estimating text's exterior finishes chapter (books.byui.edu/construction_estimat), and a wall
+report's product page (eagleview.com/product/walls-report). Not found: a published accuracy for
+a wall's height from aerial lidar on a sloping lot.
+
+### 153.2 The set and the setups
+
+The harness is `evals.wall_grades` (component `wall_grades`, version v1). Truth comes from two
+places, neither of which uses the lidar's ground:
+
+- **Drawn walls**: the 7 transcribed facades (section 109) on the 4 measured houses that have
+  stored lidar points. The drawing's grade-to-eave height of that wall. All four lots are level:
+  across their 16 sides the largest difference from the building's ground is 0.37 m.
+- **Street walls**: the walls of section 145's run that have a height from a method that reads
+  both the top and the foot of the wall from the street picture's depth. 6 walls; 2 are shown
+  and not scored, each for a reason that is not the ground (153.3), and each reads the same
+  under the building's height and under the rule, so leaving them out moves no comparison.
+  Section 145.5 puts these heights 2 to 5 % from the drawings.
+- **The population**: the 158 houses of section 138's run that have a shell under the
+  product's settings (no truth; how often and how large).
+
+One wall (mo1222, north) is in both sets with two truths, 4.06 m drawn and 3.99 m from the
+street, so the 11 scored walls are 10 different walls on 7 houses.
+
+| Setup | What it is |
+|---|---|
+| building | Today: the main eave above the median ground 2 to 15 m around the building |
+| side | Every side the main eave above its own ground (0.5 to 2 m outside the roof outline) |
+| rule | The side's own only where its ground is 0.5 m or more from the building's. What `GEO_SHELL_SIDE_GRADES=read` serves |
+| rule at 0.25, 0.75, 1 m | The same with another line |
+| side and rule, 0.5 to 3 m and 0.5 to 5 m | The same with a wider strip of ground |
+| side and rule, corners left out | The product's strip without the ground beyond a corner |
+
+A side's ground is the median elevation of the ground-class points that are outside the roof
+outline, in the strip, and lie out from the outline within 45 degrees of that side's outward
+direction. The direction is from the outline's nearest point to the ground point: in front of
+an edge that is the edge's normal, and beyond a corner it is the way the point lies from the
+corner, so a corner's ground is split between its two sides down the middle. Fewer than 5 such
+points and the side has no ground of its own and keeps the building's height.
+
+### 153.3 The walls, one by one
+
+Error is the setup less the truth, as a percentage of the truth.
+
+| Wall | Truth m | From | Side's ground against the building's, m | Ground points | Building's height (today) | Side's own | The rule |
+|---|---|---|---|---|---|---|---|
+| ga0157-east | 2.99 | drawn | +0.03 | 81 | 3.31 (+10.6 %) | 3.28 (+9.6 %) | 3.31 (+10.6 %) |
+| ga0157-west | 3.01 | drawn | -0.03 | 81 | 3.31 (+9.9 %) | 3.34 (+10.9 %) | 3.31 (+9.9 %) |
+| mo1222-north | 4.06 | drawn | -0.23 | 67 | 4.09 (+0.6 %) | 4.32 (+6.2 %) | 4.09 (+0.6 %) |
+| mo1224-east | 6.55 | drawn | -0.03 | 26 | 6.45 (-1.6 %) | 6.48 (-1.2 %) | 6.45 (-1.6 %) |
+| mo1857-north | 6.04 | drawn | +0.19 | 96 | 6.10 (+1.1 %) | 5.91 (-2.0 %) | 6.10 (+1.1 %) |
+| mo1857-south | 6.04 | drawn | +0.22 | 120 | 6.10 (+1.1 %) | 5.89 (-2.5 %) | 6.10 (+1.1 %) |
+| mo1857-west | 6.04 | drawn | +0.37 | 61 | 6.10 (+1.0 %) | 5.73 (-5.1 %) | 6.10 (+1.0 %) |
+| h001-east | 3.18 | street | -0.63 | 47 | 2.49 (-21.8 %) | 3.12 (-1.9 %) | 3.12 (-1.9 %) |
+| h002-west | 4.65 | street | -1.18 | 51 | 3.33 (-28.4 %) | 4.51 (-3.1 %) | 4.51 (-3.1 %) |
+| mo1222-north | 3.99 | street | -0.23 | 67 | 4.09 (+2.5 %) | 4.32 (+8.2 %) | 4.09 (+2.5 %) |
+| mo1223-north | 2.99 | street | -0.04 | 88 | 2.91 (-2.8 %) | 2.95 (-1.5 %) | 2.91 (-2.8 %) |
+
+Shown and not scored (the reasons are in the harness, and both walls are in the run's table):
+
+- h004-south: the outline sits 10 m in front of the home the picture shows (section 145.5), so
+  the lidar and the street are not looking at the same wall. (+17.4 % under the building's
+  height and under the rule.)
+- va1914-west: the wall seen stands under another eave (4.38 m) than the main one (7.03 m).
+  No ground fixes that (+55.2 % under both); it is an open item in 153.7.
+
+The two ga0157 walls are 10 % tall under every setup: that is the eave, not the ground (the
+side's ground is 0.03 m from the building's).
+
+### 153.4 The setups side by side
+
+| Setup | Drawn walls (7): mean absolute error % | Street walls (4) | All 11 | All 11: mean error % | All 11: worst % | All 11: within 5 % |
+|---|---|---|---|---|---|---|
+| building (today) | 3.7 | 13.9 | 7.4 | -2.5 | -28.4 | 7 |
+| side | 5.4 | 3.7 | 4.7 | +1.6 | +10.9 | 6 |
+| **rule (0.5 m, strip 0.5 to 2 m)** | **3.7** | **2.6** | **3.3** | +1.6 | +10.6 | **9** |
+| rule at 0.25 m | 4.3 | 2.6 | 3.6 | +1.0 | +10.6 | 8 |
+| rule at 0.75 m | 3.7 | 7.5 | 5.1 | -0.2 | -21.8 | 8 |
+| rule at 1 m | 3.7 | 7.5 | 5.1 | -0.2 | -21.8 | 8 |
+| side, 0.5 to 3 m | 5.2 | 3.6 | 4.7 | +2.4 | +11.2 | 7 |
+| rule, 0.5 to 3 m | 3.7 | 2.5 | 3.3 | +2.3 | +10.6 | 9 |
+| side, 0.5 to 5 m | 4.7 | 4.4 | 4.6 | +3.1 | +10.9 | 6 |
+| rule, 0.5 to 5 m | 3.7 | 3.2 | 3.5 | +2.7 | +10.6 | 8 |
+| side, corners left out | 5.4 | 3.2 | 4.6 | +1.7 | +10.9 | 6 |
+| rule, corners left out | 3.7 | 2.1 | 3.1 | +1.8 | +10.6 | 9 |
+
+What the table says, and how far it can be trusted:
+
+- **Every side on its own ground is not the answer.** On level lots the lidar's ground beside
+  one wall is 0.03 to 0.37 m from the building's, and the building's median over far more
+  points is the closer to the drawings on 5 of the 7 walls.
+- **The line at 0.5 m.** At 0.25 m one level wall crosses (mo1857 west, 0.37 m) and is read
+  5.1 % short where it was 1.0 % tall (4.3 % on the drawn set); at 0.75 m the first sloped wall
+  (0.63 m) is missed (-21.8 %). 0.5 m is the only line tried that keeps every level wall and
+  takes both sloped ones. It is chosen on 11 walls, with nothing between 0.37 and 0.63 m to
+  place it finer.
+- **The strip: these walls do not choose.** The rule scores 3.3, 3.3 and 3.5 % with ground
+  0.5 to 2, 3 and 5 m out. The only walls that differ are the two sloped ones: h001 reads
+  -1.9, -0.7 and +1.9 %, h002 -3.1, +4.1 and +5.5 %. The wider the strip the taller the
+  downhill wall reads, which is the direction geometry gives (on a slope, ground farther from
+  the wall is farther from the wall's own grade; on the synthetic 1-in-5 slope the 5 m strip
+  reads 0.30 m more fall than the 2 m strip). The default is the near strip because the codes
+  take grade within 6 ft and the bias grows with distance, not because 11 walls show it. Its
+  cost is in 153.5: 4 sides with no ground against 0.
+- **The corners: these walls do not choose either.** Leaving the ground beyond a corner out
+  scores 3.1 % against 3.3 % (h001 -2.9 against -1.9 %, h002 0.0 against -3.1 %). The default
+  splits it, because a roof outline here has 15 corners at the median and up to 143, and
+  leaving every corner's ground out reads from fewer points (59.5 a side against 77) and
+  leaves 10 sides with none against 4.
+
+### 153.5 How often, and how large
+
+On the 158 houses of section 138's run with a shell (632 sides), strip 0.5 to 2 m:
+
+| A side's ground against the building's | Sides | Houses with such a side |
+|---|---|---|
+| Median of the size / 90th percentile / largest | 0.16 / 0.62 / 3.78 m | |
+| 0.25 m or more | 227 (36 %) | 96 (61 %) |
+| **0.5 m or more (the rule)** | **91 (14 %)** | **50 (32 %)** |
+| 1 m or more | 24 (4 %) | 18 (11 %) |
+| 2 m or more | 5 | 3 |
+
+| Ground beside a side | Sides with no ground to read | Ground points a side, median | Sides over the rule's line |
+|---|---|---|---|
+| **0.5 to 2 m (the default)** | 4 | 77 | 91 |
+| 0.5 to 3 m | 2 | 140 | 88 |
+| 0.5 to 5 m | 0 | 261.5 | 94 |
+| 0.5 to 2 m, corners left out | 10 | 59.5 | 92 |
+
+- 108 houses have no side over the line and are exactly as before; 25 have one, 13 two, 8
+  three and 4 all four.
+- On the 91 sides the wall's height moves 19 % at the median, from 43 % shorter to 54 % taller.
+- 4 sides on 4 houses have fewer than 5 ground points in the strip (paving, a neighbour's
+  roof, trees) and keep the building's height. 39 sides are read from 5 to 19 points.
+- One house's four sides: 0.001 s at the median, 0.015 s at the most.
+
+This agrees with the two earlier counts made other ways (145.6: 16.6 % of seen walls over
+0.5 m; 152.7: a median 0.62 m from a building's lowest wall to its highest).
+
+**The siding row is not changed.** Summed side by side under the rule (each side's width times
+its own height) the siding of the 50 houses moves 6.7 % at the mean and 22.9 % at the most, and
+over all 158 houses -0.4 %: up and down cancel, so there is no bias in today's totals to
+correct, only a per-house error on sloped lots. It cannot be scored here: no house on a slope
+has a measured siding truth (on the four drawn houses no side is over the line, so their
+siding under the rule is today's exactly), and the draft's siding is perimeter times one
+height, not a sum of sides, whose widths overlap at a wing. So the per-side height is served
+for the photo ruler and the engineer, and pricing keeps the building's height. Open, 153.7.
+
+### 153.6 What was built
+
+- `basis.geo.shell.side_grades` (the ground at each side; chunked, on a thread in the gather),
+  `side_grades_record`, and `basis.geo.facade.side_height_m` with `SIDE_GRADE_MIN_M` (the rule,
+  in one place, used by the API and the harness).
+- `GEO_SHELL_SIDE_GRADES` (`read` by default, with `GEO_SHELL`): the gather stores
+  `shell.side_grades` (`method`, `strip_m`, `sides[]` of `side`, `azimuth_deg`, `grade_m`,
+  `points`) beside the shell. With `off` the stored shell is the shell it was, key for key
+  (tested).
+- `GET .../property/public`: each of `lidar.shell.sides[]` gains `grade_m` and `wall_height_m`
+  where the sides' ground was stored; a shell stored before this has neither (null), and
+  `eave_main_m` is served as before (docs/api/PUBLIC_GEO.md).
+- Not built: a screen. `web/FRONTEND_BACKLOG.md` says what the measure tool can do with it: on
+  a house where a side has its own height, the ruler for a photo of that wall is that side's
+  `wall_height_m`, which brings back the choice of side that section 152's ruler avoided on
+  level lots.
+
+The default is `read` because the rule cannot change a level lot (it returns the building's
+height there by construction, and the 7 drawn walls are unchanged), nothing priced reads it,
+and it costs a millisecond. It is still a draft: `GEO_SHELL` itself is off.
+
+### 153.7 Verified, and not
+
+Verified:
+
+* The tables above, from `evals.wall_grades` run twice with identical results.
+* 23 unit tests (`tests/unit/geo/test_side_grades.py`) on synthetic houses whose ground is
+  known: level ground gives every side the building's; a 1-in-5 slope gives the downhill side
+  1.95 m lower and the uphill side 1.95 m higher and leaves the two cross-slope sides; a wider
+  strip reads farther ground; a paved side has no ground and keeps the building's height; the
+  outline either way round and started at another corner; the datum move; many points read in
+  pieces against a brute read; a corner's ground split down its diagonal; an outline stepped
+  every half metre; ground-class points under the roof or at the eave line and shrubs in the
+  strip, none of which count; the fewest points; a turned house; the rule at and around
+  0.5 m; the record; the API's shape
+  with and without the stored ground; the gather with the setting off (the same shell) and on;
+  the setting. The tests found one defect before any number was recorded: ground beyond a
+  corner went to whichever edge came first in the outline, so a cross-slope side read 0.55 m
+  off on the synthetic slope. Fixed (the direction rule of 153.2), and the tables are from the
+  fixed code. Fifteen deliberate mistakes were then planted one at a time (the grade's sign,
+  the line, the datum move, ground under the roof, the strip's near edge, the bearing's axes,
+  the fewest points, the classes, the setting in three places, the API's height, the
+  harness's rule): the first round caught 11, two tests were added, and all 15 are caught.
+* 9 tests of the harness (`tests/unit/evals/test_wall_grades.py`), with a run end to end on
+  stored synthetic houses that leaves its sources byte for byte.
+* The route on Postgres (`tests/api/test_public_geo.py`, 1 added): a stored shell with the
+  sides' ground is served with both members, one without is served with both null.
+
+Not verified, or open:
+
+* **Two sloped walls.** Both truths are the street picture's (2 to 5 % on the drawings), not a
+  drawing or a tape. No measured house is on a slope.
+* **The 0.5 m line, the 2 m strip and the split corners** are chosen on 11 walls; see 153.4
+  for what each rests on. The strip and the corners rest on the standard and on geometry, not
+  on these walls.
+* **A wall under a lower eave** (a porch, a one-storey wing; va1914 here, +55 %) is still given
+  the main eave. That needs the eave of the roof plane over that wall, not its ground.
+* **The siding row** on a sloped lot (153.5).
+* **Few ground points**: 39 sides are read from 5 to 19 points; no truth says whether 5 is
+  enough. A retaining wall, a window well or a raised bed within 2 m of a wall is read as
+  that wall's ground.
+* The app does not use `wall_height_m` yet, and which side a photo shows is still the
+  engineer's choice.
+
+**Records.** `$BASIS_EVAL_DATA_DIR/verification/wall_grades/v1/wall_grades_2026-12-15` (and
+`_again`, the second run): `wall_grades.json`, `wall_grades.md`.

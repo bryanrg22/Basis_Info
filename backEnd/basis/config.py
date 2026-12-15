@@ -900,7 +900,7 @@ class Settings(BaseSettings):
     # on puts the pin on that building before the views are taken; record: store the answer
     # and leave the point; off: no check (the path before section 140). Section 140.5: from
     # street-range pins (Census) the product drafted the right house 6 times in 115 and another
-    # building 24 times; from the check's points 57 and 3 (the building's own centre: 66 of
+    # building 24 times; from the check's points 58 and 2 (the building's own centre: 66 of
     # 124 and 1). Nothing ties a building by the pin alone: with no record the check refuses
     # and the pin stays where the search put it, unconfirmed, for the engineer to place.
     property_capture: bool = False
@@ -1070,6 +1070,20 @@ class Settings(BaseSettings):
     # times its plan area; the largest is now 1.29 times), 12.7 % of all the roof area drafted
     # goes, and no outline, plan area or siding row changes. Dropping at 60 or 80 degrees
     # instead moves 1 more roof by 1 % or none. keep: every plane is roof, as before.
+    # GEO_SHELL_SIDE_GRADES (read; EVAL_REPORT 153): read keeps, beside the shell, the ground
+    # at each of the building's four sides against the building's one ground, and the API then
+    # gives each side its own wall height. The shell's height is the main eave above the
+    # median ground 2 to 15 m around the building; on a sloping lot one wall's height is its
+    # eave above the ground at that wall (the codes take grade within 6 ft of the walls; a
+    # siding take-off goes elevation by elevation). A side's ground is the median of the
+    # ground points 0.5 to 2 m outside the roof outline on that side, and it replaces the
+    # building's only where the two are 0.5 m or more apart. Measured: on 7 drawn walls of
+    # level lots the rule gives the building's height, unchanged (3.7 %; every side on its own
+    # ground would be 5.4 %); on the 4 walls a street picture measured with no lidar ground,
+    # 2.6 % against 13.9 % (the two sloped walls: -22 and -28 % become -2 and -3 %). Of 632
+    # sides of 158 houses, 91 (14 %) are 0.5 m or more from the building's ground, on 50
+    # houses. Nothing priced uses it: the siding row keeps the building's height. off: no
+    # side's ground is read, as before.
     # GEO_LIDAR_SUFFIX_YEAR (false; EVAL_REPORT 134.2): true dates the project names that end
     # in a letter and two digits (AL_SWCentral_1_B22: 2022) and ranks them by that year, so the
     # newest survey is read first where today such a name ranks after every dated one. Off,
@@ -1109,6 +1123,7 @@ class Settings(BaseSettings):
     # --write` rewrites it), so a survey NOAA adds later is not read until it is rewritten.
     geo_shell_old_classes: Literal["off", "read"] = "read"
     geo_shell_wall_planes: Literal["keep", "drop"] = "drop"
+    geo_shell_side_grades: Literal["off", "read"] = "read"
     geo_lidar_suffix_year: bool = False
     geo_shell_height_reads: int = Field(default=9, ge=1, le=25)
     geo_lidar_area: Literal["fixed", "footprint"] = "footprint"
