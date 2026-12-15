@@ -1941,6 +1941,7 @@ class TakeoffPlan:
                     missing_property,
                     cut_roof=settings.measure_drafts_cut_roof,
                     size_check=settings.measure_drafts_size_check,
+                    wall_height=settings.measure_drafts_wall_height,
                 )
                 # A drafted row is the draft's: today's formula is kept on its record only.
                 quantities = {k: v for k, v in quantities.items() if k not in drafts}
