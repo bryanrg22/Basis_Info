@@ -11,7 +11,10 @@ In order, each source on its own (one failing never stops the others):
    year, as ``history``; the current view's own year is not fetched twice.
 4. **Lidar** (``GEO_LIDAR``): the summary over the parcel's outline plus 10 m, else 40 m each way
    from the pin (:mod:`.lidar`); with ``GEO_SHELL``, the building shell drafted from the same
-   tiles beside it (:mod:`.shell`, EVAL_REPORT 105; stored, never priced).
+   tiles beside it (:mod:`.shell`, EVAL_REPORT 105; stored, never priced). ``GEO_LIDAR_DATUM``
+   places both on WGS 84 (:mod:`.datum`) and ``GEO_LIDAR_OUTLINE`` chooses how the roof outline
+   is drawn (EVAL_REPORT 129); the summary then records ``datum_shift_m`` and each outline its
+   ``outline_method``. With the defaults nothing is added to what is stored.
 5. **The site check** against the appraisal (:mod:`.site_check`), recorded on the timeline.
 
 Each source's outcome (``ok``, ``blank``: the point is outside its coverage, ``none``: nothing
@@ -33,10 +36,12 @@ from datetime import UTC, datetime
 from typing import Any, Final
 
 from basis.errors.codes import E
-from basis.geo import imagery, lidar, parcels, registry, shell, site_check
+from basis.geo import datum, imagery, lidar, parcels, registry, shell, site_check
 from basis.geo.geometry import geojson_bounds, to_mercator
 from basis.geo.http import PoliteClient, SourceError
+from basis.geo.lidar import OutlineMethod
 from basis.geo.registry import Source
+from basis.geo.shell import Pieces
 from basis.geo.store import GatherRow, GeoStore, Incident, ViewRecord
 from basis.storage import Storage
 
@@ -56,6 +61,9 @@ class GatherConfig:
     lidar_max_nodes: int = 64
     tolerance_pct: float = 5.0
     shell: bool = False
+    lidar_datum: str = "off"
+    lidar_outline: OutlineMethod = "grid"
+    shell_pieces: Pieces = "all"
 
     @classmethod
     def of(cls, settings: Any) -> GatherConfig:
@@ -67,6 +75,9 @@ class GatherConfig:
             lidar_max_nodes=settings.geo_lidar_max_nodes,
             tolerance_pct=settings.geo_site_tolerance_pct,
             shell=settings.geo_shell,
+            lidar_datum=settings.geo_lidar_datum,
+            lidar_outline=settings.geo_lidar_outline,
+            shell_pieces=settings.geo_shell_pieces,
         )
 
 
@@ -361,10 +372,22 @@ class Gatherer:
             box = (w - grow[0], s - grow[1], e + grow[0], n + grow[1])
         else:
             box = lidar.box_around(row.lon, row.lat, LIDAR_NO_PARCEL_HALF_M)
+        shift = (
+            datum.lidar_shift_m(row.lat, row.lon)
+            if self._config.lidar_datum == "nad83"
+            else lidar.NO_SHIFT
+        )
+        asked = self._config.lidar_outline
         started = time.monotonic()
         try:
             summary = await lidar.summarize(
-                self._client, row.lon, row.lat, box, max_nodes=self._config.lidar_max_nodes
+                self._client,
+                row.lon,
+                row.lat,
+                box,
+                max_nodes=self._config.lidar_max_nodes,
+                shift_m=shift,
+                outline=asked,
             )
         except SourceError as exc:
             await self._failed(row, outcomes, LIDAR_SOURCE, "lidar", exc, started)
@@ -392,6 +415,11 @@ class Gatherer:
             }
         )
         out = asdict(summary)
+        # A record made with the defaults holds exactly what it held before EVAL_REPORT 129.
+        if asked == "grid":
+            out.pop("outline_method", None)
+        if shift != lidar.NO_SHIFT:
+            out["datum_shift_m"] = [round(shift[0], 3), round(shift[1], 3)]
         out["box_lonlat"] = list(box)
         out["credit"] = lidar.CREDIT
         out["terms_class"] = "public-domain"
@@ -403,11 +431,15 @@ class Gatherer:
         else:
             out["code"] = None
         if self._config.shell:
-            out["shell"] = await self._shell(row, box)
+            out["shell"] = await self._shell(row, box, shift, asked)
         return out
 
     async def _shell(
-        self, row: GatherRow, box: tuple[float, float, float, float]
+        self,
+        row: GatherRow,
+        box: tuple[float, float, float, float],
+        shift: tuple[float, float] = lidar.NO_SHIFT,
+        asked: OutlineMethod = "grid",
     ) -> dict[str, Any]:
         """``GEO_SHELL``: the building shell drafted from the same lidar (EVAL_REPORT 105), kept
         beside the summary; nothing prices it. The tiles are read a second time, with their
@@ -424,8 +456,23 @@ class Gatherer:
             return {"code": E.GEO_NO_LIDAR}
         x0, y0 = to_mercator(box[0], box[1])
         x1, y1 = to_mercator(box[2], box[3])
-        got = await asyncio.to_thread(shell.derive, read.points, row.lon, row.lat, (x0, y0, x1, y1))
+        got = await asyncio.to_thread(
+            shell.derive,
+            read.points,
+            row.lon,
+            row.lat,
+            (x0, y0, x1, y1),
+            shift_m=shift,
+            outline=asked,
+            pieces=self._config.shell_pieces,
+        )
         record = shell.as_record(got)
+        if asked != "grid":
+            record["outline_method"] = got.outline_method
+        if self._config.shell_pieces != "all":
+            record["pieces"] = self._config.shell_pieces
+        if shift != lidar.NO_SHIFT:
+            record["datum_shift_m"] = [round(shift[0], 3), round(shift[1], 3)]
         record.update(
             project=read.project,
             nodes=read.nodes,

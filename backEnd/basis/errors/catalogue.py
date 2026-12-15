@@ -4606,6 +4606,25 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         problem="street-view-label-unknown",
     ),
     _e(
+        E.CAPTURE_TERRAIN_UNREAD,
+        "outcome",
+        "the capture worker (`python -m basis.capture`)",
+        "basis.capture.terrain",
+        "With `CAPTURE_TERRAIN_ALTITUDE` on, the viewer's measure tool gave no terrain height "
+        "under the place, or one that cannot be the ground there (more than 5 m above or 200 m "
+        "below the altitude the search landed on). The capture goes on with the search's "
+        "altitude, as it does with the setting off: each view's `ground_alt_m` is then the top "
+        "of whatever stands at the place, and ground lengths on the close view read a median "
+        "2.2 % short (EVAL_REPORT 128.1, 129.3). Nothing is estimated in its place.",
+        "A note on the capture (`notes`, part `terrain`); the `capture.part_failed` timeline "
+        "event; the `capture_incidents` row with the reading in `detail`; the worker's log "
+        "line with `error_code`; the page's evidence beside the capture's files.",
+        "Take the pictures again. If it repeats, open the evidence: the viewer may have "
+        "renamed its measure tool (`MEASURE_SWITCH` in `basis.capture.playwright_browser`) or "
+        "changed the reading's wording (`basis.capture.terrain`).",
+        "after fix",
+    ),
+    _e(
         E.GEO_OFF,
         "refusal",
         "`POST .../property/public`",
@@ -5085,8 +5104,10 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         "process_assets",
         "basis.domain.measure_drafts",
         "`MEASURE_DRAFTS_EXTERIOR` is on but a shell quantity was not drafted: no gather "
-        "stored a shell (`GEO_SHELL`), the pin is not confirmed or moved since, or the shell "
-        "refused that part (EVAL_REPORT 110). The row keeps today's formula.",
+        "stored a shell (`GEO_SHELL`), the pin is not confirmed or moved since, the shell "
+        "refused that part (EVAL_REPORT 110), or, with `MEASURE_DRAFTS_CUT_ROOF=refuse`, its "
+        "roof reaches the edge of the area read (EVAL_REPORT 131). The row keeps today's "
+        "formula.",
         "`takeoff.inputs.draft_not_used` names the reason on the roof, siding or gutter row.",
         "Confirm the pin and gather the public records again with `GEO_SHELL` on, or measure "
         "the quantity in the measure tool.",

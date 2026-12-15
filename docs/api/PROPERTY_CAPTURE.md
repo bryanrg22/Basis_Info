@@ -57,7 +57,7 @@ A capture (`CaptureOut`):
 | `resume_at` | While `waiting`: when it runs again. Show it in the engineer's own time. |
 | `pin_version` | The pin it was taken around. |
 | `views` | The stored views. |
-| `notes` | Parts that did not work while the capture went on: `[{part, code, message}]`, `part` one of `history`, `street`, `date`. The capture still succeeded; `message` is the engineer's sentence. |
+| `notes` | Parts that did not work while the capture went on: `[{part, code, message}]`, `part` one of `history`, `street`, `date`, `terrain`. The capture still succeeded; `message` is the engineer's sentence. |
 | `measure_on` | The id of the view suggested for measuring paved areas: the newest leaf-off top-down view, else the newest dated top-down view, else null. The engineer may pick another. |
 
 `message` by state: queued "Property pictures are queued."; running "Taking property
@@ -75,9 +75,9 @@ again."; blank, timeout, crash, gave up: take them again later).
 | Member | Meaning |
 |---|---|
 | `kind`, `label` | `aerial` (`aerial-close`, `aerial-wide`), `oblique` (`side-south`, `side-west`, `side-north`, `side-east`: the face seen), `history` (`history-YYYY-MM-DD`: a dated top-down view with `aerial-close`'s camera, so the same georeference), `street` (`street-front`: a ground-level picture; off by default, see section 7). |
-| `lat`, `lon`, `ground_alt_m` | The point looked at (the view's centre) and its altitude. |
+| `lat`, `lon`, `ground_alt_m` | The point looked at (the view's centre) and its altitude: the altitude the search landed on, which is the top of whatever stands at the place (a roof, a tree: a median 3.66 m above the terrain, EVAL_REPORT 128.1); with `CAPTURE_TERRAIN_ALTITUDE` on, the terrain's own height, read with the viewer's measure tool (EVAL_REPORT 129.3). |
 | `range_m`, `fov_deg`, `heading_deg`, `tilt_deg` | The camera: distance to the point, vertical field of view, compass heading it looks along, tilt from straight down. |
-| `pixel_size_m` | Metres per pixel at the centre, top-down views only: `2 * range * tan(fov / 2) / height`. Null for tilted views, which must not be measured on. EVAL_REPORT 98: 2.0 to 2.6 % finer than the imagery's own scale bar; not checked against a measured length. |
+| `pixel_size_m` | Metres per pixel at the centre, top-down views only: `2 * range * tan(fov / 2) / height`. Null for tilted views, which must not be measured on. EVAL_REPORT 98: 2.0 to 2.6 % finer than the imagery's own scale bar. EVAL_REPORT 128.1 measured why: the camera is aimed at the search's altitude, above the ground, so ground lengths read a median 2.2 % short on `aerial-close`; aimed at the terrain (`CAPTURE_TERRAIN_ALTITUDE`) they read within 0.2 %. A roof still reads long by its height over the camera's (docs/api/OVERRIDES.md section 4.2). |
 | `imagery_date`, `imagery_on` | The imagery date as the viewer's status bar shows it (`M/D/YYYY`) and as a date; null when it could not be read. |
 | `imagery_date_note` | How it was read (`status-bar`; a history date adds `, matches the address`), or why it was not (no text reader installed, nothing readable, the status bar and the page address disagreed). |
 | `leaf` | `leaf-off`, `leaf-on` or `unknown` on the imagery date, by the month and the property's latitude (EVAL_REPORT 99). `unknown` between seasons, for a date known only to the year (31 December), outside 37 to 49.5° N, or undated. |
@@ -125,9 +125,10 @@ next to the capture's files: `evidence/<time>-<code>/page.png`, `page.html`, `pa
 | 019 | Street level: no panorama near the property | No; a note, no retry |
 | 020 | Street level: the panorama refused (tiles 401/403, lookup 5xx) or black | No; a note, no retry |
 | 021 | A view's imagery date could not be read | No; one note per capture, the view keeps `imagery_date` null |
+| 026 | With `CAPTURE_TERRAIN_ALTITUDE`: the terrain's height was not read, or the reading cannot be the ground there | No; one note per capture, the views keep the search's altitude |
 
-018 to 021 leave a `capture.part_failed` event (code, the engineer's sentence, `part`, and the
-evidence for 018 to 020) instead of `capture.failed`.
+018 to 021 and 026 leave a `capture.part_failed` event (code, the engineer's sentence, `part`,
+and the evidence for 018 to 020 and 026) instead of `capture.failed`.
 
 A trip of the breaker raises one `capture_blocked` alert (`BASIS-ALERT-005`, keyed
 `capture-blocked:<trip>:<opened at>`), emailed by the relay like the other alerts; a signal
@@ -159,6 +160,14 @@ per consecutive trip up to a day, and closes on the next success. Every number i
   taller above and below; the stored view is the band between, and every range is lengthened
   by the same ratio, so `pixel_size_m` is EVAL_REPORT 98's (0.0841 m at `aerial-close`). The
   status bar's strip is kept beside the view (`<label>.status.png`) as the date's evidence.
+- **Terrain altitude** (`CAPTURE_TERRAIN_ALTITUDE`, **off**; EVAL_REPORT 129.3): after the
+  search, one camera move puts the view straight down over the place and the viewer's own
+  measure tool is pressed (its switch, two clicks 40 pixels apart across the centre, Done,
+  Close); the terrain height it reports becomes every view's `ground_alt_m` and the point every
+  camera is aimed at. Two more camera moves for the governor (each waits its 8 to 20 s) and
+  about 5 s for the tool; no page load. A reading that is absent, or more than 5 m above or 200 m below the search's altitude,
+  is not used: 026 is noted and the capture is the one the setting off takes. Checked live,
+  headless, on one house (310.43 m, against 310.4 m read by hand three days before).
 - **Street level** (`CAPTURE_STREET_VIEW`, **off**): one more page load of the panorama nearest
   the pin, the camera aimed at the house, stored as `street-front`. EVAL_REPORT 99 found the
   service refuses a headless browser (lookup 500, tiles 403); 99.1 found it renders in a headed

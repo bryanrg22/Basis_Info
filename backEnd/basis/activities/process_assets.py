@@ -1935,7 +1935,12 @@ class TakeoffPlan:
                     md.EXTERIOR_ERROR_PCT, exterior_reason or "no building shell"
                 )
             else:
-                drafts, not_used = md.exterior_drafts(exterior, quantities, missing_property)
+                drafts, not_used = md.exterior_drafts(
+                    exterior,
+                    quantities,
+                    missing_property,
+                    cut_roof=settings.measure_drafts_cut_roof,
+                )
                 # A drafted row is the draft's: today's formula is kept on its record only.
                 quantities = {k: v for k, v in quantities.items() if k not in drafts}
                 missing_property = {k: v for k, v in missing_property.items() if k not in drafts}

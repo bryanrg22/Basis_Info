@@ -26,10 +26,17 @@ in the priced path calls it yet: the wiring into the takeoff is a later step, be
    vegetation, noise, water, bridge) are never roof. The roof's edge, where a pulse hits the
    eave and the ground and so comes back twice, is grown back ``GROW_M`` on the roof's own
    planes. The part under the pin is cut from parts joined to it only by a neck narrower than
-   about ``2 * NECK_M`` (:func:`split_necks`: a neighbour the closing bridged).
+   about ``2 * NECK_M`` (:func:`split_necks`: a neighbour the closing bridged). With
+   ``GEO_SHELL_PIECES=one`` the part is kept to one connected piece (EVAL_REPORT 131.1).
 2. *The roof outline* (as flown, eaves included): the building's cells traced and simplified
    by :func:`basis.geo.lidar.trace_outline` and :func:`basis.geo.lidar.simplify_ring`
-   (EVAL_REPORT 104.2).
+   (EVAL_REPORT 104.2); with ``outline="alpha"`` (``GEO_LIDAR_OUTLINE``, EVAL_REPORT 129.2)
+   the alpha shape of the roof's points (:func:`basis.geo.lidar.alpha_ring`), the cells'
+   outline where it cannot be drawn. The walls, the eaves and rakes and the gutter follow the
+   outline drawn; the roof's plan area and its planes stay the cells'. ``shift_m``
+   (``GEO_LIDAR_DATUM``, EVAL_REPORT 129.1) places the shell on the pin's datum: the pin is
+   looked up where it is among the tiles' points and every lon/lat is on WGS 84; no length,
+   area or height changes.
 3. *The walls*: the roof outline moved inward by the eave overhang (a mitred offset of every
    edge; a ring the offset would fold is offset on a 5 cm raster instead). The overhang is not
    visible to this lidar (EVAL_REPORT 105.2 found 3 to 29 returns under the eaves of a house),
@@ -121,6 +128,9 @@ Classification = Literal["auto", "lidar", "own"]
 # single returns and the last return of a pulse that came back several times.
 Returns = Literal["any", "single", "single_or_last"]
 RETURNS: Final[Returns] = "single"
+# What the neck split returns when the pin's part comes back in more than one piece: all of
+# them, as before, or the one piece that holds the pin's eroded part (EVAL_REPORT 131.1).
+Pieces = Literal["all", "one"]
 
 
 # ------------------------------------------------------------------ the points
@@ -307,6 +317,11 @@ class Shell:
     canopy_share: float | None = None
     reaches_box_edge: bool = False
     distance_m: float = 0.0
+    # EVAL_REPORT 129: how the roof outline was drawn ("grid" also where the alpha shape was
+    # asked for and could not be drawn), and the metres east and north the shell was moved by
+    # to sit on the pin's datum.
+    outline_method: str = "grid"
+    datum_shift_m: tuple[float, float] = lidar.NO_SHIFT
 
 
 # ------------------------------------------------------------------ geometry helpers
@@ -623,13 +638,21 @@ def _disk(radius: int) -> NDArray[np.bool_]:
     return np.asarray((r[:, None] ** 2 + r[None, :] ** 2) <= radius * radius)
 
 
-def split_necks(mask: NDArray[np.bool_], pin: tuple[int, int], radius: int) -> NDArray[np.bool_]:
+def split_necks(
+    mask: NDArray[np.bool_], pin: tuple[int, int], radius: int, *, pieces: Pieces = "all"
+) -> NDArray[np.bool_]:
     """The part of ``mask`` that belongs to the pin when parts joined only by a neck narrower
     than about ``2 * radius`` cells are told apart: the mask is eroded by a disk of ``radius``
     cells, every cell of the mask goes to the nearest eroded part, and the pin's part (the
     eroded part nearest the pin) is kept. A building with no such neck comes back whole: its
     thin parts (a porch roof along a wall) go to the one eroded part beside them. Two roofs a
-    closing bridged across a gap (EVAL_REPORT 105.2: a neighbour 1 m away) are told apart."""
+    closing bridged across a gap (EVAL_REPORT 105.2: a neighbour 1 m away) are told apart.
+
+    "Nearest" is the straight-line distance, so the pin's part can come back in more than one
+    piece: cells of the mask on the far side of another part that happen to lie nearer the
+    pin's eroded part. ``pieces="all"`` returns them all, as before (the outline is then drawn
+    round only one of them, EVAL_REPORT 130.4); ``"one"`` returns the piece that holds the
+    pin's eroded part and leaves the others out (EVAL_REPORT 131.1)."""
     from scipy import ndimage
 
     if radius <= 0:
@@ -640,7 +663,17 @@ def split_necks(mask: NDArray[np.bool_], pin: tuple[int, int], radius: int) -> N
         return mask
     _, (ii, jj) = ndimage.distance_transform_edt(labels == 0, return_indices=True)
     nearest = labels[ii, jj]
-    return np.asarray(mask & (nearest == nearest[pin]))
+    own = nearest[pin]
+    part = np.asarray(mask & (nearest == own))
+    if pieces == "all":
+        return part
+    # The eroded part is one 4-connected region (a label) inside ``part``: every cell of it
+    # is at distance 0 from itself, so the piece any one of its cells is in holds all of it.
+    joined, parts = ndimage.label(part)
+    if parts <= 1:
+        return part
+    ci, cj = np.nonzero(labels == own)
+    return np.asarray(joined == joined[ci[0], cj[0]])
 
 
 def _grid_component(
@@ -652,6 +685,7 @@ def _grid_component(
     nx: int,
     ny: int,
     neck_cells: int,
+    pieces: Pieces = "all",
 ) -> tuple[NDArray[np.bool_], float] | None:
     """The 0.5 m mask of the building under the pin (or the nearest within
     ``lidar.BUILDING_SEARCH_M``), closed once and hole-filled exactly as
@@ -683,7 +717,7 @@ def _grid_component(
             return None
         label = int(labels[ii[nearest], jj[nearest]])
         pi, pj = int(ii[nearest]), int(jj[nearest])
-    mask = split_necks(labels == label, (pi, pj), neck_cells)
+    mask = split_necks(labels == label, (pi, pj), neck_cells, pieces=pieces)
     return mask, distance
 
 
@@ -708,6 +742,9 @@ def derive(
     returns: Returns = RETURNS,
     neck_m: float = NECK_M,
     grow_edges: bool = True,
+    shift_m: tuple[float, float] = lidar.NO_SHIFT,
+    outline: lidar.OutlineMethod = "grid",
+    pieces: Pieces = "all",
 ) -> Shell:
     """The shell of the building under the pin (the module docstring has the steps).
 
@@ -715,7 +752,12 @@ def derive(
     :func:`basis.geo.lidar.measure` takes it. ``classification``: ``lidar`` uses class 6 only,
     ``own`` classifies the points here even where the project has class 6 (to compare), and
     ``auto`` uses class 6 when it finds the building and classifies here otherwise. The other
-    keywords are the settings EVAL_REPORT 105 compared (their defaults are its choices)."""
+    keywords are the settings EVAL_REPORT 105 compared (their defaults are its choices), and
+    ``shift_m`` and ``outline`` (EVAL_REPORT 129; the defaults are the shell as it was): the
+    metres east and north that put the tiles' points on the pin's datum
+    (:func:`basis.geo.datum.lidar_shift_m`), and how the roof outline is drawn. ``pieces``
+    (EVAL_REPORT 131.1; the default is the shell as it was): ``one`` keeps the roof to one
+    connected piece after the neck split (:func:`split_necks`)."""
     from scipy import ndimage
 
     if overhang_m < 0:
@@ -726,19 +768,31 @@ def derive(
     inside = (points.x >= xmin) & (points.x <= xmax) & (points.y >= ymin) & (points.y <= ymax)
     x, y, z, cls = points.x[inside], points.y[inside], points.z[inside], points.cls[inside]
     rn, nr = points.return_number[inside], points.number_of_returns[inside]
+    # (cx, cy) is the pin on WGS 84: where the outlines are placed. (px, py) is the same spot
+    # in the points' frame: everything is measured east and north of it. With no shift they
+    # are one point.
     cx, cy = to_mercator(lon, lat)
-    east, north = (x - cx) * k, (y - cy) * k
-    west_m, south_m = (xmin - cx) * k, (ymin - cy) * k
+    px, py = cx - shift_m[0] / k, cy - shift_m[1] / k
+    east, north = (x - px) * k, (y - py) * k
+    west_m, south_m = (xmin - px) * k, (ymin - py) * k
     width, height = (xmax - xmin) * k, (ymax - ymin) * k
     nx = max(1, math.ceil(width / CELL_M))
     ny = max(1, math.ceil(height / CELL_M))
     neck_cells = int(round(neck_m / CELL_M))
+    placed = (float(shift_m[0]), float(shift_m[1]))
 
     def component(sel: NDArray[np.bool_]) -> tuple[NDArray[np.bool_], float] | None:
         if not sel.any():
             return None
         return _grid_component(
-            east[sel], north[sel], west=west_m, south=south_m, nx=nx, ny=ny, neck_cells=neck_cells
+            east[sel],
+            north[sel],
+            west=west_m,
+            south=south_m,
+            nx=nx,
+            ny=ny,
+            neck_cells=neck_cells,
+            pieces=pieces,
         )
 
     def refuse(code: str, reason: str) -> Shell:
@@ -857,6 +911,11 @@ def derive(
     roof_ring = lidar.simplify_ring(metres, lidar.OUTLINE_TOLERANCE_M)
     if len(roof_ring) < 3 or ring_problem(roof_ring) is not None:
         roof_ring = metres
+    drawn_as = "grid"
+    if outline == "alpha":
+        alpha = lidar.alpha_ring(east[on], north[on], plan_m2)
+        if alpha:
+            roof_ring, drawn_as = alpha, "alpha"
     if reaches_edge:
         refusals.append(
             (
@@ -963,6 +1022,8 @@ def derive(
                 canopy_share=canopy,
                 building_points=int(on.sum()),
                 distance_m=distance,
+                outline_method=drawn_as,
+                datum_shift_m=placed,
             )
 
     perimeter = ring_perimeter(walls) if walls is not None else None
@@ -1005,6 +1066,8 @@ def derive(
         canopy_share=canopy,
         reaches_box_edge=reaches_edge,
         distance_m=distance,
+        outline_method=drawn_as,
+        datum_shift_m=placed,
     )
 
 

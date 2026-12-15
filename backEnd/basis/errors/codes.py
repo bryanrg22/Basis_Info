@@ -451,6 +451,7 @@ class E:
     STREET_VIEW_LIMIT = "BASIS-CAPTURE-023"
     STREET_VIEW_VISITOR_PHOTO = "BASIS-CAPTURE-024"
     STREET_VIEW_LABEL_UNKNOWN = "BASIS-CAPTURE-025"
+    CAPTURE_TERRAIN_UNREAD = "BASIS-CAPTURE-026"
 
     # ---------------------------------------------------------------- public geographic sources
     GEO_OFF = "BASIS-GEO-001"

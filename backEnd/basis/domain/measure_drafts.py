@@ -79,6 +79,13 @@ SHELL_DRAWN_BY: Final = "model:lidar-shell@v1"
 INTERIOR_PROMPT: Final = "measure_interior_reference"
 INTERIOR_PROMPT_VERSION: Final = "v1"
 LIDAR_CELL_M: Final = 0.5  # the shell's grid (basis.geo.lidar.CELL_M): the draft's pixel
+# What a shell whose roof reaches the edge of the area read drafts for the roof and the gutters
+# (MEASURE_DRAFTS_CUT_ROOF, EVAL_REPORT 131.2), and the reason a row carries when it is not.
+CutRoof = Literal["draft", "refuse"]
+CUT_ROOF_REASON: Final = (
+    "the roof comes within 1 m of the edge of the area read: it may be cut there or be a "
+    "block of attached roofs"
+)
 
 # The method's measured mean absolute error per drafted quantity, in percent, with the section
 # that measured it. Exterior: M1 on the HABS houses standing unchanged (EVAL_REPORT 105.1, six
@@ -287,11 +294,18 @@ def exterior_drafts(
     source: ShellSource,
     replaced: Mapping[str, Derived],
     missing: Mapping[str, str],
+    *,
+    cut_roof: CutRoof = "draft",
 ) -> tuple[dict[str, Draft], dict[str, str]]:
     """``(drafts by label, why each label was not drafted)`` from a stored shell. ``replaced``:
     today's derived quantity per label; ``missing``: the missing input of a label today's
     formulas cannot size. A part the shell refused, or a shell stored before the roof outline
-    and the edges' ends were kept, drafts nothing for that label."""
+    and the edges' ends were kept, drafts nothing for that label.
+
+    ``cut_roof`` (``MEASURE_DRAFTS_CUT_ROOF``, EVAL_REPORT 131.2): what a shell whose roof
+    comes within 1 m of the edge of the area read (``reaches_box_edge``) drafts. Its walls are
+    never drafted. ``draft``: its roof and gutters are, as before, from a roof the area read
+    may have cut or that runs into its neighbours'; ``refuse``: they are not, and say why."""
     shell = source.shell
     drafts: dict[str, Draft] = {}
     skipped: dict[str, str] = {}
@@ -385,7 +399,13 @@ def exterior_drafts(
 
     roof_ring = _ring(shell.get("roof_outline"))
     area_m2, plan_m2 = _dec(shell.get("roof_area_m2")), _dec(shell.get("roof_plan_m2"))
-    if roof_ring is None:
+    cut: str | None = None
+    if cut_roof == "refuse" and shell.get("reaches_box_edge") is True:
+        # The shell names the walls' refusal with the code (GEO_LIDAR_FOOTPRINT_UNCERTAIN).
+        cut = CUT_ROOF_REASON + (f" ({refused['walls']})" if "walls" in refused else "")
+    if cut is not None:
+        skipped["roof"] = cut
+    elif roof_ring is None:
         skipped["roof"] = "no roof outline stored with the shell"
     elif area_m2 is None or plan_m2 is None or plan_m2 <= 0 or area_m2 < plan_m2:
         skipped["roof"] = f"no roof planes ({refused.get('roof', 'none stored')})"
@@ -420,7 +440,9 @@ def exterior_drafts(
             unstored = True
             break
         eaves.append({"kind": "line", "path": [start, end]})
-    if unstored:
+    if cut is not None:
+        skipped["gutter"] = cut
+    elif unstored:
         skipped["gutter"] = "the eaves' ends are not stored with the shell"
     elif not eaves:
         skipped["gutter"] = f"no eave edge ({refused.get('roof', 'no plane slopes to an edge')})"

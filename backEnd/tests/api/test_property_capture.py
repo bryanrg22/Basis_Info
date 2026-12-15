@@ -420,3 +420,36 @@ async def test_dates_leaf_notes_and_the_view_to_measure_on(
     assert views["street-front"]["imagery_date"] is None
     assert views["street-front"]["imagery_date_note"] == "not read"
     assert "google" not in str(body).lower()
+
+
+async def test_every_part_a_capture_can_note_is_returned(
+    on: Api,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    """A note of each part the runner writes (history, street, date, and the terrain height of
+    EVAL_REPORT 129.3) comes back with the engineer's sentence: a part the response model did
+    not know would make the whole property unreadable."""
+    from basis.capture import messages
+
+    sid = (await on.create_study("alice"))["id"]
+    await put_pin(on, "alice", sid, {"address": "1 Main St", "lat": 43.85, "lon": -103.20})
+    capture_id = (await on.post("alice", f"/v1/studies/{sid}/property/captures", {})).json()["id"]
+    notes = [
+        {"part": part, "code": code, "message": messages.part(code)}
+        for part, code in (
+            ("history", E.CAPTURE_HISTORY_UNAVAILABLE),
+            ("street", E.CAPTURE_STREET_REFUSED),
+            ("date", E.CAPTURE_DATE_UNREAD),
+            ("terrain", E.CAPTURE_TERRAIN_UNREAD),
+        )
+    ]
+    assert {n["code"] for n in notes} >= set(messages.PART) - {E.CAPTURE_STREET_NO_COVERAGE}
+    async with session_scope(sessionmaker) as session:
+        capture = await session.get(PropertyCapture, uuid.UUID(capture_id))
+        assert capture is not None
+        capture.notes = notes
+    response = await on.get("alice", f"/v1/studies/{sid}/property")
+    assert response.status_code == 200
+    body = response.json()["capture"]
+    assert body["notes"] == notes
+    assert "google" not in str(body).lower()

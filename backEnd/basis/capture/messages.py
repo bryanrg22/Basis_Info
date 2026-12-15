@@ -39,6 +39,8 @@ PART: Final[dict[str, str]] = {
     E.CAPTURE_STREET_NO_COVERAGE: "There are no street-level pictures near this property.",
     E.CAPTURE_STREET_REFUSED: "Street-level pictures are not available yet.",
     E.CAPTURE_DATE_UNREAD: "The date of some pictures could not be read; they are marked undated.",
+    E.CAPTURE_TERRAIN_UNREAD: "The ground's height at this property could not be read; lengths "
+    "measured on these pictures may read about 2 % short.",
 }
 
 

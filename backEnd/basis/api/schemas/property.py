@@ -117,7 +117,7 @@ class ViewOut(ResponseModel):
 
 
 class CaptureNoteOut(ResponseModel):
-    part: Literal["history", "street", "date"]
+    part: Literal["history", "street", "date", "terrain"]
     code: str = Field(description="The `BASIS-CAPTURE-<nnn>` (docs/ERROR_CODES.md).")
     message: str = Field(description="What to tell the engineer; never names the provider.")
 

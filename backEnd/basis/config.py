@@ -702,7 +702,15 @@ class Settings(BaseSettings):
     # independent studies of REMOTE_INSPECTION_AND_MEASUREMENT.md section 5 report for
     # today's hand method, Google Earth, on a driveway-sized area). Both are review flags,
     # never refusals, and neither changes a quantity.
+    # MEASURE_RAISED_PLANE (false; EVAL_REPORT 129.4): a lon/lat `measurement` traced on a
+    # property capture's straight-down view may carry `raised` (the height of the traced
+    # thing above the ground and the camera's height above it): a roof edge `h` above the
+    # ground seen from `D` reads long by D / (D - h) on the ground scale, so its lengths are
+    # multiplied by (D - h) / D and its areas by the square (section 128.1: one roof edge
+    # +5.2 % and +1.1 % as traced, -0.2 % and +0.5 % corrected; one house). Reported by
+    # GET /v1/capabilities as `raised_measure`; false refuses such a body (422).
     traced_measurement: bool = True
+    measure_raised_plane: bool = False
     measure_image_after_service_days: int = Field(default=365, ge=0, le=36_500)
     measure_error_flag_pct: float = Field(default=10.0, gt=0, le=1000)
     # AI-drafted measurements in the priced path (EVAL_REPORT 110; basis.domain.measure_drafts),
@@ -732,7 +740,16 @@ class Settings(BaseSettings):
     # drafts changed after a reopen, one by 29 %). A room of the same type with the same photos,
     # at today's MEASURE_INTERIOR_MODEL and prompt version, takes the latest earlier draft with
     # no call. false: every execution asks again, as before.
+    # MEASURE_DRAFTS_CUT_ROOF (draft; EVAL_REPORT 131.2): what a shell whose roof comes within
+    # 1 m of the edge of the area read drafts. Its walls were never drafted; its roof and
+    # gutter rows were, from a roof the area may have cut or that runs into its neighbours'.
+    # refuse: they are not, and the rows keep today's formula with the reason
+    # (`draft_not_used`). On section 130's 199 houses 9 shells are at the edge and all 9
+    # drafts are wrong by the picture (4 buildings larger than the area, 4 roofs joined to
+    # their neighbours', 1 tree): refuse takes the drafts a reader called wrong from 22 to 13
+    # and changes no draft the reader called right. Off: the maintainer's to turn on.
     measure_drafts_exterior: bool = False
+    measure_drafts_cut_roof: Literal["draft", "refuse"] = "draft"
     measure_drafts_interior: bool = False
     measure_drafts_carry: bool = True
     measure_interior_model: str = "claude-sonnet-5-5"
@@ -840,6 +857,16 @@ class Settings(BaseSettings):
     # that reads the imagery date off the status bar (unset: `tesseract` on the path; none:
     # the date stays null with the reason). CAPTURE_VIEWER_ORIGIN: where the viewer is
     # (the real one by default; the block tests point it at a local server).
+    # CAPTURE_TERRAIN_ALTITUDE (false; EVAL_REPORT 129.3): after the search, read the
+    # terrain's height under the pin with the viewer's own measure tool and look at that
+    # height instead of the altitude the search left in the address. Section 128.1: the
+    # search's altitude sat a median 3.66 m above the viewer's terrain (0.05 to 12.03 m, 16
+    # captures), so the recorded pixel size read ground lengths a median 2.2 % short; with
+    # the target on the terrain the pixel arithmetic and the viewer's ruler agree to +0.06 %
+    # (SD 0.24 %). Two more camera moves a capture (the straight-down view and the tool,
+    # 5 s), no page load; read live, headless, on one house (section 129.3). A reading
+    # that is absent or cannot be the ground there leaves a note
+    # (`E.CAPTURE_TERRAIN_UNREAD`) and the capture goes on with the search's altitude.
     property_capture: bool = False
     capture_task_queue: str = "basis-capture"
     capture_spacing_min_s: float = Field(default=8.0, ge=0, le=600)
@@ -871,6 +898,7 @@ class Settings(BaseSettings):
     capture_history_max_steps: int = Field(default=40, ge=1, le=200)
     capture_street_view: bool = False
     capture_headless: bool = True
+    capture_terrain_altitude: bool = False
     capture_clean_views: bool = True
     capture_frame_margin_px: int = Field(default=170, ge=0, le=600)
     capture_tesseract: str | None = None
@@ -920,6 +948,22 @@ class Settings(BaseSettings):
     # GEO_SITE_TOLERANCE_PCT (5): the parcel and the appraisal's site area agree within this
     # (section 101). GEO_RECENT_HOURS (12): a pin gathered this recently is not gathered again
     # unless asked.
+    # GEO_LIDAR_DATUM (off; EVAL_REPORT 129.1): nad83 places the lidar's building (the
+    # summary's outline and the shell) on WGS 84 by the published NAD 83(2011) / ITRF2008
+    # difference at the pin (basis.geo.datum; about a metre in the conterminous states): the
+    # tiles carry NAD 83 numbers and every picture is on WGS 84. Section 128.2: the outline's
+    # overlap with 33 county roof outlines rose from 0.745 to 0.805 (+0.060, 95 % +-0.011),
+    # free. No shape or quantity changes; outside the plate NAD 83(2011) covers nothing moves.
+    # GEO_LIDAR_OUTLINE (grid; EVAL_REPORT 129.2): alpha draws the roof outline as the alpha
+    # shape of the roof's points at 1.5 point spacings (basis.geo.outline) instead of the
+    # traced 0.5 m cells: with the datum difference, overlap 0.853 against the grid's 0.805
+    # and area error 9 % against 21 % on the same houses (section 128.3). The shell's walls,
+    # eaves and gutters follow the outline (the roof's plan and sloped area stay the cells');
+    # where the alpha shape cannot be drawn the cells' outline is used. Off because of
+    # section 129.2: on six measured houses the long side read better (13.7 to 9.2 % mean
+    # abs) but the walls' perimeter and face worse (5.8 to 7.5 %, 6.4 to 11.9 %; neither
+    # interval excludes zero): the alpha shape sits half a point spacing inside the roof's
+    # edge, and on one house the main eave was read from another edge.
     public_geo: bool = False
     geo_task_queue: str = "basis-geo"
     geo_extent_m: float = Field(default=160.0, ge=20, le=1000)
@@ -930,7 +974,19 @@ class Settings(BaseSettings):
     geo_history: bool = True
     geo_lidar: bool = True
     geo_lidar_max_nodes: int = Field(default=64, ge=1, le=1000)
+    geo_lidar_datum: Literal["off", "nad83"] = "off"
+    # GEO_SHELL_PIECES (all; EVAL_REPORT 131.1): one keeps the shell's roof to one connected
+    # piece after the neck split (the piece holding the pin's eroded part). The split gives
+    # each cell to the nearest part in a straight line, so stray cells beyond a neighbour can
+    # come back with the pin's part; the outline is drawn round one piece only, the
+    # southernmost, while the roof's plan, planes and gutters are read from them all. On
+    # section 130's 169 drafted shells 4 are in pieces and on 2 the outline is not the roof
+    # (one: cells 380 m2, outline 8 m2, the roof row 93 SF); with one, none. The 8 measured
+    # houses and 36 county-outline houses are in one piece: the same shell either way. Both
+    # mended houses are still wrong for other reasons (trees joined; sparse points).
+    geo_lidar_outline: Literal["grid", "alpha"] = "grid"
     geo_shell: bool = False
+    geo_shell_pieces: Literal["all", "one"] = "all"
     geo_facade: bool = False
     geo_site_tolerance_pct: float = Field(default=5.0, gt=0, le=100)
     geo_recent_hours: float = Field(default=12.0, ge=0, le=720)

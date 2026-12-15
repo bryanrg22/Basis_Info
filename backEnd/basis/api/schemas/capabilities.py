@@ -48,6 +48,14 @@ class CapabilitiesOut(ResponseModel):
         "its openings clicked on a photo, scaled by the wall's length (settings `GEO_FACADE` "
         "and `TRACED_MEASUREMENT`; docs/api/OVERRIDES.md section 4.1).",
     )
+    raised_measure: bool = Field(
+        default=False,
+        description="`asset` corrections accept a lon/lat `measurement` on a property "
+        "capture's view with `raised`: the traced shapes' height above the ground and the "
+        "camera's, so a roof edge is measured on its own plane rather than the ground's "
+        "(settings `MEASURE_RAISED_PLANE` and `TRACED_MEASUREMENT`; docs/api/OVERRIDES.md "
+        "section 4.2).",
+    )
     street_view: bool = Field(
         default=False,
         description="The Property page offers the street-level viewer and `POST "
