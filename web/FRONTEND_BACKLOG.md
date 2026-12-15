@@ -1099,6 +1099,13 @@ Nothing below is built in the app.
   very large building, most often) and the outside stays on the appraisal formula; neither key is
   returned by `GET .../property/public` yet. The public image is still `GEO_EXTENT_M` across
   (160 m): the outline of a building wider than that runs off it.
+* **A second lidar source (EVAL_REPORT 137).** Where the federal index has no lidar the
+  outline, heights and exterior drafts can now come from a NOAA survey. `lidar.credit` and
+  `lidar.project` are then NOAA's, and the property page should show the credit the record
+  carries (it does: `lidar.credit`) and the year the survey was flown, which is often 2014 or
+  2015: a building newer than the survey is not in it. A drafted row's `source` says "NOAA
+  Digital Coast lidar, ..." in place of "USGS 3DEP lidar ...". The record's `source` and
+  `source_name` are not returned by the route yet.
 
 ## 17. The traced measurement: what the API offers and the app does not use (EVAL_REPORT 97)
 

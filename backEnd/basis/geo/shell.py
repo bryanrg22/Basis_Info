@@ -156,6 +156,16 @@ RETURNS: Final[Returns] = "single"
 # them, as before, or the one piece that holds the pin's eroded part (EVAL_REPORT 131.1).
 Pieces = Literal["all", "one"]
 OldClasses = Literal["off", "read"]
+#: ``GEO_SHELL_WALL_PLANES`` (EVAL_REPORT 150): what becomes of a fitted plane steeper than
+#: :data:`WALL_ANGLE_DEG`. ``keep``: it is a roof plane like any other, as before. ``drop``:
+#: it is a wall (or a dormer's cheek, or the edge of a tree), not roof.
+WallPlanes = Literal["keep", "drop"]
+#: The slope from the horizontal above which a plane is a wall: 3D BAG's ``roofer``
+#: (``wall_angle_threshold``, 72.542397 degrees: a normal whose vertical part is under 0.3).
+#: Building codes put the line lower (an exterior wall is 60 degrees or more), and a mansard's
+#: lower slope lies between the two; on the 1,016 planes of section 150's roofs 4 lie between
+#: 60 and 72.5 degrees and none between 72.5 and 80.
+WALL_ANGLE_DEG: Final = 72.5
 
 
 # ------------------------------------------------------------------ the points
@@ -670,6 +680,31 @@ def fit_planes(
     return planes, label
 
 
+def plane_slope_deg(normal: NDArray[np.float64] | Sequence[float]) -> float:
+    """A plane's slope from the horizontal, in degrees, from its unit normal."""
+    return math.degrees(math.acos(min(1.0, abs(float(normal[2])))))
+
+
+def drop_wall_planes(
+    planes: list[tuple[NDArray[np.float64], float]],
+    label: NDArray[np.int64],
+    wall_deg: float = WALL_ANGLE_DEG,
+) -> tuple[list[tuple[NDArray[np.float64], float]], NDArray[np.int64]]:
+    """The planes that are roof, and each point's index among them: a plane steeper than
+    ``wall_deg`` is left out and its points belong to no plane, as a point no plane was fitted
+    to (established practice classes a plane by its angle before using it: EVAL_REPORT 150.1).
+    With no such plane the planes and the labels come back as they are, the same objects."""
+    roof = [q for q, (normal, _) in enumerate(planes) if plane_slope_deg(normal) <= wall_deg]
+    if len(roof) == len(planes):
+        return planes, label
+    index = np.full(len(planes), -1, dtype=np.int64)
+    index[roof] = np.arange(len(roof), dtype=np.int64)
+    out = label.copy()
+    has = out >= 0
+    out[has] = index[out[has]]
+    return [planes[q] for q in roof], out
+
+
 def _pca_plane(p: NDArray[np.float64]) -> tuple[NDArray[np.float64], float]:
     centre = p.mean(axis=0)
     _, vectors = np.linalg.eigh(np.cov((p - centre).T))
@@ -771,12 +806,18 @@ def _grid_component(
 
 
 def _planes_on(
-    pts: NDArray[np.float64], seed: int = RANSAC_SEED
+    pts: NDArray[np.float64],
+    seed: int = RANSAC_SEED,
+    wall_planes: WallPlanes = "keep",
+    wall_angle_deg: float = WALL_ANGLE_DEG,
 ) -> tuple[list[tuple[NDArray[np.float64], float]], NDArray[np.int64]]:
     if len(pts) < MIN_PLANE_POINTS:
         return [], np.full(len(pts), -1, dtype=np.int64)
     normals, _, _ = local_normals(pts[:, 0], pts[:, 1], pts[:, 2])
-    return fit_planes(pts, normals, seed)
+    planes, label = fit_planes(pts, normals, seed)
+    if wall_planes == "drop":
+        return drop_wall_planes(planes, label, wall_angle_deg)
+    return planes, label
 
 
 def derive(
@@ -796,6 +837,8 @@ def derive(
     pieces: Pieces = "all",
     old_classes: OldClasses = "off",
     plane_seed: int = RANSAC_SEED,
+    wall_planes: WallPlanes = "keep",
+    wall_angle_deg: float = WALL_ANGLE_DEG,
 ) -> Shell:
     """The shell of the building under the pin (the module docstring has the steps).
 
@@ -812,7 +855,12 @@ def derive(
     134; the default is the shell as it was): ``read`` lets the own classification take a roof
     from the classes an old project keeps real returns in (:func:`old_scheme_classes`).
     ``plane_seed`` is the plane fit's sampler seed (:func:`fit_planes`; the default is the
-    shell as it was): :func:`reread_wall_height` reads the same points again with others."""
+    shell as it was): :func:`reread_wall_height` reads the same points again with others.
+    ``wall_planes`` (EVAL_REPORT 150; the default is the shell as it was): ``drop`` leaves a
+    fitted plane steeper than :data:`WALL_ANGLE_DEG` out of the roof's planes, where the roof's
+    edge is grown and where its area, pitch and eaves are read (:func:`drop_wall_planes`);
+    ``wall_angle_deg`` is that angle (the product never passes it: section 150 compared 60,
+    72.5 and 80)."""
     from scipy import ndimage
 
     if overhang_m < 0:
@@ -900,7 +948,7 @@ def derive(
                 seed_mask = found[0]
                 seed = own.roof & seed_mask[ci, cj]
                 pts0 = np.column_stack([east[seed], north[seed], z[seed]])
-                planes0, plane_of0 = _planes_on(pts0, plane_seed)
+                planes0, plane_of0 = _planes_on(pts0, plane_seed, wall_planes, wall_angle_deg)
                 if planes0:
                     cells0 = _cell_planes(seed_mask, ci[seed], cj[seed], plane_of0, len(planes0))
                     zone = ndimage.binary_dilation(
@@ -1007,13 +1055,13 @@ def derive(
 
     # Step 5: the planes.
     pts = np.column_stack([east[on], north[on], bz])
-    planes, plane_of = _planes_on(pts, plane_seed)
+    planes, plane_of = _planes_on(pts, plane_seed, wall_planes, wall_angle_deg)
     plane_list: list[Plane] = []
     roof_area: float | None = None
     pitch: float | None = None
     if planes:
         cell_plane = _cell_planes(mask, ci[on], cj[on], plane_of, len(planes))
-        slopes = [math.degrees(math.acos(min(1.0, abs(float(nrm[2]))))) for nrm, _ in planes]
+        slopes = [plane_slope_deg(nrm) for nrm, _ in planes]
         cells = [int((cell_plane == q).sum()) for q in range(len(planes))]
         cell_area = CELL_M * CELL_M
         roof_area = sum(

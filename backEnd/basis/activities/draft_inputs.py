@@ -63,20 +63,25 @@ async def exterior_source(
             return None, "the newest shell was gathered around an earlier pin"
         if shell.get("method") is None:
             return None, f"the shell could not be read ({shell.get('code')})"
-        year = lidar.get("year") if lidar is not None else None
-        project = lidar.get("project") if lidar is not None else None
-        structure = lidar.get("structure") if lidar is not None else None
-        return (
-            md.ShellSource(
-                str(gather.id),
-                project if isinstance(project, str) else None,
-                year if isinstance(year, int) and not isinstance(year, bool) else None,
-                shell,
-                structure if isinstance(structure, dict) else None,
-            ),
-            None,
-        )
+        return shell_source(str(gather.id), lidar or {}, shell), None
     return None, "no public records gather stored a building shell (GEO_SHELL)"
+
+
+def shell_source(
+    gather_id: str, lidar: Mapping[str, Any], shell: Mapping[str, Any]
+) -> md.ShellSource:
+    """The source a gather's stored lidar record gives the exterior drafts: the survey, its
+    year, the shell, the footprint on record and the name of a second lidar source. Pure."""
+    year, project = lidar.get("year"), lidar.get("project")
+    structure, named = lidar.get("structure"), lidar.get("source_name")
+    return md.ShellSource(
+        gather_id,
+        project if isinstance(project, str) else None,
+        year if isinstance(year, int) and not isinstance(year, bool) else None,
+        shell,
+        structure if isinstance(structure, dict) else None,
+        named if isinstance(named, str) and named else None,
+    )
 
 
 def _from_out(draft: RoomDraftOut) -> md.RoomDraft | None:

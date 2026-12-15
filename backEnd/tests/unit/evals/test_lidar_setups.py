@@ -45,12 +45,23 @@ def test_every_setup_is_named_in_the_products_settings_and_as_read_is_the_defaul
         "old classes",
         "newer project",
         "wall height",
+        "wall planes",
+        "wall planes at 60",
+        "wall planes at 80",
     ]
     assert all(
         (s.height_reads, s.wall_height) == (1, "eave")
         for name, s in ls.SETUPS.items()
-        if name != "wall height"
+        if not name.startswith("wall ")
     )
+    height = ls.SETUPS["wall height"]
+    walls = {n: ls.SETUPS[n] for n in ls.SETUPS if n.startswith("wall planes")}
+    assert dict(walls["wall planes"].derive) == {**height.derive, "wall_planes": "drop"}
+    assert walls["wall planes at 60"].derive["wall_angle_deg"] == 60.0
+    assert walls["wall planes at 80"].derive["wall_angle_deg"] == 80.0
+    for s in walls.values():  # everything else as the setup before it
+        assert (s.cut_roof, s.size_check, s.read) == (height.cut_roof, height.size_check, "first")
+        assert (s.height_reads, s.wall_height) == (height.height_reads, height.wall_height)
     old = ls.SETUPS["old classes"]
     assert dict(old.derive) == {"pieces": "one", "old_classes": "read"} and old.read == "first"
     newer = ls.SETUPS["newer project"]
@@ -383,3 +394,75 @@ def test_the_newer_project_setup_reads_the_houses_other_stored_read(tmp_path: Pa
     assert changed["newer project"]["roof_plan_m2"] == pytest.approx(23 * 10, rel=0.02)
     assert changed["old classes"]["roof_plan_m2"] == pytest.approx(17 * 11, rel=0.02)
     assert doc["summary"]["setups"]["newer project"]["changed_from_baseline"] == ["h001"]
+
+
+# ------------------------------------------------------------------ wall planes (section 150)
+
+
+def wall_sheet() -> list[Any]:
+    from ..geo.test_shell import stack
+    from ..geo.test_wall_planes import wall
+
+    return stack(cloud(), wall(-5.0))
+
+
+def test_a_wall_plane_inflates_the_roof_row_under_every_setup_but_wall_planes() -> None:
+    names = ["wall height", "wall planes", "wall planes at 60", "wall planes at 80"]
+    got = ls.score(points(wall_sheet()), PIN, box_lonlat(), setups(*names), project="X_2019")
+    kept, dropped = got["wall height"], got["wall planes"]
+    assert kept["steepest_plane_deg"] > 85 and kept["roof_area_m2"] > 10 * kept["roof_plan_m2"]
+    assert dropped["steepest_plane_deg"] <= shell.WALL_ANGLE_DEG
+    assert dropped["roof_area_m2"] == pytest.approx(187 / 0.866, rel=0.03)
+    assert dropped["roof_plan_m2"] == kept["roof_plan_m2"] == 187.0
+    assert dropped["labels"] == kept["labels"] == ["siding", "roof", "gutter"]
+    assert dropped["quantities"]["roof"] != kept["quantities"]["roof"]
+    assert dropped["quantities"]["siding"] == kept["quantities"]["siding"]
+    assert got["wall planes at 80"]["roof_area_m2"] == dropped["roof_area_m2"]
+    assert got["wall planes at 60"]["steepest_plane_deg"] <= 60.0
+    plain = ls.score(points(cloud()), PIN, box_lonlat(), setups("wall height", "wall planes"))
+    assert plain["wall planes"] == plain["wall height"]  # no wall plane: the same row
+
+
+def test_the_roof_surface_summary_counts_the_roofs_no_pitch_explains() -> None:
+    def row(area: float | None, plan: float, steepest: float | None, roof: bool = True) -> dict:
+        labels = ["siding", "roof", "gutter"] if roof else []
+        return {
+            "labels": labels,
+            "roof_area_m2": area,
+            "roof_plan_m2": plan,
+            "steepest_plane_deg": steepest,
+        }
+
+    rows = {
+        "h1": row(108.0, 100.0, 22.0),
+        "h2": row(150.0, 100.0, 48.0),  # steeper than 45 degrees overall
+        "h3": row(2800.0, 100.0, 89.5),  # a wall plane
+        "h4": row(120.0, 100.0, 64.0),  # a steep plane, a plausible roof
+        "h5": row(900.0, 100.0, 89.0, roof=False),  # no roof row: not counted
+        "h6": row(None, 100.0, None),  # a roof with no planes: no surface to compare
+    }
+    got = ls.roof_surface(rows)
+    assert got["roofs"] == 4 and got["median"] == 1.35 and got["max"] == 28.0
+    assert got["over_1_41"] == ["h2", "h3"] and got["over_2"] == ["h3"]
+    assert got["steep"] == ["h3", "h4"]
+    assert (got["area_m2"], got["plan_m2"]) == (3178.0, 400.0)
+    empty = ls.roof_surface({})
+    assert empty["roofs"] == 0 and empty["median"] is None and empty["over_2"] == []
+
+
+def test_the_run_writes_the_roof_surface_table(tmp_path: Path) -> None:
+    source = tmp_path / "run"
+    cached_house(source, "h001", wall_sheet())
+    out = tmp_path / "out"
+    assert (
+        ls.main(["--from", str(source), "--out", str(out), "--setups", "wall height,wall planes"])
+        == 0
+    )
+    doc = json.loads((out / "setups.json").read_text())
+    before = doc["summary"]["setups"]["wall height"]["roof_surface"]
+    after = doc["summary"]["setups"]["wall planes"]["roof_surface"]
+    assert before["over_2"] == ["h001"] and after["over_2"] == []
+    assert before["steep"] == ["h001"] and after["plan_m2"] == before["plan_m2"] == 187.0
+    assert doc["summary"]["setups"]["wall planes"]["changed_from_baseline"] == ["h001"]
+    text = (out / "setups.md").read_text()
+    assert "roof row / plan area, median" in text and "| wall planes | 1 |" in text

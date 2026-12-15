@@ -1035,6 +1035,16 @@ class Settings(BaseSettings):
     # under 2 % of it below the ground. On section 130's 188 houses 7 shells change: 2 refused
     # or partial roofs become roofs that follow the footprint on record, 4 gain roof at the
     # swath's edge, 1 gains a tree. off: classes 7, 17 and 18 are never roof, as before.
+    # GEO_SHELL_WALL_PLANES (drop; EVAL_REPORT 150): drop leaves a fitted plane steeper than
+    # 72.5 degrees out of the roof's planes: it is a wall, a dormer's cheek or the edge of a
+    # tree, not roof (3D BAG's roofer classes a plane a wall at that angle before it uses it;
+    # building codes put an exterior wall at 60 degrees or more). The roof row is the roof's
+    # plan area over the cosine of each plane's slope, so the cells of a plane at 89 degrees
+    # counted 57 times. On the 145 roofs drafted from section 130's stored points 9 hold such
+    # a plane on 0.7 to 9.8 % of their cells: their roof rows fall 6 to 95 % (one was 27.9
+    # times its plan area; the largest is now 1.29 times), 12.7 % of all the roof area drafted
+    # goes, and no outline, plan area or siding row changes. Dropping at 60 or 80 degrees
+    # instead moves 1 more roof by 1 % or none. keep: every plane is roof, as before.
     # GEO_LIDAR_SUFFIX_YEAR (false; EVAL_REPORT 134.2): true dates the project names that end
     # in a letter and two digits (AL_SWCentral_1_B22: 2022) and ranks them by that year, so the
     # newest survey is read first where today such a name ranks after every dated one. Off,
@@ -1063,10 +1073,21 @@ class Settings(BaseSettings):
     # footprint 0.91), and the 40 inside it are unchanged; 9 of 58 lots in the states with a
     # parcel layer were over the limit and 8 are drafted. One live gather of a 10,600 m2
     # school: 79 s against 64 s.
+    # GEO_LIDAR_FALLBACK (noaa; EVAL_REPORT 137): where the federal index has no lidar at the
+    # pin (about 7 % of people, most in Oregon, Washington, North Carolina and Maryland), the
+    # same area is read from NOAA's Digital Coast surveys (with GEO_SHELL; public, credit
+    # requested, no key) and the record names that source. off: no lidar there, as before.
+    # Measured on 71 houses with no federal lidar: 49 read, 39 drafted (one reader: 30 fit, 7
+    # unclear, 2 wrong), 10 refused, 22 with no survey; a read 11 s at the median. On 22
+    # houses both sources read, the two land 0.14 m apart at the median (most 1.0 m). A
+    # survey is found in a bundled index (basis/geo/noaa_ept.json; `python -m basis.geo.noaa
+    # --write` rewrites it), so a survey NOAA adds later is not read until it is rewritten.
     geo_shell_old_classes: Literal["off", "read"] = "read"
+    geo_shell_wall_planes: Literal["keep", "drop"] = "drop"
     geo_lidar_suffix_year: bool = False
     geo_shell_height_reads: int = Field(default=9, ge=1, le=25)
     geo_lidar_area: Literal["fixed", "footprint"] = "footprint"
+    geo_lidar_fallback: Literal["off", "noaa"] = "noaa"
     geo_structure: bool = True
     geo_facade: bool = False
     geo_site_tolerance_pct: float = Field(default=5.0, gt=0, le=100)

@@ -38,12 +38,22 @@ from datetime import UTC, datetime
 from typing import Any, Final, Literal
 
 from basis.errors.codes import E
-from basis.geo import datum, imagery, lidar, parcels, registry, shell, site_check, structures
+from basis.geo import (
+    datum,
+    imagery,
+    lidar,
+    noaa,
+    parcels,
+    registry,
+    shell,
+    site_check,
+    structures,
+)
 from basis.geo.geometry import geojson_bounds, to_mercator
 from basis.geo.http import PoliteClient, SourceError
 from basis.geo.lidar import OutlineMethod
 from basis.geo.registry import Source
-from basis.geo.shell import OldClasses, Pieces
+from basis.geo.shell import OldClasses, Pieces, WallPlanes
 from basis.geo.store import GatherRow, GeoStore, Incident, ViewRecord
 from basis.storage import Storage
 
@@ -55,6 +65,7 @@ LIDAR_NO_PARCEL_HALF_M: Final = 40.0
 #: this from the pin, each way. A building that runs past it is cut there, and refused as cut.
 LIDAR_AREA_CAP_HALF_M: Final = 250.0
 LidarArea = Literal["fixed", "footprint"]
+LidarFallback = Literal["off", "noaa"]
 Box = tuple[float, float, float, float]
 LIDAR_SOURCE: Final = "us-3dep-lidar"
 
@@ -72,10 +83,14 @@ class GatherConfig:
     lidar_outline: OutlineMethod = "grid"
     shell_pieces: Pieces = "all"
     shell_old_classes: OldClasses = "off"
+    #: ``GEO_SHELL_WALL_PLANES`` (EVAL_REPORT 150): a fitted plane steeper than a wall's angle
+    #: is not a roof plane. ``keep``: the shell as it was.
+    shell_wall_planes: WallPlanes = "keep"
     lidar_suffix_year: bool = False
     structure: bool = False
     shell_height_reads: int = 1
     lidar_area: LidarArea = "fixed"
+    lidar_fallback: LidarFallback = "off"
 
     @classmethod
     def of(cls, settings: Any) -> GatherConfig:
@@ -91,10 +106,12 @@ class GatherConfig:
             lidar_outline=settings.geo_lidar_outline,
             shell_pieces=settings.geo_shell_pieces,
             shell_old_classes=settings.geo_shell_old_classes,
+            shell_wall_planes=settings.geo_shell_wall_planes,
             lidar_suffix_year=settings.geo_lidar_suffix_year,
             structure=settings.geo_structure,
             shell_height_reads=settings.geo_shell_height_reads,
             lidar_area=settings.geo_lidar_area,
+            lidar_fallback=settings.geo_lidar_fallback,
         )
 
 
@@ -487,6 +504,7 @@ class Gatherer:
             await self._failed(row, outcomes, LIDAR_SOURCE, "lidar", exc, started)
             return None
         seconds = round(time.monotonic() - started, 2)
+        second: shell.PointsRead | None = None
         if summary is None:
             outcomes.append(
                 {
@@ -497,10 +515,40 @@ class Gatherer:
                     "seconds": seconds,
                 }
             )
-            return None
+            if self._config.lidar_fallback != "noaa" or not self._config.shell:
+                return None
+            # GEO_LIDAR_FALLBACK (EVAL_REPORT 137): where the federal index has no lidar, the
+            # same area from NOAA's coastal surveys, read once for the summary and the shell.
+            started = time.monotonic()
+            try:
+                try:
+                    second = await self._second(row, box)
+                except SourceError as exc:
+                    if not widened:
+                        raise
+                    widened, box, not_widened = False, narrow, exc.detail[:200]
+                    second = await self._second(row, box)
+            except SourceError as exc:
+                await self._failed(row, outcomes, noaa.SOURCE, "lidar", exc, started)
+                return None
+            seconds = round(time.monotonic() - started, 2)
+            if second is None:
+                outcomes.append(
+                    {
+                        "source": noaa.SOURCE,
+                        "kind": "lidar",
+                        "status": "none",
+                        "code": E.GEO_NO_LIDAR,
+                        "seconds": seconds,
+                    }
+                )
+                return None
+            summary = await asyncio.to_thread(
+                noaa.summarize, second, row.lon, row.lat, box, shift, asked
+            )
         outcomes.append(
             {
-                "source": LIDAR_SOURCE,
+                "source": LIDAR_SOURCE if second is None else noaa.SOURCE,
                 "kind": "lidar",
                 "status": "ok",
                 "seconds": seconds,
@@ -527,9 +575,16 @@ class Gatherer:
             out["area_note"] = (
                 f"the lot was not read whole ({lot_note}): the part round the building was"
             )
-        out["credit"] = lidar.CREDIT
-        out["terms_class"] = "public-domain"
-        out["terms_url"] = lidar.TERMS_URL
+        if second is None:
+            out["credit"] = lidar.CREDIT
+            out["terms_class"] = "public-domain"
+            out["terms_url"] = lidar.TERMS_URL
+        else:
+            out["source"] = noaa.SOURCE
+            out["source_name"] = noaa.NAME
+            out["credit"] = noaa.CREDIT
+            out["terms_class"] = noaa.TERMS_CLASS
+            out["terms_url"] = noaa.TERMS_URL
         if summary.building is None:
             out["code"] = E.GEO_NO_BUILDING
         elif summary.building.reaches_box_edge:
@@ -537,7 +592,7 @@ class Gatherer:
         else:
             out["code"] = None
         if self._config.shell:
-            out["shell"] = await self._shell(row, box, shift, asked)
+            out["shell"] = await self._shell(row, box, shift, asked, second)
             if self._config.structure:
                 out["structure"] = (
                     on_record if on_record is not None else await self._structure(row, outcomes)
@@ -572,6 +627,12 @@ class Gatherer:
         )
         return structures.as_record(found)
 
+    async def _second(self, row: GatherRow, box: Box) -> shell.PointsRead | None:
+        self._beat("lidar second source")
+        return await noaa.read_points(
+            self._client, row.lon, row.lat, box, max_nodes=self._config.lidar_max_nodes
+        )
+
     def _ranking(self) -> dict[str, bool]:
         """The readers' ranking argument, sent only when ``GEO_LIDAR_SUFFIX_YEAR`` is on: off,
         both calls are the calls they were."""
@@ -583,21 +644,25 @@ class Gatherer:
         box: tuple[float, float, float, float],
         shift: tuple[float, float] = lidar.NO_SHIFT,
         asked: OutlineMethod = "grid",
+        second: shell.PointsRead | None = None,
     ) -> dict[str, Any]:
         """``GEO_SHELL``: the building shell drafted from the same lidar (EVAL_REPORT 105), kept
         beside the summary; nothing prices it. The tiles are read a second time, with their
-        return numbers (the summary's reader drops them)."""
+        return numbers (the summary's reader drops them); ``second`` is the second source's
+        points, already read with them (EVAL_REPORT 137)."""
         self._beat("lidar shell")
         started = time.monotonic()
+        read = second
         try:
-            read = await shell.read_points(
-                self._client,
-                row.lon,
-                row.lat,
-                box,
-                max_nodes=self._config.lidar_max_nodes,
-                **self._ranking(),
-            )
+            if read is None:
+                read = await shell.read_points(
+                    self._client,
+                    row.lon,
+                    row.lat,
+                    box,
+                    max_nodes=self._config.lidar_max_nodes,
+                    **self._ranking(),
+                )
         except SourceError as exc:
             return {"code": exc.code, "detail": exc.detail}
         if read is None:
@@ -609,6 +674,7 @@ class Gatherer:
             "outline": asked,
             "pieces": self._config.shell_pieces,
             "old_classes": self._config.shell_old_classes,
+            "wall_planes": self._config.shell_wall_planes,
         }
         got = await asyncio.to_thread(
             shell.derive, read.points, row.lon, row.lat, (x0, y0, x1, y1), **how
@@ -635,6 +701,8 @@ class Gatherer:
             record["pieces"] = self._config.shell_pieces
         if self._config.shell_old_classes != "off":
             record["old_classes"] = self._config.shell_old_classes
+        if self._config.shell_wall_planes != "keep":
+            record["wall_planes"] = self._config.shell_wall_planes
         if shift != lidar.NO_SHIFT:
             record["datum_shift_m"] = [round(shift[0], 3), round(shift[1], 3)]
         record.update(

@@ -24654,6 +24654,445 @@ not asked when the lidar failed).
 `large_2026-12-15` (`buildings.json` and `.md`, the cached points, `pictures/`), and beside
 them `lots.json`, `lots_score.json`, `live_gather.json` and the scripts that made them.
 
+## 137. A second lidar source where the federal index has none (2026-12-15)
+
+**What this section is.** Section 130 found no lidar at about 6 in 100 addresses (11 of the
+199 houses), worst in Oregon and Washington, and nothing there but the appraisal formula. This
+section adds a second public source for those addresses, behind `GEO_LIDAR_FALLBACK` (default
+`noaa`; `off` is the gather as before), and measures what it gives on 71 houses with no federal
+lidar.
+
+**Result in one table.** 71 houses where the federal index lists no lidar at the pin (60 drawn
+by population, 11 from the 199-house run):
+
+| | No second source (before) | NOAA's surveys read (now) |
+|---|---|---|
+| Houses with lidar read | 0 | 49 (69 %) |
+| Houses with a roof drafted | 0 | 39 (55 %) |
+| ... one reader's reading of those 39 pictures | | 30 fit, 7 unclear, 2 wrong |
+| Read and refused (thin old survey, size check, wall height) | | 10 |
+| No survey at the pin, or no point in the area | 71 | 22 (31 %) |
+
+On 22 houses that both sources cover, the second source's points land 0.14 m from the federal
+ones at the median, and never more than 1.0 m.
+
+### 137.1 The standard
+
+- **Why the federal index has gaps.** The product reads the USGS 3DEP point tiles that Hobu
+  publishes as Entwine Point Tiles (EPT) on AWS, found through their `resources.geojson`
+  index. That index lists no project for 6.8 % of people (22.8 million, by Census block-group
+  centres of population): Oregon 43 % covered, Washington 61 %, Idaho 64 %, North Carolina
+  64 %, Montana 65 %, Maryland 66 %. Two causes, both checked against the USGS index service:
+  state and consortium surveys that USGS holds only as whole "legacy" tiles (the Oregon Lidar
+  Consortium, North Carolina's 2015 statewide survey, Maryland's counties, Puget Sound), and
+  new USGS work units published as tiles but not yet converted to EPT.
+- **The second national archive is NOAA's Digital Coast.** NOAA's Office for Coastal
+  Management serves about a thousand surveys from a public bucket in the same EPT layout
+  (`ept.json`, a JSON hierarchy, laszip nodes), listed on the AWS open-data registry
+  (registry.opendata.aws/noaa-coastal-lidar): "open to the public and can be used as desired",
+  credit requested. It is where the state surveys above are published as points. Its outlines
+  hold 70 % of the people the federal index misses (62 % with a survey from 2008 on).
+- **Sources read and not used.** Microsoft's Planetary Computer copy of 3DEP lists no project
+  the federal index lacks and lacks five it has. USGS's own tiles for the new work units are
+  whole files of 54 to 90 MB with no spatial index (about ten minutes a tile at the speed
+  measured). Washington's and Oregon's state portals serve whole files or a surface raster.
+  No national surface model exists outside Alaska. The notes are in the run's folder.
+- **Coordinates.** A survey is in its own projected system: 18 of the 1,003 are in Web
+  Mercator like the federal tiles, the rest in a UTM zone of NAD 83. The conversion is the
+  Transverse Mercator method of EPSG Guidance Note 7-2 (method 9807, the Krueger series after
+  Karney 2011), written out in `basis/geo/tm.py` so that one formula needs no projection
+  library, and checked against the Ordnance Survey's and Snyder's worked examples. A survey
+  in any other system, or whose height unit its text does not name, is passed over, never read
+  on a guess.
+
+### 137.2 What was built
+
+- `basis/geo/noaa.py`: finds the surveys whose outline holds the pin (newest first, the
+  federal ranking's rule), reads the same area through the same octree walk and client, and
+  returns the points in the frame the federal reader returns them in, so the shell, the
+  re-reads, the size check and the drafts are the same code.
+- `basis/geo/noaa_ept.json`: NOAA's catalogue (190 MB) cut down to what a lookup needs: 1,003
+  surveys (flown 1996 to 2025, 509 of them from 2012 on) with outlines simplified to about
+  500 m, 2.5 MB. `python -m basis.geo.noaa --write` fetches the catalogue and rewrites it. On
+  3,000 block groups the federal index does not cover, the bundled index names the same first
+  survey as NOAA's exact outlines on 2,989; on 4 an older survey comes first, on 2 it asks a
+  survey that has no point there, and no survey is missed.
+- The gather (`GEO_LIDAR_FALLBACK=noaa`, with `GEO_SHELL`): only when the federal index has no
+  lidar in the area, the second source is read once, for the summary and the shell. The stored
+  record names it: `source` (`us-noaa-digital-coast-lidar`), `source_name`, the survey as
+  `project`, its year, NOAA's `credit`, `terms_class` `open-with-credit`, `terms_url`. A record
+  from the federal source holds exactly what it held. A second source that fails is its own
+  incident; no survey there is an outcome, as it was.
+- The drafts name the source the points came from ("NOAA Digital Coast lidar, NOAA 6209: 2015
+  NCFMP Lidar: ... (2015)") where they used to say "USGS 3DEP lidar" for every shell. Found by
+  reading a live gather's output; the quantities do not change.
+
+### 137.3 Are the points in the right place
+
+A reader that projects coordinates can be wrong by metres with nothing looking wrong. The
+check: houses of the 199-house run that the federal tiles cover and a NOAA survey from 2008
+on also holds (at most two a survey), read from NOAA over the same area, and the displacement
+between the two height pictures found by correlation (1 m cells, whole-cell shifts up to 12 m,
+a parabola through the peak; the method finds a known shift to 0.5 m on synthetic clouds).
+
+| | |
+|---|---|
+| Houses tried | 24 |
+| Read from both sources | 23 (one had no NOAA point in the area) |
+| Pictures that match | 22, from 18 surveys in 9 coordinate systems |
+| Displacement, median | 0.14 m (east 0.01 m, north 0.00 m) |
+| Displacement, largest | 1.0 m |
+| Within 0.5 m | 20 of 22 |
+| Within 1.0 m | 21 of 22 (the other is 1.01 m) |
+| No match | 1: a 2004 survey of 0.6 points per m2 against a 2020 one of 29 |
+
+Where the two sources serve the same survey (four houses in California, two surveys) the
+displacement is 0.01 m or less and the correlation 0.99 to 1.00. The two houses over 0.5 m are
+2011 and 2012 surveys against 2019 and 2018 ones, with correlations of 0.56 and 0.80:
+different flights of the same place.
+The systems checked are EPSG 3723, 3726, 6339, 6340, 6341, 6345, 6346, 6347 and 6348 (UTM
+zones 10, 11, 12, 16, 17, 18 and 19).
+
+### 137.4 What it gives on houses with no federal lidar
+
+The harness (`evals.lidar_second_source`): block groups drawn by population (seed 137) and
+kept where the federal index has no project at the house's pin (60), plus the 11 houses of the
+199-house run with no federal lidar. At each, the product's 80 m area through the reader, then
+the product's shell, nine re-reads and drafts with the defaults, the size check on.
+
+| What the second source came to | Houses | |
+|---|---|---|
+| A roof drafted | 39 | siding too on 37, gutter on 39 |
+| Read, the draft refused | 4 | the size check on 3 (2.82, 2.07 and 0.14 times the footprint), the wall height on 1 |
+| Read, the shell refused | 6 | 5 are surveys of 2000 to 2006 with under 1 point per m2 |
+| No point in the area | 1 | Hawaii |
+| No survey at the pin | 21 | Texas 5, Montana 4, Idaho 3, Maine 2, Washington 2, five other states 1 each |
+
+| Survey flown | Drafted | Draft refused | Shell refused |
+|---|---|---|---|
+| 2012 on | 37 | 4 | 1 |
+| Before 2012 | 2 | 0 | 5 |
+
+By state, drafted of read: Oregon 4 of 4, Florida 8 of 8, Maryland 9 of 11, North Carolina 7
+of 10, Washington 5 of 7, California 4 of 5, South Carolina 1 of 2, Illinois 1 of 1,
+Pennsylvania 0 of 1.
+
+A read took 10.9 s at the median (most 26.9 s), 22 requests (most 53) and 4.5 MB (most
+11.0 MB). The points: 7.6 per m2 at the median; 21 surveys were read, flown 2000 to 2025
+(median 2018). A building class is present in 24 of the 49 reads; the others class ground and
+nothing else, and the shell's own classification finds the roof, as on a federal project
+without the class.
+
+**Against the footprint on record** (the only reference these houses have): the 39 drafted
+roofs overlap it 0.67 at the median, under 0.5 on 9; the area is within 20 % on 22.
+
+**One reader's reading of the 39 pictures** (the points, the drafted outline and the footprint
+on record drawn together; the same kind of reading as section 130's, by the same reader, with
+no measured truth):
+
+| Reading | Houses | |
+|---|---|---|
+| Fits: the outline is the roof in the points | 30 | |
+| Unclear | 7 | the outline and the footprint on record sit apart, or the roof is under trees, and the picture does not settle which is right |
+| Wrong | 2 | one outline takes in a second roof beside the house (1.6 times the footprint, under the size check's limit); one is a neighbour's roof: the survey is from 2010 and there is no building at the pin in it |
+
+### 137.5 The product's own gather, live
+
+`Gatherer.run` with the product's defaults at three of those pins, the setting off and on:
+
+| Pin | Off | On |
+|---|---|---|
+| North Carolina, 2015 survey | no lidar, 38 s, 8 requests | roof, siding and gutter drafted (roof 185 m2, footprint on record 139 m2); 73 s, 41 requests; the NOAA read 32 s |
+| Oregon, 2015 survey | no lidar, 37 s, 7 requests | all three rows (roof 295 m2, footprint 265 m2); 51 s, 28 requests; the NOAA read 20 s |
+| Washington, 2000 survey | no lidar, 26 s, 3 requests | read (0.7 points per m2) and the shell refused, `BASIS-GEO-019`; 65 s, 19 requests |
+
+No incident at any; the source list shows the federal source with no lidar and then the second
+source; the record carries NOAA's credit. The Oregon roof is the harness's to the square metre
+(295.25); the North Carolina one is 185.0 against 186.25, the gather's datum shift applied.
+
+### 137.6 The default
+
+`noaa`. The addresses it touches had no lidar at all: a draft the engineer checks on about
+half of them, the formula as before on the rest, at one more read of about 11 s only where
+the federal index has nothing. Positions agree with the federal source to a metre. The two
+wrong drafts in 39 are the kinds the federal source produces too (13 wrong in 199 after
+section 131), and every draft is unverified until the engineer checks it.
+
+On the 199 houses of section 130: 11 had no federal lidar; the second source reads 7 of them
+and drafts 5.
+
+### 137.7 What is still open
+
+- **22 of 71 houses still have no lidar** (31 %): no NOAA survey in Idaho, Montana, most of
+  Texas and inland Washington. The new USGS work units cover most of them, as whole tiles of
+  54 to 90 MB; reading those is not built.
+- **Old surveys.** A survey flown before the building was built drafts a neighbour's roof or
+  nothing. Nothing compares the survey's year with the year built on the appraisal. The draft
+  shows the survey's year. One of the two wrong drafts is this, and its outline does not touch
+  the footprint on record at all (overlap 0.0): a rule on that was not tried.
+- **The footprint on record is a weaker reference here.** The outline and the footprint sit
+  metres apart on 7 houses, and the positions check says the points are not what moved.
+- **The bundled index goes stale.** A survey NOAA adds is not read until the file is
+  rewritten. Nothing rewrites it on a schedule.
+- **Surveys not in a UTM zone or Web Mercator** are passed over. None was met in 72 reads;
+  how many of the 1,003 that is was not counted.
+- **Commercial buildings** from this source were not tested, and the grown area of section 136
+  was exercised with it only in a unit test.
+- **Wall heights** from this source were compared with nothing measured.
+
+### 137.8 Tests, what is and is not verified
+
+| Test file | Tests | Covers |
+|---|---|---|
+| `tests/unit/geo/test_tm.py` (new) | 16 | the projection against the Ordnance Survey's and Snyder's worked examples, the meridian's length, forward then inverse across a zone and beyond, survey feet, the southern false northing, reading a dataset's text in both forms, texts that are refused, the horizontal unit not taken from the vertical system |
+| `tests/unit/geo/test_noaa.py` (new) | 16 | the packaged index whole and pointing at NOAA's bucket, the surveys the research read, the ranking, a point in an outline's box but outside it, the index built from the catalogue, titles, a nearly empty catalogue refused, a survey read only in a system and units its text states, a UTM survey giving the shell the federal tiles would, heights in feet, a Web Mercator survey, only the area asked for, the newest survey with a point, no survey and no points, a failing source, a record's year |
+| `tests/unit/geo/test_lidar_second_source.py` (new) | 9 | the gather: the second source read once and named, with its credit and terms; off, no lidar as before; federal lidar gathered exactly as before; no survey an outcome; a failing second source its own incident; the grown area and its fallback to the square; not asked without the shell; the summary measured as the federal one is; the setting and the example file |
+| `tests/unit/evals/test_lidar_second_source.py` (new) | 16 | the harness: a read cached, the outcomes, a house through the product's shell and drafts, the summary and its readings, the score stage's files and run record, the height picture, a known shift found (five shifts), pictures that do not match counted apart, the positions stage, the command line |
+| `tests/unit/activities/test_measure_drafts_pipeline.py` (changed) | 1 added | a drafted row names the second source, never "USGS"; the same quantities |
+
+| Run | Result |
+|---|---|
+| The CI unit shard locally (integration tests included, local Postgres) | 8,168 passed, 1 skipped, 15 deselected (556 s) |
+| ruff, ruff format, plain mypy (554 files), catalogue, OpenAPI, fingerprints | clean |
+
+**Verified.** Every count above from `second_source.json`, `positions.json`,
+`index_check.json` and `live_gather.json`; the 43 pictures read (the 39 drafted and the 4 with
+a roof the draft refused); the three live gathers.
+
+**Suspected, not verified.**
+
+- That a drafted roof read as fitting is the right area: no house here has a drawing.
+- That the readings would be another reader's: one reader, from pictures.
+- The share of real studies this reaches: the houses are drawn by population, not from
+  studies.
+
+**Records.** `$BASIS_EVAL_DATA_DIR/verification/lidar_second_source/v1/houses_2026-12-15`
+(`second_source.json` and `.md`, `readings.json`, the cached points, `pictures/`) and
+`positions_2026-12-15` (`positions.json`, the cached points); beside them `index_check.json`,
+`live_gather.json`, the research notes and the scripts that made them.
+
+## 138. The 199 houses again, through the product's own gather with every setting on (2026-12-15)
+
+Sections 131 to 137 each fixed one thing the coverage test of section 130 found, and each was
+measured on its own: one setting at a time, on stored points. This section runs all of them
+together, at the same 199 pins, through the gather the product runs
+(`basis.geo.gather.Gatherer.run`), live, and compares what a study would get with what it got
+in section 130. No setting changed here. It found one defect that no earlier section saw
+(138.5), which is not fixed here.
+
+**The answer in one table.**
+
+| What a study gets for siding, roof and gutter | Section 130 | Now | Share now (95 % interval) |
+|---|---|---|---|
+| A draft whose roof follows the house's roof in the points | 135 | 142 | 71 % (65 to 77) |
+| A draft that is wrong | 22 | 2 | 1 % (0 to 4) |
+| A draft the picture does not settle | 12 | 8 | 4 % (2 to 8) |
+| No draft: lidar was read and the draft refused, the rows keep the appraisal formula | 19 | 43 | 22 % (16 to 28) |
+| No draft: no lidar at the address | 11 | 4 | 2 % (1 to 5) |
+
+Wrong drafts went from 22 houses to 2, and addresses with no lidar from 11 to 4. The price is
+that 43 houses are refused where 19 were. 25 are newly refused (and one refused house is now
+drafted): 16 of them had a draft read as wrong, 6 one the picture did not settle, 1 one read as
+fitting (h139, the size check's false refusal of section 133), and 2 had no lidar before.
+"Follows the roof" is still one reader's eye
+on a picture of the outline. It is not the roof row's quantity: 138.5 shows that quantity is
+far too large on 5 of these roofs.
+
+### 138.1 How it was run
+
+`evals/lidar_gathers.py` (new), two stages. `run` builds the gather's configuration from
+`Settings()` with nothing overridden but the two feature switches (`GEO_SHELL`,
+`GEO_STRUCTURE` on) and the yearly photographs (off), and calls `Gatherer.run` at each pin
+with an in-memory store. `score` drafts the rows from the record each gather stored, through
+the function the drafting activity uses (`draft_inputs.shell_source`, taken out of
+`exterior_source` for this; `exterior_drafts` with the settings' own values).
+
+| Setting, as `Settings()` has it | Value | Section |
+|---|---|---|
+| `GEO_LIDAR_DATUM` | `nad83` | 129, 132 |
+| `GEO_SHELL_PIECES`, `MEASURE_DRAFTS_CUT_ROOF` | `one`, `refuse` | 131, 132 |
+| `MEASURE_DRAFTS_SIZE_CHECK` (with `GEO_STRUCTURE`) | `refuse` | 133 |
+| `GEO_SHELL_OLD_CLASSES` | `read` | 134 |
+| `GEO_SHELL_HEIGHT_READS`, `MEASURE_DRAFTS_WALL_HEIGHT` | 9, `reread` | 135 |
+| `GEO_LIDAR_AREA` | `footprint` | 136 |
+| `GEO_LIDAR_FALLBACK` | `noaa` | 137 |
+| `GEO_LIDAR_SUFFIX_YEAR`, `GEO_LIDAR_OUTLINE` | `false`, `grid` (unchanged) | 134, 129 |
+
+The gather is given no parcel layer and no photograph source, so the area read starts from the
+80 m square, as section 130 read it: a house's outcome here is comparable with its outcome
+there. What a parcel and a typed address change is not measured here. The pins are section
+130's (the centre of the federal footprint of a dwelling drawn by population, seed 130).
+
+The "section 130" column of the moves below is the same stored points scored with the
+settings as they were then (`evals.lidar_setups`, setup `as read`); its counts are section
+130's own (159 all three rows, 10 some, 19 refused, 11 no lidar).
+
+### 138.2 What the product does at the 199 houses
+
+| Outcome | Section 130 | Now |
+|---|---|---|
+| Siding, roof and gutter all drafted | 159 | 141 |
+| Some rows drafted | 10 | 11 |
+| Lidar read, nothing drafted | 19 | 43 |
+| No lidar | 11 | 4 |
+| A source failed | 0 | 0 |
+| Siding rows / roof rows / gutter rows | 159 / 169 / 167 | 144 / 152 / 149 |
+
+| From (section 130) | To (now) | Houses | Which |
+|---|---|---|---|
+| all three rows | all three rows | 137 | |
+| refused | refused | 18 | |
+| all three rows | refused | 15 | the size check 13; a block of attached roofs once the area grew (h063); no building found once the roof is kept to one piece (h177) |
+| all three rows | some rows | 7 | the wall height did not hold on re-reading: no siding (h014, h052, h123, h153, h157, h179, h190) |
+| some rows | refused | 7 | the roof at the edge of the area read 5 (131); no building found 2 |
+| no lidar | no lidar | 4 | Montana, Maine, Utah, Texas: no survey in either source, or no point in the area |
+| no lidar | all three rows | 3 | the second source (h027, h060, h128) |
+| no lidar | some rows | 1 | the second source, wall height not steady (h064) |
+| no lidar | refused | 3 | the second source read, then: size check (h017), too few points (h095), no building (h155) |
+| some rows | some rows | 3 | the three buildings wider than 80 m, now read whole (h028, h138, h147): no gutter row |
+| refused | all three rows | 1 | a roof classed 17 (h067, section 134) |
+
+Why 43 are refused: the shell 22 (no building found 16, under trees 5, too few points 1), the
+roof within 1 m of the edge of the area read 7, the size check against the footprint on record
+14. Sources: the federal lidar on 188 houses, the second source on 7. The area read grew to the
+footprint on 6 houses (1 drafted in full, 3 with siding and roof, 2 still refused as blocks of
+attached roofs); none failed to grow. The wall height was not steady on 10 houses (8 lose the
+siding row, 2 were refused anyway). No source failed and no incident was recorded in 199
+gathers.
+
+By the building's kind (USA Structures' own): single-family 160 houses, 117 with all three
+rows and 125 with a roof; multi-family 23, 14 and 17; manufactured homes 8, 6 and 6.
+
+### 138.3 Is a draft right
+
+Every reading made in sections 130 to 137 was carried to this run's draft only where the roof
+drafted now is the roof that was read (its roof and gutter rows within 0.5 % of the ones
+read). The three roofs that are new were opened (`run1/pictures`), by the same one reader.
+
+| Of the 152 roofs drafted now | Houses |
+|---|---|
+| Read: follows the roof | 63 |
+| Not opened: the same roof as in section 130, where it overlapped the federal footprint by 0.5 or more | 79 |
+| Read: the picture does not settle it | 8 |
+| Read: wrong | 2 |
+
+Of the 21 houses read as wrong at any point in sections 130 to 134, 16 draft nothing now, 3
+are the buildings wider than 80 m and are now drafted whole (the outline follows the whole
+roof on all three, at 0.94, 0.99 and 1.02 times the footprint on record), and 2 are still
+drafted wrong: h020 (the house with two tree crowns joined to it, 1.7 times the footprint on
+record, inside the size check's range) and h179 (joined to the neighbouring roofs, 1.96 times,
+just inside it). Both are the failure the size check cannot see below twice the footprint.
+
+On the two large complexes with courtyards (h138, h147) the outline is one outer ring: the
+roof area is the roof's cells and is right in kind, but the walls round a courtyard are not in
+the siding row. Not measured here; no drawing.
+
+One house read as fitting is refused (h139, as in section 133). Overlap of the drafted roof
+with the footprint on record: median 0.618 on the 152, under 0.5 on 38.
+
+### 138.4 The gather against the harness on the same points
+
+This is the first run of all the settings through the gather itself; sections 131 to 137
+scored stored points with `shell.derive` called by a harness. On the 195 houses with points
+(188 federal, 7 from the second source):
+
+| The gather's rows against the harness's (every setting on, stored points) | Houses |
+|---|---|
+| The same rows and quantities, to the cent of a square foot | 172 |
+| Within 0.01 % (rounding) | 15 |
+| Different | 8 |
+
+The 8: three buildings now read whole and drafted (the area, section 136, which stored
+points cannot show); three siding rows that differ by 0.02 to 0.17 %; and two that matter.
+
+- **The datum move is not always only a move** (h017, a 67 m2 building from the second
+  source, 1.8 m from its pin). `GEO_LIDAR_DATUM=nad83` moves the points about 1 m against the
+  pin; the harnesses never passed it, and section 132 recorded it as "a translation, no
+  quantity changes". Here the pin then falls beside another piece of roof: 50 m2 of roof
+  without the move, 28 m2 with it, which the size check refuses (0.44 of the footprint on
+  record). Section 137 counted this house drafted (and read it "does not settle"); through the
+  gather it is refused. No other house's rows differ by more than 0.2 % for it, but for h092.
+- **A roof row that moves 15 % with where the grid falls** (h092): the same outline and the
+  same 92 m2 of plan, and a roof row of 3,013 SF on the harness's grid and 3,467 SF on the
+  gather's, which is offset by the datum move. Moving the points by other amounts under a
+  metre gives 289 to 376 m2 of roof. The cause is 138.5.
+
+### 138.5 A defect this found: the roof row's area where a fitted plane is nearly vertical
+
+The roof row is the roof's sloped area: each roof cell's plan area over the cosine of its
+plane's slope (`shell.derive`, step 5). Nothing limits the slope. Where RANSAC fits a plane to
+points on a wall, a dormer's cheek or the edge of a tree, that plane is nearly vertical, and a
+cell at 89 degrees counts 57 times its plan area. And which cells such a plane takes depends on
+where the grid falls, which is why h092's row moves.
+
+On the 145 roofs drafted from stored points (every setting on), 1,016 planes:
+
+| Slope of the plane | Planes |
+|---|---|
+| Under 45 degrees | 958 |
+| 45 to 60 | 25 |
+| 60 to 72.5 | 4 |
+| 72.5 to 80 | 0 |
+| 80 to 90 | 29 |
+
+| The roof row against the roof's own plan area | Roofs of 145 |
+|---|---|
+| Up to 1.41 times (a 12 in 12 pitch) | 138 |
+| 1.41 to 2 times | 2 (h011, h183: both hold planes over 80 degrees) |
+| Over 2 times | 5 (h092 3.2, h157 3.6, h062 4.2, h040 5.9, h120 27.9) |
+
+10 roofs hold a plane steeper than 60 degrees, on 0.7 to 9.8 % of their cells. Those cells
+add 5,087 m2 to the 39,955 m2 of roof drafted on the 145 houses: 12.7 % of all the roof
+drafted is this. The median roof is 1.08 times its plan. Four of the five roofs over twice
+their plan were read as fitting or never opened: the pictures show the outline, and the size
+check compares the plan area, so neither sees it.
+
+Established work classes a plane by its angle before using it: 3D BAG's `roofer` treats a
+plane steeper than 72.5 degrees as a wall and drops it and its points
+(`wall_angle_threshold`); the building codes and shingle practice put the line at 60 degrees
+(an exterior wall is 60 degrees or more from the horizontal; 21 in 12 is the steepest slope for
+normal shingles). Nobody divides a wall's plan area by its cosine. Not fixed here: it is a
+change to the shell, and it gets its own section and setting.
+
+### 138.6 Cost and time
+
+$0: public sources, no key, no model call. One gather (lidar and footprint only): 42 s at the
+median, 64 s at the 90th percentile, 122 s at most; 43 requests at the median, 93 at most;
+149 minutes for the 199 in sequence (run as four in parallel, about 40 minutes). By kind: federal
+lidar over the square 42 s (182 houses), the area grown to a large footprint 94 s (6), the
+second source 19 s (7), no lidar anywhere 6 s (4). A study's gather also asks the parcel layer
+and the photographs, about 37 s more where section 137 timed it.
+
+### 138.7 Tests, what is and is not verified
+
+| Test file | Tests | Covers |
+|---|---|---|
+| `tests/unit/evals/test_lidar_gathers.py` (new) | 13 | the configuration is the settings' own with the two switches on; one gather through the product's gatherer with no parcel and no photograph, its sources, heartbeats and cost; the second source named on the draft; no lidar, a failed source and a refused shell as three outcomes; the size check refusing through the settings; `shell_source` from a stored record; a reading carried only to the roof read; the summary, the moves and the readings; the run stage keeping each gather once; the score stage's files and run record; the command line |
+
+| Run | Result |
+|---|---|
+| The CI unit shard locally (integration tests included, local Postgres) | 8,181 passed, 1 skipped, 15 deselected (548 s) |
+| ruff, ruff format, plain mypy (555 files), catalogue, OpenAPI, fingerprints | clean |
+
+**Verified.** Every count above from `gathers.json` (the run), `setups.json` (the same
+points under each earlier setup) and `roof_surface.json`; the three new roofs' pictures; h017
+and h092 re-derived on their stored points with and without the move.
+
+**Suspected, not verified.**
+
+- That a roof read as following the roof has the right area: no drawing, and 138.5 shows the
+  row is wrong on at least 5 of them. The 79 roofs never opened rest on their overlap with the
+  federal footprint.
+- That the 2 wrong and 8 unsettled are all there are: one reader, pictures of outlines.
+- The same run with a parcel under the pin and a typed address: not run here.
+- The refusals: 43 of 199 houses (22 %) get no draft. How many of the 24 new refusals had a
+  usable draft was not read beyond the 17 already read (16 wrong, 1 fitting).
+
+**Records.** `$BASIS_EVAL_DATA_DIR/verification/lidar_gathers/v1/rerun_2026-12-15`
+(`houses/<h>/gather.json`: what each gather stored; `gathers.json` and `.md`; `pictures/`);
+beside it `setups/` (the stored points under each earlier setup), `roof_surface.json` and its
+script, the readings and the rows they were made on.
+
 ## 139. The lidar roof outline's shape and steadiness: a fitted outline behind a setting (2026-12-15)
 
 Three sections left the lidar roof outline open. Section 128: its shape is wrong in a known
@@ -25217,3 +25656,185 @@ The edge cases, on roofs of known shape.
 (`shape.json` and `.md`, `sweep.json` and `.md`, `steady_*`, `settings_steady_*`, `reads_*`,
 `drafts_*`, `product_*`, `summary.json` and `.md`, `pictures/`, `research.md`, the logs, and
 `dev/`: the earlier runs, among them the whole run with runs of 3 m keeping their direction).
+
+## 150. A fitted plane steeper than a wall's angle is not roof (2026-12-15)
+
+Section 138.5 found that the roof row is inflated where the shell fits a plane to points on a
+wall, a dormer's cheek or the edge of a tree: the row is each roof cell's plan area over the
+cosine of its plane's slope, nothing limited the slope, and a cell on a plane at 89 degrees
+counted 57 times. This section fixes it behind a setting, `GEO_SHELL_WALL_PLANES`, and turns it
+on. (Sections 139 to 149 are other open work: the outline's shape, typed addresses, the street
+view.)
+
+| | Before (`keep`) | Now (`drop`, the default) |
+|---|---|---|
+| Roofs drafted from the 188 houses' stored points | 145 | 145 |
+| Largest roof row against its own plan area | 27.9 times | 1.29 times |
+| Roof rows over twice their plan area (steeper than 60 degrees overall) | 5 | 0 |
+| Roof rows over 1.41 times (steeper than 45 degrees overall) | 7 | 0 |
+| The median roof | 1.079 times | 1.078 times |
+| All the roof drafted | 39,955 m2 | 34,884 m2 (12.7 % less) |
+| Roof rows that change | | 9 of 145, by 6 to 95 % |
+| Outlines, plan areas and rows drafted that change | | none |
+| Siding rows that change by over 0.5 % | | none |
+| Gutter rows that change | | 2 (one short edge each) |
+| The 10 houses with measured drawings | | every quantity the same |
+
+### 150.1 The standard
+
+Read for section 138.5 (the notes are kept with the run): established work classes a plane by
+its angle before it uses it, and a wall's plane and its points are not roof.
+
+| Source | The line between a roof plane and a wall |
+|---|---|
+| 3D BAG's `roofer` (TU Delft), the code | 72.542397 degrees (`wall_angle_threshold`) |
+| `geoflow`, its predecessor, the code | a normal whose vertical part is under 0.3: the same angle |
+| The 3D BAG paper | "Points that are on a wall plane (facade) or not part of any plane are removed" |
+| Older papers (Dorninger and Pfeifer 2008; an ISPRS 2004 paper), through summaries | 75 to 80 degrees |
+| The building code (IBC, through a state council's opinion) | an exterior wall is 60 degrees or more from the horizontal |
+| Shingle practice (ARMA's bulletin, read) | 21 in 12 (60.3 degrees) is the steepest slope for normal application; steeper is a mansard |
+
+Nobody divides a wall's plan area by its cosine. Not found: a vendor's own maximum pitch, or
+typical mansard angles.
+
+### 150.2 What was built
+
+`shell.drop_wall_planes`: after the plane fit, a plane steeper than `shell.WALL_ANGLE_DEG`
+(72.5) is left out and its points belong to no plane, exactly as points no plane was fitted
+to. So a cell that held mostly such points takes the plane of the nearest cell that has one
+(the rule the shell already had for a cell with no plane), and those points cast no vote on
+whether an edge is an eave or a rake. The outline, the plan area and the wall outline are read
+before the planes and do not change. The rule applies in both places the shell fits planes
+(growing the roof's edge, and the area, pitch and eaves), and in the nine re-reads of the wall
+height. With no such plane the function returns the planes it was given, the same objects.
+
+`GEO_SHELL_WALL_PLANES` (`keep` or `drop`); the stored shell carries `wall_planes` when it is
+not `keep`. The angle is an argument of `shell.derive` that the product never passes; the
+harness uses it to compare.
+
+### 150.3 Synthetic roofs, where the surface is known
+
+A 16 m by 10 m house, 0.5 m overhang, 30 degree gable: plan 187 m2, surface 215.9 m2.
+Building-class points were added on a wall's face.
+
+| Wall points on | Roof surface, `keep` | `drop` | True | Gutter, `keep` | `drop` | True |
+|---|---|---|---|---|---|---|
+| none | 215.4 | 215.4 | 215.9 | 34.0 | 34.0 | 34.0 |
+| the wall under the south eave | 4,039 | 221.9 | 215.9 | 34.0 | 34.0 | 34.0 |
+| a gable end | 4,139 | 215.9 | 215.9 | 34.0 | 34.0 | 34.0 |
+| both | 12,410 | 217.3 | 215.9 | 45.0 (the gable end counted as an eave) | 34.0 | 34.0 |
+
+Under the south eave one small plane fitted across the wall's top and the roof's edge lies at
+70 degrees, under the angle, and stays: 2.8 % over.
+
+A steep roof (16 m by 5 m walls, a gable at the pitch given) tells the candidate angles apart:
+
+| Pitch | True surface | `keep` | `drop` at 72.5 | drop at 60 |
+|---|---|---|---|---|
+| 60 degrees (an A-frame) | 204.0 | 203.9 | 203.9 | 185.6, one eave lost |
+| 68 | 272.3 | 272.1 | 272.1 | refused: no plane left |
+| 70 (a mansard's lower slope) | 298.2 | 297.7 | 297.7 | 192.0, no gutter |
+| 75 | 394.1 | 392.6 | 220.7, no gutter | 190.3, no gutter |
+
+At 60 degrees the rule breaks real steep roofs; at 72.5 it reads them. A roof steeper than
+72.5 degrees is read short under the rule: that is its cost (a spire; none of the 1,016 planes
+on the 145 roofs lies between 72.5 and 80 degrees).
+
+### 150.4 The 188 houses with stored points
+
+`evals.lidar_setups`, three new setups on top of `wall height` (every setting of sections 131
+to 135 on); a new table gives each setup's roof rows against their plan areas.
+
+| Setup | Roofs | Row / plan, median | 90th percentile | Largest | Over 1.41 | Over 2 | Roofs with a plane over 60 degrees | Roof drafted, m2 | Its plan, m2 | Houses changed |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `keep` (wall height) | 145 | 1.079 | 1.216 | 27.93 | 7 | 5 | 10 | 39,955 | 32,048 | |
+| drop at 60 | 145 | 1.078 | 1.197 | 1.29 | 0 | 0 | 0 | 34,876 | 32,048 | 10 |
+| `drop` (72.5) | 145 | 1.078 | 1.197 | 1.29 | 0 | 0 | 3 | 34,884 | 32,048 | 9 |
+| drop at 80 | 145 | 1.078 | 1.197 | 1.29 | 0 | 0 | 3 | 34,884 | 32,048 | 9 |
+
+Outcomes and rows are the same under all four (138 with all three rows, 7 with some, 43
+refused; siding 138, roof 145, gutter 145).
+
+The 9 roof rows that change under `drop`: h120 -95.4 %, h040 -80.6 %, h062 -69.2 %, h157
+-67.8 %, h092 -67.0 %, h011 -30.2 %, h183 -26.8 %, h199 -14.2 %, h030 -5.9 %. Dropping at 60
+also moves h197 by -1.1 %. The four planes between 60 and 72.5 degrees (on h092, h183 and
+h197) cover 1 to 2 m2 each: too small to be a mansard's slope, and the angle chosen moves the
+total by 8 m2 in 34,884.
+
+What else moves under `drop`: the gutter on 2 houses (h011 -8.5 %: a 3.5 m edge was an eave
+and is a rake; h183 +6.7 %: a 2.5 m edge was neither and is an eave), because the wall plane's
+points no longer vote on the edge; the wall height by under 1 cm on h011 (siding +0.14 %). No
+siding row moves by 0.5 %, and the houses whose wall height is not steady are the same 7.
+
+A private script ran the same comparison before the setups existed, and also dropped the wall
+planes only where the area is read (not where the roof's edge is grown): the same rows on
+every house, so the rule is applied in both places and the code has one path.
+
+### 150.5 The houses with measured drawings
+
+The 10 HABS houses of section 105, the shell with `keep` and with `drop`: the steepest plane
+on any of them is 43.8 degrees, so every quantity is identical (roof surface against the
+drawings on the two that have one: +15.5 % and -5.3 % either way). This shows the rule leaves
+ordinary roofs alone; it cannot show the rule is right, because no measured house has a wall
+plane. That evidence is section 150.3 and the arithmetic: a roof cannot be 27.9 times its plan.
+
+### 150.6 Through the product's gather, live
+
+15 houses gathered again with the setting on (`evals.lidar_gathers run`, as section 138): the
+10 that hold a plane over 60 degrees, 3 that do not (h001 to h003), and 2 refused houses (h017,
+h045).
+
+| House | Roof row in section 138 | Now | Its plan area |
+|---|---|---|---|
+| h120 | 31,207 SF | 1,442 SF | 1,074 SF |
+| h157 | 11,861 SF | 3,820 SF | 3,288 SF |
+| h040 | 10,118 SF | 1,962 SF | 1,757 SF |
+| h062 | 6,846 SF | 2,110 SF | 1,679 SF |
+| h011 | 4,683 SF | 3,267 SF | 2,616 SF |
+| h092 | 3,467 SF | 1,001 SF | 988 SF |
+| h030 | 3,448 SF | 3,246 SF | 3,062 SF |
+| h183 | 2,731 SF | 1,999 SF | 1,830 SF |
+| h199 | 2,681 SF | 2,301 SF | 2,007 SF |
+| h197 | 3,012 SF | 3,012 SF | 2,920 SF |
+| h001, h002, h003 | | the same rows, to the hundredth | |
+| h017, h045 | refused | refused | |
+
+h092 is the house whose roof row moved 15 % with where the grid falls (section 138.4: 3,013 SF
+on the stored points without the datum move, 3,467 SF with it). With the rule the two are
+1,027 SF and 1,001 SF: 2.6 % apart.
+
+### 150.7 The default
+
+`drop`. A wrong roof row is priced: on these 145 roofs 12.7 % of the roof area drafted was
+not roof, concentrated on 9 houses that no check caught (the pictures show the outline and the
+size check compares plan area). The rule changes nothing where no plane is steeper than 72.5
+degrees, which is 136 of 145 roofs and every measured house. 72.5 and not 60: section 150.3
+(a real 60 to 70 degree roof is read right at 72.5 and wrong at 60), and it is the published
+angle of the one open pipeline that states one. `keep` is the shell as it was.
+
+### 150.8 Tests, what is and is not verified
+
+| File | What it covers |
+|---|---|
+| `tests/unit/geo/test_wall_planes.py` (new, 32) | A plane's slope from its normal; the angle is roofer's; a wall plane left out and its points unlabelled, the input not written to; no wall plane: the same objects back; the line at the angle; the angle given; wall points under an eave, on a gable end and both: the row over ten times the surface with `keep` and within 3 % of it with `drop`, with the outline, plan, wall outline and wall height the same and the gutter the two eaves; a gable end counted as an eave with `keep`; eight roofs with no wall plane (hip, flat, 45, 60 and 70 degrees among them) the same shell either way; steep roofs read at 72.5 and not at 60; a 75 degree roof read short; a roof whose every plane is dropped; the re-reads use the rule; the gather passes and records it; the setting, its default and `.env.example` |
+| `tests/unit/evals/test_lidar_setups.py` (changed, +3) | The three setups; a wall plane inflating the row under `wall height` and not under `wall planes`, the row the same with no wall plane; the roof surface summary on fabricated rows; the run's table |
+
+| Run | Result |
+|---|---|
+| The CI unit shard locally (local Postgres) | 8,216 passed, 1 skipped, 15 deselected (497 s) |
+| ruff, ruff format, plain mypy (555 files), catalogue, OpenAPI, fingerprints | clean |
+
+Verified: the arithmetic on synthetic roofs of known surface; that nothing but the roof row
+(and one short edge's kind on 2 houses) changes on 188 houses' stored points; that ordinary
+roofs, the measured houses included, are untouched; the product's gather live on 15 houses.
+
+Not verified: that the 9 corrected roof rows are right (none of those houses has a measured
+roof; they are now 1.04 to 1.29 times their plan, as roofs are); which of the two readings of
+the 2 changed gutter edges is the roof's; roofs with a real slope over 72.5 degrees (none in
+the data); the 43 refused houses, which have no roof row to check. The remaining spread in the
+roof row is the plan area's own (the outline, section 139) and the pitch of small planes.
+
+**Records.** `$BASIS_EVAL_DATA_DIR/verification/lidar_setups/v1/wall_planes_2026-12-15`
+(`setups.json`, `setups.md`); beside it in `lidar_coverage/roof_planes_2026-12-15/`: the first
+comparison (`variants.py`, `variants.json`), the measured houses (`truth.py`, `truth.json`),
+the synthetic trial, the changed edges, `gathers/` (the 15 live gathers) and the research notes.
