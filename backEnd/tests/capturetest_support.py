@@ -108,6 +108,8 @@ class FakeBrowser:
     # or an exception it raises; the address the page was at for each reading.
     terrain: float | BaseException | None = None
     terrain_reads: list[str] = field(default_factory=list)
+    # EVAL_REPORT 145.7: the page's own lookup answers, by panorama id.
+    lookups: dict[str, bytes] = field(default_factory=dict)
 
     async def load(self, url: str) -> PageRecord:
         n = len(self.loads)
@@ -192,6 +194,9 @@ class FakeBrowser:
 
     async def place_label(self) -> str | None:
         return self.label
+
+    async def pano_lookup(self, pano_id: str) -> bytes | None:
+        return self.lookups.get(pano_id)
 
     async def terrain_m(self) -> float | None:
         self.terrain_reads.append(self.url)

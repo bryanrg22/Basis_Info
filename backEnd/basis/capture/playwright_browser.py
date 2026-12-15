@@ -34,6 +34,7 @@ from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from typing import Any, Final
 
+from basis.capture import street
 from basis.capture.browser import BrowserCrashed, BrowserFactory, CaptureBrowser
 from basis.capture.frame import Layout
 from basis.capture.signals import PageRecord, Response
@@ -86,12 +87,31 @@ class PlaywrightBrowser:
         self._place: str | None = None
         self._loaded = False
         self._history = False
+        self._lookups: dict[str, bytes] = {}
+        self._reading: set[asyncio.Task[None]] = set()
         page.on("response", self._on_response)
         page.on("crash", self._on_crash)
 
     def _on_response(self, response: Any) -> None:
         if response.status >= 400:
             self._failed.append(Response(response.status, response.url))
+        elif response.status == 200 and (pano_id := street.lookup_pano(response.url)):
+            task = asyncio.ensure_future(self._keep_lookup(pano_id, response))
+            self._reading.add(task)
+            task.add_done_callback(self._reading.discard)
+
+    async def _keep_lookup(self, pano_id: str, response: Any) -> None:
+        from playwright.async_api import Error as PlaywrightError
+
+        try:
+            self._lookups[pano_id] = await response.body()
+        except PlaywrightError:
+            return  # a body the page has let go of is simply not kept
+
+    async def pano_lookup(self, pano_id: str) -> bytes | None:
+        if self._reading:
+            await asyncio.gather(*self._reading, return_exceptions=True)
+        return self._lookups.get(pano_id)
 
     def _on_crash(self, _page: Any) -> None:
         self._crashed = True

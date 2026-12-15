@@ -177,7 +177,13 @@ per consecutive trip up to a day, and closes on the next success. Every number i
   `STREET_VIEW_VISITOR_RULE=id_shape`, the default, any id that is not the service's 22 URL-safe
   base-64 characters; EVAL_REPORT 145.3) is not street imagery: 019 with the reason. The stored picture is the band free of the page's interface
   (230 px off the top, 180 px off the bottom). Its `source` is `CAPTURE_STREET_SOURCE_TEXT`
-  ("Street-level imagery viewed online; ..."), not the aerial line.
+  ("Street-level imagery viewed online; ..."), not the aerial line. With
+  `CAPTURE_STREET_LOOKUP` (**off**; EVAL_REPORT 145.7) the answer to the page's own lookup of
+  that panorama (its position, elevation, date and depth map, about 365 KB; no request of ours)
+  is kept beside the picture as `street-front.lookup.json`, in storage only: no route serves it
+  yet. A height measured on the picture needs its depth map (section 145.5: 2 to 5 % from the
+  drawings with the depth map's camera height, 7 to 16 % with a fixed one). The page made no such
+  lookup: nothing is kept and the capture goes on.
 - **The date reader** is tesseract, a system program (`CAPTURE_TESSERACT`, else `tesseract`
   on the path). The capture worker's image needs it installed; without it every date is null
   with the reason and the capture records 021 once.

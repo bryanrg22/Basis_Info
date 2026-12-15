@@ -366,3 +366,17 @@ def test_a_refusal_is_read_from_the_failed_responses() -> None:
     first = Response(400, "https://www.google.com/maps/photometa/si/v1?pb=x")
     assert street.refused(page(first)) is None
     assert street.refused(page(first, lookup)) == "the panorama lookup failed (HTTP 500)"
+
+
+def test_the_lookup_address_names_its_panorama() -> None:
+    """EVAL_REPORT 145.7: the page's own lookup of a panorama, as the eval captures saw it."""
+    url = (
+        "https://www.google.com/maps/photometa/v1?authuser=0&hl=en&gl=us"
+        "&pb=!1m4!1smaps_sv.tactile!11m2!2m1!1b1!2m2!1sen!2sus!3m3!1m2!1e2"
+        "!2sfUvhOXZciJOhTERy2VJqxQ!4m61!1"
+    )
+    assert street.lookup_pano(url) == "fUvhOXZciJOhTERy2VJqxQ"
+    assert street.lookup_pano(url.replace("!", "%21")) == "fUvhOXZciJOhTERy2VJqxQ"
+    # not a lookup, or a lookup by position with no panorama named
+    assert street.lookup_pano("https://www.google.com/maps/@43.85,-103.2,3a") is None
+    assert street.lookup_pano("https://www.google.com/maps/photometa/si/v1?pb=!1m1!1e1") is None
