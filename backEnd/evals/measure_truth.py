@@ -292,7 +292,8 @@ class House(_Model):
     location: Location
     standing: Standing
     sheets: dict[str, str]
-    stories: float = Field(gt=0, le=4)
+    # Up to 12: the commercial set (``measure_commercial``) holds a six-storey armory.
+    stories: float = Field(gt=0, le=12)
     roof_shape: str
     plan: Plan
     floors: list[Floor] = Field(min_length=1)

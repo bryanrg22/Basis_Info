@@ -1,0 +1,285 @@
+{
+ "schema": "measure_truth/v1",
+ "id": "ks0160",
+ "name": "Monroe Elementary School",
+ "loc_url": "https://www.loc.gov/pictures/item/ks0160/",
+ "survey_number": "HABS KS-67",
+ "drawing_date": "1993",
+ "address": "1515 Monroe Street, Topeka, Shawnee County, KS",
+ "location": {
+  "lat": 39.037959,
+  "lon": -95.676382,
+  "how": "the Library of Congress record's coordinates; inside the school's roof on the lidar (KS_SCentral 2015), about 10 m from its centre"
+ },
+ "standing": {
+  "status": "unchanged",
+  "source": "lidar USGS_LPC_KS_SCentral_L1_2015_LAS_2017 (points read by the product's reader)",
+  "year": 2015,
+  "note": "The shell's outline (about 53 x 24 m with the rear auditorium block) matches the drawn outline; Brown v. Board of Education National Historical Park. The footprint on record there is a rotated rectangle that does not follow the building."
+ },
+ "passes": {
+  "a": "pass A: the 400 dpi sheet read from crops by the transcriber (2026-12-15)",
+  "b": "pass B: the same reader again after the other buildings were done (2026-12-15), the overall strings re-read from fresh crops and checked against the drawing's own scale, not looking at pass A's file",
+  "disagreements": [
+   {
+    "what": "the auditorium block's top wall",
+    "pass_a": "label 70'-2 1/2\" taken as a slip for 72'-2 1/2\" (scaled 72.0 ft)",
+    "pass_b": "the same: the wall's outer face scales 72.4 ft (5,428 px at 75 px a foot) and the left wing 50.4 ft against its printed 50'-7 1/4\"",
+    "resolved": "72'-2 1/2\" from the overall, flagged as derived"
+   }
+  ]
+ },
+ "sheets": {
+  "3": "first floor plan, 3/16\" = 1'-0\", strings on four sides: 173'-11 5/8\" top, 174'-2 1/8\" bottom",
+  "5": "roof plan",
+  "6": "east elevation and east section A: levels on the first floor 0'-0\" (38'-11\", 26'-8\", 25'-5\", 23'-5\", 12'-11\", 0'-0\", -0'-9\", -4'-9\")"
+ },
+ "stories": 2,
+ "roof_shape": "hip over the whole block with a flat deck between the hips, a pedimented gable over the entrance",
+ "plan": {
+  "sheet": "3",
+  "scale": "3/16\" = 1'-0\"",
+  "chain": [
+   {
+    "dir": "E",
+    "length": {
+     "ft": 50.6042,
+     "text": "50'-7 1/4\"",
+     "how": "printed",
+     "sheet": "3",
+     "note": "top string"
+    },
+    "label": "top wall of the left wing"
+   },
+   {
+    "dir": "N",
+    "length": {
+     "ft": 15.0,
+     "text": "15'-0\"",
+     "how": "printed",
+     "sheet": "3",
+     "note": "left string, top"
+    },
+    "label": "auditorium block's left side"
+   },
+   {
+    "dir": "E",
+    "length": {
+     "ft": 72.2082,
+     "how": "derived",
+     "sheet": "3",
+     "note": "the top overall 173'-11 5/8\" less 50'-7 1/4\", 6'-11 3/4\" and 44'-2 1/8\" = 72'-2 1/2\"; the string over this wall reads 70'-2 1/2\", which leaves the top string 2'-0\" short of its own overall; the wall scales 72.0 ft (5,400 px at 75 px a foot), so the label is taken as a slip"
+    },
+    "label": "auditorium block's top wall"
+   },
+   {
+    "dir": "S",
+    "length": {
+     "ft": 5.0,
+     "text": "5'-0\"",
+     "how": "printed",
+     "sheet": "3",
+     "note": "right string, top"
+    },
+    "label": "auditorium block's right side, to the vestibule"
+   },
+   {
+    "dir": "E",
+    "length": {
+     "ft": 6.9792,
+     "text": "6'-11 3/4\"",
+     "how": "printed",
+     "sheet": "3",
+     "note": "top string"
+    },
+    "label": "vestibule's top wall"
+   },
+   {
+    "dir": "S",
+    "length": {
+     "ft": 9.9167,
+     "text": "9'-11\"",
+     "how": "printed",
+     "sheet": "3",
+     "note": "right string"
+    },
+    "label": "vestibule's right side"
+   },
+   {
+    "dir": "E",
+    "length": {
+     "ft": 44.1771,
+     "text": "44'-2 1/8\"",
+     "how": "printed",
+     "sheet": "3",
+     "note": "top string"
+    },
+    "label": "top wall of the right wing"
+   },
+   {
+    "dir": "S",
+    "length": {
+     "ft": 61.4062,
+     "text": "61'-4 7/8\"",
+     "how": "printed",
+     "sheet": "3",
+     "note": "right string overall, 29'-0\" + 6'-4 5/8\" + 26'-0 1/4\""
+    },
+    "label": "right end"
+   },
+   {
+    "dir": "W",
+    "length": {
+     "ft": 70.0,
+     "text": "70'-0\"",
+     "how": "printed",
+     "sheet": "3",
+     "note": "bottom string"
+    },
+    "label": "bottom wall of the right wing"
+   },
+   {
+    "dir": "S",
+    "length": {
+     "ft": 3.3333,
+     "text": "3'-4\"",
+     "how": "printed",
+     "sheet": "3",
+     "note": "right and left strings, bottom"
+    },
+    "label": "entry block's right side"
+   },
+   {
+    "dir": "W",
+    "length": {
+     "ft": 34.0832,
+     "how": "derived",
+     "sheet": "3",
+     "note": "bottom string 9'-0 1/4\" + 16'-0 3/8\" + 9'-0 3/8\""
+    },
+    "label": "entry block's front"
+   },
+   {
+    "dir": "N",
+    "length": {
+     "ft": 3.3333,
+     "text": "3'-4\"",
+     "how": "printed",
+     "sheet": "3"
+    },
+    "label": "entry block's left side"
+   },
+   {
+    "dir": "W",
+    "length": {
+     "ft": 70.0938,
+     "text": "70'-1 1/8\"",
+     "how": "printed",
+     "sheet": "3",
+     "note": "bottom string"
+    },
+    "label": "bottom wall of the left wing"
+   },
+   {
+    "dir": "N",
+    "length": {
+     "ft": 61.4167,
+     "text": "61'-5\"",
+     "how": "printed",
+     "sheet": "3",
+     "note": "left string overall, 25'-11 1/2\" + 6'-6 1/8\" + 28'-11 3/8\""
+    },
+    "label": "left end"
+   }
+  ],
+  "overall": {
+   "ew": {
+    "ft": 173.9688,
+    "text": "173'-11 5/8\"",
+    "how": "printed",
+    "sheet": "3",
+    "note": "top overall; the bottom overall reads 174'-2 1/8\""
+   },
+   "ns": {
+    "ft": 79.75,
+    "how": "derived",
+    "sheet": "3",
+    "note": "left strings 3'-4\" + 61'-5\" + 15'-0\""
+   }
+  },
+  "excluded": [
+   "the entrance portal projecting about 1'-5\" (scaled) beyond the entry block, chamfered, and its steps",
+   "two light standards (drawn as circles) at the front and the kindergarten's outside stair"
+  ],
+  "north": "upper right (the arrow points about 20 degrees above the sheet's right; the front faces east, the sheet's bottom)",
+  "note": "Start at the left wing's top-left corner and walk clockwise. The top string sums 2'-0\" short of its overall (see the auditorium edge) and the bottom overall is 2 1/2\" longer than the top overall, so the chain does not close by 0.21 ft (flags)."
+ },
+ "floors": [
+  {
+   "level": "first",
+   "finished": true,
+   "same_as_ground": true,
+   "note": "the second floor (sheet 4) was not transcribed, so today's formula is not run on this building"
+  }
+ ],
+ "heights": {
+  "eave": {
+   "above_grade_ft": 29.0667,
+   "how": "derived",
+   "sheet": "6",
+   "elevation": "east elevation",
+   "note": "eave printed 26'-8\" over the first floor 0'-0\"; the grade line is not printed (the -0'-9\" level is the top of the base course), it scales 2.0 ft (left end) to 2.8 ft (right end) below the first floor at 75 px a foot; their mean 2.4 ft is used"
+  },
+  "ridge": {
+   "above_grade_ft": 41.3167,
+   "how": "derived",
+   "sheet": "6",
+   "elevation": "east elevation",
+   "note": "the hips' top (the flat deck) printed 38'-11\" over the first floor; grade as for the eave"
+  },
+  "readings": [
+   {
+    "what": "roof top",
+    "text": "38'-11\"",
+    "datum_text": "0'-0\"",
+    "sheet": "6",
+    "elevation": "east elevation"
+   },
+   {
+    "what": "eave",
+    "text": "26'-8\"",
+    "datum_text": "0'-0\"",
+    "sheet": "6",
+    "elevation": "east elevation"
+   },
+   {
+    "what": "attic floor",
+    "text": "25'-5\"",
+    "datum_text": "0'-0\"",
+    "sheet": "6",
+    "elevation": "east elevation"
+   },
+   {
+    "what": "base course",
+    "text": "-0'-9\"",
+    "datum_text": "0'-0\"",
+    "sheet": "6",
+    "elevation": "east elevation"
+   }
+  ]
+ },
+ "roof": {
+  "derive": false,
+  "derive_note": "hips with a flat deck and a front gable; not one plain hip, so no roof-area or gutter truth"
+ },
+ "flags": [
+  {
+   "code": "chain_open",
+   "note": "the top string and the bottom overall disagree by 2 1/2\" (0.21 ft): the chain does not close by that"
+  },
+  {
+   "code": "overall_mismatch",
+   "note": "the chain's extent follows the bottom strings, 2 1/2\" longer than the top overall"
+  }
+ ]
+}

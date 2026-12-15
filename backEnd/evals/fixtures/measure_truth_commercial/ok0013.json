@@ -1,0 +1,195 @@
+{
+ "schema": "measure_truth/v1",
+ "id": "ok0013",
+ "name": "Gray Brothers Block",
+ "loc_url": "https://www.loc.gov/pictures/item/ok0013/",
+ "survey_number": "HABS OK-12",
+ "drawing_date": "1973",
+ "address": "101 West Oklahoma Avenue (south-west corner of Oklahoma Avenue and Division Street), Guthrie, Logan County, OK",
+ "location": {
+  "lat": 35.877836,
+  "lon": -97.425622,
+  "how": "the two-storey block's roof on the lidar height map (OK_Statewide_2_D22) at the south-west corner of Oklahoma Avenue and Division Street, centre taken by hand"
+ },
+ "standing": {
+  "status": "unchanged",
+  "source": "lidar OK_Statewide_2_D22 (points read by the product's reader)",
+  "year": 2022,
+  "note": "see section 156.3: a two-storey block of about 15 x 24 m with a corner turret stands at the corner; joined on the west and south to lower buildings, as drawn in 1973 (site plan, sheet 1)."
+ },
+ "passes": {
+  "a": "pass A: the 400 dpi sheet read from crops by the transcriber (2026-12-15)",
+  "b": "pass B: the same reader again after the other buildings were done (2026-12-15), the overall strings re-read from fresh crops and checked against the drawing's own scale, not looking at pass A's file",
+  "disagreements": []
+ },
+ "sheets": {
+  "1": "site plan and history",
+  "3": "first floor plan, 1/8\" = 1'-0\", strings on four sides",
+  "4": "second floor plan, 1/8\" = 1'-0\": 80'-0\" x 49'-10\"",
+  "5": "east elevation",
+  "6": "north elevation and cross section facing south, a vertical string of storey heights from the basement floor"
+ },
+ "stories": 2,
+ "roof_shape": "flat behind a parapet (a corner turret with an onion dome; a one-storey annex left out)",
+ "plan": {
+  "sheet": "3",
+  "scale": "1/8\" = 1'-0\"",
+  "chain": [
+   {
+    "dir": "E",
+    "length": {
+     "ft": 80.0,
+     "text": "80'-0\"",
+     "how": "printed",
+     "sheet": "3",
+     "note": "top overall over 14\" + 48'-11\" + 17'-8\" + 12'-3\""
+    },
+    "label": "top (west) wall of the two-storey block"
+   },
+   {
+    "dir": "S",
+    "length": {
+     "ft": 50.0,
+     "how": "derived",
+     "sheet": "3",
+     "note": "right strings 20'-6\" (second stage) + 29'-6\" (first stage)"
+    },
+    "label": "right (north) front on Oklahoma Avenue"
+   },
+   {
+    "dir": "W",
+    "length": {
+     "ft": 80.0,
+     "how": "derived",
+     "sheet": "3",
+     "note": "bottom string 14\" + 12'-8\" + 7\" + 8'-2\" + 17'-6\" + 38'-1\" + 22\" = 80'-0\""
+    },
+    "label": "bottom (east) front on Division Street"
+   },
+   {
+    "dir": "N",
+    "length": {
+     "ft": 50.0,
+     "how": "derived",
+     "sheet": "3",
+     "note": "left strings 25'-6\" + 24'-6\"; the upper 24'-6\" runs along the one-storey annex"
+    },
+    "label": "left (south) side"
+   }
+  ],
+  "overall": {
+   "ew": {
+    "ft": 80.0,
+    "text": "80'-0\"",
+    "how": "printed",
+    "sheet": "3"
+   },
+   "ns": {
+    "ft": 50.0,
+    "how": "derived",
+    "sheet": "3",
+    "note": "right strings 20'-6\" + 29'-6\"; left strings 24'-6\" + 25'-6\""
+   }
+  },
+  "excluded": [
+   "one-storey annex at the south-west: 10'-1\" (top string) by 24'-6\" (left string), a lower roof joined to the neighbour",
+   "the corner turret's bay at the north-east corner and the cut corner under it",
+   "areaway steps and stoops"
+  ],
+  "north": "right (the arrow's N points to the sheet's right)",
+  "note": "The two-storey block is a rectangle; its west and south sides are joined to lower buildings (the annex, the neighbour)."
+ },
+ "floors": [
+  {
+   "level": "first",
+   "finished": true,
+   "same_as_ground": true
+  },
+  {
+   "level": "second",
+   "finished": true,
+   "sheet": "4",
+   "chain": [
+    {
+     "dir": "E",
+     "length": {
+      "ft": 80.0,
+      "text": "80'-0\"",
+      "how": "printed",
+      "sheet": "4"
+     }
+    },
+    {
+     "dir": "S",
+     "length": {
+      "ft": 49.8333,
+      "text": "49'-10\"",
+      "how": "printed",
+      "sheet": "4",
+      "note": "left overall string"
+     }
+    },
+    {
+     "dir": "W",
+     "length": {
+      "ft": 80.0,
+      "how": "derived",
+      "sheet": "4",
+      "note": "the top's printed 80'-0\""
+     }
+    },
+    {
+     "dir": "N",
+     "length": {
+      "ft": 49.8333,
+      "how": "derived",
+      "sheet": "4",
+      "note": "the left's printed 49'-10\""
+     }
+    }
+   ],
+   "note": "2 in shallower than the first floor's 50'-0\""
+  }
+ ],
+ "heights": {
+  "eave": {
+   "above_grade_ft": 34.0,
+   "how": "scaled",
+   "sheet": "6",
+   "elevation": "cross section facing south (the bank half)",
+   "scale": "1/8\" = 1'-0\"",
+   "note": "the roof's top line scaled from the sidewalk line: 1,700 px at 50 px a foot = 34.0 ft"
+  },
+  "ridge": {
+   "above_grade_ft": 36.83,
+   "how": "derived",
+   "sheet": "6",
+   "elevation": "cross section facing south (the bank half)",
+   "note": "printed string from the basement floor to the parapet top: 7'-10\" + 1'-4\" + 13'-10\" + 1'-4\" + 12'-2\" + 5'-8\" = 41'-10\"; the sidewalk is not printed, it scales 5.0 ft above the basement floor (250 px at 50 px a foot); 41.83 - 5.0 = 36.83 ft. The parapet top scales 36.9 ft above the sidewalk directly. The store half's parapet (right of the section) scales 35.3 ft: two parapet levels."
+  },
+  "readings": [
+   {
+    "what": "storey string, bank half",
+    "text": "7'-10\" 1'-4\" 13'-10\" 1'-4\" 12'-2\" 5'-8\"",
+    "sheet": "6",
+    "elevation": "cross section facing south"
+   },
+   {
+    "what": "storey string, store half",
+    "text": "9'-11\" 7\" 6'-11\" 1'-4\" 11'-0\"",
+    "sheet": "6",
+    "elevation": "cross section facing south"
+   }
+  ]
+ },
+ "roof": {
+  "overhang": {
+   "ft": 0.0,
+   "how": "derived",
+   "sheet": "6",
+   "note": "a parapet wall: the wall's outside face is the roof's edge"
+  },
+  "note": "flat roof behind a parapet, skylights (sheet 4); no gutter drawn"
+ },
+ "flags": []
+}
