@@ -146,6 +146,17 @@ REREAD_DROP: Final = 0.01
 REREAD_SEED: Final = 2000
 REREAD_AGREE: Final = 0.10
 REREAD_STEADY: Final = 0.85  # of nine: eight
+# One side's own ground (EVAL_REPORT 153): the ground points this far outside the roof
+# outline, the fewest that make a side's ground, and how far from a side's outward normal a
+# point may lie and still be that side's. The strip starts 0.5 m out (the lidar sees no ground
+# under an eave) and ends 2 m out: the codes take grade within 6 ft of the walls, and on a
+# slope ground farther out is farther from the wall's own. The walls measured do not choose
+# between 2, 3 and 5 m (3.3, 3.3 and 3.5 %); the wider strips read the two sloped walls
+# taller. When a side's ground replaces the building's is
+# :data:`basis.geo.facade.SIDE_GRADE_MIN_M`.
+SIDE_GRADE_STRIP_M: Final = (0.5, 2.0)
+SIDE_GRADE_MIN_POINTS: Final = 5
+SIDE_GRADE_FACING_DEG: Final = 45.0
 
 Classification = Literal["auto", "lidar", "own"]
 # Which returns may be roof in the own classification: every one, single returns only, or
@@ -1374,6 +1385,128 @@ def reread_one(
     return derive(part, lon, lat, box, plane_seed=RANSAC_SEED + 1 + k, **settings).eave_main_m
 
 
+@dataclass(frozen=True, slots=True)
+class SideGrade:
+    """The ground beside one side of the building (:func:`side_grades`)."""
+
+    side: str  # the side's name as the caller gave it (north, east, south, west)
+    azimuth_deg: float  # the side's outward normal
+    grade_m: float | None  # the side's ground less the shell's ground; None: too few points
+    points: int
+
+
+def side_grades(
+    points: ShellPoints,
+    lon: float,
+    lat: float,
+    s: Shell,
+    sides: Sequence[tuple[str, float]],
+    *,
+    strip_m: tuple[float, float] = SIDE_GRADE_STRIP_M,
+    corners: Literal["split", "skip"] = "split",
+) -> tuple[SideGrade, ...]:
+    """The ground beside each side of the building, against the shell's one ground
+    (EVAL_REPORT 153).
+
+    The shell's wall height is its main eave above the median ground 2 to 15 m around the
+    building: one number a building. On a sloping lot a wall's own height is its eave above
+    the ground at that wall (the building codes' grade plane is taken within 6 ft of the
+    walls; a siding take-off is made elevation by elevation), and the downhill wall of a
+    hillside house was read 28 % short by the one number. A side's ground is the median of
+    the ground-class points outside the roof outline and ``strip_m`` from it that lie out
+    from the outline within :data:`SIDE_GRADE_FACING_DEG` of the side's outward normal
+    (``sides``: name and azimuth, as :func:`basis.geo.facade.sides` gives them). The
+    direction is from the outline's nearest point to the ground point: in front of an edge
+    that is the edge's normal, and beyond a corner it is the way the point lies from the
+    corner, so a corner's ground is split between its two sides down the middle and no
+    point's side hangs on the order of the outline's edges. ``corners="skip"`` leaves the
+    ground beyond a corner out instead (scored in section 153; fewer points on an outline
+    of many corners). ``None`` where fewer than :data:`SIDE_GRADE_MIN_POINTS` are there
+    (paving, water, trees, a party wall). Reads the points only; the shell is not changed.
+    CPU: call on a thread."""
+    ring = np.asarray(s.roof_outline_m, dtype=np.float64)
+    ground = s.ground_elevation_m
+    if ring.shape[0] < 3 or ground is None or not sides:
+        return tuple(SideGrade(name, float(az) % 360.0, None, 0) for name, az in sides)
+    near, far = strip_m
+    k = math.cos(math.radians(lat))
+    cx, cy = to_mercator(lon, lat)
+    # The points' frame: east and north of the pin's spot in it (derive's px, py).
+    px, py = cx - s.datum_shift_m[0] / k, cy - s.datum_shift_m[1] / k
+    is_ground = points.cls == lidar.GROUND
+    east = (points.x[is_ground] - px) * k
+    north = (points.y[is_ground] - py) * k
+    z = points.z[is_ground]
+    box = (
+        (east >= ring[:, 0].min() - far)
+        & (east <= ring[:, 0].max() + far)
+        & (north >= ring[:, 1].min() - far)
+        & (north <= ring[:, 1].max() + far)
+    )
+    east, north, z = east[box], north[box], z[box]
+    a, b = ring, np.roll(ring, -1, axis=0)
+    ab = b - a
+    length2 = np.maximum((ab**2).sum(axis=1), 1e-12)
+    picked_z: list[NDArray[np.float64]] = []
+    picked_way: list[NDArray[np.float64]] = []
+    for start in range(0, east.size, 4096):  # in pieces: a large roof has hundreds of edges
+        e, n = east[start : start + 4096], north[start : start + 4096]
+        t = ((e[:, None] - a[None, :, 0]) * ab[None, :, 0]) + (
+            (n[:, None] - a[None, :, 1]) * ab[None, :, 1]
+        )
+        t = np.clip(t / length2[None, :], 0.0, 1.0)
+        dx = e[:, None] - (a[None, :, 0] + t * ab[None, :, 0])
+        dy = n[:, None] - (a[None, :, 1] + t * ab[None, :, 1])
+        dist = np.hypot(dx, dy)
+        nearest = dist.argmin(axis=1)
+        rows = np.arange(e.size)
+        d = dist[rows, nearest]
+        # Which way the point lies from the outline, as a compass bearing.
+        way = np.degrees(np.arctan2(dx[rows, nearest], dy[rows, nearest])) % 360.0
+        t_near = t[rows, nearest]
+        beside = (
+            (t_near > 1e-9) & (t_near < 1.0 - 1e-9)
+            if corners == "skip"
+            else np.ones(e.size, dtype=bool)
+        )
+        rise = b[None, :, 1] - a[None, :, 1]
+        crosses = ((a[None, :, 1] > n[:, None]) != (b[None, :, 1] > n[:, None])) & (
+            e[:, None]
+            < ab[None, :, 0] * (n[:, None] - a[None, :, 1]) / np.where(rise == 0, 1e-12, rise)
+            + a[None, :, 0]
+        )
+        outside = crosses.sum(axis=1) % 2 == 0
+        keep = outside & beside & (d >= near) & (d <= far)
+        picked_z.append(z[start : start + 4096][keep])
+        picked_way.append(way[keep])
+    zs = np.concatenate(picked_z) if picked_z else np.empty(0)
+    ways = np.concatenate(picked_way) if picked_way else np.empty(0)
+    out: list[SideGrade] = []
+    for name, azimuth in sides:
+        mine = np.abs((ways - azimuth + 180.0) % 360.0 - 180.0) <= SIDE_GRADE_FACING_DEG
+        count = int(mine.sum())
+        grade = float(np.median(zs[mine])) - ground if count >= SIDE_GRADE_MIN_POINTS else None
+        out.append(SideGrade(name, float(azimuth) % 360.0, grade, count))
+    return tuple(out)
+
+
+def side_grades_record(grades: Sequence[SideGrade]) -> dict[str, Any]:
+    """The sides' ground as the gather stores it beside the shell (``shell["side_grades"]``)."""
+    return {
+        "method": "basis.geo.shell.side_grades (EVAL_REPORT 153)",
+        "strip_m": list(SIDE_GRADE_STRIP_M),
+        "sides": [
+            {
+                "side": g.side,
+                "azimuth_deg": round(g.azimuth_deg, 2),
+                "grade_m": None if g.grade_m is None else round(g.grade_m, 3),
+                "points": g.points,
+            }
+            for g in grades
+        ],
+    }
+
+
 def wall_height_record(w: WallHeight) -> dict[str, Any]:
     """The re-reads as the gather stores them beside the shell (``shell["wall_height"]``)."""
     return {
@@ -1451,6 +1584,10 @@ __all__ = [
     "WallHeight",
     "reread_one",
     "reread_wall_height",
+    "side_grades",
+    "side_grades_record",
+    "SideGrade",
+    "SIDE_GRADE_STRIP_M",
     "wall_height_record",
     "weigh_rereads",
     "decode_laz_returns",

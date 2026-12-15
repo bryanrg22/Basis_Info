@@ -148,6 +148,7 @@ def _shell_out(record: object) -> dict[str, object] | None:
             {"side": n, "azimuth_deg": round(a, 2), "width_m": w, "edges": e}
             for n, a, w, e in facade.sides(metres)
         ]
+        _own_heights(found, record)
     return {
         "code": record.get("code"),
         "wall_outline": ring if isinstance(ring, list) else [],
@@ -156,6 +157,26 @@ def _shell_out(record: object) -> dict[str, object] | None:
         "eave_main_m": record.get("eave_main_m"),
         "sides": found,
     }
+
+
+def _own_heights(found: list[dict[str, object]], record: dict[str, object]) -> None:
+    """Each side's own ground and wall height, where the gather kept the sides' ground
+    (``GEO_SHELL_SIDE_GRADES``, EVAL_REPORT 153). A shell stored without it is left as it was."""
+    kept = record.get("side_grades")
+    eave = record.get("eave_main_m")
+    if not isinstance(kept, dict) or not isinstance(eave, (int, float)):
+        return
+    grades: dict[object, object] = {}
+    for row in kept.get("sides") or []:
+        if isinstance(row, dict):
+            grades[row.get("side")] = row.get("grade_m")
+    for side in found:
+        if side["side"] not in grades:
+            continue
+        grade = grades[side["side"]]
+        own = float(grade) if isinstance(grade, (int, float)) else None
+        side["grade_m"] = own
+        side["wall_height_m"] = facade.side_height_m(float(eave), own)
 
 
 def _lidar_out(summary: dict[str, object] | None) -> LidarOut | None:

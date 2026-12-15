@@ -126,6 +126,21 @@ before, and is what this route returns; `wall_height` is not returned yet. The s
 uses the median, and drafts nothing where the reads are not steady
 (docs/api/MEASURE_DRAFTS.md). `1` stores no re-reads.
 
+**Each side's own wall height** (`GEO_SHELL_SIDE_GRADES`, default `read`, with `GEO_SHELL`;
+EVAL_REPORT 153): `eave_main_m` is the main eave above the median ground around the whole
+building, which on a sloping lot is not the height of any one wall. The gather also reads the
+ground at each side (the median of the lidar ground points 0.5 to 2 m outside the roof outline
+on that side; none where fewer than 5 are there) and stores it beside the shell as
+`shell.side_grades`: `method`, `strip_m` and `sides[]` of `{side, azimuth_deg, grade_m,
+points}`. This route then returns two more members on each of `sides[]`: `grade_m` (that
+side's ground less the building's; minus is lower ground and a taller wall; null where no
+ground was read) and `wall_height_m`, which is `eave_main_m - grade_m` where the side's ground
+is 0.5 m or more from the building's and `eave_main_m` otherwise (the rule,
+`basis.geo.facade.side_height_m`). Both are null on a shell stored before this or with the
+setting `off`. On the walls measured another way the rule is 3.3 % off against 7.4 % for the
+one height, and changes nothing on a level lot; about a third of houses have a side over the
+line. The siding draft still uses the building's height (docs/api/MEASURE_DRAFTS.md).
+
 **The area of lidar read** (`GEO_LIDAR_AREA`, default `footprint`, with `GEO_SHELL` and
 `GEO_STRUCTURE`; EVAL_REPORT 136): the lidar is read over the parcel under the pin plus 10 m,
 or over an 80 m square at the pin where no parcel source has the lot. A building wider than

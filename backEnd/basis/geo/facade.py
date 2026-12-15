@@ -590,6 +590,13 @@ SIDE_SPREAD_DEG: Final = 60.0
 # the tolerance is the two sources' own errors (the photo's length 2 to 5 %, the side's width
 # 4 %) and a match is a check for the engineer, never a price.
 SIDE_MATCH_PCT: Final = 10.0
+# How far a side's ground must be from the building's one ground before the side's wall is
+# given its own height (EVAL_REPORT 153). Under it the difference is the noise of a level
+# lot: on 7 drawn walls of level lots a side's ground read up to 0.37 m from the building's
+# and the building's one height was the closer (3.7 % against 5.4 %); on the two walls of
+# sloped lots that a street picture measured, 0.63 and 1.18 m off, the side's own height was
+# (-2 and -3 % against -22 and -28 %). Between 0.37 and 0.63 m these walls do not choose.
+SIDE_GRADE_MIN_M: Final = 0.5
 
 
 def side_width(
@@ -663,6 +670,17 @@ def sides(walls: Sequence[Point]) -> list[tuple[str, float, float, int]]:
     return sorted(out, key=lambda s: [n for n, _ in SIDES].index(s[0]))
 
 
+def side_height_m(eave_main_m: float, grade_m: float | None) -> float:
+    """One side's own wall height, the ruler for a photo of that wall: the building's main
+    eave above that side's ground where the side's ground (``grade_m``: less the building's,
+    :func:`basis.geo.shell.side_grades`) is at least :data:`SIDE_GRADE_MIN_M` from the
+    building's (a sloping lot); else the building's one height (a level lot, where the
+    difference is noise; or no ground read at that side)."""
+    if grade_m is None or abs(grade_m) < SIDE_GRADE_MIN_M:
+        return eave_main_m
+    return eave_main_m - grade_m
+
+
 def matching_sides(
     length_m: float, walls: Sequence[Point], *, tolerance_pct: float = SIDE_MATCH_PCT
 ) -> list[tuple[str, float, float, float]]:
@@ -691,6 +709,7 @@ __all__ = [
     "MAX_SKEW_DEG",
     "MAX_VIEW_DEG",
     "MIN_WALL_PX",
+    "SIDE_GRADE_MIN_M",
     "SIDE_MATCH_PCT",
     "Camera",
     "Facade",
@@ -705,6 +724,7 @@ __all__ = [
     "main_axis_deg",
     "matching_sides",
     "measure",
+    "side_height_m",
     "side_width",
     "sides",
     "square_to_quad",

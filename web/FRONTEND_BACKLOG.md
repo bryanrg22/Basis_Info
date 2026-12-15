@@ -635,6 +635,22 @@ metrology ported from `basis/geo/facade.py` and checked against the server's num
   buttons beside Undo; each corner's label says the keys. Tested in
   `web/tests/measure-drafts-display.test.cjs` and checked with real key presses in the browser.
 
+**A side's own wall height on a sloping lot (EVAL_REPORT 153, December 2026; the API returns it,
+the app does not use it):** each of `lidar.shell.sides[]` from `GET .../property/public` now
+carries `grade_m` and `wall_height_m` (null on a gather made before this). What the tool can do
+with them:
+
+* Where every side's `wall_height_m` equals `eave_main_m` (about two houses in three), nothing
+  changes: the eave is the ruler for any wall, as in the entry below.
+* Where a side's differs (its ground is 0.5 m or more from the building's), the ruler for a
+  photo of that wall is that side's `wall_height_m`, in feet, sent as `facade.wall_height_ft`.
+  The engineer then has to say which side the photo shows: offer the four sides with their
+  heights, and say plainly that the lot slopes (for example "west wall 14.8 ft, the building
+  10.9 ft"). On the two sloped walls measured, the building's one height was 22 and 28 % short
+  and the side's own was 2 and 3 % short.
+* `grade_m` null means no ground was read at that side (paving, a neighbour's roof): the
+  side shows the building's height, and the engineer's own figure overrides either.
+
 **The wall's height as the ruler (EVAL_REPORT 152, December 2026; the API takes it, the app does
 not use it):** `facade.wall_height_ft` with `wall_height_from` (OVERRIDES.md 4.1), alone or with
 the length. What the tool can do with it:
