@@ -909,6 +909,7 @@ class Settings(BaseSettings):
     capture_street_view: bool = False
     capture_headless: bool = True
     capture_terrain_altitude: bool = True
+    capture_pin_check: Literal["off", "record", "move"] = "record"
     capture_clean_views: bool = True
     capture_frame_margin_px: int = Field(default=170, ge=0, le=600)
     capture_tesseract: str | None = None

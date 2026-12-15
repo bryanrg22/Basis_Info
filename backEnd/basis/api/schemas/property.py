@@ -37,6 +37,65 @@ class PinIn(RequestModel):
         return self
 
 
+class PlacementBuildingOut(ResponseModel):
+    outline: list[list[float]] = Field(
+        description="The building's footprint on record, `[lon, lat]` corners (open ring)."
+    )
+    area_m2: float
+    address_on_record: bool = Field(
+        description="The footprint layer records the typed house number and street for it."
+    )
+
+
+class PlacementAddressPointOut(ResponseModel):
+    found: bool = Field(description="The address points hold the typed number and street.")
+    to_search_m: float | None = Field(
+        description="From the search's point to the address point, metres."
+    )
+    placement: str | None = Field(
+        description="Where the address point was put, as its source records it "
+        "(`Structure - Rooftop`, `Site`, `Unknown` ...)."
+    )
+    places: int = Field(description="Places near the search carrying the address.")
+    direction_dropped: bool = Field(
+        description="Matched only with the street's direction (East, West ...) ignored."
+    )
+
+
+class PlacementCheckOut(ResponseModel):
+    """Which building the typed address names near the search's point (EVAL_REPORT 140,
+    `CAPTURE_PIN_CHECK`). Null when nothing checked the point: the engineer placed it, the
+    check is off, or the pin predates it."""
+
+    status: Literal["on_building", "moved", "refused", "unchecked"] = Field(
+        description="`on_building`: the search's point is on the building the address names. "
+        "`moved`: the address names a building the search's point is not on (`applied` says "
+        "whether the pin was put on it). `refused`: no single building could be tied to the "
+        "address; the pin is where the search put it (`why`). `unchecked`: the footprints "
+        "could not be read."
+    )
+    by: Literal["address_point", "recorded_address", "pin"] | None = Field(
+        description="What tied the address to the building: the address point for the typed "
+        "number and street, the footprint's recorded address, or only the pin's position."
+    )
+    applied: bool = Field(
+        description="The pin was moved onto `building` (`CAPTURE_PIN_CHECK=move`)."
+    )
+    searched: list[float] = Field(description="Where the search put the point, `[lon, lat]`.")
+    point: list[float] | None = Field(description="A point on `building`, `[lon, lat]`.")
+    moved_m: float | None = Field(description="From `searched` to `point`, metres.")
+    building: PlacementBuildingOut | None
+    address_point: PlacementAddressPointOut | None
+    why: str | None
+    code: str | None = Field(
+        description="A `BASIS-GEO-028` to `-031` code when refused or unchecked."
+    )
+    disagreement: str | None = Field(
+        description="Set when the search's point is on one building and the records tie the "
+        "address to another."
+    )
+
+
 class PinOut(ResponseModel):
     address: str | None
     lat: float | None
@@ -46,6 +105,12 @@ class PinOut(ResponseModel):
         "placed or moved by hand."
     )
     place_label: str | None = Field(description="What the search matched, as shown.")
+    placement_check: PlacementCheckOut | None = Field(
+        default=None,
+        description="Which building the typed address names near the search's point "
+        "(EVAL_REPORT 140). Show the building's outline with the pin, and say so plainly when "
+        "the pin is not on it.",
+    )
     confirmed: bool
     confirmed_at: datetime | None
     version: int = Field(description="Also the `ETag`.")

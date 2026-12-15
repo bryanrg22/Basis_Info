@@ -11,6 +11,7 @@ second guard. The lease is one conditional ``UPDATE``.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -279,7 +280,13 @@ class PgCaptureStore:
             )
 
     async def place_pin(
-        self, capture_id: uuid.UUID, lat: float, lon: float, label: str | None, now: datetime
+        self,
+        capture_id: uuid.UUID,
+        lat: float,
+        lon: float,
+        label: str | None,
+        now: datetime,
+        check: Mapping[str, Any] | None = None,
     ) -> int:
         async with self._sm.begin() as session:
             capture = await session.get(PropertyCapture, capture_id, with_for_update=True)
@@ -290,9 +297,16 @@ class PgCaptureStore:
                 return pin.version
             before = {"lat": pin.lat, "lon": pin.lon, "version": pin.version}
             pin.lat, pin.lon, pin.source, pin.place_label = lat, lon, "search", label
+            pin.placement_check = None if check is None else dict(check)
             pin.confirmed, pin.confirmed_by, pin.confirmed_at = False, None, None
             pin.version += 1
             capture.pin_version = pin.version
+            detail: dict[str, Any] = {"capture_id": str(capture_id), "label": label}
+            if check is not None:
+                # What the placement check decided, without the outline (the pin keeps it).
+                detail["placement_check"] = {
+                    k: check.get(k) for k in ("status", "by", "moved_m", "code", "applied")
+                }
             await StudyEventRepository(session).record(
                 capture.study_id,
                 "property.pin_placed",
@@ -300,7 +314,7 @@ class PgCaptureStore:
                 entity_type="property_pin",
                 before=before,
                 after={"lat": lat, "lon": lon, "version": pin.version},
-                detail={"capture_id": str(capture_id), "label": label},
+                detail=detail,
             )
             return pin.version
 

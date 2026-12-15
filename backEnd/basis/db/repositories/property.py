@@ -158,6 +158,8 @@ class PropertyRepository:
             if moved:
                 pin.lat, pin.lon = document.lat, document.lon
                 pin.source = "engineer"
+                # The placement check described the search's point, not this one.
+                pin.placement_check = None
                 if point is None:
                     pin.place_label = None
             if pin.address != document.address:
@@ -165,6 +167,7 @@ class PropertyRepository:
                 if not moved and point is not None and pin.source == "search":
                     # The found point belonged to the old address: search the new one.
                     pin.lat = pin.lon = pin.place_label = None
+                    pin.placement_check = None
             if document.confirmed and (moved or not pin.confirmed):
                 pin.confirmed, pin.confirmed_by, pin.confirmed_at = True, user_id, when
             elif not document.confirmed:

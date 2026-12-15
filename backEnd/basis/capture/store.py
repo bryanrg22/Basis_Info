@@ -14,6 +14,7 @@ time it opened, through ``AlertRepository.raise_once`` in Postgres).
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Any, Final, Protocol
@@ -206,10 +207,18 @@ class CaptureStore(Protocol):
     async def start(self, capture_id: uuid.UUID, now: datetime) -> None: ...
 
     async def place_pin(
-        self, capture_id: uuid.UUID, lat: float, lon: float, label: str | None, now: datetime
+        self,
+        capture_id: uuid.UUID,
+        lat: float,
+        lon: float,
+        label: str | None,
+        now: datetime,
+        check: Mapping[str, Any] | None = None,
     ) -> int:
         """The search found the place: put the point on a pin that had none (``source =
-        search``, unconfirmed) and move the capture to the new pin version; the version."""
+        search``, unconfirmed) and move the capture to the new pin version; the version.
+        ``check`` is the placement check's record (``CAPTURE_PIN_CHECK``), stored on the pin
+        as ``placement_check``."""
         ...
 
     async def labels(self, capture_id: uuid.UUID) -> set[str]: ...
@@ -268,6 +277,7 @@ class MemoryCaptureStore:
     lease_expires_at: datetime | None = None
     worker_seen_at: datetime | None = None
     references: dict[uuid.UUID, tuple[date, str]] = field(default_factory=dict)
+    placement_checks: dict[uuid.UUID, dict[str, Any] | None] = field(default_factory=dict)
 
     # -------------------------------------------------------------- helpers for the tests
     def add_capture(
@@ -364,7 +374,13 @@ class MemoryCaptureStore:
         )
 
     async def place_pin(
-        self, capture_id: uuid.UUID, lat: float, lon: float, label: str | None, now: datetime
+        self,
+        capture_id: uuid.UUID,
+        lat: float,
+        lon: float,
+        label: str | None,
+        now: datetime,
+        check: Mapping[str, Any] | None = None,
     ) -> int:
         row = self.captures[capture_id]
         pin = self.pins[row.study_id]
@@ -380,6 +396,7 @@ class MemoryCaptureStore:
             version=pin.version + 1,
         )
         self.pins[row.study_id] = pin
+        self.placement_checks[row.study_id] = None if check is None else dict(check)
         self._set(capture_id, pin_version=pin.version)
         self._event(
             row.study_id,

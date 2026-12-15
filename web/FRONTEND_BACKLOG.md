@@ -1079,6 +1079,44 @@ Nothing below is built in the app.
   returned by `GET .../property/public` yet; drawn over the public image beside the lidar
   outline it would show the disagreement at a glance.
 
+## 35. Which building the typed address names: what the API offers and the app does not use (EVAL_REPORT 140, December 2026)
+
+A search puts a typed address where its index puts it: on the building, on the street in front,
+on the lot's centre or on a neighbour, and the lidar measures the building at the pin. With
+`CAPTURE_PIN_CHECK` the capture now checks the searched point against the building footprints
+and address points on record and stores the answer on the pin as `placement_check`
+(docs/api/PROPERTY_CAPTURE.md section 1, "The placement check"). `GET .../property` and
+`PUT .../property/pin` already return it; the page does not use it. Nothing below is built.
+
+* **Draw the building under the pin.** On the "Is this the right house?" step, draw
+  `placement_check.building.outline` (`[lon, lat]` corners) over the close aerial beside the
+  pin, as the lidar outline is drawn. A pin inside the outline reads at a glance; a pin on the
+  street beside a highlighted house reads as wrong at a glance.
+* **Say it in words when the pin is not on it.** One sentence above the two buttons, from
+  `status` and `applied`:
+  * `on_building` with `by` `address_point` or `recorded_address`: nothing to add (or "The
+    address on record is this building").
+  * `moved` and `applied`: "The search put the address 24 m away; the pin was moved onto the
+    building the address is recorded for" (`moved_m`), with the searched point
+    (`searched`) drawn faintly, so the engineer sees both.
+  * `moved` and not `applied` (the setting is `record`): "The address is recorded for the
+    building outlined, 24 m from the pin", with a button that sends that point as the pin
+    (`point`) without confirming it.
+  * `refused`: the `why` text ("two places carry this address", "no building near the pin",
+    "the address has no house number and street"), and the advice "Move the pin onto the
+    building before confirming it".
+  * `unchecked`: "The pin could not be checked against the building records".
+  * `disagreement` set: say it first ("The search put the pin on another building").
+  * `address_point.direction_dropped`: "Matched only without East or West: check the
+    street".
+* **No provider names.** The page names no source; the building footprint needs its credit
+  where it is drawn (`basis.geo.structures.CREDIT`, the same credit the size check's footprint
+  carries). The address points are public domain.
+* **Moving the pin by hand clears the check** (`placement_check` becomes null), so after a
+  move the page shows the engineer's point with no sentence.
+* **Mock mode.** The sample API (`web/live/sample-property.js`) answers a `search` pin with no
+  `placement_check` member; a sample of each status would let the page be built in mock mode.
+
 ## 17. The traced measurement: what the API offers and the app does not use (EVAL_REPORT 97)
 
 The backend accepts a measurement the engineer **traced** instead of typed

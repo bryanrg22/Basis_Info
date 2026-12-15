@@ -41,10 +41,10 @@ import json
 import logging
 import random
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
-from typing import Final
+from typing import Any, Final
 
 from basis.capture import governor as gov
 from basis.capture import history as hist
@@ -77,6 +77,11 @@ from basis.storage import Storage
 
 logger = logging.getLogger(__name__)
 
+#: ``(address, lat, lon) -> record``: the placement check (EVAL_REPORT 140), built by the worker
+#: over :func:`basis.geo.pin_check.check_pin` and injected here so the runner's tests need no
+#: network.
+PinChecker = Callable[[str | None, float, float], Awaitable[Mapping[str, Any]]]
+
 LEASE_TTL: Final = timedelta(minutes=10)
 TURN_RETRY: Final = timedelta(minutes=2)
 # The fov a point-first camera opens with, and its starting range (the plan sets each view's).
@@ -105,6 +110,10 @@ class CaptureOptions:
     street_origin: str = street.MAPS_ORIGIN
     # EVAL_REPORT 129.3: aim the cameras at the viewer's terrain, not the search's altitude.
     terrain_altitude: bool = False
+    # EVAL_REPORT 140: what the placement check does with a searched point (``off``: no
+    # check; ``record``: store it beside the pin; ``move``: also put the pin on the building
+    # the typed address names when the check found one).
+    pin_check: str = "off"
 
     @classmethod
     def of(cls, settings: Settings) -> CaptureOptions:
@@ -122,6 +131,7 @@ class CaptureOptions:
             history_max_steps=settings.capture_history_max_steps,
             street_view=settings.capture_street_view,
             terrain_altitude=settings.capture_terrain_altitude,
+            pin_check=settings.capture_pin_check,
         )
 
 
@@ -192,6 +202,7 @@ class CaptureRunner:
         rng: random.Random | None = None,
         heartbeat: Callable[[str], None] | None = None,
         options: CaptureOptions | None = None,
+        pin_checker: PinChecker | None = None,
     ) -> None:
         self._store = store
         self._storage = storage
@@ -207,6 +218,7 @@ class CaptureRunner:
         self._rng = rng or random.SystemRandom()
         self._heartbeat = heartbeat or (lambda _step: None)
         self._options = options or CaptureOptions()
+        self._pin_checker = pin_checker
         self._undated_noted = False
 
     # ------------------------------------------------------------------ entry point
@@ -318,11 +330,43 @@ class CaptureRunner:
             centre = Camera(pin.lat, pin.lon, camera.alt_m, START_RANGE_M, DEFAULT_FOV_DEG)
         else:
             label = await browser.place_label()
-            await self._store.place_pin(row.id, camera.lat, camera.lon, label, self._clock())
-            centre = Camera(camera.lat, camera.lon, camera.alt_m, START_RANGE_M, camera.fov_deg)
+            lat, lon = camera.lat, camera.lon
+            check = await self._check_placement(row, pin.address, lat, lon)
+            if check is not None and check.get("applied"):
+                lon, lat = check["point"]
+            await self._store.place_pin(row.id, lat, lon, label, self._clock(), check=check)
+            centre = Camera(lat, lon, camera.alt_m, START_RANGE_M, camera.fov_deg)
         if self._options.terrain_altitude:
             centre = await self._on_terrain(row, browser, centre)
         return centre
+
+    async def _check_placement(
+        self, row: CaptureRow, address: str | None, lat: float, lon: float
+    ) -> dict[str, Any] | None:
+        """``CAPTURE_PIN_CHECK`` (EVAL_REPORT 140): which building the typed address names
+        near the searched point, or ``None`` when the check is off. With ``move``, a check
+        that tied the address to a building the point is not on marks itself ``applied`` and
+        the pin goes on that building (the views are then centred on it). The check never
+        stops a capture: if it fails outright the pin is placed where the search put it and
+        the failure is logged (``unchecked`` records what failed when a source did)."""
+        mode = self._options.pin_check
+        if mode == "off" or self._pin_checker is None:
+            return None
+        await self._progress("pin-check")
+        try:
+            check = dict(await self._pin_checker(address, lat, lon))
+        except Exception:
+            logger.warning(
+                "placement check failed",
+                extra={"error_code": E.GEO_PIN_UNCHECKED, "capture_id": str(row.id)},
+                exc_info=True,
+            )
+            return None
+        check["mode"] = mode
+        check["applied"] = bool(
+            mode == "move" and check.get("status") == "moved" and check.get("point")
+        )
+        return check
 
     async def _on_terrain(self, row: CaptureRow, browser: CaptureBrowser, centre: Camera) -> Camera:
         """The same camera aimed at the viewer's terrain (EVAL_REPORT 129.3). The search's

@@ -4981,6 +4981,58 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         "no",
     ),
     _e(
+        E.GEO_PIN_NO_ADDRESS_POINT,
+        "outcome",
+        "the capture worker (`python -m basis.capture`), with `CAPTURE_PIN_CHECK`",
+        "basis.geo.pin_check",
+        "The national address points hold no point for the typed house number and street "
+        "within 1 km of the search's pin (the state has none, the house is new, or the typed "
+        "street is spelled differently), so the pin was checked only against the building "
+        "footprints near it (EVAL_REPORT 140).",
+        "The pin's `placement_check` (`address_point.found` false; `code` when nothing else "
+        "tied the pin to a building).",
+        "Check that the pin is on the building before confirming it.",
+        "no",
+    ),
+    _e(
+        E.GEO_PIN_AMBIGUOUS,
+        "outcome",
+        "the capture worker (`python -m basis.capture`), with `CAPTURE_PIN_CHECK`",
+        "basis.geo.pin_check",
+        "No single building answers for the typed address near the search's pin: two places "
+        "carry the typed number and street (a street with East and West halves typed without "
+        "its direction, one name in two towns), or two buildings are about as near the pin, "
+        "so the pin was left where the search put it (EVAL_REPORT 140).",
+        "The pin's `placement_check` (`status` `refused`, `code`, `why`).",
+        "Type the address with its direction or ZIP, or place the pin on the building by hand.",
+        "no",
+    ),
+    _e(
+        E.GEO_PIN_OFF_BUILDING,
+        "outcome",
+        "the capture worker (`python -m basis.capture`), with `CAPTURE_PIN_CHECK`",
+        "basis.geo.pin_check",
+        "The search's pin is on no building on record and nothing on record ties the typed "
+        "address to one near it (no building within the check's reach, or none at all), so "
+        "the pin was left where the search put it (EVAL_REPORT 140).",
+        "The pin's `placement_check` (`status` `refused`, `code`, `why`).",
+        "Move the pin onto the building before confirming it.",
+        "no",
+    ),
+    _e(
+        E.GEO_PIN_UNCHECKED,
+        "outcome",
+        "the capture worker (`python -m basis.capture`), with `CAPTURE_PIN_CHECK`",
+        "basis.capture.runner",
+        "The placement check could not run (the building footprints did not answer, or the "
+        "check failed), so the pin is where the search put it, unchecked; the capture went "
+        "on (EVAL_REPORT 140).",
+        "The pin's `placement_check` (`status` `unchecked` and the failed source's code), or "
+        "no `placement_check` and a worker log line with this code.",
+        "Check that the pin is on the building before confirming it.",
+        "no",
+    ),
+    _e(
         E.MEASURE_SITE_DRAFTS_OFF,
         "refusal",
         "`POST .../property/site-drafts`",
