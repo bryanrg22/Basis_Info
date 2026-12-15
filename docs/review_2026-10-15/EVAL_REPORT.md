@@ -25092,3 +25092,185 @@ and h092 re-derived on their stored points with and without the move.
 (`houses/<h>/gather.json`: what each gather stored; `gathers.json` and `.md`; `pictures/`);
 beside it `setups/` (the stored points under each earlier setup), `roof_surface.json` and its
 script, the readings and the rows they were made on.
+
+## 150. A fitted plane steeper than a wall's angle is not roof (2026-12-15)
+
+Section 138.5 found that the roof row is inflated where the shell fits a plane to points on a
+wall, a dormer's cheek or the edge of a tree: the row is each roof cell's plan area over the
+cosine of its plane's slope, nothing limited the slope, and a cell on a plane at 89 degrees
+counted 57 times. This section fixes it behind a setting, `GEO_SHELL_WALL_PLANES`, and turns it
+on. (Sections 139 to 149 are other open work: the outline's shape, typed addresses, the street
+view.)
+
+| | Before (`keep`) | Now (`drop`, the default) |
+|---|---|---|
+| Roofs drafted from the 188 houses' stored points | 145 | 145 |
+| Largest roof row against its own plan area | 27.9 times | 1.29 times |
+| Roof rows over twice their plan area (steeper than 60 degrees overall) | 5 | 0 |
+| Roof rows over 1.41 times (steeper than 45 degrees overall) | 7 | 0 |
+| The median roof | 1.079 times | 1.078 times |
+| All the roof drafted | 39,955 m2 | 34,884 m2 (12.7 % less) |
+| Roof rows that change | | 9 of 145, by 6 to 95 % |
+| Outlines, plan areas and rows drafted that change | | none |
+| Siding rows that change by over 0.5 % | | none |
+| Gutter rows that change | | 2 (one short edge each) |
+| The 10 houses with measured drawings | | every quantity the same |
+
+### 150.1 The standard
+
+Read for section 138.5 (the notes are kept with the run): established work classes a plane by
+its angle before it uses it, and a wall's plane and its points are not roof.
+
+| Source | The line between a roof plane and a wall |
+|---|---|
+| 3D BAG's `roofer` (TU Delft), the code | 72.542397 degrees (`wall_angle_threshold`) |
+| `geoflow`, its predecessor, the code | a normal whose vertical part is under 0.3: the same angle |
+| The 3D BAG paper | "Points that are on a wall plane (facade) or not part of any plane are removed" |
+| Older papers (Dorninger and Pfeifer 2008; an ISPRS 2004 paper), through summaries | 75 to 80 degrees |
+| The building code (IBC, through a state council's opinion) | an exterior wall is 60 degrees or more from the horizontal |
+| Shingle practice (ARMA's bulletin, read) | 21 in 12 (60.3 degrees) is the steepest slope for normal application; steeper is a mansard |
+
+Nobody divides a wall's plan area by its cosine. Not found: a vendor's own maximum pitch, or
+typical mansard angles.
+
+### 150.2 What was built
+
+`shell.drop_wall_planes`: after the plane fit, a plane steeper than `shell.WALL_ANGLE_DEG`
+(72.5) is left out and its points belong to no plane, exactly as points no plane was fitted
+to. So a cell that held mostly such points takes the plane of the nearest cell that has one
+(the rule the shell already had for a cell with no plane), and those points cast no vote on
+whether an edge is an eave or a rake. The outline, the plan area and the wall outline are read
+before the planes and do not change. The rule applies in both places the shell fits planes
+(growing the roof's edge, and the area, pitch and eaves), and in the nine re-reads of the wall
+height. With no such plane the function returns the planes it was given, the same objects.
+
+`GEO_SHELL_WALL_PLANES` (`keep` or `drop`); the stored shell carries `wall_planes` when it is
+not `keep`. The angle is an argument of `shell.derive` that the product never passes; the
+harness uses it to compare.
+
+### 150.3 Synthetic roofs, where the surface is known
+
+A 16 m by 10 m house, 0.5 m overhang, 30 degree gable: plan 187 m2, surface 215.9 m2.
+Building-class points were added on a wall's face.
+
+| Wall points on | Roof surface, `keep` | `drop` | True | Gutter, `keep` | `drop` | True |
+|---|---|---|---|---|---|---|
+| none | 215.4 | 215.4 | 215.9 | 34.0 | 34.0 | 34.0 |
+| the wall under the south eave | 4,039 | 221.9 | 215.9 | 34.0 | 34.0 | 34.0 |
+| a gable end | 4,139 | 215.9 | 215.9 | 34.0 | 34.0 | 34.0 |
+| both | 12,410 | 217.3 | 215.9 | 45.0 (the gable end counted as an eave) | 34.0 | 34.0 |
+
+Under the south eave one small plane fitted across the wall's top and the roof's edge lies at
+70 degrees, under the angle, and stays: 2.8 % over.
+
+A steep roof (16 m by 5 m walls, a gable at the pitch given) tells the candidate angles apart:
+
+| Pitch | True surface | `keep` | `drop` at 72.5 | drop at 60 |
+|---|---|---|---|---|
+| 60 degrees (an A-frame) | 204.0 | 203.9 | 203.9 | 185.6, one eave lost |
+| 68 | 272.3 | 272.1 | 272.1 | refused: no plane left |
+| 70 (a mansard's lower slope) | 298.2 | 297.7 | 297.7 | 192.0, no gutter |
+| 75 | 394.1 | 392.6 | 220.7, no gutter | 190.3, no gutter |
+
+At 60 degrees the rule breaks real steep roofs; at 72.5 it reads them. A roof steeper than
+72.5 degrees is read short under the rule: that is its cost (a spire; none of the 1,016 planes
+on the 145 roofs lies between 72.5 and 80 degrees).
+
+### 150.4 The 188 houses with stored points
+
+`evals.lidar_setups`, three new setups on top of `wall height` (every setting of sections 131
+to 135 on); a new table gives each setup's roof rows against their plan areas.
+
+| Setup | Roofs | Row / plan, median | 90th percentile | Largest | Over 1.41 | Over 2 | Roofs with a plane over 60 degrees | Roof drafted, m2 | Its plan, m2 | Houses changed |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `keep` (wall height) | 145 | 1.079 | 1.216 | 27.93 | 7 | 5 | 10 | 39,955 | 32,048 | |
+| drop at 60 | 145 | 1.078 | 1.197 | 1.29 | 0 | 0 | 0 | 34,876 | 32,048 | 10 |
+| `drop` (72.5) | 145 | 1.078 | 1.197 | 1.29 | 0 | 0 | 3 | 34,884 | 32,048 | 9 |
+| drop at 80 | 145 | 1.078 | 1.197 | 1.29 | 0 | 0 | 3 | 34,884 | 32,048 | 9 |
+
+Outcomes and rows are the same under all four (138 with all three rows, 7 with some, 43
+refused; siding 138, roof 145, gutter 145).
+
+The 9 roof rows that change under `drop`: h120 -95.4 %, h040 -80.6 %, h062 -69.2 %, h157
+-67.8 %, h092 -67.0 %, h011 -30.2 %, h183 -26.8 %, h199 -14.2 %, h030 -5.9 %. Dropping at 60
+also moves h197 by -1.1 %. The four planes between 60 and 72.5 degrees (on h092, h183 and
+h197) cover 1 to 2 m2 each: too small to be a mansard's slope, and the angle chosen moves the
+total by 8 m2 in 34,884.
+
+What else moves under `drop`: the gutter on 2 houses (h011 -8.5 %: a 3.5 m edge was an eave
+and is a rake; h183 +6.7 %: a 2.5 m edge was neither and is an eave), because the wall plane's
+points no longer vote on the edge; the wall height by under 1 cm on h011 (siding +0.14 %). No
+siding row moves by 0.5 %, and the houses whose wall height is not steady are the same 7.
+
+A private script ran the same comparison before the setups existed, and also dropped the wall
+planes only where the area is read (not where the roof's edge is grown): the same rows on
+every house, so the rule is applied in both places and the code has one path.
+
+### 150.5 The houses with measured drawings
+
+The 10 HABS houses of section 105, the shell with `keep` and with `drop`: the steepest plane
+on any of them is 43.8 degrees, so every quantity is identical (roof surface against the
+drawings on the two that have one: +15.5 % and -5.3 % either way). This shows the rule leaves
+ordinary roofs alone; it cannot show the rule is right, because no measured house has a wall
+plane. That evidence is section 150.3 and the arithmetic: a roof cannot be 27.9 times its plan.
+
+### 150.6 Through the product's gather, live
+
+15 houses gathered again with the setting on (`evals.lidar_gathers run`, as section 138): the
+10 that hold a plane over 60 degrees, 3 that do not (h001 to h003), and 2 refused houses (h017,
+h045).
+
+| House | Roof row in section 138 | Now | Its plan area |
+|---|---|---|---|
+| h120 | 31,207 SF | 1,442 SF | 1,074 SF |
+| h157 | 11,861 SF | 3,820 SF | 3,288 SF |
+| h040 | 10,118 SF | 1,962 SF | 1,757 SF |
+| h062 | 6,846 SF | 2,110 SF | 1,679 SF |
+| h011 | 4,683 SF | 3,267 SF | 2,616 SF |
+| h092 | 3,467 SF | 1,001 SF | 988 SF |
+| h030 | 3,448 SF | 3,246 SF | 3,062 SF |
+| h183 | 2,731 SF | 1,999 SF | 1,830 SF |
+| h199 | 2,681 SF | 2,301 SF | 2,007 SF |
+| h197 | 3,012 SF | 3,012 SF | 2,920 SF |
+| h001, h002, h003 | | the same rows, to the hundredth | |
+| h017, h045 | refused | refused | |
+
+h092 is the house whose roof row moved 15 % with where the grid falls (section 138.4: 3,013 SF
+on the stored points without the datum move, 3,467 SF with it). With the rule the two are
+1,027 SF and 1,001 SF: 2.6 % apart.
+
+### 150.7 The default
+
+`drop`. A wrong roof row is priced: on these 145 roofs 12.7 % of the roof area drafted was
+not roof, concentrated on 9 houses that no check caught (the pictures show the outline and the
+size check compares plan area). The rule changes nothing where no plane is steeper than 72.5
+degrees, which is 136 of 145 roofs and every measured house. 72.5 and not 60: section 150.3
+(a real 60 to 70 degree roof is read right at 72.5 and wrong at 60), and it is the published
+angle of the one open pipeline that states one. `keep` is the shell as it was.
+
+### 150.8 Tests, what is and is not verified
+
+| File | What it covers |
+|---|---|
+| `tests/unit/geo/test_wall_planes.py` (new, 32) | A plane's slope from its normal; the angle is roofer's; a wall plane left out and its points unlabelled, the input not written to; no wall plane: the same objects back; the line at the angle; the angle given; wall points under an eave, on a gable end and both: the row over ten times the surface with `keep` and within 3 % of it with `drop`, with the outline, plan, wall outline and wall height the same and the gutter the two eaves; a gable end counted as an eave with `keep`; eight roofs with no wall plane (hip, flat, 45, 60 and 70 degrees among them) the same shell either way; steep roofs read at 72.5 and not at 60; a 75 degree roof read short; a roof whose every plane is dropped; the re-reads use the rule; the gather passes and records it; the setting, its default and `.env.example` |
+| `tests/unit/evals/test_lidar_setups.py` (changed, +3) | The three setups; a wall plane inflating the row under `wall height` and not under `wall planes`, the row the same with no wall plane; the roof surface summary on fabricated rows; the run's table |
+
+| Run | Result |
+|---|---|
+| The CI unit shard locally (local Postgres) | 8,216 passed, 1 skipped, 15 deselected (497 s) |
+| ruff, ruff format, plain mypy (555 files), catalogue, OpenAPI, fingerprints | clean |
+
+Verified: the arithmetic on synthetic roofs of known surface; that nothing but the roof row
+(and one short edge's kind on 2 houses) changes on 188 houses' stored points; that ordinary
+roofs, the measured houses included, are untouched; the product's gather live on 15 houses.
+
+Not verified: that the 9 corrected roof rows are right (none of those houses has a measured
+roof; they are now 1.04 to 1.29 times their plan, as roofs are); which of the two readings of
+the 2 changed gutter edges is the roof's; roofs with a real slope over 72.5 degrees (none in
+the data); the 43 refused houses, which have no roof row to check. The remaining spread in the
+roof row is the plan area's own (the outline, section 139) and the pitch of small planes.
+
+**Records.** `$BASIS_EVAL_DATA_DIR/verification/lidar_setups/v1/wall_planes_2026-12-15`
+(`setups.json`, `setups.md`); beside it in `lidar_coverage/roof_planes_2026-12-15/`: the first
+comparison (`variants.py`, `variants.json`), the measured houses (`truth.py`, `truth.json`),
+the synthetic trial, the changed edges, `gathers/` (the 15 live gathers) and the research notes.

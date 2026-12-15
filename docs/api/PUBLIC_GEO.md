@@ -86,6 +86,13 @@ today's table and were never roof. With `read`, where the area's own points show
 shell's own classification may take a roof from them; the stored shell then carries
 `old_classes` (`read`). `off` is the shell as before.
 
+**Wall planes** (`GEO_SHELL_WALL_PLANES`, default `drop`; EVAL_REPORT 150): the roof's sloped
+area is each roof cell's plan area over the cosine of its fitted plane's slope. With `drop` a
+plane steeper than 72.5 degrees (a wall, a dormer's cheek, the edge of a tree) is not a roof
+plane: its points belong to no plane, so they neither multiply the roof's area nor vote on
+which edges are eaves. The outline and the plan area do not change. The stored shell then
+carries `wall_planes` (`drop`), which this route does not return. `keep` is the shell as before.
+
 **A project named by its work unit** (`GEO_LIDAR_SUFFIX_YEAR`, default false; EVAL_REPORT 134.2):
 the projects published since 2021 end in a letter and two digits (`AL_SWCentral_1_B22`) and
 carry no four-digit year, so they rank after every dated project and their `year` is null.
