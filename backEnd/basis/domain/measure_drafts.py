@@ -249,11 +249,17 @@ class ShellSource:
     #: The building footprint on record the gather stored beside the shell (``GEO_STRUCTURE``),
     #: or None: no gather asked, or one made before the setting.
     structure: Mapping[str, Any] | None = None
+    #: The lidar source's name where it is not the federal one (``GEO_LIDAR_FALLBACK``,
+    #: EVAL_REPORT 137): the draft names the source its points came from.
+    source_name: str | None = None
 
     @property
     def text(self) -> str:
         when = f" ({self.year})" if self.year is not None else ""
         project = f" {self.project}" if self.project else ""
+        if self.source_name:
+            named = f",{project}" if project else ""
+            return f"{self.source_name}{named}{when}, public records gather {self.gather_id}"
         return f"USGS 3DEP lidar{project}{when}, public records gather {self.gather_id}"
 
 
