@@ -4,6 +4,7 @@ and each fails the way it should when its assumption does not hold."""
 
 from __future__ import annotations
 
+import json
 import math
 from pathlib import Path
 from typing import Any
@@ -371,3 +372,233 @@ def test_a_front_with_no_eave_is_refused_with_its_reason_not_a_typical_height() 
         "refused": "a storefront under a flat parapet: no eave",
     }
     assert "methods" not in out and sm.checked(out) is None
+
+
+# ------------------------------------------------------------------ the drawing (EVAL_REPORT 158)
+
+
+def _seen_case() -> dict[str, Any]:
+    """The synthetic house with the wall the camera sees named, and its straight front eave
+    broken in two as a grid-traced outline breaks it, plus a back eave and a lower wing's."""
+    case = _case()
+    eave_rel = WALL_GRADE + EAVE_H - SHELL_GROUND
+    y = WALL_Y - OH
+    case["seen"] = {"obliquity_deg": 0.0, "edge": [list(FOOTPRINT[0]), list(FOOTPRINT[1])]}
+    case["pano"] = {"date": [2026, 9]}
+    case["shell"]["edges"] = [
+        {"start": (-5 - OH, y), "end": (1.0, y), "kind": "eave", "height_m": eave_rel},
+        {
+            "start": (1.0, y + 0.4),
+            "end": (5 + OH, y + 0.4),
+            "kind": "eave",
+            "height_m": eave_rel + 0.1,
+        },
+        {"start": ROOF[1], "end": ROOF[2], "kind": "rake", "height_m": None},
+        {"start": ROOF[2], "end": ROOF[3], "kind": "eave", "height_m": eave_rel},
+        # a lower wing's eave beside the house, on the same line but 1 m lower
+        {"start": (-9.0, y), "end": (-5 - OH, y), "kind": "eave", "height_m": eave_rel - 1.0},
+    ]
+    return case
+
+
+def _near(line: list[tuple[float, float]], point: list[float]) -> float:
+    """The distance in pixels from ``point`` to the polyline ``line``."""
+    best = math.inf
+    for (ax, ay), (bx, by) in zip(line, line[1:], strict=False):
+        dx, dy = bx - ax, by - ay
+        k = (
+            0.0
+            if dx == dy == 0
+            else ((point[0] - ax) * dx + (point[1] - ay) * dy) / (dx * dx + dy * dy)
+        )
+        k = min(1.0, max(0.0, k))
+        best = min(best, math.hypot(point[0] - ax - k * dx, point[1] - ay - k * dy))
+    return best
+
+
+def test_only_the_seen_walls_lines_are_drawn_and_they_pass_through_the_wall() -> None:
+    case, labels = _seen_case(), _labels()
+    got = sm.seen_lines(case, labels)
+    # The front eave's two pieces, joined: not the back eave, the rake or the wing's lower eave.
+    assert len(got["eave"]) == 2
+    xs = [x for line in got["eave"] for x, _ in line]
+    left = _px(VIEW0, (0, 0), (-5 - OH, WALL_Y - OH, WALL_GRADE + EAVE_H))
+    right = _px(VIEW0, (0, 0), (5 + OH, WALL_Y - OH + 0.4, WALL_GRADE + EAVE_H))
+    assert min(xs) == pytest.approx(left[0], abs=1) and max(xs) == pytest.approx(right[0], abs=1)
+    for point in labels["eave0"][:2]:  # the labelled eave lies on the first piece
+        assert _near(got["eave"][0], point) < 1.0
+    # The wall: its foot through the labelled foot points, its top, and two corners that rise.
+    foot, top, west, east = got["wall"]
+    for point in labels["base0"]:
+        assert _near(foot, point) < 1.0
+    assert all(b[1] < a[1] for a, b in zip(foot, top, strict=True))  # the top is above the foot
+    for corner in (west, east):
+        # (the view looks up 8 degrees, so an upright corner leans a few pixels)
+        assert abs(corner[0][0] - corner[-1][0]) < 20 and corner[0][1] - corner[-1][1] > 100
+    assert west[0] == pytest.approx(foot[0]) and east[0] == pytest.approx(foot[-1])
+
+
+def test_with_no_label_the_seen_wall_is_the_one_toward_the_footprints_centre() -> None:
+    got = sm.seen_lines(_seen_case(), None)
+    assert len(got["eave"]) == 2 and len(got["wall"]) == 4
+
+
+@pytest.mark.parametrize("missing", ["camera_ground_m", "wall_ground_m", "ground", "eave"])
+def test_nothing_is_drawn_without_what_places_the_lines(missing: str) -> None:
+    case = _seen_case()
+    if missing == "ground":
+        case["shell"]["ground_m"] = None
+    elif missing == "eave":
+        case["shell"]["eave_main_m"] = None
+        for e in case["shell"]["edges"]:
+            e["height_m"] = None
+    else:
+        case[missing] = None
+    assert sm.seen_lines(case, _labels()) == {"eave": [], "wall": []}
+
+
+def test_a_wall_with_no_seen_edge_recorded_still_gets_its_eave() -> None:
+    case = _seen_case()
+    case["seen"] = {"obliquity_deg": 0.0}
+    got = sm.seen_lines(case, _labels())
+    assert len(got["eave"]) == 2 and got["wall"] == []
+
+
+def test_the_same_eave_line_takes_what_is_straight_level_and_close() -> None:
+    hit = {"start": (0.0, 0.0), "end": (4.0, 0.0), "kind": "eave", "height_m": 3.0}
+    on = {"start": (4.0, 0.5), "end": (9.0, 0.5), "kind": "eave", "height_m": 3.2}
+    behind = {"start": (0.0, 2.0), "end": (4.0, 2.0), "kind": "eave", "height_m": 3.0}
+    lower = {"start": (4.0, 0.0), "end": (9.0, 0.0), "kind": "eave", "height_m": 2.5}
+    turned = {"start": (4.0, 0.0), "end": (4.0, 1.0), "kind": "eave", "height_m": 3.0}  # a jog
+    rake = {"start": (4.0, 0.0), "end": (9.0, 0.0), "kind": "rake", "height_m": None}
+    slanted = {"start": (4.0, 0.0), "end": (9.0, 0.6), "kind": "eave", "height_m": None}
+    point = {"start": (5.0, 0.0), "end": (5.0, 0.0), "kind": "eave", "height_m": 3.0}
+    edges = [behind, hit, on, lower, turned, rake, slanted, point]
+    assert sm._same_eave(hit, edges) == [hit, on, slanted]
+    assert sm._same_eave(point, edges) == [point]
+
+
+def test_a_segment_that_rises_is_drawn_rising() -> None:
+    line = sm._segment_px(VIEW0, (0.0, 0.0, 2.0), (0.0, 15.0, 0.0), (0.0, 15.0, 4.0))
+    assert len(line) == 24 and line[0][1] - line[-1][1] > 100
+    assert abs(line[0][0] - line[-1][0]) < 1e-6
+    level = sm._segment_px(VIEW0, (0.0, 0.0, 2.0), (-3.0, 15.0, 3.0), (3.0, 15.0, 3.0))
+    assert max(y for _, y in level) - min(y for _, y in level) < 12  # a level line stays level
+
+
+def _colours(path: Path) -> dict[tuple[int, int, int], int]:
+    img = np.asarray(Image.open(path).convert("RGB")).reshape(-1, 3)
+    values, counts = np.unique(img, axis=0, return_counts=True)
+    return {tuple(int(c) for c in v): int(n) for v, n in zip(values, counts, strict=True)}
+
+
+def test_the_drawing_shows_the_seen_wall_and_the_working_drawing_every_edge(
+    tmp_path: Path,
+) -> None:
+    case, labels = _seen_case(), _labels()
+    row = sm.score_house(case, labels, None)
+    Image.new("RGB", (VIEW0.width, VIEW0.height), (128, 128, 128)).save(tmp_path / "view0.png")
+    sm.draw_case(case, labels, row, tmp_path / "view0.png", tmp_path / "seen.png")
+    sm.draw_case(case, labels, row, tmp_path / "view0.png", tmp_path / "all.png", True)
+    seen, every = _colours(tmp_path / "seen.png"), _colours(tmp_path / "all.png")
+    # The rake is orange and is only on the working drawing; the wall is yellow on both.
+    assert sm.ORANGE not in seen and every[sm.ORANGE] > 100
+    assert seen[sm.RED] > 100 and seen[sm.YELLOW] > 100 and seen[sm.GREEN] > 20
+    assert every[sm.RED] > seen[sm.RED]  # the back eave and the wing's are there too
+    # The red on the default drawing is the front eave only: one level band of the picture.
+    img = np.asarray(Image.open(tmp_path / "seen.png").convert("RGB"))
+    legend_top = VIEW0.height - 150
+    rows = np.where((img[:legend_top] == np.array(sm.RED)).all(axis=2).any(axis=1))[0]
+    assert rows.max() - rows.min() < 40
+    eave_y = labels["eave0"][1][1]
+    assert abs(float(np.median(rows)) - eave_y) < 20
+
+
+def test_a_house_the_checked_policy_refuses_says_so_on_its_drawing(tmp_path: Path) -> None:
+    case, labels = _seen_case(), _labels()
+    Image.new("RGB", (VIEW0.width, VIEW0.height), (128, 128, 128)).save(tmp_path / "view0.png")
+    refused = {"house": "x", "refused": "a fence and four vehicles"}
+    sm.draw_case(case, labels, refused, tmp_path / "view0.png", tmp_path / "refused.png")
+    disagree = {"house": "x", "methods": {"roof / lidar": 3.0}, "lidar_wall_m": 3.0}
+    disagree |= {"distance_footprint_m": 20.0, "distance_depth_m": 30.0}
+    sm.draw_case(case, labels, disagree, tmp_path / "view0.png", tmp_path / "disagree.png")
+    sm.draw_case(case, None, None, tmp_path / "view0.png", tmp_path / "bare.png")
+    for name in ("refused", "disagree", "bare"):
+        assert sm.YELLOW in _colours(tmp_path / f"{name}.png")
+    assert sm.GREEN not in _colours(tmp_path / "bare.png")  # no label, no read height
+
+
+def test_without_lidar_only_the_seen_edge_is_drawn_at_road_level(tmp_path: Path) -> None:
+    case = _seen_case()
+    case["camera_ground_m"] = None
+    Image.new("RGB", (VIEW0.width, VIEW0.height), (128, 128, 128)).save(tmp_path / "view0.png")
+    sm.draw_case(case, None, None, tmp_path / "view0.png", tmp_path / "seen.png")
+    sm.draw_case(case, None, None, tmp_path / "view0.png", tmp_path / "all.png", True)
+    seen, every = _colours(tmp_path / "seen.png"), _colours(tmp_path / "all.png")
+    assert sm.RED not in seen and sm.RED not in every
+    img = np.asarray(Image.open(tmp_path / "seen.png").convert("RGB"))
+    cols = np.where((img[: VIEW0.height - 60] == np.array(sm.YELLOW)).all(axis=2).any(axis=0))[0]
+    all_img = np.asarray(Image.open(tmp_path / "all.png").convert("RGB"))
+    all_rows = np.where((all_img == np.array(sm.YELLOW)).all(axis=2).any(axis=1))[0]
+    seen_rows = np.where((img[: VIEW0.height - 60] == np.array(sm.YELLOW)).all(axis=2).any(axis=1))[
+        0
+    ]
+    assert cols.size > 100
+    assert all_rows.max() - all_rows.min() > seen_rows.max() - seen_rows.min()  # the sides too
+
+
+# ------------------------------------------------------------------ the panorama's position
+
+
+def test_a_position_error_moves_the_outline_heights_and_by_how_much() -> None:
+    case, labels = _seen_case(), _labels()
+    got = sm.position_shift(case, labels, None)
+    assert got is not None and got["house"] == "x"
+    roof = got["methods"]["roof / lidar"]
+    assert roof["height_m"] == pytest.approx(EAVE_H, abs=0.02)
+    # The eave is 1.3 m above the camera at 14.54 m: 1.5 m nearer takes 1.5 / 14.54 of that rise.
+    rise = WALL_GRADE + EAVE_H - (ROAD + CAMERA_H)
+    distance = WALL_Y - OH
+    for shift in sm.SHIFTS_M:
+        want = -100 * (shift / distance) * rise / EAVE_H
+        assert roof["change_pct"][f"{shift:+.1f}"] == pytest.approx(want, abs=0.15)
+    assert set(got["methods"]) >= {"roof / lidar", "footprint / lidar", "roof / road"}
+    assert not any("camera" in name or name.startswith("two") for name in got["methods"])
+
+
+def test_a_house_with_no_eave_label_has_no_position_row() -> None:
+    assert sm.position_shift(_seen_case(), {"visible": "a parapet"}, None) is None
+
+
+def test_the_position_table_is_the_mean_and_the_worst_size_per_shift() -> None:
+    def house(name: str, pct: float | None) -> dict[str, Any]:
+        change = {f"{s:+.1f}": (None if pct is None else pct * s) for s in sm.SHIFTS_M}
+        return {"house": name, "methods": {"roof / lidar": {"height_m": 3.0, "change_pct": change}}}
+
+    table = sm.shift_table([house("a", 2.0), house("b", -4.0), house("c", None)])
+    assert [line["method"] for line in table] == ["roof / lidar"]
+    assert table[0]["houses"] == 3
+    assert table[0]["+1.5"] == {
+        "mean_pct": pytest.approx(4.5),
+        "worst_pct": pytest.approx(6.0),
+        "n": 2,
+    }
+    assert table[0]["-3.0"]["worst_pct"] == pytest.approx(12.0)
+    assert sm.shift_table([house("c", None)])[0]["+3.0"] is None
+
+
+def test_the_shift_stage_writes_its_rows_and_table(tmp_path: Path) -> None:
+    run, labels = tmp_path / "run", tmp_path / "labels"
+    (run / "x").mkdir(parents=True)
+    labels.mkdir()
+    case = {**_seen_case(), "outcome": "prepared"}
+    case["views"][0]["pano"] = "p0"
+    (run / "x" / "case.json").write_text(json.dumps(case))
+    (labels / "x.json").write_text(json.dumps(_labels()))
+    (run / "y").mkdir()
+    (run / "y" / "case.json").write_text(json.dumps({"house": "y", "outcome": "no panorama"}))
+    argv = ["shift", "--run", str(run), "--labels", str(labels), "--captures", str(tmp_path)]
+    assert sm.main(argv) == 0
+    doc = json.loads((run / "position_shift.json").read_text())
+    assert [r["house"] for r in doc["rows"]] == ["x"]
+    assert {line["method"] for line in doc["table"]} >= {"roof / lidar", "roof / road"}
