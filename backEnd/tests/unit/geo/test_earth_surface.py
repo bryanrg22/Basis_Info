@@ -421,3 +421,19 @@ def test_a_building_inside_its_footprint_is_not_touched() -> None:
     assert shell.record() == plain.record()
     for bad in (None, [], "x", [[1.0, 2.0]], [["a", "b"], [1, 2], [3, 4]]):
         assert es.derive({**grid, "footprint": bad}).record() == plain.record(), bad
+
+
+def test_a_fence_along_the_house_is_not_its_wall() -> None:
+    """Section 176.5 (h016): a 1 m wide strip standing 2.5 m (a fence, a hedge) joined to a
+    corner ran on as a tail of the outline and added 10 % to the walls. Opened off (and the
+    house grown back into its own cells, so a turned house keeps its edges), the walls are the
+    house's."""
+    plain = es.derive(house("gable", quantum=0.01))
+    grid = house("gable", quantum=0.01, extra=[(6.5, -7.0, 0.5, 2.5, 2.5)])
+    assert es.derive(grid, open_cells=0).perimeter_m > 1.08 * plain.perimeter_m
+    shell = es.derive(grid)
+    assert shell.perimeter_m == pytest.approx(plain.perimeter_m, rel=0.02)
+    assert shell.roof_plan_m2 == pytest.approx(plain.roof_plan_m2, rel=0.02)
+    # A turned house loses nothing to the opening.
+    turned = house("hip", quantum=0.01, theta=0.4)
+    assert es.derive(turned).record() == es.derive(turned, open_cells=0).record()

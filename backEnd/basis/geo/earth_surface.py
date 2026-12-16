@@ -79,6 +79,9 @@ OVERHANG_M: Final = 0.4572
 MIN_EDGE_M: Final = 1.5
 #: An outline edge within this angle of the ridge is an eave of a gable roof.
 EAVE_ALONG_DEG: Final = 30.0
+#: The building's cells are opened with a square this many cells each way from its centre
+#: (1: 3 x 3, 1.8 m), taking off strips narrower than that (section 176.5).
+OPEN_CELLS: Final = 1
 #: The most wings a compound roof is cut into (an L is two, a T two or three).
 MAX_PIECES: Final = 3
 #: A wing's cells further than this (or 2.5 times its residual) off its first fit are the other
@@ -757,6 +760,7 @@ def derive(
     ground: GroundHow = "plane",
     compound: bool = True,
     keep: bool = True,
+    open_cells: int = OPEN_CELLS,
 ) -> EarthShell:
     """The outside read from a stored grid (module doc). ``pin``: (lat, lon), default the
     grid's target. ``how``: the outline (:func:`_outline`); ``ground``: a plane or one level
@@ -827,6 +831,18 @@ def derive(
         found = _keep_to_footprint(grid, record.get("footprint"), raised, mask)
         if found is not None:
             mask, kept = found
+    if open_cells > 0:
+        # Strips under about 1.8 m wide (a fence, a hedge, a wall along the house) are not the
+        # roof: opened off with a square (which leaves a rectangle's corners as they are), the
+        # part under the pin kept (section 176.5, h016's fence).
+        square = np.ones((2 * open_cells + 1,) * 2)
+        opened = np.asarray(ndimage.binary_opening(mask, structure=square), dtype=bool)
+        # Grown back by the same, only into the building's own cells: the steps of a turned
+        # house's edges come back, a strip keeps one cell where it joins (a geodesic dilation).
+        opened |= mask & np.asarray(ndimage.binary_dilation(opened, structure=square), dtype=bool)
+        start = _seed(grid, opened)
+        if start is not None:
+            mask = _component(opened, start)
     raised_cells = int(mask.sum())
     ii, jj = np.nonzero(mask)
     xy = grid.xy(ii, jj)

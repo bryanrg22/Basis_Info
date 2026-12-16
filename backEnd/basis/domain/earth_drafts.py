@@ -14,6 +14,8 @@ eave, times the fitted roof's slope factor), the siding (the walls 18 in inside 
 fitted eave height, less the openings share) and the gutters (the outline's edges a gable or
 hip roof slopes to). A part it could not read (a roof no simple shape fits, a flat roof's
 gutters) waits for the engineer with the reason; a building it could not find drafts nothing.
+A building kept to the footprint on record (a crown or a neighbour's roof joined to it) says so
+on every row, as a lidar draft does (``kept_to_footprint``).
 The lawn is not drafted (nothing measures it).
 
 A lidar shell always wins: this is used only where :func:`basis.activities.draft_inputs.
