@@ -697,7 +697,16 @@ class CaptureRunner:
             points += todo
             heights += await asyncio.to_thread(reader, strips)
             seconds = (self._clock() - started).total_seconds()
-            rec = surfaces.record(cam, layout, points, heights, seconds=seconds, pin=pin, how=how)
+            rec = surfaces.record(
+                cam,
+                layout,
+                points,
+                heights,
+                seconds=seconds,
+                pin=pin,
+                how=how,
+                footprint=self._footprint,
+            )
             if rec["read"] < MIN_READ_SHARE * rec["points"]:
                 break
             # The building runs to the grid's edge: read a band beyond it (section 176.5).

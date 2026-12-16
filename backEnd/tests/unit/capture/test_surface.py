@@ -308,6 +308,8 @@ async def test_a_long_house_off_the_pin_is_read_whole_round_its_footprint() -> N
     rec = rig.store.surfaces[rig.capture.id]
     assert rec["centred_on"] == "footprint on record"
     assert (rec["pin_lat"], rec["pin_lon"]) == (lat, lon)
+    # The footprint it centred on is kept, for the derivation to keep the building to.
+    assert rec["footprint"] == [list(p) for p in pin.footprint or ()]
     shell = es.derive(rec, (lat, lon))
     assert shell.code is None
     assert shell.roof_plan_m2 == pytest.approx(8.6 * 19.5, rel=0.12)
@@ -335,6 +337,7 @@ async def test_a_house_past_the_grids_edge_is_read_on_by_bands_beyond_it() -> No
     assert [c[0] for c in rig.browser.pointer_calls] == [(2 * n + 1) ** 2, (2 * n + 1) * k]
     assert len(rig.browser.moves) == 7
     rec = rig.store.surfaces[rig.capture.id]
+    assert rec["footprint"] is None  # none on record: nothing to keep the building to
     assert rec["points"] == (2 * n + 1) ** 2 + (2 * n + 1) * k
     assert min(r[1] for r in rec["readings"]) == -(n + k)
     shell = es.derive(rec, (lat, lon))

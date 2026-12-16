@@ -1216,8 +1216,11 @@ def kept_text(shell: Mapping[str, Any], structure: Mapping[str, Any] | None) -> 
         return None
     name = structure.get("name") if isinstance(structure, Mapping) else None
     times = (before / footprint).quantize(QUANTUM, rounding=ROUND_HALF_UP)
+    # The aerial surface's note names itself (EVAL_REPORT 176); the lidar's has no source.
+    source = note.get("source")
+    source = source if isinstance(source, str) and source else "the lidar"
     return (
-        f"the roof the lidar first gave was {times} times the building footprint on record at "
+        f"the roof {source} first gave was {times} times the building footprint on record at "
         f"the pin ({before.quantize(Decimal('0.1'), rounding=ROUND_HALF_UP)} m2 against "
         f"{footprint.quantize(Decimal('0.1'), rounding=ROUND_HALF_UP)} m2, "
         f"{name if isinstance(name, str) and name else 'a second source'}), so it was read "

@@ -235,6 +235,8 @@ class EarthShell:
     # The ground: height = a + b * east + c * north, metres from the grid's target (the
     # plane the raised cells and the roof heights are measured from; pictures draw on it).
     ground_plane: tuple[float, float, float] | None = None
+    # Where the building was kept to the footprint on record (:func:`_keep_to_footprint`).
+    kept_to_footprint: dict[str, Any] | None = None
     # With ``AERIAL_CUT``: the grid's sides the building reached (west, east, south, north).
     cut_sides: tuple[str, ...] = ()
 
@@ -262,6 +264,7 @@ class EarthShell:
             "read_share": self.read_share,
             "ground_slope_pct": self.ground_slope_pct,
             "ground_plane": None if self.ground_plane is None else list(self.ground_plane),
+            "kept_to_footprint": self.kept_to_footprint,
         }
 
 
@@ -445,6 +448,70 @@ def fit_compound(
             if best is None or score < best[0]:
                 best = (score, pieces)
     return None if best is None else best[1]
+
+
+def _keep_to_footprint(
+    grid: Grid,
+    footprint: object,
+    raised: NDArray[np.bool_],
+    mask: NDArray[np.bool_],
+) -> tuple[NDArray[np.bool_], dict[str, Any]] | None:
+    """The building kept to the footprint on record (the lidar's rule, EVAL_REPORT 154,
+    :func:`basis.geo.shell.derive_kept`): where the raised surface under the pin runs to the
+    grid's edge or holds more than :data:`basis.geo.shell.KEEP_OVER` times the footprint (a
+    tree crown or a neighbour's roof joined to it; section 176.5, mo1223), the footprint is
+    moved onto it as the lidar's is (up to 4 m, only where that covers a tenth more of it,
+    ``clear``) and only the raised cells within 2 m of it, joined to the pin's, are kept.
+    ``(mask, note)``, or None: no footprint, no need, or nothing kept under the pin."""
+    from scipy import ndimage
+
+    from basis.geo import shell as lidar_shell
+
+    if not isinstance(footprint, list | tuple) or len(footprint) < 3:
+        return None
+    try:
+        ring = np.asarray(
+            [offset_m(grid.lat, grid.lon, float(p[1]), float(p[0])) for p in footprint],
+            dtype=np.float64,
+        )
+    except (TypeError, ValueError, IndexError):
+        return None
+    if not np.all(np.isfinite(ring)):
+        return None
+    step = grid.step_m
+    area = abs(ol.signed_area([(float(x), float(y)) for x, y in ring]))
+    if area <= 0:
+        return None
+    cut = bool(mask[0, :].any() or mask[-1, :].any() or mask[:, 0].any() or mask[:, -1].any())
+    before = float(mask.sum()) * step * step
+    if not cut and before <= lidar_shell.KEEP_OVER * area:
+        return None
+    gi, gj = np.meshgrid(np.arange(mask.shape[0]), np.arange(mask.shape[1]), indexing="ij")
+    foot = lidar_shell.points_in_ring(grid.xy(gi.ravel(), gj.ravel()), ring).reshape(mask.shape)
+    if not foot.any():
+        return None
+    reach = int(round(lidar_shell.KEEP_ALIGN_M / step))
+    di, dj = lidar_shell.align_cells(foot, raised, reach, lidar_shell.KEEP_ALIGN)
+    moved = lidar_shell.shift_cells(foot, di, dj)
+    near = ndimage.binary_dilation(
+        moved, iterations=max(1, int(round(lidar_shell.KEEP_MARGIN_M / step)))
+    )
+    inside = raised & near
+    seed = _seed(grid, inside)
+    if seed is None:
+        return None
+    kept = _component(inside, seed)
+    return kept, {
+        "method": "basis.geo.earth_surface (EVAL_REPORT 176), the rule of EVAL_REPORT 154",
+        "source": "the aerial 3D surface",
+        "why": "cut" if cut else "larger",
+        "roof_before_m2": round(before, 1),
+        "footprint_m2": round(area, 1),
+        "over": lidar_shell.KEEP_OVER,
+        "margin_m": lidar_shell.KEEP_MARGIN_M,
+        "align": lidar_shell.KEEP_ALIGN,
+        "moved_m": [round(di * step, 2), round(dj * step, 2)],
+    }
 
 
 def _ring(mask: NDArray[np.bool_], step: float) -> NDArray[np.bool_]:
@@ -689,11 +756,13 @@ def derive(
     how: OutlineHow = "regular",
     ground: GroundHow = "plane",
     compound: bool = True,
+    keep: bool = True,
 ) -> EarthShell:
     """The outside read from a stored grid (module doc). ``pin``: (lat, lon), default the
     grid's target. ``how``: the outline (:func:`_outline`); ``ground``: a plane or one level
     (module doc, step 1); ``compound``: a roof no primitive fits is tried as two or three
-    wings (:func:`fit_compound`)."""
+    wings (:func:`fit_compound`); ``keep``: a building cut by the grid's edge or larger than
+    the footprint on record the capture centred on is kept to it (:func:`_keep_to_footprint`)."""
     from scipy import ndimage
 
     try:
@@ -753,6 +822,11 @@ def derive(
             else:
                 plane = (float(np.median(z[ring])), 0.0, 0.0)
     assert mask is not None and seed is not None
+    kept: dict[str, Any] | None = None
+    if keep:
+        found = _keep_to_footprint(grid, record.get("footprint"), raised, mask)
+        if found is not None:
+            mask, kept = found
     raised_cells = int(mask.sum())
     ii, jj = np.nonzero(mask)
     xy = grid.xy(ii, jj)
@@ -766,6 +840,7 @@ def derive(
         "read_share": round(share, 3),
         "ground_slope_pct": round(100 * slope, 1),
         "ground_plane": (round(plane[0], 3), round(plane[1], 5), round(plane[2], 5)),
+        "kept_to_footprint": kept,
     }
     if slope > MAX_GROUND_SLOPE:
         return _refused(

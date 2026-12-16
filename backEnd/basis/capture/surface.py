@@ -213,9 +213,12 @@ def record(
     step_m: float = STEP_M,
     pin: tuple[float, float] | None = None,
     how: str = "pin",
+    footprint: Sequence[Sequence[float]] | None = None,
 ) -> dict[str, Any]:
     """What the capture stores (module doc). ``pin``: (lat, lon) of the pin, kept beside the
-    grid's centre; ``how``: what the grid is centred on (:func:`centred`)."""
+    grid's centre; ``how``: what the grid is centred on (:func:`centred`); ``footprint``: the
+    footprint on record at the pin (``[[lon, lat], ...]``), kept so the building can be kept
+    to it (:func:`basis.geo.earth_surface.derive`), or None."""
     if len(points) != len(heights):
         raise ValueError("one height per point")
     readings = [
@@ -238,6 +241,7 @@ def record(
         "step_m": step_m,
         "unit": "m",
         "quantum_m": 1.0,
+        "footprint": None if footprint is None else [[float(p[0]), float(p[1])] for p in footprint],
         "points": len(readings),
         "read": read,
         "seconds": round(seconds, 1),

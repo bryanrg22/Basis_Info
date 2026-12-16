@@ -362,3 +362,62 @@ def test_a_porch_at_a_corner_is_not_a_wing() -> None:
     assert shell.code is None and shell.roof_kind == "hip"
     assert shell.roof_plan_m2 == pytest.approx(14 * 9 + 4 * 3.5, rel=0.08)
     assert shell.gutter_m == pytest.approx(2 * (14 + 9) + 2 * 3.5, rel=0.1)
+
+
+def footprint_ring(
+    grid: dict[str, Any], east: float, north: float, half_e: float, half_n: float
+) -> list[list[float]]:
+    """A closed [lon, lat] rectangle ``half_e`` x ``half_n`` round (east, north) of the grid."""
+    corners = [(-1, -1), (1, -1), (1, 1), (-1, 1), (-1, -1)]
+    return [
+        es.lonlat(grid["lat"], grid["lon"], east + a * half_e, north + b * half_n)
+        for a, b in corners
+    ]
+
+
+def test_a_tree_joined_to_the_roof_is_left_out_by_the_footprint_on_record() -> None:
+    """Section 176.5 (mo1223): a crown joined to the roof runs to the grid's edge. With the
+    footprint on record the capture centred on, the building is kept to it (the lidar's rule,
+    EVAL_REPORT 154) and drafted; without one it stays refused."""
+    grid = house("gable", quantum=0.01, extra=[(9.0, 0.0, 5.0, 2.0, 6.0)])
+    assert es.derive(grid).code == E.AERIAL_CUT
+    grid["footprint"] = footprint_ring(grid, 0.0, 0.0, 7.0, 4.5)
+    shell = es.derive(grid)
+    assert shell.code is None and shell.roof_kind == "gable"
+    note = shell.kept_to_footprint
+    assert note is not None and note["why"] == "cut" and note["source"] == "the aerial 3D surface"
+    assert note["footprint_m2"] == pytest.approx(14 * 9, rel=0.01)
+    assert note["margin_m"] == 2.0 and note["moved_m"] == [0.0, 0.0]
+    # The crown within the 2 m margin stays (it is the lidar's margin): the plan is the house's
+    # and that strip, never the crown to the edge.
+    assert 14 * 9 <= shell.roof_plan_m2 <= (14 + 2) * 9 * 1.06
+    assert es.derive(grid, keep=False).code == E.AERIAL_CUT
+    assert shell.record()["kept_to_footprint"] == note
+
+
+def test_a_roof_over_half_again_the_footprint_is_kept_and_a_footprint_off_it_is_moved() -> None:
+    """A neighbour's low roof joined on (not to the edge) makes the building over 1.5 times the
+    footprint: it is kept to it. The footprint drawn 2.4 m off the house is moved onto it
+    first, as the lidar's is (``clear``)."""
+    grid = house("hip", quantum=0.01, extra=[(0.0, -8.5, 7.0, 4.0, 2.6)])
+    grid["footprint"] = footprint_ring(grid, 2.4, 0.0, 7.0, 4.5)
+    alone = es.derive(grid, keep=False)
+    assert alone.code is None and alone.roof_plan_m2 > 1.5 * 14 * 9
+    shell = es.derive(grid)
+    assert shell.code is None and shell.kept_to_footprint is not None
+    assert shell.kept_to_footprint["why"] == "larger"
+    assert shell.kept_to_footprint["moved_m"][0] == pytest.approx(-2.4, abs=0.61)
+    # The house and the 2 m of the neighbour's roof the margin keeps, never the whole of it.
+    assert 14 * 9 <= shell.roof_plan_m2 <= 14 * (9 + 2) * 1.05 < alone.roof_plan_m2
+    assert shell.roof_kind == "hip"
+
+
+def test_a_building_inside_its_footprint_is_not_touched() -> None:
+    grid = house("gable", quantum=0.01)
+    plain = es.derive(grid)
+    grid["footprint"] = footprint_ring(grid, 0.0, 0.0, 7.0, 4.5)
+    shell = es.derive(grid)
+    assert shell.kept_to_footprint is None
+    assert shell.record() == plain.record()
+    for bad in (None, [], "x", [[1.0, 2.0]], [["a", "b"], [1, 2], [3, 4]]):
+        assert es.derive({**grid, "footprint": bad}).record() == plain.record(), bad

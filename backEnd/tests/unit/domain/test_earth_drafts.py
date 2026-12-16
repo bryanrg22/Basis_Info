@@ -274,3 +274,24 @@ def test_measure_sources_counts_the_surfaces_rows_apart() -> None:
         2,
         1,
     )
+
+
+def test_a_building_kept_to_the_footprint_says_so_in_the_surfaces_words() -> None:
+    """Section 176.5: a crown joined to the roof, left out by the footprint on record. Every
+    drafted row says the aerial surface first gave the larger roof, as a lidar row says the
+    lidar did (EVAL_REPORT 154); the lidar's sentence is unchanged (its digests above)."""
+    from ..geo.test_earth_surface import footprint_ring
+
+    grid = surface_house("gable", quantum=0.01, extra=[(9.0, 0.0, 5.0, 2.0, 6.0)])
+    grid["footprint"] = footprint_ring(grid, 0.0, 0.0, 7.0, 4.5)
+    source = ed.EarthSource("c-176", "2026-12-16", es.derive(grid), None)
+    drafts, skipped, _ = ed.earth_drafts(source, {}, MISSING, mode="no_lidar")
+    assert set(drafts) == {"roof", "siding", "gutter"} and skipped == {}
+    for d in drafts.values():
+        said = d.inputs["kept_to_footprint"]
+        assert said.startswith("the roof the aerial 3D surface first gave was ")
+        assert "lidar" not in said and "within 2 m of that footprint" in said
+    lidar_note = {"roof_before_m2": 300.0, "footprint_m2": 150.0, "margin_m": 2.0}
+    assert md.kept_text({"kept_to_footprint": lidar_note}, None).startswith(  # type: ignore[union-attr]
+        "the roof the lidar first gave was 2.00 times"
+    )

@@ -71,6 +71,7 @@ SETUPS: Final[dict[str, dict[str, Any]]] = {
     "product": {},
     "fixed 15 m grid": {"grid": 15.0},
     "fixed 21 m grid": {"grid": 21.0},
+    "not kept to the footprint": {"keep": False},
     "level ground": {"ground": "level"},
     "one roof shape": {"compound": False},
     "cells outline": {"how": "cells"},

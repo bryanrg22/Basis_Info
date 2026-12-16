@@ -5315,10 +5315,13 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         "outcome",
         STEP_AERIAL,
         "basis.geo.earth_surface",
-        "The raised surface under the pin runs to the edge of the grid read round it (30 m "
-        "across): the building is larger than the grid, or its roof joins a neighbour's or a "
-        "tree's on the 3D surface (EVAL_REPORT 176). Nothing is drafted.",
-        "`takeoff.inputs.draft_not_used` on the roof, siding and gutter rows, with this code.",
+        "The raised surface under the pin still runs to the edge of the grid read round it "
+        "after the grid was grown to 21 m and the building kept to the footprint on record "
+        "(where there is one): the building is larger than that, or its roof joins a "
+        "neighbour's or a tree's on the 3D surface and no footprint is on record to keep it to "
+        "(EVAL_REPORT 176). Nothing is drafted.",
+        "`takeoff.inputs.draft_not_used` on the roof, siding and gutter rows, the code in its "
+        "sentence.",
         "Measure the outside in the measure tool.",
         "no",
     ),

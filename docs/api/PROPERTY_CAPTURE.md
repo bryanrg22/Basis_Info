@@ -247,7 +247,8 @@ per consecutive trip up to a day, and closes on the next success. Every number i
   host sees but the tiles already loaded). About 6.5 minutes a capture, about a minute more
   for each band. The grid is stored on
   the capture (`property_captures.surface`, migration 0047: every point's height or null, the
-  camera, the step, what it is centred on and the pin it was read for) with a picture of the heights (`surface/heights.jpg`, a step picture).
+  camera, the step, what it is centred on, the footprint on record it centred on and the pin it
+  was read for) with a picture of the heights (`surface/heights.jpg`, a step picture).
   Under 90 % of the points read, nothing is stored and `BASIS-AERIAL-001` is noted (part
   `surface`); so is a worker with no text reader. The record is read by
   `MEASURE_DRAFTS_EARTH` (docs/api/MEASURE_DRAFTS.md part three), where there is no lidar.

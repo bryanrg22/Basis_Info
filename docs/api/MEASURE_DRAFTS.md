@@ -281,6 +281,11 @@ differences:
 * `image.pixel_size_m` is 0.6, the grid's spacing.
 * `draft_expected_error_pct` is section 176's measured error.
 * `MEASURE_DRAFTS_EARTH` is on the row and on `draft.settings`.
+* `kept_to_footprint`, where the raised surface ran to the grid's edge or held over 1.5 times
+  the footprint on record (a tree crown or a neighbour's roof joined on) and was kept to that
+  footprint by the lidar's rule (EVAL_REPORT 154: the footprint moved onto it up to 4 m, the
+  raised cells within 2 m of it): "the roof the aerial 3D surface first gave was 1.62 times the
+  building footprint on record at the pin ...".
 
 The size and shape checks compare against the footprint on record, as they do for a lidar
 draft. The row is flagged `measure:DRAFT_UNVERIFIED` and is verified, edited or replaced like
@@ -310,7 +315,7 @@ The surface's code is written in its sentence, so it can be counted from there:
 | the newest property pictures did not read the aerial 3D surface | `BASIS-AERIAL-005` |
 | the aerial 3D surface was read around an earlier pin | none |
 | nothing stands 2 m above the ground near the pin, or the ground round the building falls over one in three | `BASIS-AERIAL-002` |
-| the raised surface under the pin runs to the edge of the area read | `BASIS-AERIAL-003` |
+| the raised surface under the pin runs to the edge of the area read, after the grid was grown and the building kept to any footprint on record | `BASIS-AERIAL-003` |
 | a part the surface did not read: no simple roof or set of wings fits it, a flat roof's gutters | `BASIS-AERIAL-004` |
 
 **Not built.** The engineer's page does not yet say that a draft came from the aerial surface,
