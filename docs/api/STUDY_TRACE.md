@@ -14,7 +14,9 @@ The same facts, one table at a time, are on the firm's own routes: `GET .../time
 (docs/api/STUDY_RESULT.md). Those are unchanged. The rows written for developers only (every
 attempt's `activity.started`, a gather's and a capture's `*.step_started` / `*.step_ended`,
 EVAL_REPORT 167) are on this trace and on none of those routes
-(docs/api/TIMELINE_AND_AUDIT.md "Rows for Basis developers only").
+(docs/api/TIMELINE_AND_AUDIT.md "Rows for Basis developers only"). So are the ledger rows of a
+model call's failed attempts that reported no usage (`developer_only`, EVAL_REPORT 168,
+section 11 below): `GET .../spend`, `.../calls` and the export leave them out.
 
 ## 1. Two ways to read it
 
@@ -114,10 +116,10 @@ Every entry has the same envelope, whatever it is:
 | `run` | `{id, run_id}`: the `runs` row and Temporal's run id, where the row names an execution |
 | `step` | `{activity, activity_id, attempt}` on a step attempt and on a call |
 | `duration_ms` | a step attempt's duration, a call's elapsed time, a stage visit's length, a gather's or capture's started-to-finished time |
-| `status` | `ok`, `error`, `cancelled`, `open` (started, no end recorded), or null when the row says nothing about an outcome |
+| `status` | `ok`, `error`, `cancelled` (a step attempt, or since EVAL_REPORT 168 a call attempt the caller cancelled), `open` (started, no end recorded), or null when the row says nothing about an outcome |
 | `code` | the row's `BASIS-<AREA>-<nnn>` code |
 | `request_id` | the API request (`X-Request-Id`) that wrote the row or caused it: on a step, a run's start and end and a call, the request that started the run or moved it on (section 10). Never a provider's request id, which is `detail.provider_request_id` |
-| `ids` | `source` (the table) and `id` (the row), and what it links to: `event_seq`, `entity_type`, `entity_id`, `document_id`, `review_id`, `correction_id`, `signature_id`, `client_error_id`, `gather_id`, `capture_id`, `call_id`, `parent_id`, `idempotency_key`, and on a step's start and end rows each other's row (`end_id`, `start_id`) |
+| `ids` | `source` (the table) and `id` (the row), and what it links to: `event_seq`, `entity_type`, `entity_id`, `document_id`, `review_id`, `correction_id`, `signature_id`, `client_error_id`, `gather_id`, `capture_id`, `call_id` (the `llm_calls` row), `logical_call_id` (the model call the attempt belongs to, EVAL_REPORT 168), `parent_id`, `idempotency_key`, and on a step's start and end rows each other's row (`end_id`, `start_id`) |
 | `detail` | the row's own facts (below) |
 
 ### 4.1 Kinds, and where each comes from
@@ -131,7 +133,7 @@ one (`<table>.row`) and is a gap.
 | `run` | `run.started`, `run.ended` | `outcome` on the end; `origin` (`api` or `system`) and `requested_by` since EVAL_REPORT 166 |
 | `stage` | `stage.entered`, `stage.failed`, `gate.opened` | on `stage.entered`: `visit` `{left_at, gate_opened_at, decided_at, decision, review_wait_ms, step_attempts}` |
 | `step` | `activity.completed`, `activity.failed`, `activity.cancelled` (one entry an attempt); `activity.started` (its own entry, before the end row; `status` null, or `open` when the attempt has no end row, EVAL_REPORT 167); an `activity_results` row with no end row and no start row (`status` `open`) | `event`, `error`, `worker_started_at`, `calls` (the attempt's calls summed), `origin` and `requested_by` (since EVAL_REPORT 166); for an open one `result_status`, `age_ms` |
-| `model_call` | an `llm_calls` row of kind `chat` | the ledger's columns (section 4.4), `files`, `attached_by` or `unattached` |
+| `model_call` | an `llm_calls` row of kind `chat`: one attempt of a model call since EVAL_REPORT 168 (section 11); the name adds `attempt <n>` from the second | the ledger's columns (section 4.4), `files`, `attached_by` or `unattached` |
 | `external_call` | an `llm_calls` row of another kind (document analysis, localization) | as a model call, with `quantity`, `unit`, `unit_price_usd` |
 | `user_action` | an event an engineer caused (`study.created`, `review.decided`, `correction.recorded`, `entity.corrected`, ...) | the event's `detail`, `before`, `after` |
 | `operator_action` | an event an operator caused (`operator.document_accessed`, `operator.trace_accessed`) | the event's `detail` |
@@ -186,12 +188,15 @@ OpenTelemetry generative AI conventions:
 | `cache_read_input_tokens`, `cache_creation_input_tokens` | `gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.cache_write.input_tokens` |
 | `reasoning_output_tokens` | `gen_ai.usage.reasoning.output_tokens` |
 | `max_output_tokens`, `temperature` | `gen_ai.request.max_tokens`, `gen_ai.request.temperature` |
-| `error` | `error.type` |
+| `error`, `error_kind` | `error.type` (`error_kind` the low-cardinality form, section 11) |
+| `call_attempt`, `http_status` | `http.request.resend_count` + 1, `http.response.status_code` |
 | `request_uri`, `response_uri` | the content references (`gen_ai.input.messages_ref`, `gen_ai.output.messages_ref`); the content itself is opt-in there and `payloads` here |
 
 Also on a call: `prompt_name`, `prompt_version`, `prompt_sha256`, `reasoning_effort`,
 `cost_usd`, `price_row`, `pricing_version`, `latency_ms`, `elapsed_ms`, `image_count`,
-`image_bytes`, `build_sha`, `request_sha256`, `response_sha256`. No trace or span ids are
+`image_bytes`, `build_sha`, `request_sha256`, `response_sha256`; and the attempt's own facts
+(section 11): `logical_call_id`, `call_attempt`, `followed_by`, `error_kind`, `http_status`,
+`developer_only`, `usage_reported`. No trace or span ids are
 stored: a study is one trace (its id), and an entry's `ids.id` is its span.
 
 ### 4.5 Stored files
@@ -218,7 +223,10 @@ JSON), or `{included: false, reason}` when it was not read or the total cap was 
 
 Each of `totals.study`, a `by_stage` line and a `by_step` line carries: `steps`,
 `step_attempts`, `step_failures` (failed or cancelled attempts), `step_ms`, `step_ms_max`,
-`model_calls`, `external_calls`, `call_errors`, `input_tokens`, `output_tokens`,
+`model_calls` (one a row, so one an attempt since EVAL_REPORT 168), `external_calls`,
+`call_errors`, `retried_attempts` (attempts followed by a retry or a fallback: `model_calls`
+minus these is the logical calls), `cancelled_calls`, `developer_only_calls` (failed attempts
+with no usage reported, cost 0), `input_tokens`, `output_tokens`,
 `cache_read_input_tokens`, `cache_creation_input_tokens`, `reasoning_output_tokens`,
 `cost_usd` (a decimal string), `call_latency_ms`. A stage line adds `visits`, `time_ms` and
 `review_wait_ms`. A step attempt is counted in the stage visit it began in (the end rows carry
@@ -252,6 +260,10 @@ checked and, last, the verdict.
 | `run_version_unknown` | the run's workflow version was not recorded |
 | `stage_without_steps` | the study entered a processing stage and no step attempt began while it was there |
 | `call_unattached` | a paid call belongs to no recorded step attempt |
+| `call_attempts_not_recorded` | a model call recorded as one row for the whole call (no `logical_call_id`: written before EVAL_REPORT 168, or with `LLM_LEDGER_ATTEMPTS` off): an attempt of it that was retried, sent to the other host or failed without usage wrote no row, so whether it had any cannot be seen (section 11) |
+| `call_attempt_missing` | a model call's attempts are numbered from 1 and a number has no row (its write failed, or its worker stopped while writing it) |
+| `call_final_missing` | a model call has attempts followed by a retry or a fallback and no row for how it ended: in flight now, its worker stopped, or the last row's write failed |
+| `call_attempts_inconsistent` | two rows with one attempt number, more than one final row, or an attempt numbered after the final one |
 | `call_payload_not_stored` | a call's row has no stored request or no stored response |
 | `files_not_checked` | stored files the trace names were not opened |
 | `file_missing` | a stored file is not in storage |
@@ -278,7 +290,7 @@ checked and, last, the verdict.
 | `run_not_completed` | a run ended with an outcome other than completed |
 | `stage_failed` | a stage failed |
 | `step_failed`, `step_cancelled` | a step attempt failed or was cancelled (not open once a later attempt of the step completed); and a gather's or capture's activity attempt (`level` `attempt`) that ended in an error or was cancelled (not open once a later attempt of it ended ok) |
-| `call_failed` | a paid call ended in an error (not open once its step attempt completed) |
+| `call_failed` | a paid call, or one attempt of a model call, ended in an error (not open once its step attempt completed, or, for an attempt followed by a retry or a fallback, once a later attempt of the same call answered). A cancelled attempt is not one (OpenTelemetry: a cancellation the caller asked for is not an error) |
 | `corrections_refused` | a rejection's corrections were refused |
 | `gather_failed`, `gather_source_failed` | a gather failed, or one of its public sources did |
 | `capture_failed`, `capture_part_failed` | a capture failed, or a part of it did |
@@ -409,8 +421,14 @@ No gap does not mean everything is fine. The document carries these statements i
 
 * Whether any recorded value is right: the trace shows what was recorded, not whether a model's
   answer, a quantity or a dollar figure is correct.
-* Provider calls that failed before a ledger row was written: a call with no `llm_calls` row
-  leaves nothing to count.
+* A model call none of whose rows could be written (the database refused every write while it
+  ran, or its worker stopped before the first attempt's row): with no `llm_calls` row it leaves
+  nothing to count. Since EVAL_REPORT 168 every attempt writes its row as it ends, a call whose
+  rows do not run 1 to n with one final row is a gap, and a call recorded before is a gap too
+  (`call_attempts_not_recorded`), so this narrows to a call that wrote nothing at all.
+* The attempts inside an external paid step: the document analysis client's own retries and
+  the localizer's polling and retries are one row for the step, and a document analysis that
+  failed with a 429, a 5xx or a timeout writes no row (EVAL_REPORT 168.8).
 * What the firm's users read: opening a screen or downloading a file is not recorded. Running
   the command is not recorded either (it cannot write); the route's opens are.
 * The API's request log, the workers' log lines and Temporal's own history (timeouts, signals,
@@ -493,4 +511,45 @@ The run's version (`runs.workflow_version`, `run_version_unknown`) is the `GIT_S
 given. A local stack started from a checkout without `GIT_SHA` now reads it from the checkout
 (`<sha>`, or `<sha>-dirty` when `basis/` has uncommitted changes); a run recorded before still
 reads `unknown`.
+
+## 11. Every attempt of a model call (EVAL_REPORT 168)
+
+One model call can send several requests: the provider retries a 429 or a 5xx once on the same
+host, and the pool then sends the call to the other host of the same model. Until EVAL_REPORT
+168 the ledger kept one row for the call, and only when it answered or failed after reaching the
+model: a retried or fallen-back attempt, a failure that reported no usage (a 429, a 5xx, a
+timeout, a refused request, a bad key) and a call cancelled in flight wrote nothing.
+
+Since 168 (`LLM_LEDGER_ATTEMPTS`, on by default; `basis.llm.attempts`) every attempt is a row,
+the way OpenTelemetry's HTTP conventions make every attempt a span:
+
+| Column | |
+|---|---|
+| `logical_call_id` | the model call; every attempt of it carries the same id |
+| `call_attempt` | the attempt's number, from 1 |
+| `followed_by` | `retry` (the same host, after a wait) or `fallback` (the other host); null on the row of how the call ended |
+| `status` | `ok`, `error`, or `cancelled` (the caller cancelled it: a deadline, an activity Temporal cancelled) |
+| `error_kind` | `rate_limited`, `server_error`, `unavailable`, `timeout`, `connection`, `bad_response`, `refusal`, `rejected`, `config`, `not_configured`, `account`, `provider_error`, `cancelled`, `internal` |
+| `http_status` | the status the provider answered with, where one came back |
+| `developer_only` | the provider reported no usage for this failed attempt: its cost is 0 (the database refuses any other) and no firm-facing read shows it |
+
+The trace's `detail.usage_reported` is false on a developer-only row: its cost of 0 is what is
+known, not a proof that nothing was billed (no provider statement was found on whether a
+request that failed or timed out on our side is billed; EVAL_REPORT 168.1). A failure that answered (a refusal, invalid JSON, a
+truncated answer) reports usage, is priced and charged as before, and is shown to the firm as
+before.
+
+The checks: the rows of one `logical_call_id` must be numbered 1 to n with no hole, and exactly
+one of them, the last, has no `followed_by`; anything else is a gap (`call_attempt_missing`,
+`call_final_missing`, `call_attempts_inconsistent`). A row with no `logical_call_id` of kind
+`chat` was recorded as the whole call and is a gap of its own (`call_attempts_not_recorded`):
+the trace never reads such a call as complete. Who writes a row: the provider writes the attempt
+it retries, the pool the attempt it falls back from, the caller (`call_model`, the classifier's
+loop) the last one. A row that carries money is written as before (its write failing fails the
+call); a developer-only row is written best effort, and a write that fails leaves a hole the
+checks above report.
+
+What a firm sees is unchanged: `GET .../spend`, `.../calls` and the export leave developer-only
+rows out, and the budget's sum over every row is the same as the firm's total because those
+rows cost 0.
 

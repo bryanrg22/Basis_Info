@@ -106,6 +106,16 @@ def records(ctx: VisionContext) -> list[Any]:
     return ctx.call.recorder.records  # type: ignore[attr-defined]
 
 
+def charged(ctx: VisionContext) -> list[Any]:
+    """The rows that reached a model and cost money. Since EVAL_REPORT 168 a failed attempt
+    the provider reported no usage for is a row too, developer-only and at cost 0."""
+    rows = records(ctx)
+    for row in rows:
+        if row.entry.developer_only:
+            assert row.cost_usd == 0 and row.status != "ok"
+    return [r for r in rows if not r.entry.developer_only]
+
+
 async def test_one_structured_call_with_the_prepared_image() -> None:
     provider = ScriptedProvider([ScriptedTurn(parsed=kitchen(), usage=USAGE)], model="gpt-4o-mini")
     ctx = context(provider)
@@ -200,7 +210,9 @@ async def test_an_account_error_propagates_and_is_not_an_invalid_output() -> Non
         await analyze_photo_detailed(KITCHEN, ctx)
     assert caught.value is CREDIT
     assert len(provider.requests) == 1  # not retried as an unusable answer
-    assert records(ctx) == []  # nothing reached the model, nothing recorded or charged
+    assert charged(ctx) == []  # nothing reached the model, nothing charged
+    assert [r.entry.error_kind for r in records(ctx)] == ["account"]  # one developer row
+    assert ctx.call.budget.calls == 0
 
 
 async def test_decomposed_account_error_fails_the_photo_not_one_half() -> None:
@@ -235,7 +247,7 @@ async def test_a_refused_request_propagates_unretried_and_is_never_an_analysis(
         await analyze_photo_detailed(KITCHEN, ctx)
     assert caught.value is error
     assert len(provider.requests) == 1  # not retried as an unusable answer
-    assert records(ctx) == []
+    assert charged(ctx) == [] and len(records(ctx)) == 1
 
 
 @pytest.mark.parametrize("error", [CONFIG, REJECTED])
@@ -642,7 +654,13 @@ async def test_decomposed_transient_error_on_one_call_fails_the_photo_and_cancel
     with pytest.raises(ProviderUnavailable):  # the error itself, not an exception group
         await analyze_photo_decomposed(KITCHEN, ctx)
     assert provider.started.is_set() and provider.cancelled
-    assert records(ctx) == []  # nothing reached a model, nothing recorded
+    assert charged(ctx) == []  # nothing reached a model, nothing charged
+    # Both calls are on the ledger for developers (EVAL_REPORT 168): the one that failed and
+    # the one the failure cancelled.
+    assert sorted((r.status, r.entry.error_kind) for r in records(ctx)) == [
+        ("cancelled", "cancelled"),
+        ("error", "server_error"),
+    ]
 
 
 async def test_decomposed_budget_must_cover_both_calls() -> None:
