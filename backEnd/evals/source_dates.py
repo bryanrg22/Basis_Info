@@ -459,7 +459,9 @@ def score(out: Path) -> dict[str, Any]:
                 "points_years": p_years,
                 "window_years": w_years,
                 "points_in_window": inside,
-                "matched_by": (pub or {}).get("note", ""),
+                "matched_by": ""
+                if not pub or pub["precision"] == "unknown"
+                else pub.get("note", ""),
             }
         )
     summary["lidar_best_how"] = dict(best)
@@ -502,6 +504,8 @@ def score(out: Path) -> dict[str, Any]:
             if "holds the days" in c["matched_by"]
             else "read"
             if "tiles were read" in c["matched_by"]
+            else "NOAA catalogue"
+            if "NOAA's catalogue" in c["matched_by"]
             else "none"
             for c in compare
         )
@@ -521,6 +525,14 @@ def score(out: Path) -> dict[str, Any]:
             e["overhead"]["note"].split(" (")[0] for e in pictures.values() if "overhead" in e
         )
         summary["overhead_notes"] = dict(notes.most_common())
+        picture_sources: dict[str, collections.Counter[str]] = {}
+        for e in pictures.values():
+            if "overhead" in e:
+                o = e["overhead"]
+                picture_sources.setdefault(o["source"], collections.Counter())[o["precision"]] += 1
+        summary["overhead_picture_sources"] = {
+            k: dict(v) for k, v in sorted(picture_sources.items())
+        }
         # The years apart, per house, of the sources the drafts stand on.
         apart: collections.Counter[str] = collections.Counter()
         for h, e in pictures.items():
