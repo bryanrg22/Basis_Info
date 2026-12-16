@@ -194,3 +194,16 @@ def test_the_parcel_tie_is_judged_by_the_houses_footprint() -> None:
     two = pin_parcel.ParcelTie(None, "s", "A1", 1, 2, "2 buildings", (fp(house, 144), fp(shed, 36)))
     got = tar.judge_tie(two, house)
     assert got["strict"] == "refused" and got["largest"] == "house" and got["house_on_lot"]
+
+
+def test_section_159s_quantities_are_read_without_their_units() -> None:
+    row = {"id": "h001", "kind": "private", "truth": {"ring": square(0, 0, 10), "centre": at(5, 5)}}
+    got: dict[str, Any] = {"pin": {}, "gather": None, "pictures": [], "steps": []}
+    before = {"outcome": "drafted", "quantities": {"siding": "2818.35 SF", "gutter": "226.7 LF"}}
+    scored = tar.score_one(row, {}, got, None, before)
+    assert scored["section_159"]["quantities"] == {"siding": 2818.35, "gutter": 226.7}
+    assert tar._quantity_gap({"siding": 3100.185}, scored["section_159"]["quantities"]) == {
+        "siding": 10.0,
+        "roof": None,
+        "gutter": None,
+    }

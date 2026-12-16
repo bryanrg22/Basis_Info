@@ -44,9 +44,11 @@ viewer are asked. The private houses' addresses, points and pictures never leave
 Usage (from ``backEnd/``, the stack running)::
 
     uv run python -m evals.typed_address_runs addresses --out DIR --labels L --coverage C
-    uv run python -m evals.typed_address_runs run --out DIR --api URL --signin FILE
-    uv run python -m evals.typed_address_runs collect --out DIR --database-url URL --storage S
-    uv run python -m evals.typed_address_runs score --out DIR --coverage C --centre G
+    uv run python -m evals.typed_address_runs run --out DIR --api URL --signin FILE [--centre]
+    uv run python -m evals.typed_address_runs collect --out DIR --database-url URL
+    uv run python -m evals.typed_address_runs score --out DIR --centre-159 GATHERS
+    uv run python -m evals.typed_address_runs parcel --out DIR --pins-run P --coverage C
+    uv run python -m evals.typed_address_runs parcel --out DIR --typed
     uv run python -m evals.typed_address_runs pictures --out DIR --storage S
     uv run python -m evals.typed_address_runs report --out DIR
 """
@@ -562,14 +564,19 @@ def drafts_of(gather: Mapping[str, Any] | None) -> dict[str, Any]:
         wall_height=default["measure_drafts_wall_height"],
     )
     values: dict[str, float] = {}
+    # The quantity the row carries (siding net of openings), for comparing with section 159,
+    # which recorded that; ``values`` holds siding's gross face, the drawings' measure.
+    net: dict[str, float] = {}
     for label, d in drafts.items():
         if label not in LABELS:
             continue
         values[label] = float(d.shape.quantity if label == "siding" and d.shape else d.quantity)
+        net[label] = float(d.quantity)
     labels = [k for k in LABELS if k in values]
     return {
         "outcome": "drafted" if len(labels) == 3 else "partial" if labels else "refused",
         "values": values,
+        "net": net,
         "skipped": {k: skipped[k] for k in LABELS if k in skipped},
         "shell_code": shell.get("code"),
         "roof": shell.get("roof_outline") or [],
@@ -755,7 +762,10 @@ def score_one(
     if before is not None:
         out["section_159"] = {
             "outcome": before.get("outcome"),
-            "quantities": before.get("quantities"),
+            # Section 159 wrote each quantity with its unit ("2818.35 SF").
+            "quantities": {
+                k: float(str(v).split()[0]) for k, v in (before.get("quantities") or {}).items()
+            },
             "overlap": before.get("overlap"),
         }
     return out
@@ -942,6 +952,61 @@ async def run_parcel(args: argparse.Namespace) -> int:
             _write(out_path, done)
     finally:
         await client.aclose()
+    return 0
+
+
+async def run_parcel_typed(args: argparse.Namespace) -> int:
+    """The parcel tier on this run's own refusals for want of a record: the typed line and the
+    search's point, through the product's :func:`check_pin` with the tier on. A private house
+    is judged by its footprint; a HABS house by whether the building tied holds its point."""
+    from basis.geo import pin_check as pc
+    from basis.geo import pin_parcel, registry
+    from basis.geo.geometry import point_in_ring
+    from evals import address_pins as ap
+
+    rows = {r["id"]: r for r in _read(args.out / "addresses.json")}
+    scored = _read(args.out / "scored.json")
+    layers = list(registry.load()) + candidate_sources()
+    out: dict[str, Any] = {}
+    client = ap.EvalClient(host_interval_s=1.0)
+    try:
+        for s in scored:
+            code = (s.get("check") or {}).get("code")
+            if code not in pin_parcel.ANSWERS or not s.get("searched"):
+                continue
+            row = rows[s["id"]]
+            pin = (float(s["searched"][0]), float(s["searched"][1]))
+            t0 = time.monotonic()
+            got = await pc.check_pin(
+                client,
+                row["line"],
+                pin,
+                radius_m=pc.PIN_RADIUS_M,
+                margin_m=pc.PIN_MARGIN_M,
+                use_pin=pc.PIN_DECIDES,
+                parcels=layers,
+            )
+            outline = (got.get("building") or {}).get("outline")
+            if row["kind"] == "private":
+                after = ap.judge_check(got, row["truth"]["ring"])
+            elif outline and row["truth"].get("point"):
+                lon, lat = row["truth"]["point"]
+                inside = point_in_ring(float(lon), float(lat), outline)
+                after = "house" if inside else "other"
+            else:
+                after = "refused" if got.get("status") == "refused" else "unjudged"
+            out[s["id"]] = {
+                "kind": row["kind"],
+                "before_code": code,
+                "after": after,
+                "after_by": got.get("by"),
+                "parcel": got.get("parcel"),
+                "seconds": round(time.monotonic() - t0, 2),
+            }
+            print(s["id"], code, "->", after, got.get("parcel"), flush=True)
+    finally:
+        await client.aclose()
+    _write(args.out / "parcel_typed.json", out)
     return 0
 
 
@@ -1327,6 +1392,7 @@ def summarize(
     doc["judged"] = {
         "searched": _count([(judged.get(s["id"]) or {}).get("searched") for s in scored]),
         "final": _count([(judged.get(s["id"]) or {}).get("final") for s in scored]),
+        "roof": _count([(judged.get(s["id"]) or {}).get("roof") for s in scored]),
         "rows": {k: dict(v) for k, v in judged.items()},
     }
     doc["gather"] = {
@@ -1376,8 +1442,13 @@ def summarize(
             "typed": s["drafts"].get("outcome"),
             "before": (s.get("section_159") or {}).get("outcome"),
             "gap_pct": _quantity_gap(
-                s["drafts"].get("values"), (s.get("section_159") or {}).get("quantities")
+                s["drafts"].get("net"), (s.get("section_159") or {}).get("quantities")
             ),
+            "centre_gap_pct": _quantity_gap(
+                ((s.get("centre") or {}).get("drafts") or {}).get("net"),
+                (s.get("section_159") or {}).get("quantities"),
+            ),
+            "centre_outcome": ((s.get("centre") or {}).get("drafts") or {}).get("outcome"),
         }
         for s in scored
         if s.get("section_159")
@@ -1557,10 +1628,11 @@ def parser() -> argparse.ArgumentParser:
     sc.add_argument("--centre-159", type=Path, default=None, help="section 159's gathers.json")
     pa = sub.add_parser("parcel")
     pa.add_argument("--out", type=Path, required=True)
-    pa.add_argument("--pins-run", type=Path, required=True, help="section 140's run directory")
-    pa.add_argument("--coverage", type=Path, required=True)
+    pa.add_argument("--pins-run", type=Path, default=None, help="section 140's run directory")
+    pa.add_argument("--coverage", type=Path, default=None)
     pa.add_argument("--regression", type=int, default=20)
     pa.add_argument("--candidates", action="store_true", help="add the layers not in the registry")
+    pa.add_argument("--typed", action="store_true", help="this run's own refusals instead")
     pi = sub.add_parser("pictures")
     pi.add_argument("--out", type=Path, required=True)
     pi.add_argument("--storage", type=Path, required=True, help="the local storage folder")
@@ -1580,6 +1652,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.stage == "score":
         return run_score(args)
     if args.stage == "parcel":
+        if args.typed:
+            return asyncio.run(run_parcel_typed(args))
+        if args.pins_run is None or args.coverage is None:
+            raise SystemExit("parcel: --pins-run and --coverage, or --typed")
         return asyncio.run(run_parcel(args))
     if args.stage == "report":
         return run_report(args)
