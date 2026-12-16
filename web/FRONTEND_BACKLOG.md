@@ -1629,8 +1629,11 @@ screen; each item is a value the existing screens do not read yet.
   assets screen treats any `draft` the same way already; check the wording reads right with
   "aerial 3D surface" in place of "lidar", and that `capture_id` (not `gather_id`) is what
   names the source.
-* **Its expected error is larger** (`draft_expected_error_pct`, section 176): the verify
-  prompt could say so plainly ("from the aerial surface; check it").
+* **Its expected error is larger** (`draft_expected_error_pct`: siding 18.1, roof 17.4,
+  gutter 11.3 %, against the lidar's 6.4, 10.4 and 6.2; section 176.10): the verify prompt
+  could say so plainly ("from the aerial surface; check it").
+* **When its imagery was taken** (`source_dates` on the row, EVAL_REPORT 178): the Google Earth
+  imagery date the capture's views show, and the footprint's where dated, as on a lidar row.
 * **`GET /v1/ops/measure-sources`** counts these rows apart (`from_earth_draft`, beside
   `from_lidar_draft`); no page reads either count yet.
 * **A capture note with part `surface`** (`BASIS-AERIAL-001`): the heights could not be read.
