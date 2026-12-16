@@ -108,6 +108,10 @@ class FakeBrowser:
     # or an exception it raises; the address the page was at for each reading.
     terrain: float | BaseException | None = None
     terrain_reads: list[str] = field(default_factory=list)
+    # EVAL_REPORT 170: the screenshot the measure tool's line is on (None: the browser took
+    # none), handed over once after each reading; an exception to raise instead.
+    ruler_png: bytes | BaseException | None = field(default_factory=lambda: map_png(seed=7))
+    _ruler_taken: bool = False
     # EVAL_REPORT 145.7: the page's own lookup answers, by panorama id.
     lookups: dict[str, bytes] = field(default_factory=dict)
 
@@ -200,9 +204,18 @@ class FakeBrowser:
 
     async def terrain_m(self) -> float | None:
         self.terrain_reads.append(self.url)
+        self._ruler_taken = True
         if isinstance(self.terrain, BaseException):
             raise self.terrain
         return self.terrain
+
+    async def ruler_screenshot(self) -> bytes | None:
+        taken, self._ruler_taken = self._ruler_taken, False
+        if not taken:
+            return None
+        if isinstance(self.ruler_png, BaseException):
+            raise self.ruler_png
+        return self.ruler_png
 
 
 def factory(browser: FakeBrowser) -> Callable[[], object]:

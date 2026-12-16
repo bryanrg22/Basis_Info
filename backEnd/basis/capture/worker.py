@@ -32,6 +32,8 @@ from basis.db.session import create_sessionmaker
 from basis.geo import pin_check
 from basis.geo.http import PoliteClient
 from basis.obs.logging import configure_logging
+from basis.pictures import Pictures
+from basis.pictures.pg_store import pg_picture_sink
 from basis.temporal.client import connect
 from basis.worker.work_steps import Resolver, WorkStepInterceptor, pg_resolver
 
@@ -89,6 +91,7 @@ async def run_capture_worker(settings: Settings, stop: asyncio.Event) -> None:
     sessionmaker = create_sessionmaker(engine)
     store = PgCaptureStore(sessionmaker)
     storage, bucket = default_storage(settings)
+    pictures = Pictures(storage, pg_picture_sink(sessionmaker), enabled=settings.step_pictures)
     holder = f"capture-{uuid.uuid4()}"
     config = GovernorConfig.of(settings)
     browser = playwright_factory(settings)
@@ -109,6 +112,7 @@ async def run_capture_worker(settings: Settings, stop: asyncio.Event) -> None:
             heartbeat=heartbeat,
             options=options,
             pin_checker=checker,
+            pictures=pictures,
         )
 
     async def beat() -> None:

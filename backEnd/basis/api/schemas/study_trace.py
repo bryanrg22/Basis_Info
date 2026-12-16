@@ -30,6 +30,7 @@ TraceKind = Literal[
     "client_error",
     "gather",
     "capture",
+    "picture",
 ]
 TraceStatus = Literal["ok", "error", "cancelled", "open"]
 
@@ -245,6 +246,21 @@ class TracePayloadsOut(ResponseModel):
     max_bytes_total: int
 
 
+class TracePictureCountsOut(ResponseModel):
+    saved: int
+    missing: int
+    bytes: int = Field(description="The saved pictures' bytes, as recorded.")
+
+
+class TracePicturesOut(TracePictureCountsOut):
+    """The step pictures the trace lists (EVAL_REPORT 170): the ``step_pictures`` rows, never
+    a guess from what storage holds."""
+
+    by_source: dict[str, TracePictureCountsOut] = Field(
+        description="By source: `lidar`, `capture`, `photo`."
+    )
+
+
 class TraceRequestOut(ResponseModel):
     """One API request id on the trace and what it reached (EVAL_REPORT 166)."""
 
@@ -282,6 +298,7 @@ class StudyTraceOut(ResponseModel):
     matching: str = Field(description="The rule that nests a call under a step attempt.")
     clock: str
     payloads: TracePayloadsOut
+    pictures: TracePicturesOut
     next_cursor: int | None = Field(
         default=None, description="The last entry's `seq` when more follow; null on the last page."
     )

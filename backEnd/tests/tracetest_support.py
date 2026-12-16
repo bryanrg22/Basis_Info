@@ -42,6 +42,7 @@ from basis.db.models import (
     ReportSignature,
     Review,
     Run,
+    StepPicture,
     Study,
     StudyEvent,
     User,
@@ -123,6 +124,8 @@ class TraceSeed:
         self.client_errors: list[ClientError] = []
         self.gathers: list[GeoGather] = []
         self.captures: list[PropertyCapture] = []
+        self.pictures: list[StepPicture] = []
+        self._picture_bytes: dict[str, bytes] = {}
         self.seq_holes = SeqHoles()
         self.read_at = t0 + timedelta(hours=1)
         #: False: the events keep the ``seq`` a test gave them (to break the order).
@@ -653,6 +656,47 @@ class TraceSeed:
             )
         return row
 
+    def picture(
+        self,
+        offset: float,
+        *,
+        source: str = "lidar",
+        work_id: uuid.UUID | None = None,
+        step: str = "all dots",
+        label: str = "03-all-dots",
+        position: int | None = 3,
+        missing_code: str | None = None,
+        data: bytes = b"\xff\xd8 a step picture",
+    ) -> StepPicture:
+        """A ``step_pictures`` row (EVAL_REPORT 170): saved with ``data`` as its file, or
+        missing with ``missing_code``."""
+        saved = missing_code is None
+        uri = self.uri(f"pictures/{source}/{label}.jpg") if saved else None
+        row = StepPicture(
+            id=uuid.uuid4(),
+            study_id=self.study.id,
+            source=source,
+            work_id=work_id,
+            step=step,
+            label=label,
+            position=position,
+            revision=None,
+            status="saved" if saved else "missing",
+            uri=uri,
+            sha256=sha(data) if saved else None,
+            bytes=len(data) if saved else None,
+            content_type="image/jpeg" if saved else None,
+            width=800 if saved else None,
+            height=800 if saved else None,
+            code=missing_code,
+            detail={"what": step} if saved else {"why": "the aerial was not there"},
+            created_at=self.at(offset),
+        )
+        self.pictures.append(row)
+        if uri is not None:
+            self._picture_bytes[uri] = data
+        return row
+
     # ------------------------------------------------------------------ the whole
 
     def file_bytes(self) -> dict[str, bytes]:
@@ -675,6 +719,7 @@ class TraceSeed:
                 found[detail["uri"]] = b'{"format": 1}'
                 found[detail["assets_csv"]] = b"label,cost\n"
                 found[detail["report"]["files"]["report.pdf"]["uri"]] = b"%PDF report"
+        found.update(self._picture_bytes)
         return found
 
     def files(self, *, keep: bool = False) -> dict[str, FileRead]:
@@ -711,6 +756,7 @@ class TraceSeed:
             client_errors=self.client_errors,
             gathers=self.gathers,
             captures=self.captures,
+            pictures=self.pictures,
             seq_holes=self.seq_holes,
             read_at=self.read_at,
         )
@@ -793,6 +839,7 @@ async def persist(
             *seed.captures,
             *events,
             *seed.calls,
+            *seed.pictures,
         ):
             await insert_row(session, row)
     if storage is not None:

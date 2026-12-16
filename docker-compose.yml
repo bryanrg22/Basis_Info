@@ -1,6 +1,6 @@
-# Local development only: the API, one worker and the outbox relay against a local Postgres (pgvector) and
-# a Temporal dev server. Not a production topology (Cloud Run + Cloud SQL + Temporal
-# Cloud: Stage 5).
+# Local development only: the API, the study worker, the geo worker, the capture worker and the
+# outbox relay against a local Postgres (pgvector) and a Temporal dev server. Not a production
+# topology (Cloud Run + Cloud SQL + Temporal Cloud: Stage 5).
 #
 #   docker compose up --build
 #   docker compose exec api alembic upgrade head
@@ -79,11 +79,40 @@ services:
         condition: service_started
     restart: unless-stopped
 
+  # The public geographic sources worker (docs/api/PUBLIC_GEO.md): `python -m basis.geo` polls
+  # GEO_TASK_QUEUE (default basis-geo) for the gathers the API starts when PUBLIC_GEO=on in
+  # backEnd/.env. The backend image with the `geo` dependency group (laspy, lazrs,
+  # geographiclib). It keeps a picture of every lidar step with the study (STEP_PICTURES,
+  # EVAL_REPORT 170). One per deployment: its one-request-a-second spacing per host is per
+  # process.
+  geo-worker:
+    build:
+      context: ./backEnd
+      args:
+        EXTRA_GROUPS: "--group geo"
+    command: ["python", "-m", "basis.geo"]
+    env_file:
+      - ./backEnd/.env
+    environment:
+      BASIS_ENV: dev
+      DATABASE_URL: postgresql+asyncpg://basis:basis@postgres:5432/basis  # pragma: allowlist secret
+      TEMPORAL_ADDRESS: temporal:7233
+    volumes:
+      - localstorage:/tmp/basis-local-storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+      temporal:
+        condition: service_started
+    restart: unless-stopped
+
   # The property capture worker (docs/review_2026-10-15/PROPERTY_CAPTURE.md): its own image
-  # with a headless Chromium. Off unless asked for: `docker compose --profile capture up`, and
-  # PROPERTY_CAPTURE=on in backEnd/.env for the API to start captures.
+  # with a headless Chromium. `python -m basis.capture` polls CAPTURE_TASK_QUEUE (default
+  # basis-capture) for the captures the API starts when PROPERTY_CAPTURE=on in backEnd/.env;
+  # with it off the worker starts and waits, and nothing reaches the viewer. Its sign of life
+  # is the `property_capture` member of GET /v1/ops/health. It keeps the full screenshot of
+  # every view and the measure tool's line (STEP_PICTURES, EVAL_REPORT 170).
   capture-worker:
-    profiles: ["capture"]
     build:
       context: ./backEnd
       dockerfile: Dockerfile.capture

@@ -70,6 +70,7 @@ from basis.audit.trace_files import (
     DEFAULT_MAX_PAYLOAD_BYTES,
     DEFAULT_MAX_TOTAL_PAYLOAD_BYTES,
     PAYLOAD_ROLES,
+    ROLE_PICTURE,
     ROLE_REQUEST,
     ROLE_RESPONSE,
     ROLE_SIGNED_REPORT,
@@ -102,6 +103,7 @@ KIND_ALERT: Final = "alert"
 KIND_CLIENT_ERROR: Final = "client_error"
 KIND_GATHER: Final = "gather"
 KIND_CAPTURE: Final = "capture"
+KIND_PICTURE: Final = "picture"
 KINDS: Final = (
     KIND_RUN,
     KIND_STAGE,
@@ -119,6 +121,7 @@ KINDS: Final = (
     KIND_CLIENT_ERROR,
     KIND_GATHER,
     KIND_CAPTURE,
+    KIND_PICTURE,
 )
 
 STATUS_OK: Final = "ok"
@@ -325,6 +328,9 @@ GAPS: Final = {
     "worker_steps_not_recorded": "A gather or capture that started has no step rows: it ran "
     "before its worker recorded steps (EVAL_REPORT 167), or every step row's write failed, so "
     "what it did in between and how long each part took is not on the trace.",
+    "picture_not_saved": "A step's picture was not kept (EVAL_REPORT 170): it could not be "
+    "drawn, what it is drawn on was not there, or the storage refused it. The row says which "
+    "(its code) and why.",
     "quiet_range": "Nothing was recorded for a long time while the workflow should have "
     "been working.",
 }
@@ -374,6 +380,10 @@ NOT_CHECKED: Final = (
     "later: activity_results keeps one row a step and a retry does not reset it. Since 167 "
     "every attempt writes its activity.started row before it runs; an attempt killed before "
     "that row was written leaves nothing.",
+    "Whether every measuring step that should have left a picture did: only step_pictures "
+    "rows are listed (EVAL_REPORT 170). A step from before then, one run with STEP_PICTURES "
+    "off, or one whose row's own write failed leaves no row, so its absence cannot be seen "
+    "here.",
 )
 KNOWN_LIMITS: Final = (
     "A request id is the API's X-Request-Id: the API makes one for each request unless the "
@@ -646,6 +656,7 @@ class _Builder:
         self.calls_by_activity: dict[str | None, _Sums] = {}
         self.gaps = _Findings(GAPS)
         self.problems = _Findings(PROBLEMS)
+        self.picture_sums: dict[str, Any] = {"saved": 0, "missing": 0, "bytes": 0, "by_source": {}}
         self.file_refs = 0
         self.file_entries = 0
         self.files_unopened = 0
@@ -972,6 +983,7 @@ class _Builder:
 
         self.rows_without_events(stood_for)
         self.work(work_events)
+        self.pictures()
 
     def document_facts(self, document: Any) -> dict[str, Any]:
         return {
@@ -1012,6 +1024,77 @@ class _Builder:
             "report_signatures",
             str(signature.id),
         )
+
+    def pictures(self) -> None:
+        """Each step picture (EVAL_REPORT 170): one entry a row, its file checked like every
+        other file; a ``missing`` row is a gap with its code and reason. Only the rows are
+        listed: nothing is inferred from what storage holds."""
+        sums = self.picture_sums
+        for picture in self.rows.pictures:
+            work_key = {"lidar": "gather_id", "capture": "capture_id", "photo": "document_id"}
+            ids: dict[str, Any] = {"source": "step_pictures", "id": str(picture.id)}
+            if picture.work_id is not None:
+                ids[work_key.get(picture.source, "work_id")] = str(picture.work_id)
+            saved = picture.status == "saved"
+            entry = self.entry(
+                at=picture.created_at,
+                recorded_at=picture.created_at,
+                order=(3, picture.source, picture.position or 0, str(picture.id)),
+                kind=KIND_PICTURE,
+                name=f"picture.{picture.status}",
+                actor=self.actor("system", None),
+                ids=ids,
+                detail={
+                    "picture": {
+                        "source": picture.source,
+                        "step": picture.step,
+                        "label": picture.label,
+                        "position": picture.position,
+                        "status": picture.status,
+                        "uri": picture.uri,
+                        "sha256": picture.sha256,
+                        "bytes": picture.bytes,
+                        "content_type": picture.content_type,
+                        "width": picture.width,
+                        "height": picture.height,
+                        "what": dict(picture.detail or {}),
+                    }
+                },
+                revision=picture.revision,
+                status=STATUS_OK if saved else STATUS_ERROR,
+                code=picture.code,
+            )
+            self.top.append(entry)
+            by_source = sums["by_source"].setdefault(
+                picture.source, {"saved": 0, "missing": 0, "bytes": 0}
+            )
+            if saved:
+                sums["saved"] += 1
+                sums["bytes"] += picture.bytes or 0
+                by_source["saved"] += 1
+                by_source["bytes"] += picture.bytes or 0
+                self.files_of(
+                    entry,
+                    [
+                        FileRef(
+                            picture.uri or "",
+                            picture.sha256,
+                            f"{ROLE_PICTURE}:{picture.source}:{picture.step}",
+                            "step_pictures",
+                            str(picture.id),
+                        )
+                    ],
+                )
+            else:
+                sums["missing"] += 1
+                by_source["missing"] += 1
+                why = (picture.detail or {}).get("why")
+                self.gaps.add(
+                    "picture_not_saved",
+                    entry,
+                    f"{picture.source} {picture.step} {picture.label}: {picture.code}"
+                    + (f": {why}" if why else ""),
+                )
 
     def work_facts(self, row: Any) -> dict[str, Any]:
         """A gather's or a capture's own row. Never the point it was taken around."""
@@ -2343,6 +2426,10 @@ class _Builder:
             "matching": MATCHING_RULE,
             "clock": CLOCK_NOTE,
             "payloads": dict(self.payloads),
+            "pictures": {
+                **self.picture_sums,
+                "by_source": dict(sorted(self.picture_sums["by_source"].items())),
+            },
         }
 
 

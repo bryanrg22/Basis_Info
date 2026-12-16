@@ -73,6 +73,11 @@ class GeoStore(Protocol):
 
     async def labels(self, gather_id: uuid.UUID) -> set[str]: ...
     async def add_view(self, view: ViewRecord) -> None: ...
+    async def current_view(self, gather_id: uuid.UUID) -> ViewRecord | None:
+        """The gather's stored ``current`` view, if any (the lidar walk draws on it when an
+        earlier attempt stored it: EVAL_REPORT 170)."""
+        ...
+
     async def has_parcels(self, gather_id: uuid.UUID) -> bool: ...
     async def add_parcels(
         self, row: GatherRow, parcels: list[Parcel], *, credit: str, terms_class: str
@@ -138,6 +143,10 @@ class MemoryGeoStore:
 
     async def labels(self, gather_id: uuid.UUID) -> set[str]:
         return {v.label for v in self.views if v.gather_id == gather_id}
+
+    async def current_view(self, gather_id: uuid.UUID) -> ViewRecord | None:
+        found = [v for v in self.views if v.gather_id == gather_id and v.kind == "current"]
+        return found[0] if found else None
 
     async def add_view(self, view: ViewRecord) -> None:
         if view.label in await self.labels(view.gather_id):

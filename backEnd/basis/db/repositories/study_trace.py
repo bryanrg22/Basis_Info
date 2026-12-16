@@ -3,9 +3,9 @@ docs/api/STUDY_TRACE.md, EVAL_REPORT 164).
 
 Read-only: :meth:`StudyTraceRepository.load` selects the study, its firm, its runs and their
 ``activity_results``, every ``study_events`` and ``llm_calls`` row, its documents, reviews,
-corrections, signatures, alerts, browser error records, gathers and captures, and the users
-those rows name (for their display), in sixteen queries whatever the study's size. It also
-counts the ``seq`` values between the study's first and last event that belong to no row of
+corrections, signatures, alerts, browser error records, gathers, captures and step pictures, and
+the users those rows name (for their display), in seventeen queries whatever the study's size.
+It also counts the ``seq`` values between the study's first and last event that belong to no row of
 any study (a hole: a write that rolled back, or a deleted row).
 :meth:`StudyTraceRepository.refresh` reads again for ``--follow``: only the events after the
 last ``seq`` and the calls after the last one, and the small tables whole.
@@ -39,6 +39,7 @@ from basis.db.models import (
     ReportSignature,
     Review,
     Run,
+    StepPicture,
     Study,
     StudyEvent,
     User,
@@ -90,6 +91,8 @@ class TraceRows:
     client_errors: list[ClientError]
     gathers: list[GeoGather]
     captures: list[PropertyCapture]
+    #: The step pictures (EVAL_REPORT 170): every ``step_pictures`` row, saved or missing.
+    pictures: list[StepPicture] = field(default_factory=list)
     seq_holes: SeqHoles = field(default_factory=SeqHoles)
     #: Rows a later read found below what an earlier one had read (``--follow``).
     late: tuple[LateRow, ...] = ()
@@ -217,6 +220,11 @@ class StudyTraceRepository:
                 GeoGather,
                 GeoGather.study_id == study_id,
                 order=(GeoGather.created_at, GeoGather.id),
+            ),
+            "pictures": await self._all(
+                StepPicture,
+                StepPicture.study_id == study_id,
+                order=(StepPicture.created_at, StepPicture.id),
             ),
             "captures": await self._all(
                 PropertyCapture,

@@ -22,7 +22,7 @@ Numbers are never reused. Source of truth: `backEnd/basis/errors/catalogue.py` (
 rendered from it: `uv run python -m basis.errors.catalogue --write`; a test fails while it is
 stale).
 
-417 codes in 28 areas.
+421 codes in 29 areas.
 
 ## API: API: request plumbing (authentication, idempotency, limits, dependencies)
 
@@ -580,4 +580,13 @@ stale).
 | `BASIS-MEASURE-010` | refusal | `POST .../property/site-drafts`; `basis.api.routes.site_drafts` | The study's recorded spend leaves less than `SITE_DRAFT_RESERVE_USD` of `STUDY_BUDGET_USD`, so no paid drafting call is made. | 409 `budget-exhausted`; nothing is called or spent. (type `budget-exhausted`) | Trace the item by hand, or an operator raises the study budget. | no |
 | `BASIS-MEASURE-011` | refusal | `POST .../property/site-drafts`; `basis.api.routes.site_drafts` | No segmentation model is configured on this deployment (`LOCALIZER_URL` or `REPLICATE_API_TOKEN` unset), so nothing can be drafted. | 503 `service-unavailable` with `Retry-After`; the engineer reads that drafting is unavailable (no provider is named). (type `service-unavailable`) | An operator configures the localizer; meanwhile trace by hand. | after fix |
 | `BASIS-MEASURE-012` | refusal | `POST .../property/site-drafts`; `basis.api.routes.site_drafts` | More than `SITE_DRAFTS_PER_MIN` drafts by one person in a minute (each is a paid call), besides the mutation limit every write has. | 429 with `Retry-After`; nothing is called or spent. (type `rate-limited`) | Wait the seconds `Retry-After` gives, then draft again. | yes |
+
+## PICTURE: Step pictures: a picture of every measuring step kept with the study (basis.pictures, EVAL_REPORT 170; docs/api/STUDY_TRACE.md section 12)
+
+| Code | Kind | Where (step; component) | What happened | What you see | How to fix | Retry |
+|---|---|---|---|---|---|---|
+| `BASIS-PICTURE-001` | outcome | a step picture (`basis.pictures`, `STEP_PICTURES`); `basis.pictures.record` | Drawing the picture of a measuring step raised (a lidar step, a photo's marks): the data it is drawn from did not hold what the drawing needs. The step itself, its numbers and the study go on; only the picture is not kept. | A `step_pictures` row with `status` `missing`, this code and the error in `detail`; the study trace lists it under the gap `picture_not_saved`; the worker's log line with `error_code`. | A developer reads the error and the step's data; the next gather, capture or change draws it again. | no |
+| `BASIS-PICTURE-002` | outcome | a step picture (`basis.pictures`, `STEP_PICTURES`); `basis.pictures.record` | The picture was drawn but writing it to storage failed. The step and the study go on; only the picture is not kept. | A `step_pictures` row with `status` `missing`, this code and the storage error in `detail`; the trace's gap `picture_not_saved`; a log line with `error_code`. | Check the storage the worker writes to; the next run of the step saves it again. | no |
+| `BASIS-PICTURE-003` | outcome | a step picture (`basis.pictures`, `STEP_PICTURES`); `basis.pictures.record` | What the picture is drawn on is not there: no aerial view was gathered to put the lidar's pin and outline on, a photo's file could not be read, or the step produced nothing to draw. Nothing is drawn in its place. | A `step_pictures` row with `status` `missing`, this code and the reason in `detail`; the trace's gap `picture_not_saved`. | None needed when the input is truly absent (no imagery at the point); otherwise find why the input is missing. | no |
+| `BASIS-PICTURE-004` | outcome | a step picture (`basis.pictures`, `STEP_PICTURES`); `basis.pictures.pg_store` | The picture's `step_pictures` row could not be written. The file may be in storage, but the trace does not list it (the trace lists rows, never guesses from storage). | Only the worker's or the API's log line with `error_code`, the study and the URI. | Check the database the worker writes to. | no |
 

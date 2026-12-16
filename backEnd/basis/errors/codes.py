@@ -8,7 +8,7 @@ the cost index store, ``REPORT`` for the study report, ``RETENTION`` for the cli
 purge, ``ALERT`` for the operator alerts, ``CLIENT`` for the browser error capture, ``DEMO``
 for the public site's demo requests, ``CAPTURE`` for the property pictures, ``GEO`` for the
 public geographic sources, ``SITE`` for the AI-drafted site-item outlines, ``MEASURE`` for
-the measure tool's routes) and the
+the measure tool's routes, ``PICTURE`` for the step pictures kept with a study) and the
 number is stable once published: a code is never renumbered or reused, a retired one is
 marked retired in the catalogue.
 
@@ -511,6 +511,12 @@ class E:
     MEASURE_BUDGET_EXHAUSTED = "BASIS-MEASURE-010"
     MEASURE_DRAFTING_UNAVAILABLE = "BASIS-MEASURE-011"
     MEASURE_DRAFTS_RATE_LIMITED = "BASIS-MEASURE-012"
+
+    # PICTURE: the pictures of every measuring step kept with the study (EVAL_REPORT 170)
+    PICTURE_RENDER_FAILED = "BASIS-PICTURE-001"
+    PICTURE_STORE_FAILED = "BASIS-PICTURE-002"
+    PICTURE_INPUT_MISSING = "BASIS-PICTURE-003"
+    PICTURE_NOT_RECORDED = "BASIS-PICTURE-004"
 
 
 def tag(code: str, message: str) -> str:

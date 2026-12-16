@@ -961,6 +961,31 @@ def _planes_on(
     return planes, label
 
 
+@dataclass(slots=True)
+class Seen:
+    """What :func:`derive` worked on, for the step pictures (:mod:`basis.geo.step_pictures`,
+    EVAL_REPORT 170): filled only when a caller passes one, and never read by the shell
+    itself. Every per-point array is over the points inside the area read, in the order
+    :func:`derive` keeps them; ``east``/``north`` are ground metres east and north of the pin,
+    as the outlines are.
+
+    ``candidates``: step 1's roof points before the building under the pin was chosen (the
+    project's building class, or the own classification); ``roof``: the roof points the
+    building was found in (grown back at the edge); ``building``: those of them in the
+    building's cells; ``hag``: the height above the ground surface, where the own
+    classification measured it; ``classification``: which step 1 used."""
+
+    east: NDArray[np.float64] | None = None
+    north: NDArray[np.float64] | None = None
+    z: NDArray[np.float64] | None = None
+    cls: NDArray[np.int64] | None = None
+    candidates: NDArray[np.bool_] | None = None
+    roof: NDArray[np.bool_] | None = None
+    building: NDArray[np.bool_] | None = None
+    hag: NDArray[np.float64] | None = None
+    classification: str | None = None
+
+
 def derive(
     points: ShellPoints,
     lon: float,
@@ -984,6 +1009,7 @@ def derive(
     keep_margin_m: float = KEEP_MARGIN_M,
     keep_align: KeepAlign = "off",
     keep_align_m: float = KEEP_ALIGN_M,
+    seen: Seen | None = None,
 ) -> Shell:
     """The shell of the building under the pin (the module docstring has the steps).
 
@@ -1010,7 +1036,9 @@ def derive(
     ``keep_margin_m`` of it can be the building's (:func:`footprint_cells`), so a tree or a
     neighbour's roof joined to this one is left out; ``keep_align`` first moves the footprint
     up to ``keep_align_m`` onto the roof the lidar saw (:func:`align_cells`). A footprint that
-    holds no cell of the area read keeps nothing out."""
+    holds no cell of the area read keeps nothing out. ``seen`` (EVAL_REPORT 170): a
+    :class:`Seen` to fill with what the steps worked on; the shell is the same with or
+    without it."""
     from scipy import ndimage
 
     if overhang_m < 0:
@@ -1029,6 +1057,8 @@ def derive(
     east, north = (x - px) * k, (y - py) * k
     west_m, south_m = (xmin - px) * k, (ymin - py) * k
     width, height = (xmax - xmin) * k, (ymax - ymin) * k
+    if seen is not None:
+        seen.east, seen.north, seen.z, seen.cls = east, north, z, cls
     nx = max(1, math.ceil(width / CELL_M))
     ny = max(1, math.ceil(height / CELL_M))
     neck_cells = int(round(neck_m / CELL_M))
@@ -1092,6 +1122,8 @@ def derive(
         if kept is not None:
             is_b = is_b & kept
         found = component(is_b)
+        if seen is not None:
+            seen.candidates, seen.classification = is_b, "lidar"
         if found is not None:
             chosen, roof_pts = "lidar", is_b
     if found is None and classification in ("auto", "own"):
@@ -1118,6 +1150,8 @@ def derive(
         kept = in_footprint(own.roof)
         own_roof = own.roof if kept is None else own.roof & kept
         found = component(own_roof)
+        if seen is not None:
+            seen.candidates, seen.hag, seen.classification = own_roof, own.hag, "own"
         if found is not None:
             chosen, roof_pts = "own", own_roof
             if grow_edges:
@@ -1162,6 +1196,8 @@ def derive(
             + (" (the project has no building class)" if not (cls == lidar.BUILDING).any() else ""),
         )
     mask, distance = found
+    if seen is not None:
+        seen.roof, seen.building, seen.classification = roof_pts, roof_pts & mask[ci, cj], chosen
     plan_m2 = float(mask.sum()) * CELL_M * CELL_M
     if plan_m2 < MIN_FOOTPRINT_M2:
         return refuse(
@@ -1588,6 +1624,11 @@ def _footprint_ring(footprint: object) -> tuple[tuple[tuple[float, float], ...],
     return corners, float(area)
 
 
+def _copy_seen(source: Seen, target: Seen) -> None:
+    for name in Seen.__slots__:
+        setattr(target, name, getattr(source, name))
+
+
 def derive_kept(
     points: ShellPoints,
     lon: float,
@@ -1599,6 +1640,7 @@ def derive_kept(
     over: float = KEEP_OVER,
     margin_m: float = KEEP_MARGIN_M,
     align: KeepAlign = KEEP_ALIGN,
+    seen: Seen | None = None,
     **how: Any,
 ) -> Kept:
     """:func:`derive`, and where the roof it finds is more than this building's, the same read
@@ -1609,11 +1651,19 @@ def derive_kept(
     the read is made again when the first roof's outline holds more than ``over`` times the
     footprint's area; ``always``: on every building with a footprint. The second read
     replaces the first only when it finds a building; ``note`` then says why it was made, the
-    two areas and how the footprint was moved."""
-    first = derive(points, lon, lat, box, **how)
+    two areas and how the footprint was moved. ``seen`` is filled with what the kept read
+    worked on (:class:`Seen`)."""
+    first_seen = None if seen is None else Seen()
+    first = derive(points, lon, lat, box, seen=first_seen, **how)
+
+    def keep_first() -> Kept:
+        if seen is not None and first_seen is not None:
+            _copy_seen(first_seen, seen)
+        return Kept(first, dict(how))
+
     on_record = None if when == "off" else _footprint_ring(footprint)
     if on_record is None:
-        return Kept(first, dict(how))
+        return keep_first()
     ring, area = on_record
     roof = ring_area(first.roof_outline_m) if len(first.roof_outline_m) >= 3 else first.roof_plan_m2
     why: str | None = None
@@ -1622,11 +1672,14 @@ def derive_kept(
     elif roof is not None and roof > over * area:
         why = "larger"
     if why is None:
-        return Kept(first, dict(how))
+        return keep_first()
     kept_how = {**how, "keep_to": ring, "keep_margin_m": margin_m, "keep_align": align}
-    again = derive(points, lon, lat, box, **kept_how)
+    again_seen = None if seen is None else Seen()
+    again = derive(points, lon, lat, box, seen=again_seen, **kept_how)
     if again.roof_plan_m2 is None or not again.kept_to_footprint:
-        return Kept(first, dict(how))
+        return keep_first()
+    if seen is not None and again_seen is not None:
+        _copy_seen(again_seen, seen)
     return Kept(
         again,
         kept_how,

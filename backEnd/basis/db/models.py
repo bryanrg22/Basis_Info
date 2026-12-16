@@ -145,6 +145,7 @@ NO_UPDATE_TABLES: Final = (
     "geo_views",
     "geo_parcels",
     "saved_street_views",
+    "step_pictures",
 )
 # Tables whose ``org_id`` the org_id_from_study() trigger fills from the study (migration 0044).
 ORG_FROM_STUDY_TABLES: Final = ("study_events", "llm_calls")
@@ -2403,3 +2404,61 @@ class GeoIncident(Base):
     last_detail: Mapped[str | None]
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()
+
+
+STEP_PICTURE_SOURCES: Final = ("capture", "lidar", "photo")
+STEP_PICTURE_STATUSES: Final = ("saved", "missing")
+
+
+class StepPicture(Base):
+    """One picture of one measuring step, kept with the study (migration ``0046``,
+    EVAL_REPORT 170, :mod:`basis.pictures`): the original input a step saw or a picture of
+    what it produced, for a Basis developer to open from the study trace.
+
+    ``source`` is the measuring source (``capture``: the aerial viewer; ``lidar``: the public
+    lidar walk; ``photo``: a photo and its marks); ``work_id`` the gather, capture or photo
+    document it belongs to; ``step`` the step's name and ``label`` the picture's own name
+    (``position`` orders a numbered walk); ``revision`` a photo's revision.
+
+    ``status`` ``saved``: the file is at ``uri`` with ``sha256``, ``bytes`` and its size in
+    pixels (a row may name a file another table also names, such as an upload or a view: it
+    is listed here so the trace has one list). ``missing``: the picture could not be made or
+    stored; ``code`` says why (an ``E.PICTURE_*`` code) and ``uri`` is NULL. ``detail`` is what
+    the picture shows (its caption, legend and the numbers drawn on it) or the error. Rows are
+    never updated (``forbid_mutation()`` on UPDATE); the retention purge deletes the files
+    with the study's, and the rows stay as the record of what was kept.
+    """
+
+    __tablename__ = "step_pictures"
+    __table_args__ = (
+        CheckConstraint("source IN ('capture', 'lidar', 'photo')", name="source_valid"),
+        CheckConstraint("status IN ('saved', 'missing')", name="status_valid"),
+        CheckConstraint("char_length(step) BETWEEN 1 AND 100", name="step_length"),
+        CheckConstraint("char_length(label) BETWEEN 1 AND 200", name="label_length"),
+        CheckConstraint(
+            "(status = 'saved') = (uri IS NOT NULL AND sha256 IS NOT NULL AND bytes IS NOT NULL)",
+            name="saved_has_file",
+        ),
+        CheckConstraint("status = 'saved' OR code IS NOT NULL", name="missing_has_code"),
+        CheckConstraint("bytes IS NULL OR bytes >= 0", name="bytes_not_negative"),
+        Index(None, "study_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    study_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studies.id"))
+    source: Mapped[str]
+    work_id: Mapped[uuid.UUID | None]
+    step: Mapped[str]
+    label: Mapped[str]
+    position: Mapped[int | None]
+    revision: Mapped[int | None]
+    status: Mapped[str]
+    uri: Mapped[str | None]
+    sha256: Mapped[str | None]
+    bytes: Mapped[int | None] = mapped_column(BigInteger)
+    content_type: Mapped[str | None]
+    width: Mapped[int | None]
+    height: Mapped[int | None]
+    code: Mapped[str | None]
+    detail: Mapped[dict[str, Any] | None] = mapped_column(JSON_DOC)
+    created_at: Mapped[datetime] = _created_at()

@@ -7,6 +7,7 @@
     python -m basis.audit.study_trace <study id> --verify         # and open every stored file
     python -m basis.audit.study_trace <study id> --out trace.json --payloads
     python -m basis.audit.study_trace <study id> --follow         # watch a running study
+    python -m basis.audit.study_trace <study id> --save-pictures DIR  # open every step picture
 
 The console view is one aligned line per entry: the time (UTC), the time since the trace's
 first entry, the kind, the name (a step's calls indented under it), who, the attempt, the
@@ -20,7 +21,9 @@ its bytes with the recorded sha256; ``--payloads`` also inlines each call's stor
 and response (bounded per file and in total; it implies ``--verify``). Without either, the
 trace says the files were not checked and is never ``complete``. ``--follow`` prints new
 entries as they are written, polling ``study_events`` by ``seq`` and ``llm_calls`` by time,
-until the study waits at a review gate or ends.
+until the study waits at a review gate or ends. ``--save-pictures DIR`` copies every saved step
+picture (EVAL_REPORT 170: a lidar step, a capture's screenshot, a photo's marks) into ``DIR``,
+each only after its bytes hash to the recorded sha256 (it implies ``--verify``).
 
 Reads ``BASIS_ENV``, ``DATABASE_URL`` and ``GCS_BUCKET`` like every process; without
 ``GCS_BUCKET`` the stored files are read from the local storage directory (``--storage-dir``,
@@ -36,6 +39,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
 import re
 import sys
@@ -161,6 +165,9 @@ def _name(entry: dict[str, Any]) -> str:
         prompt = detail.get("prompt_version") or detail.get("prompt_name")
         if prompt:
             name += f" {prompt}"
+    elif entry["kind"] == study_trace.KIND_PICTURE:
+        picture = detail.get("picture") or {}
+        name += f" {picture.get('source')} {picture.get('label')}"
     elif _is_start(entry):
         # An attempt's or a work step's start row (EVAL_REPORT 167); its end follows.
         name += " (start)"
@@ -370,6 +377,17 @@ def tail_lines(document: dict[str, Any], *, shown: int | None = ITEMS_SHOWN) -> 
     )
     lines += ["", "NOT CHECKED (no gap above does not mean these are fine)"]
     lines += [f"  - {text}" for text in document["not_checked"] + document["known_limits"]]
+    pictures = document["pictures"]
+    if pictures["saved"] or pictures["missing"]:
+        by = ", ".join(
+            f"{source} {n['saved']} saved {n['missing']} missing"
+            for source, n in pictures["by_source"].items()
+        )
+        lines += [
+            "",
+            f"pictures: {pictures['saved']} saved ({pictures['bytes']} bytes), "
+            f"{pictures['missing']} missing; {by}",
+        ]
     payloads = document["payloads"]
     if payloads["requested"]:
         lines += [
@@ -533,6 +551,14 @@ def build_parser() -> argparse.ArgumentParser:
         "default storage",
     )
     parser.add_argument(
+        "--save-pictures",
+        type=Path,
+        default=None,
+        metavar="DIR",
+        help="copy every saved step picture (EVAL_REPORT 170) into DIR to open them, each "
+        "checked against its recorded sha256 first (implies --verify)",
+    )
+    parser.add_argument(
         "--every-finding", action="store_true", help="print every entry of every finding"
     )
     parser.add_argument(
@@ -576,7 +602,7 @@ async def run(
     document = await document_for(
         rows,
         storage,
-        verify=args.verify or args.payloads,
+        verify=args.verify or args.payloads or args.save_pictures is not None,
         payloads=args.payloads,
         max_payload_bytes=args.max_payload_bytes,
         max_total_payload_bytes=args.max_total_payload_bytes,
@@ -592,7 +618,48 @@ async def run(
     if args.out is not None:
         await asyncio.to_thread(write_document, document, args.out)
         print(f"wrote {args.out}", file=out)
+    if args.save_pictures is not None and storage is not None:
+        for line in await save_pictures(storage, document, args.save_pictures):
+            print(line, file=out)
     return exit_status(document)
+
+
+_EXTENSIONS: Final = {"image/jpeg": ".jpg", "image/png": ".png", "application/x-npz": ".npz"}
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+async def save_pictures(storage: Storage, document: dict[str, Any], folder: Path) -> list[str]:
+    """Copy every saved step picture the document lists into ``folder`` as
+    ``<seq>-<source>-<label><ext>``, only where its bytes still hash to the recorded sha256
+    (a picture that does not is named, never written). Returns what was done, a line each."""
+    lines: list[str] = []
+    wrote = 0
+    await asyncio.to_thread(folder.mkdir, parents=True, exist_ok=True)
+    for entry in document["entries"]:
+        if entry["kind"] != study_trace.KIND_PICTURE:
+            continue
+        picture = entry["detail"]["picture"]
+        if picture["status"] != "saved" or not picture["uri"]:
+            continue
+        try:
+            data = await storage.read(picture["uri"])
+        except Exception as exc:
+            lines.append(f"  not saved: {picture['uri']} ({type(exc).__name__})")
+            continue
+        digest = await asyncio.to_thread(_sha256, data)
+        if digest != picture["sha256"]:
+            lines.append(f"  not saved: {picture['uri']} (its bytes no longer match the sha256)")
+            continue
+        extension = _EXTENSIONS.get(str(picture["content_type"]), "")
+        safe = "".join(c if c.isalnum() or c in "-." else "-" for c in str(picture["label"]))
+        name = f"{entry['seq']:04d}-{picture['source']}-{safe}{extension}"
+        await asyncio.to_thread((folder / name).write_bytes, data)
+        wrote += 1
+    lines.insert(0, f"saved {wrote} picture{'s' if wrote != 1 else ''} into {folder}")
+    return lines
 
 
 async def _main(args: argparse.Namespace) -> int:
@@ -603,7 +670,8 @@ async def _main(args: argparse.Namespace) -> int:
     settings = get_settings()
     engine = create_engine(settings)
     try:
-        storage = _storage(args, settings) if args.verify or args.payloads else None
+        wants = args.verify or args.payloads or args.save_pictures is not None
+        storage = _storage(args, settings) if wants else None
         return await run(args, create_sessionmaker(engine), storage, out=sys.stdout)
     finally:
         await engine.dispose()

@@ -252,6 +252,20 @@ The worker needs Postgres, Temporal and storage like the study worker, and a bro
 render WebGL. Verified on macOS with Metal (EVAL_REPORT 98); a Linux container's software
 rendering reports WebGL2 but has not rendered the imagery yet.
 
+In Docker Compose the `capture-worker` service runs it from `Dockerfile.capture` (Chromium
+installed in the image); since EVAL_REPORT 170 it starts with `docker compose up` (no profile)
+and waits: nothing reaches the viewer until `PROPERTY_CAPTURE=on`.
+
+**Everything the viewer showed is kept** (`STEP_PICTURES`, on; EVAL_REPORT 170). Beside each
+stored view the worker keeps the full screenshot it was cropped from, panels and status bar
+included (`<view>.full.png`), and indexes the view and its status strip; the terrain reading
+keeps the screenshot taken with the measuring line and its panel open (`ruler/terrain.png`,
+taken before the line is closed); a failed capture's page is indexed. One `step_pictures` row
+each; a ruler the viewer did not give is a `missing` row. About 2.6 MB per full screenshot
+(PNG, 1440 x 1240 with the margin), so about 16 MB more for a six-view capture; nothing more is
+asked of the viewer (no extra load, no extra move). Operators see them on the study's trace
+(`docs/api/STUDY_TRACE.md` section 12).
+
 ## 8. Looking around: saved street-level views (EVAL_REPORT 126, 127)
 
 The Property page's **Street level** tab embeds the official street-level viewer, with a linked

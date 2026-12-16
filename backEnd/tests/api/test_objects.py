@@ -13,6 +13,7 @@ photo's bytes in storage; the default ``api`` app has no localizer.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import io
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -29,9 +30,10 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from basis.api.errors import PROBLEM_JSON
 from basis.db.enums import OrgRole, Stage, StudyStatus
-from basis.db.models import Document, ObjectPrompt, PhotoObject, Study
+from basis.db.models import Document, ObjectPrompt, PhotoObject, StepPicture, Study
 from basis.db.repositories.photo_object import NewObject, PhotoObjectRepository
 from basis.db.session import session_scope
+from basis.errors.codes import E
 from basis.storage import LocalStorage
 from basis.vision.localize import (
     Box,
@@ -912,3 +914,60 @@ async def test_the_call_holds_no_database_connection(
         event.remove(pool, "checkin", back)
     assert response.status_code == 201, response.text
     assert seen == [0] and held["now"] == 0
+
+
+# --------------------------------------------------------------------------- step pictures
+
+
+async def marks_pictures(sm: async_sessionmaker[AsyncSession], sid: str) -> list[StepPicture]:
+    async with sm() as session:
+        stmt = (
+            select(StepPicture)
+            .where(StepPicture.study_id == uuid.UUID(sid))
+            .order_by(StepPicture.created_at, StepPicture.id)
+        )
+        return list((await session.scalars(stmt)).all())
+
+
+async def test_each_change_to_the_marks_keeps_a_picture_of_them_as_committed(
+    api: Api, seed: Seed, sessionmaker: async_sessionmaker[AsyncSession], storage: LocalStorage
+) -> None:
+    """EVAL_REPORT 170: an add, a delete and a Not counted each keep the photo with its marks
+    as the database holds them after the change; a refused change and a replay keep none."""
+    sid, photo, ids = await stored_photo(api, seed, sessionmaker, storage)
+    key = str(uuid.uuid4())
+    added = await api.post("alice", path(sid, photo), box("window", 0.1, 0.6, 0.2, 0.7), key=key)
+    assert added.status_code == 201, added.text
+    replay = await api.post("alice", path(sid, photo), box("window", 0.1, 0.6, 0.2, 0.7), key=key)
+    assert replay.status_code == 201
+    refused = await api.delete("alice", f"{path(sid, photo)}/{ids['window']}")  # model: 409
+    assert refused.status_code == 409
+    excluded = await api.client.patch(
+        f"{path(sid, photo)}/{ids['window']}",
+        json={"counted": False, "reason": "A reflection, not a window"},
+        headers={"Authorization": "Bearer uid:alice", "Idempotency-Key": str(uuid.uuid4())},
+    )
+    assert excluded.status_code == 200, excluded.text
+    deleted = await api.delete("alice", f"{path(sid, photo)}/{added.json()['object']['id']}")
+    assert deleted.status_code == 200
+    rows = await marks_pictures(sessionmaker, sid)
+    assert [(r.step, r.status) for r in rows] == [("marks changed", "saved")] * 3
+    # What each picture drew: window + cabinet + the new box; then the window excluded; then
+    # the box deleted.
+    assert [r.detail["counted"] for r in rows] == [3, 2, 1]
+    assert [r.detail["excluded"] for r in rows] == [0, 1, 1]
+    for row in rows:
+        assert row.work_id == uuid.UUID(photo) and row.revision == 1
+        data = await storage.read(row.uri)
+        assert hashlib.sha256(data).hexdigest() == row.sha256 and len(data) == row.bytes
+
+
+async def test_a_photo_that_is_not_in_storage_is_a_missing_picture_and_the_change_stands(
+    api: Api, seed: Seed, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    sid, photo, _ = await seeded_photo(api, seed, sessionmaker)
+    added = await api.post("alice", path(sid, photo), box("window", 0.1, 0.6, 0.2, 0.7))
+    assert added.status_code == 201
+    [row] = await marks_pictures(sessionmaker, sid)
+    assert (row.status, row.code, row.uri) == ("missing", E.PICTURE_INPUT_MISSING, None)
+    assert await object_rows(sessionmaker) == 4

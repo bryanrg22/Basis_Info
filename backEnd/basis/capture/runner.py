@@ -81,6 +81,7 @@ from basis.capture.signals import Frame, PageRecord, Signal, detect, frame_stats
 from basis.capture.store import CaptureRow, CaptureStore, Incident, NewView, Note, PinRow
 from basis.config import Settings
 from basis.errors.codes import E
+from basis.pictures import SOURCE_CAPTURE, Drawn, Pictures, Where
 from basis.storage import Storage
 from basis.worker.work_steps import ERROR, FAILED, PAUSED, StepRecorder, WorkRef
 
@@ -162,6 +163,9 @@ class Shot:
     strip: bytes
     date: DateReading
     green: leafs.Greenness | None
+    # EVAL_REPORT 170: the screenshot as the viewer showed it, before any crop (its panels and
+    # status bar on it); empty where there is none.
+    full: bytes = b""
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,6 +222,7 @@ class CaptureRunner:
         heartbeat: Callable[[str], None] | None = None,
         options: CaptureOptions | None = None,
         pin_checker: PinChecker | None = None,
+        pictures: Pictures | None = None,
     ) -> None:
         self._store = store
         self._storage = storage
@@ -234,6 +239,9 @@ class CaptureRunner:
         self._heartbeat = heartbeat or (lambda _step: None)
         self._options = options or CaptureOptions()
         self._pin_checker = pin_checker
+        # EVAL_REPORT 170 (STEP_PICTURES): every view's full screenshot, the measure tool's
+        # line on screen, and the index of every picture the capture keeps.
+        self._pictures = pictures or Pictures.off()
         self._undated_noted = False
         self._steps = StepRecorder.off("capture")
 
@@ -408,6 +416,7 @@ class CaptureRunner:
         await self._admit(row, "move")
         read = await browser.terrain_m()
         await self._store.navigated("move", row.id, self._clock())
+        await self._keep_ruler(row, browser, centre, read)
         page = await browser.current()
         await self._check(row, browser, page)
         if read is None or not terrain.plausible(read, centre.alt_m):
@@ -464,7 +473,14 @@ class CaptureRunner:
             reading = _browser_date(await browser.imagery_date(), latest)
         green = await asyncio.to_thread(leafs.greenness, cropped.view) if top_down else None
         return Shot(
-            cropped.view, cropped.width, cropped.height, frame, cropped.status_strip, reading, green
+            cropped.view,
+            cropped.width,
+            cropped.height,
+            frame,
+            cropped.status_strip,
+            reading,
+            green,
+            full=png,
         )
 
     async def _store_view(
@@ -529,6 +545,85 @@ class CaptureRunner:
                 pano_id=None if camera_at is None else camera_at.pano_id,
             )
         )
+        await self._view_pictures(row, view, label, shot, prefix, size)
+
+    async def _view_pictures(
+        self,
+        row: CaptureRow,
+        view: PlannedView,
+        label: str,
+        shot: Shot,
+        prefix: str,
+        pixel_size: float | None,
+    ) -> None:
+        """EVAL_REPORT 170: the view's pictures, indexed: the full screenshot as the viewer
+        showed it (its panels and status bar; stored as ``<label>.full.png`` where the view
+        was cropped from it, else the view itself is that screenshot), the stored view and
+        its status strip."""
+        if not self._pictures.enabled:
+            return
+        where = Where(row.study_id, SOURCE_CAPTURE, row.id, view.kind, label)
+        camera = view.camera
+        facts = {
+            "camera": {
+                "lat": camera.lat,
+                "lon": camera.lon,
+                "range_m": camera.range_m,
+                "heading_deg": camera.heading_deg,
+                "tilt_deg": camera.tilt_deg,
+                "fov_deg": camera.fov_deg,
+            },
+            "pixel_size_m": pixel_size,
+            "imagery_date": shot.date.text,
+        }
+        view_uri = f"{prefix}{label}.png"
+        if shot.full and shot.full != shot.view:
+            await self._pictures.keep(
+                replace(where, label=f"{label}.full"),
+                f"{prefix}{label}.full.png",
+                Drawn(shot.full, "image/png", {**facts, "what": "the full screenshot"}),
+            )
+        else:
+            facts["what_else"] = "the view is the full screenshot (not cropped)"
+        await self._pictures.refer(
+            where, view_uri, Drawn(shot.view, "image/png", {**facts, "what": "the stored view"})
+        )
+        if self._options.read_dates and shot.strip:
+            await self._pictures.refer(
+                replace(where, label=f"{label}.status"),
+                f"{prefix}{label}.status.png",
+                Drawn(shot.strip, "image/png", {"what": "the status bar", "date": shot.date.text}),
+            )
+
+    async def _keep_ruler(
+        self, row: CaptureRow, browser: CaptureBrowser, centre: Camera, read: float | None
+    ) -> None:
+        """EVAL_REPORT 170: the screenshot taken while the measure tool's line and its reading
+        were on screen, as ``ruler/terrain.png``; a ``missing`` picture when the browser took
+        none (the tool was not there)."""
+        if not self._pictures.enabled:
+            return
+        where = Where(row.study_id, SOURCE_CAPTURE, row.id, "ruler", "terrain")
+        detail = {
+            "what": "the measure tool's line across the view's centre and its reading",
+            "elevation_m": read,
+            "search_alt_m": centre.alt_m,
+        }
+        try:
+            png = await browser.ruler_screenshot()
+        except Exception as exc:
+            png = None
+            detail["error"] = f"{type(exc).__name__}: {exc}"[:300]
+        if png is None:
+            await self._pictures.missing(
+                where,
+                E.PICTURE_INPUT_MISSING,
+                "the browser took no screenshot with the measure tool on screen",
+                detail,
+            )
+            return
+        uri = f"{capture_prefix(self._bucket, row.study_id, row.id)}ruler/terrain.png"
+        await self._pictures.keep(where, uri, Drawn(png, "image/png", detail))
 
     async def _undated(self, row: CaptureRow, label: str, why: str) -> None:
         """One note and incident per capture for unread dates; a log line for each view."""
@@ -618,9 +713,7 @@ class CaptureRunner:
             shot = await self._shoot(png, browser, top_down=True)
             if self._options.read_dates:
                 checked = agreed(shot.date, address_date((await browser.current()).url))
-                shot = Shot(
-                    shot.view, shot.width, shot.height, shot.frame, shot.strip, checked, shot.green
-                )
+                shot = replace(shot, date=checked)
             when = shot.date.on
             if when is None:
                 unread += 1
@@ -769,7 +862,16 @@ class CaptureRunner:
             centre.lat, centre.lon, centre.alt_m, max(distance, 0.1), street.STREET_FOV_DEG, heading
         )
         view_png, width, height = await asyncio.to_thread(street.crop_street, png)
-        shot = Shot(view_png, width, height, frame, b"", DateReading(None, None, "not read"), None)
+        shot = Shot(
+            view_png,
+            width,
+            height,
+            frame,
+            b"",
+            DateReading(None, None, "not read"),
+            None,
+            full=png,
+        )
         view = PlannedView(label, "street", camera)
         await self._store_view(row, view, shot, camera_at=pano)
         if options.street_lookup:
@@ -972,6 +1074,12 @@ class CaptureRunner:
             await self._storage.put(prefix + "page.png", screenshot, "image/png")
         except Exception:
             logger.warning("capture evidence: no screenshot", exc_info=True)
+        else:
+            await self._pictures.refer(
+                Where(row.study_id, SOURCE_CAPTURE, row.id, "evidence", code),
+                prefix + "page.png",
+                Drawn(screenshot, "image/png", {"what": "the page at the signal", "code": code}),
+            )
         try:
             await self._storage.put(prefix + "page.html", html.encode(), "text/html")
             await self._storage.put(

@@ -104,6 +104,42 @@ class PgGeoStore:
             )
             return set(rows.all())
 
+    async def current_view(self, gather_id: uuid.UUID) -> ViewRecord | None:
+        async with session_scope(self._sessions) as session:
+            row = await session.scalar(
+                select(GeoView)
+                .where(GeoView.gather_id == gather_id, GeoView.kind == "current")
+                .order_by(GeoView.captured_at)
+                .limit(1)
+            )
+            if row is None:
+                return None
+            return ViewRecord(
+                gather_id=row.gather_id,
+                study_id=row.study_id,
+                source_id=row.source_id,
+                kind=row.kind,
+                label=row.label,
+                year=row.year,
+                year_label=row.year_label,
+                leaf_off=row.leaf_off,
+                lat=row.lat,
+                lon=row.lon,
+                pixel_size_m=row.pixel_size_m,
+                native_pixel_m=row.native_pixel_m,
+                bbox=(row.bbox[0], row.bbox[1], row.bbox[2], row.bbox[3]),
+                width=row.width,
+                height=row.height,
+                uri=row.uri,
+                content_type=row.content_type,
+                sha256=row.sha256,
+                bytes=row.bytes,
+                credit=row.credit,
+                terms_class=row.terms_class,
+                terms_url=row.terms_url,
+                captured_at=row.captured_at,
+            )
+
     async def add_view(self, view: ViewRecord) -> None:
         async with session_scope(self._sessions) as session:
             session.add(

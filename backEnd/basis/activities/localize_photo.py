@@ -62,6 +62,7 @@ from basis.errors.codes import E, tag
 from basis.llm.call import CallContext, step_entry
 from basis.llm.provider import Budget
 from basis.llm.recorder import KIND_LOCALIZATION, STATUS_ERROR, STATUS_OK
+from basis.pictures import photo_marks
 from basis.storage import ObjectNotFound
 from basis.vision.localize import (
     CANDIDATE_THRESHOLD,
@@ -111,6 +112,8 @@ class LocalizePhoto:
                 return await _output(objects, study_id, existing)
             labels = await _component_labels(session, study_id, document_id, input.revision)
             gcs_uri = document.gcs_uri
+            document_sha256, document_bytes = document.sha256, document.bytes
+            document_type = document.content_type
             origin = await call_origin(session, study_id)
         ledger = origin.context(
             study_id,
@@ -137,6 +140,7 @@ class LocalizePhoto:
         }
         localizer = self._deps.localizer
         found: Localization | None = None
+        photo: bytes | None = None
         status, reason = "done", None
         if localizer is None:
             status, reason = "skipped", tag(E.PROVIDER_NO_LOCALIZER, NO_LOCALIZER)
@@ -145,7 +149,8 @@ class LocalizePhoto:
         else:
             started = time.perf_counter()
             try:
-                image = await prepare_image_in_thread(await self._deps.storage.read(gcs_uri))
+                photo = await self._deps.storage.read(gcs_uri)
+                image = await prepare_image_in_thread(photo)
                 async with heartbeating("localizing"):
                     found = await localizer.localize(image, phrases, threshold=CANDIDATE_THRESHOLD)
             except ObjectNotFound:
@@ -178,6 +183,7 @@ class LocalizePhoto:
                 )
 
         model_version = getattr(localizer, "version", None) if localizer is not None else None
+        wrote: list[photo_marks.MarkedObject] = []
 
         async def work(session: AsyncSession) -> LocalizePhotoOutput:
             repo = PhotoObjectRepository(session)
@@ -187,12 +193,13 @@ class LocalizePhoto:
             instances = list(found.instances) if found is not None else []
             for instance in instances:
                 heartbeat("instance")
-                await repo.add(
+                added = await repo.add(
                     study_id=study_id,
                     document_id=document_id,
                     revision=input.revision,
                     new=model_object(instance),
                 )
+                wrote.append(photo_marks.object_of(added))
             row = await repo.record_localization(
                 study_id=study_id,
                 document_id=document_id,
@@ -217,13 +224,40 @@ class LocalizePhoto:
                 reason=row.reason,
             )
 
-        return await run_once(
+        output = await run_once(
             self._deps,
             name=ACTIVITY,
             key=input.idempotency_key,
             output_type=LocalizePhotoOutput,
             work=work,
         )
+        if found is not None and photo is not None and status == "done" and wrote:
+            # EVAL_REPORT 170: the marks this attempt wrote, drawn on the photo, and the upload
+            # indexed as their original. Only when this attempt wrote them (a repeat that found
+            # them written draws nothing), after their transaction committed.
+            pictures = self._deps.pictures()
+            await photo_marks.index_original(
+                pictures,
+                study_id=study_id,
+                document_id=document_id,
+                revision=input.revision,
+                uri=gcs_uri,
+                sha256=document_sha256,
+                size=document_bytes,
+                content_type=document_type,
+            )
+            await photo_marks.save_photo_marks(
+                pictures,
+                self._deps.bucket,
+                study_id=study_id,
+                document_id=document_id,
+                revision=input.revision,
+                step=photo_marks.STEP_LOCALIZED,
+                photo=photo,
+                objects=wrote,
+                why="as the localizer found them",
+            )
+        return output
 
 
 async def record_localization_calls(

@@ -325,6 +325,20 @@ PUBLIC_GEO=true uv run python -m basis.geo
 uv run python -m basis.geo.retest --out results.json   # re-test every registry source live
 ```
 
+In Docker Compose the `geo-worker` service runs it (the backend image built with the `geo`
+group, `EXTRA_GROUPS="--group geo"`); it starts with `docker compose up` and waits for gathers.
+
+**A picture of every lidar step** (`STEP_PICTURES`, on; EVAL_REPORT 170). When the shell read
+runs, the worker draws seven pictures on a thread, as the walk-through draws them: the pin on the
+aerial, the box read, every dot by height, the roof dots, the outline and the walls with each
+side's length, a side slice across the ridge with the wall top and the ridge, and the drafts on
+the photo. Each is a JPEG under the gather's folder (`studies/<id>/public/<gather>/lidar/`),
+with the raw dots read
+(`points.npz`, `STEP_PICTURES_LIDAR_POINTS`) beside them, and one `step_pictures` row each. A
+picture that cannot be drawn or stored is a `missing` row with its code; the gather goes on.
+About 1.2 to 1.5 MB of pictures and 0.4 to 1.3 MB of points a gather (four houses, EVAL_REPORT
+170). Operators see them on the study's trace (`docs/api/STUDY_TRACE.md` section 12).
+
 The worker needs Postgres, Temporal and storage like the study worker, and outbound HTTPS to the
 sources in `basis/geo/sources.json`, raw.githubusercontent.com (the lidar index),
 s3-us-west-2.amazonaws.com (the lidar tiles) and, with `GEO_LIDAR_FALLBACK=noaa`,

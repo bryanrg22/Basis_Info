@@ -19,10 +19,15 @@ COPY --from=ghcr.io/astral-sh/uv:0.9.26 /uv /uvx /bin/
 
 WORKDIR /app
 
+# Extra dependency groups for a worker that needs them: the geo worker builds this image with
+# EXTRA_GROUPS="--group geo" (laspy, lazrs, geographiclib; docker-compose.yml). Empty for the
+# API, the study worker and the relay, whose image is then exactly as before.
+ARG EXTRA_GROUPS=""
+
 # Dependencies first, from the lockfile only, so a code change does not reinstall them.
 COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-install-project
+    uv sync --frozen --no-dev $EXTRA_GROUPS --no-install-project
 
 # Run as a non-root user; nothing is written inside the image at run time.
 RUN useradd --create-home --uid 10001 basis
@@ -46,7 +51,7 @@ SentenceTransformer('$EMBEDDING_MODEL', revision='$EMBEDDING_MODEL_REVISION', de
 COPY basis ./basis
 COPY alembic.ini ./
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev
+    uv sync --frozen --no-dev $EXTRA_GROUPS
 
 # Mount point for local storage shared by the API and the worker in docker-compose.yml
 # (a named volume copies this directory's owner, so the non-root user can write to it).

@@ -20,6 +20,8 @@ from basis.config import Settings
 from basis.extraction.azure_di import AzureDiClient
 from basis.llm.provider import ChatProvider
 from basis.llm.recorder import LlmCallRecorder
+from basis.pictures import Pictures
+from basis.pictures.pg_store import pg_picture_sink
 from basis.retrieval import Retrieval, default_retrieval
 from basis.storage import Storage
 from basis.vision.localize import Localizer
@@ -62,6 +64,12 @@ class Deps:
     # (``reconcile_rooms``; basis.vision.surface_segmenter). ``None``: not built (the option
     # is off); with the option on, every room then keeps its per-photo materials, flagged.
     segmenter: SurfaceSegmenter | None = None
+
+    def pictures(self) -> Pictures:
+        """The step pictures' saver (EVAL_REPORT 170), on when ``STEP_PICTURES`` is."""
+        return Pictures(
+            self.storage, pg_picture_sink(self.sessionmaker), enabled=self.settings.step_pictures
+        )
 
     def ledger(self) -> LlmCallRecorder:
         """The paid-call recorder for this process: rows in the database, prompt and

@@ -1346,6 +1346,18 @@ developers' study trace (`GET /v1/ops/studies/{id}/trace`, section 38), the only
 for them could go (`web/developer/`), never a study's screens
 (docs/api/TIMELINE_AND_AUDIT.md "Rows for Basis developers only").
 
+## 40. A picture of every measuring step: developers only for now (EVAL_REPORT 170, December 2026)
+
+Nothing changes for the firm's app. The study trace (`GET /v1/ops/studies/{id}/trace`, section
+38) now lists one entry of kind `picture` for each step picture (`step_pictures`: the lidar walk
+of seven pictures and the points read, each capture view's full screenshot and the ruler
+screenshot, the photo's marks after the localizer and after each engineer change), with the
+file's `uri` and its check, and `pictures` totals by source. A developer screen (`web/developer/`)
+could show them as a strip per gather, capture or photo; no route serves a picture's bytes yet
+(the command's `--save-pictures DIR` copies them out).
+Whether engineers should see the lidar walk on the Property page (it explains where a drafted
+measurement came from) is Bryan's to decide; the API offers no firm route for the pictures yet.
+
 ## 17. The traced measurement: what the API offers and the app does not use (EVAL_REPORT 97)
 
 The backend accepts a measurement the engineer **traced** instead of typed

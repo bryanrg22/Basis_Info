@@ -34649,6 +34649,9 @@
           "payloads": {
             "$ref": "#/components/schemas/TracePayloadsOut"
           },
+          "pictures": {
+            "$ref": "#/components/schemas/TracePicturesOut"
+          },
           "next_cursor": {
             "anyOf": [
               {
@@ -34677,7 +34680,8 @@
           "known_limits",
           "matching",
           "clock",
-          "payloads"
+          "payloads",
+          "pictures"
         ],
         "title": "StudyTraceOut"
       },
@@ -35121,7 +35125,8 @@
               "alert",
               "client_error",
               "gather",
-              "capture"
+              "capture",
+              "picture"
             ],
             "title": "Kind"
           },
@@ -35457,6 +35462,64 @@
           "max_bytes_total"
         ],
         "title": "TracePayloadsOut"
+      },
+      "TracePictureCountsOut": {
+        "properties": {
+          "saved": {
+            "type": "integer",
+            "title": "Saved"
+          },
+          "missing": {
+            "type": "integer",
+            "title": "Missing"
+          },
+          "bytes": {
+            "type": "integer",
+            "title": "Bytes",
+            "description": "The saved pictures' bytes, as recorded."
+          }
+        },
+        "type": "object",
+        "required": [
+          "saved",
+          "missing",
+          "bytes"
+        ],
+        "title": "TracePictureCountsOut"
+      },
+      "TracePicturesOut": {
+        "properties": {
+          "saved": {
+            "type": "integer",
+            "title": "Saved"
+          },
+          "missing": {
+            "type": "integer",
+            "title": "Missing"
+          },
+          "bytes": {
+            "type": "integer",
+            "title": "Bytes",
+            "description": "The saved pictures' bytes, as recorded."
+          },
+          "by_source": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TracePictureCountsOut"
+            },
+            "type": "object",
+            "title": "By Source",
+            "description": "By source: `lidar`, `capture`, `photo`."
+          }
+        },
+        "type": "object",
+        "required": [
+          "saved",
+          "missing",
+          "bytes",
+          "by_source"
+        ],
+        "title": "TracePicturesOut",
+        "description": "The step pictures the trace lists (EVAL_REPORT 170): the ``step_pictures`` rows, never\na guess from what storage holds."
       },
       "TraceRequestOut": {
         "properties": {

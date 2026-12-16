@@ -498,6 +498,11 @@ async def _press(viewer: str, path: str) -> tuple[float | None, dict[str, Any], 
         got = await browser.terrain_m()
         page = browser._page  # type: ignore[attr-defined]
         log = await page.evaluate("window.log || {clicks: [], pressed: [], open: false}")
+        # EVAL_REPORT 170: the screenshot taken while the line was on screen, handed over
+        # once (None where the tool was never opened).
+        log["ruler"] = await browser.ruler_screenshot()
+        log["ruler_again"] = await browser.ruler_screenshot()
+        log["after"] = await browser.screenshot()
         return got, log, page.viewport_size
 
 
@@ -514,6 +519,11 @@ async def test_the_real_browser_draws_the_line_reads_and_closes_the_tool(
     assert log["clicks"] == [[cx - 20, cy], [cx + 20, cy]]
     # Read or not, the tool is closed again: no line stays on the views.
     assert log["pressed"] == ["switch", "Done", "Close"] and log["open"] is False
+    # The line was on screen when the picture was taken, read or not (EVAL_REPORT 170).
+    assert log["ruler"] is not None and log["ruler"].startswith(b"\x89PNG")
+    assert log["ruler_again"] is None
+    # Taken with the tool's panel open: not the page as the closed tool leaves it.
+    assert log["ruler"] != log["after"]
 
 
 @needs_chromium
@@ -522,3 +532,4 @@ async def test_the_real_browser_without_the_tool_reads_nothing_and_clicks_nothin
 ) -> None:
     got, log, _ = await _press(viewer, "/bare")
     assert got is None and log["clicks"] == [] and log["pressed"] == []
+    assert log["ruler"] is None

@@ -199,6 +199,9 @@ SPEC_TABLES = {
     "geometry attributes credit terms_class",
     "geo_incidents": "code source_id occurrences first_seen_at last_seen_at last_study_id "
     "last_gather_id last_url last_http_status last_detail updated_at",
+    # A picture of every measuring step (0046_step_pictures, EVAL_REPORT 170).
+    "step_pictures": "id study_id source work_id step label position revision status uri "
+    "sha256 bytes content_type width height code detail created_at",
 }
 
 # Beyond the per-table lists: S1_SPEC §1 says every table has created_at; studies.revision
@@ -328,6 +331,7 @@ SPEC_SIMPLE_FKS = {
     ("capture_views", "study_id", "studies"),
     ("saved_street_views", "study_id", "studies"),
     ("saved_street_views", "saved_by", "users"),
+    ("step_pictures", "study_id", "studies"),
     ("capture_navigations", "capture_id", "property_captures"),
     ("capture_incidents", "last_study_id", "studies"),
     ("capture_incidents", "last_capture_id", "property_captures"),
@@ -403,6 +407,11 @@ SPEC_CHECKS = {
     "ck_capture_state_single_row",
     "ck_capture_navigations_kind_valid",
     "ck_capture_incidents_occurrences_positive",
+    # Step pictures (0046).
+    "ck_step_pictures_source_valid",
+    "ck_step_pictures_status_valid",
+    "ck_step_pictures_saved_has_file",
+    "ck_step_pictures_missing_has_code",
     # Saved street-level views (0041).
     "ck_saved_street_views_heading_range",
     "ck_saved_street_views_pitch_range",
@@ -785,8 +794,8 @@ def test_jsonb_columns_store_none_as_sql_null() -> None:
     # signer details (0032): report_signatures.letterhead; capture notes (0037):
     # property_captures.notes; public geographic sources (0038): geo_gathers.sources / lidar,
     # geo_views.bbox, geo_parcels.geometry / attributes; the placement check (0043):
-    # property_pins.placement_check
-    assert len(jsonb) == 46
+    # property_pins.placement_check; step pictures (0046): step_pictures.detail
+    assert len(jsonb) == 47
     for name, column in jsonb:
         assert table(name).c[column].type.none_as_null, f"{name}.{column}"
 

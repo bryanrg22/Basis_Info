@@ -18,6 +18,8 @@ disabled at the oldest date).
 
 ``terrain_m`` draws a short line across the view's centre with the viewer's measure tool and
 reads the terrain height the tool reports (EVAL_REPORT 129.3); counted as a camera move too.
+Before the tool is closed it takes a screenshot with the line and the reading on screen, which
+``ruler_screenshot`` hands over (EVAL_REPORT 170).
 """
 
 from __future__ import annotations
@@ -78,6 +80,11 @@ class CaptureBrowser(Protocol):
         own measure tool and the tool closed again; None when the tool or its reading is not
         there (EVAL_REPORT 129.3). It asks the viewer for an elevation: the runner counts it
         as a camera move."""
+        ...
+
+    async def ruler_screenshot(self) -> bytes | None:
+        """The screenshot :meth:`terrain_m` took while the measure tool's line and its reading
+        were on screen (EVAL_REPORT 170), once; None when it took none (no tool)."""
         ...
 
 

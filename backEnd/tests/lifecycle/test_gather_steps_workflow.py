@@ -31,11 +31,14 @@ from basis.capture.worker import build_capture_worker
 from basis.db.models import GeoGather, PropertyPin, StudyEvent
 from basis.db.repositories.public_geo import PublicGeoRepository
 from basis.db.session import create_sessionmaker, session_scope
+from basis.geo import lidar, shell, step_pictures
 from basis.geo.contracts import GEO_WORKFLOW, GatherInput, GatherResult, geo_workflow_id
 from basis.geo.gather import GatherConfig, Gatherer
 from basis.geo.pg_store import PgGeoStore
 from basis.geo.worker import build_geo_worker
 from basis.obs.logging import bound
+from basis.pictures import Pictures
+from basis.pictures.pg_store import pg_picture_sink, study_pictures
 from basis.storage import LocalStorage
 from basis.worker.work_steps import WorkStepInterceptor, pg_resolver, work_of
 
@@ -58,6 +61,7 @@ async def run_gather(
     tmp_path: Path,
     *,
     broken: bool,
+    pictures: bool = False,
 ) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID, GatherResult]:
     await truncate_all(engine)
     sm = create_sessionmaker(engine)
@@ -79,8 +83,15 @@ async def run_gather(
             LocalStorage(tmp_path),
             "test-bucket",
             router().client(retries=0),
-            config=GatherConfig(extent_m=9.6, max_px=64, lidar=False, history=False),
+            config=GatherConfig(
+                extent_m=60 if pictures else 9.6,
+                max_px=64,
+                lidar=pictures,
+                shell=pictures,
+                history=False,
+            ),
             sources=SOURCES,
+            pictures=Pictures(LocalStorage(tmp_path), pg_picture_sink(sm)) if pictures else None,
         )
         if broken:
 
@@ -143,6 +154,44 @@ async def test_a_gather_through_the_built_worker_records_its_steps(
     document = await trace(lifecycle_engine, sid)
     assert "worker_steps_not_recorded" not in [g["code"] for g in document["gaps"]]
     assert "step_open" not in [g["code"] for g in document["gaps"]]
+
+
+async def test_the_built_geo_worker_keeps_a_picture_of_every_lidar_step(
+    temporal_env: WorkflowEnvironment,
+    lifecycle_engine: AsyncEngine,
+    database_url: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """EVAL_REPORT 170: through the worker as built, the lidar walk's pictures are rows of the
+    gather's study, each file in storage, and the trace lists them with no picture gap."""
+    from tests.unit.geo.test_gather import shell_points
+
+    async def found(*_a: Any, **_k: Any) -> lidar.LidarSummary:
+        b = lidar.Building(200.0, 8.0, 8.5, 5.0, 100.0, 900, 0.0, 60)
+        return lidar.LidarSummary("P_2018", 2018, "u", 10, 100.0, 0.1, 9, 10, b, 1, 5)
+
+    async def read(
+        _c: Any, lon: float, lat: float, box: Any, *, max_nodes: int
+    ) -> shell.PointsRead | None:
+        return shell.PointsRead(shell_points(lon, lat), "P_2018", "u", 3, 1234, ())
+
+    monkeypatch.setattr(lidar, "summarize", found)
+    monkeypatch.setattr(shell, "read_points", read)
+    sid, _org, gid, result = await run_gather(
+        temporal_env, lifecycle_engine, database_url, tmp_path, broken=False, pictures=True
+    )
+    assert result.status == "succeeded"
+    async with session_scope(create_sessionmaker(lifecycle_engine)) as session:
+        rows = await study_pictures(session, sid)
+    assert [r.label for r in rows] == ["points", *(slug for _, _, slug in step_pictures.STEPS)]
+    assert {(r.work_id, r.status) for r in rows} == {(gid, "saved")}
+    storage = LocalStorage(tmp_path)
+    for row in rows:
+        assert row.uri is not None and storage.path_for(row.uri).is_file()
+    document = await trace(lifecycle_engine, sid)
+    assert document["pictures"]["saved"] == len(rows)
+    assert "picture_not_saved" not in [g["code"] for g in document["gaps"]]
 
 
 async def test_a_gather_that_breaks_on_every_attempt_shows_each_attempt(

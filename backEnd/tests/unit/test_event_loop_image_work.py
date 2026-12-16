@@ -45,9 +45,19 @@ HEAVY = frozenset(
         "tiles",
         "exhibit_photo",
         "masks_from_colours",
+        # EVAL_REPORT 170: the step pictures (drawing, encoding, hashing an image).
+        "draw_marks",
+        "points_npz",
+        "captioned",
+        "sheet",
+        "facts",
     }
 )
-HEAVY_IN_MODULE = {"vision/surface_crops.py": frozenset({"build_request"})}
+HEAVY_IN_MODULE = {
+    "vision/surface_crops.py": frozenset({"build_request"}),
+    # The lidar walk draws seven pictures (0.16 s for a house, EVAL_REPORT 170).
+    "geo/gather.py": frozenset({"walk"}),
+}
 ALLOWED: dict[str, str] = {}
 
 
@@ -55,6 +65,9 @@ def _called_name(call: ast.Call) -> str | None:
     func = call.func
     if isinstance(func, ast.Name):
         return func.id
+    if isinstance(func, ast.Attribute) and func.attr != "open":
+        # ``module.prepare_image(...)``: the same call through its module (EVAL_REPORT 170).
+        return func.attr
     if (
         isinstance(func, ast.Attribute)
         and func.attr == "open"
@@ -111,6 +124,8 @@ def test_the_walk_finds_a_direct_call_and_allows_a_thread(tmp_path: Path) -> Non
         "    return Image.open(data)\n"
         "async def good(data):\n"
         "    return await asyncio.to_thread(prepare_image, data)\n"
+        "async def through_module(data):\n"
+        "    return step_pictures.draw_marks(data)\n"
         "async def nested(data):\n"
         "    def work():\n"
         "        return prepare_image(data)\n"
@@ -122,4 +137,5 @@ def test_the_walk_finds_a_direct_call_and_allows_a_thread(tmp_path: Path) -> Non
     assert offenders(tmp_path) == [
         "mod.py:4 bad calls prepare_image",
         "mod.py:6 opens calls Image.open",
+        "mod.py:10 through_module calls draw_marks",
     ]
