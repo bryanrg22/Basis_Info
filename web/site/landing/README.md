@@ -64,13 +64,12 @@ python3 web/serve.py --port 3100
 Then open `http://127.0.0.1:3100/site/landing/`. The figures that show room photos need the five
 sample photos and their thumbnails in `web/assets/` (`kitchen.webp`, `kitchen-detail.webp`,
 `living.webp`, `bedroom.webp`, `exterior.webp`, and `thumbs/`). They are not in git (listing-style
-images of unknown licence); `web/README.md` says where to copy them from. The demo page's figure
-needs `web/assets/street-house.webp`, a street-level capture of a house on public ground, also not
+images of unknown licence); `web/README.md` says where to copy them from. The earlier street-level
+figure (`demo.html?figure=street`) needs `web/assets/street-house.webp`, a street-level capture of a house on public ground, also not
 in git (the picture is the map service's; `tools/street_measure.py` says how it is taken and
 writes it). Without it the demo page hides the figure.
-The overhead figure (`demo.html?figure=earth`, shown in the street figure's place while the two are
-compared: the address typed into an empty card, the aerial photo, the laser dots, the roof dots, the
-outline and a side view, in a loop) needs `web/assets/aerial-house.webp` the same way: the public
+The demo page's figure, the overhead card (the address typed into an empty card, the aerial photo, the laser dots, the roof dots, the
+outline and a side view, in a loop), needs `web/assets/aerial-house.webp` the same way; without it the card is hidden: the public
 county's 2023 aerial photo of the house the step-by-step laser walk used (a private Fairfax County
 home: the card names only its county, and its address and coordinates are never written), turned
 so the ridge runs up the card and cropped by `tools/earth_measure.py`. `CARD_HOUSE=mo1222` builds
