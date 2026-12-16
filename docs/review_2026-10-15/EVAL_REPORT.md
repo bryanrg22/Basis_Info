@@ -29403,6 +29403,21 @@ drafted roof is the footprint's rectangle, about 1 m ragged where trees touch it
 Of the six roofs drafted in this run and g0660's: 4 fit (2 loosely), 2 unclear, **0 wrong**;
 with 155.7's seven, 13 houses drafted, 8 fit, 5 unclear, 0 wrong, on one reader's pictures.
 
+**A second reader, on four of them (the reviewer, before merging).** g0255, g0516, g0576 and
+h044, both pictures each. On a first look the reviewer read g0576 as wrong and h044 as unclear,
+having taken the yellow outline for the drafted roof. The picture code draws the drafted roof in
+blue and the footprint on record in yellow (`picture_local.py`, `poly(..., (60, 140, 255))` for
+the roof), and `inside.txt` agrees: the drafted outline lies 7.2 m east and 3.5 m north of the
+footprint at g0576 and 5.4 m east at h044, and at h044 84 % of the points inside the drafted
+outline stand over 2 m (median 4.4 m) against 42 % inside the footprint (median 0.03 m). Read
+with the colours right, the reviewer's readings are the builder's: g0255 fits, h044 fits (the
+footprint on record is on the ground beside the raised rectangle the roof is drafted on), g0576
+unclear leaning fits (the drafted outline is the house's dark rectangle; it is the footprint on
+record that runs onto the crown to the west), g0516 unclear (a low roof on a slope). So none
+wrong on two readers for these four; the other three drafted here (g0096, g0660 and the refused
+g0621) have one reader. The pictures carry no legend for the two outlines; that is how the
+first look went wrong, and a legend is the fix for the next run.
+
 ### 165.7 Memory
 
 The peak resident memory of each house's process is in the table. Over the five one-tile reads
