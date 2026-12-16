@@ -62,6 +62,8 @@ from typing import Any, Final, Literal
 from basis.domain import traced
 from basis.domain.measurements import WALL_OPENINGS_SHARE, Derived
 from basis.domain.takeoffs import QUANTITY_ESTIMATES, Takeoff
+from basis.geo import outline as ol
+from basis.geo import polygons
 
 DRAFT: Final = "draft"  # the takeoff input holding the draft's record
 # The review reason on every row priced on a draft not yet verified
@@ -102,21 +104,41 @@ WallHeightUse = Literal["eave", "reread"]
 WALL_HEIGHT_NOT_REREAD: Final = "one read: the shell was stored without re-reads"
 # The member of a draft's record holding the settings it was drafted under (EVAL_REPORT 161).
 SETTINGS: Final = "settings"
+# The shape-and-place check (MEASURE_DRAFTS_SHAPE_CHECK, EVAL_REPORT 173): the drafted roof's
+# outline against the footprint on record's, beyond the size check's area alone. ``flag``
+# drafts the rows as before and marks each for the engineer (``SHAPE_FLAG``, with the reason in
+# words on ``inputs["shape_check"]``); ``refuse`` drafts none of them and each waits for the
+# engineer with the reason, as a size-check refusal does.
+ShapeCheck = Literal["off", "flag", "refuse"]
+SHAPE_FLAG: Final = "measure:DRAFT_SHAPE_DIFFERS"
+SHAPE_UNCHECKED: Final = "not checked: no building footprint outline on record at the pin"
+# How far the footprint may be moved onto the drafted roof before they are compared: section
+# 154's move (``GEO_SHELL_KEEP``'s ``clear``, up to 4 m; the footprint sat 3 to 4 m off on about
+# one coverage house in twelve, 154.6).
+ALIGN_REACH_M: Final = 4.0
 
 
 def draft_settings(
-    cut_roof: CutRoof, size_check: SizeCheck, wall_height: WallHeightUse
+    cut_roof: CutRoof,
+    size_check: SizeCheck,
+    wall_height: WallHeightUse,
+    shape_check: ShapeCheck = "off",
 ) -> dict[str, str]:
     """The three settings that decide what a shell drafts, by the name ``config.py`` documents
     each under (EVAL_REPORT 161). Written on every row :func:`exterior_drafts` drafted or
     refused, whatever their values: ``size_check`` and ``wall_height`` on a row say what a
     rule found, and are there only when the rule is on, so without these a row drafted with a
-    rule off reads the same as one the rule let through."""
-    return {
+    rule off reads the same as one the rule let through. ``MEASURE_DRAFTS_SHAPE_CHECK``
+    (EVAL_REPORT 173) is written only when it is on, so a row drafted with it off is the row
+    as it was before the setting."""
+    out: dict[str, str] = {
         "MEASURE_DRAFTS_CUT_ROOF": cut_roof,
         "MEASURE_DRAFTS_SIZE_CHECK": size_check,
         "MEASURE_DRAFTS_WALL_HEIGHT": wall_height,
     }
+    if shape_check != "off":
+        out["MEASURE_DRAFTS_SHAPE_CHECK"] = shape_check
+    return out
 
 
 # The method's measured mean absolute error per drafted quantity, in percent, with the section
@@ -202,6 +224,8 @@ class Draft:
     measurement: dict[str, Any] | None = None  # inputs["measurement"] (Traced.record())
     shape: traced.Traced | None = None
     factor: Decimal = Decimal(1)
+    #: Review flags of the draft itself beyond ``DRAFT_UNVERIFIED`` (``SHAPE_FLAG``).
+    flags: tuple[str, ...] = ()
 
     def takeoff(self, method: Literal["count", "area", "perimeter"]) -> Takeoff:
         return Takeoff(
@@ -386,6 +410,8 @@ def exterior_drafts(
     cut_roof: CutRoof = "draft",
     size_check: SizeCheck = "off",
     wall_height: WallHeightUse = "eave",
+    shape_check: ShapeCheck = "off",
+    shape_rule: ShapeRule | None = None,
 ) -> tuple[dict[str, Draft], dict[str, str]]:
     """``(drafts by label, why each label was not drafted)`` from a stored shell. ``replaced``:
     today's derived quantity per label; ``missing``: the missing input of a label today's
@@ -409,6 +435,13 @@ def exterior_drafts(
     siding is drafted and the row says why. A shell stored without re-reads drafts on its one
     read, as before, and says that.
 
+    ``shape_check`` (``MEASURE_DRAFTS_SHAPE_CHECK``, EVAL_REPORT 173): the drafted roof's
+    outline against the footprint on record's (:func:`shape_verdict`, under ``shape_rule``,
+    default :data:`SHAPE_RULE`). Where they disagree, ``flag`` drafts the rows as before, each
+    carrying :data:`SHAPE_FLAG` and the reason in words (``inputs["shape_check"]``), and
+    ``refuse`` drafts none and each says why; where they agree, or with nothing to compare,
+    each drafted row says so. ``off``: nothing compared, the rows byte for byte as before.
+
     A shell whose roof was kept to the footprint on record (``GEO_SHELL_KEEP``, EVAL_REPORT
     154) says so on every drafted row (``inputs["kept_to_footprint"]``, :func:`kept_text`).
 
@@ -416,10 +449,16 @@ def exterior_drafts(
     (:func:`draft_settings`, EVAL_REPORT 161): on its inputs by their names, and on its record
     (``inputs["draft"]["settings"]``), which stays when the engineer makes the row theirs."""
     shell = source.shell
-    in_force = draft_settings(cut_roof, size_check, wall_height)
+    in_force = draft_settings(cut_roof, size_check, wall_height, shape_check)
     drafts: dict[str, Draft] = {}
     skipped: dict[str, str] = {}
     verdict = size_verdict(shell, source.structure) if size_check == "refuse" else None
+    shaped = (
+        shape_verdict(shell, source.structure, shape_rule or SHAPE_RULE)
+        if shape_check != "off"
+        else None
+    )
+    shape_flags = (SHAPE_FLAG,) if shape_check == "flag" and shaped and not shaped.agrees else ()
     kept = kept_text(shell, source.structure)
 
     def done(
@@ -463,6 +502,8 @@ def exterior_drafts(
         }
         if size_check == "refuse":
             inputs["size_check"] = SIZE_UNCHECKED if verdict is None else verdict.text
+        if shape_check != "off":
+            inputs["shape_check"] = SHAPE_UNCHECKED if shaped is None else shaped.text
         if kept is not None:
             inputs["kept_to_footprint"] = kept
         if extra:
@@ -483,6 +524,7 @@ def exterior_drafts(
             measurement=shape.record(),
             shape=shape,
             factor=factor,
+            flags=shape_flags,
         )
 
     refused = {
@@ -595,6 +637,10 @@ def exterior_drafts(
         # row the shell had already refused keeps its own reason.
         reason = f"{verdict.text}: it may not be this building's roof"
         return {}, {label: skipped.get(label, reason) for label in EXTERIOR_ERROR_PCT}
+    if shape_check == "refuse" and shaped is not None and not shaped.agrees:
+        # Not this building's roof in shape or place by the second source: nothing is drafted
+        # from the shell, and a row the shell had already refused keeps its own reason.
+        return {}, {label: skipped.get(label, shaped.text) for label in EXTERIOR_ERROR_PCT}
     return drafts, skipped
 
 
@@ -642,13 +688,20 @@ def building_walls(
     cut_roof: CutRoof = "draft",
     size_check: SizeCheck = "off",
     wall_height: WallHeightUse = "eave",
+    shape_check: ShapeCheck = "off",
 ) -> BuildingWalls | str:
     """The building's walls from a stored shell, or why there are none. They are the siding
     draft's own (:func:`exterior_drafts` under the same settings): the same outline, the same
     height, refused where that draft is refused, so a wall measured on a photo is completed
     with exactly what the lidar row would have been."""
     drafts, skipped = exterior_drafts(
-        source, {}, {}, cut_roof=cut_roof, size_check=size_check, wall_height=wall_height
+        source,
+        {},
+        {},
+        cut_roof=cut_roof,
+        size_check=size_check,
+        wall_height=wall_height,
+        shape_check=shape_check,
     )
     draft = drafts.get("siding")
     shape = None if draft is None else draft.shape
@@ -724,6 +777,180 @@ def size_verdict(
         footprint_m2=footprint.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP),
         name=name if isinstance(name, str) and name else "a second source",
     )
+
+
+@dataclass(frozen=True, slots=True)
+class ShapeMeasures:
+    """How the drafted roof's outline sits on the footprint on record (EVAL_REPORT 173), every
+    length in ground metres. ``iou``: the shared area over the joined area; ``centroid_m``: how
+    far apart their area centres are; ``turn_deg``: how far their walls' directions differ
+    (each outline's dominant direction, :func:`basis.geo.outline.dominant_direction`, folded to
+    0 to 45 degrees); ``hausdorff_m``: the farthest a point of one boundary lies from the other;
+    ``footprint_covered``: the share of the footprint inside the roof (the benchmarks'
+    completeness); ``roof_inside``: the share of the roof inside the footprint (correctness);
+    ``aligned_iou``: the overlap once the footprint is moved onto the roof by up to
+    :data:`ALIGN_REACH_M` (the footprint is drawn from imagery and sits off the building by
+    0.7 m at the median and 3 to 4 m on about one house in twelve: EVAL_REPORT 154.3, 154.6),
+    and ``aligned_move_m`` how far it was moved."""
+
+    iou: float
+    centroid_m: float
+    turn_deg: float
+    hausdorff_m: float
+    footprint_covered: float
+    roof_inside: float
+    aligned_iou: float
+    aligned_move_m: float
+    name: str
+
+
+def _local_m(
+    ring: Sequence[Sequence[float]], lon0: float, lat0: float
+) -> list[tuple[float, float]]:
+    """A lon/lat ring in metres east and north of ``(lon0, lat0)`` on a plane at that latitude
+    (as :func:`_ring_m2`: a building is tens of metres across)."""
+    r = 6_371_008.8
+    k = r * math.cos(math.radians(lat0))
+    return [(math.radians(p[0] - lon0) * k, math.radians(p[1] - lat0) * r) for p in ring]
+
+
+def shape_measures(
+    shell: Mapping[str, Any], structure: Mapping[str, Any] | None
+) -> ShapeMeasures | None:
+    """The drafted roof's outline against the footprint on record's, or None when there is
+    nothing to compare: no footprint outline stored, or no roof outline on the shell. The roof
+    is the outline the rows are drafted from (eaves included, on the pin's datum: the gather
+    moved it by ``datum_shift_m``), the footprint the one :mod:`basis.geo.structures` stored."""
+    if not isinstance(structure, Mapping):
+        return None
+    footprint = _ring(structure.get("outline"))
+    roof = _ring(shell.get("roof_outline"))
+    if footprint is None or roof is None:
+        return None
+    lon0, lat0 = footprint[0]
+    f = _local_m(footprint, lon0, lat0)
+    g = _local_m(roof, lon0, lat0)
+    f_area, g_area = abs(ol.signed_area(f)), abs(ol.signed_area(g))
+    if f_area <= 0 or g_area <= 0:
+        return None
+    shared = polygons.intersection_area(g, f)
+    aligned, (de, dn) = polygons.aligned_iou(g, f, ALIGN_REACH_M)
+    fc, gc = polygons.centroid(f), polygons.centroid(g)
+    turn = abs(math.degrees(ol.dominant_direction(g) - ol.dominant_direction(f))) % 90.0
+    name = structure.get("name")
+    return ShapeMeasures(
+        iou=shared / (f_area + g_area - shared),
+        centroid_m=math.dist(fc, gc),
+        turn_deg=min(turn, 90.0 - turn),
+        hausdorff_m=polygons.hausdorff(g, f),
+        footprint_covered=shared / f_area,
+        roof_inside=shared / g_area,
+        aligned_iou=aligned,
+        aligned_move_m=math.hypot(de, dn),
+        name=name if isinstance(name, str) and name else "a second source",
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class ShapeRule:
+    """Where a drafted roof's outline and the footprint on record stop agreeing on shape and
+    place (EVAL_REPORT 173): a floor or a ceiling per measure of :class:`ShapeMeasures`, each
+    left out when None."""
+
+    iou_min: float | None = None
+    centroid_max_m: float | None = None
+    turn_max_deg: float | None = None
+    hausdorff_max_m: float | None = None
+    covered_min: float | None = None
+    inside_min: float | None = None
+    aligned_iou_min: float | None = None
+
+    def problems(self, m: ShapeMeasures) -> tuple[str, ...]:
+        """What fails, each in plain words (empty when the outlines agree)."""
+        out: list[str] = []
+        if self.iou_min is not None and m.iou < self.iou_min:
+            out.append(
+                f"the drafted roof and the footprint share {m.iou:.2f} of the area they cover "
+                f"together (at least {self.iou_min:g} expected)"
+            )
+        if self.centroid_max_m is not None and m.centroid_m > self.centroid_max_m:
+            out.append(
+                f"their centres are {m.centroid_m:.1f} m apart "
+                f"(at most {self.centroid_max_m:g} m expected)"
+            )
+        if self.turn_max_deg is not None and m.turn_deg > self.turn_max_deg:
+            out.append(
+                f"their walls run {m.turn_deg:.0f} degrees apart "
+                f"(at most {self.turn_max_deg:g} expected)"
+            )
+        if self.hausdorff_max_m is not None and m.hausdorff_m > self.hausdorff_max_m:
+            out.append(
+                f"an edge of one lies {m.hausdorff_m:.1f} m from the other "
+                f"(at most {self.hausdorff_max_m:g} m expected)"
+            )
+        if self.covered_min is not None and m.footprint_covered < self.covered_min:
+            out.append(
+                f"the drafted roof covers {m.footprint_covered:.0%} of the footprint "
+                f"(at least {self.covered_min:.0%} expected)"
+            )
+        if self.inside_min is not None and m.roof_inside < self.inside_min:
+            out.append(
+                f"{m.roof_inside:.0%} of the drafted roof lies on the footprint "
+                f"(at least {self.inside_min:.0%} expected)"
+            )
+        if self.aligned_iou_min is not None and m.aligned_iou < self.aligned_iou_min:
+            out.append(
+                f"moved onto the drafted roof by up to {ALIGN_REACH_M:g} m, the footprint shares "
+                f"{m.aligned_iou:.2f} of the area the two cover together "
+                f"(at least {self.aligned_iou_min:g} expected)"
+            )
+        return tuple(out)
+
+
+#: The rule the product checks with (EVAL_REPORT 173.4): the footprint, moved onto the drafted
+#: roof by up to :data:`ALIGN_REACH_M`, shares under 0.6 of the area the two cover together. On
+#: the 170 drafted coverage roofs it marked 11: three of the seven read wrong on the pictures
+#: (each a roof that is not the one at the pin), one that fits, seven unclear. It is a check of
+#: place more than of shape: no rule caught the strips and lobes of 159 without marking a fifth
+#: of the roofs that fit.
+SHAPE_RULE: Final = ShapeRule(aligned_iou_min=0.6)
+
+
+@dataclass(frozen=True, slots=True)
+class ShapeVerdict:
+    measures: ShapeMeasures
+    problems: tuple[str, ...]
+
+    @property
+    def agrees(self) -> bool:
+        return not self.problems
+
+    @property
+    def text(self) -> str:
+        m = self.measures
+        where = f"the building footprint on record at the pin ({m.name})"
+        if self.agrees:
+            return (
+                f"the drafted roof agrees in shape and place with {where}: they share "
+                f"{m.iou:.2f} of the area they cover together ({m.aligned_iou:.2f} with the "
+                f"footprint moved {m.aligned_move_m:.1f} m onto the roof), their centres are "
+                f"{m.centroid_m:.1f} m apart"
+            )
+        return (
+            f"the drafted roof does not match {where} in shape or place: "
+            f"{'; '.join(self.problems)}. It may be another building's roof, or take in a "
+            "neighbour's roof or a tree: check the outline on the picture"
+        )
+
+
+def shape_verdict(
+    shell: Mapping[str, Any], structure: Mapping[str, Any] | None, rule: ShapeRule
+) -> ShapeVerdict | None:
+    """:func:`shape_measures` judged by ``rule``; None with nothing to compare."""
+    m = shape_measures(shell, structure)
+    if m is None:
+        return None
+    return ShapeVerdict(m, rule.problems(m))
 
 
 def kept_text(shell: Mapping[str, Any], structure: Mapping[str, Any] | None) -> str | None:
@@ -1022,10 +1249,17 @@ __all__ = [
     "QUANTITY_SOURCE",
     "ROW_QUANTITY",
     "SETTINGS",
+    "SHAPE_FLAG",
+    "SHAPE_RULE",
+    "SHAPE_UNCHECKED",
     "SHELL_DRAWN_BY",
     "BuildingWalls",
     "Draft",
     "RoomDraft",
+    "ShapeCheck",
+    "ShapeMeasures",
+    "ShapeRule",
+    "ShapeVerdict",
     "ShellSource",
     "Sweep",
     "answer_quantities",
@@ -1041,6 +1275,8 @@ __all__ = [
     "priced",
     "resolved",
     "room_takeoff",
+    "shape_measures",
+    "shape_verdict",
     "shell_factor",
     "sweep",
 ]

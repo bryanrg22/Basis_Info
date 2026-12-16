@@ -62,7 +62,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from basis.errors.codes import E
-from basis.geo import lidar, shell
+from basis.geo import lidar, polygons, shell
 from basis.geo import outline as ol
 from basis.geo.geometry import to_mercator
 from evals import measure_points, record
@@ -92,134 +92,17 @@ Array = NDArray[np.float64]
 # ------------------------------------------------------------------ polygon metrics
 
 
-def _closed(ring: Sequence[tuple[float, float]]) -> Array:
-    return np.asarray(ol.ccw(ring), dtype=np.float64)
-
-
-def points_in(q: Array, ring: Array) -> NDArray[np.bool_]:
-    """Even-odd test of every point of ``q`` against the ring."""
-    inside = np.zeros(len(q), dtype=bool)
-    x, y = q[:, 0], q[:, 1]
-    n = len(ring)
-    for k in range(n):
-        (x1, y1), (x2, y2) = ring[k], ring[(k + 1) % n]
-        if y1 == y2:
-            continue
-        crosses = (y1 > y) != (y2 > y)
-        at = x1 + (y - y1) * (x2 - x1) / (y2 - y1)
-        inside ^= crosses & (x < at)
-    return inside
-
-
-def distance_to(q: Array, ring: Array) -> tuple[Array, NDArray[np.int64]]:
-    """Each point's distance to the ring's boundary, and the edge that is nearest."""
-    a = ring
-    b = np.roll(ring, -1, axis=0)
-    d = b - a
-    dd = np.maximum((d * d).sum(axis=1), 1e-300)
-    rel = q[:, None, :] - a[None, :, :]
-    t = np.clip((rel * d[None, :, :]).sum(axis=2) / dd[None, :], 0.0, 1.0)
-    foot = a[None, :, :] + t[:, :, None] * d[None, :, :]
-    dist = np.hypot(q[:, None, 0] - foot[:, :, 0], q[:, None, 1] - foot[:, :, 1])
-    k = np.argmin(dist, axis=1)
-    return dist[np.arange(len(q)), k], k
-
-
-def _cuts(p: Array, r: Array, other: Array) -> list[Array]:
-    """Per edge of a ring (start ``p``, vector ``r``): the sorted parameters in [0, 1] where
-    the other ring's edges cross or touch it (collinear overlaps give their ends)."""
-    q = other
-    s = np.roll(other, -1, axis=0) - other
-    out = []
-    for k in range(len(p)):
-        pk, rk = p[k], r[k]
-        den = rk[0] * s[:, 1] - rk[1] * s[:, 0]
-        qp = q - pk
-        ts = [0.0, 1.0]
-        scale = max(float(np.hypot(*rk)), 1e-12)
-        par = np.abs(den) <= 1e-12 * scale * np.maximum(np.hypot(s[:, 0], s[:, 1]), 1e-12)
-        nz = ~par
-        t = (qp[nz, 0] * s[nz, 1] - qp[nz, 1] * s[nz, 0]) / den[nz]
-        u = (qp[nz, 0] * rk[1] - qp[nz, 1] * rk[0]) / den[nz]
-        hit = (t >= -1e-12) & (t <= 1 + 1e-12) & (u >= -1e-12) & (u <= 1 + 1e-12)
-        ts += list(np.clip(t[hit], 0.0, 1.0))
-        rr = float(rk @ rk)
-        for j in np.nonzero(par)[0]:
-            # Collinear: both ends of the other edge projected, when on the line.
-            cross = qp[j, 0] * rk[1] - qp[j, 1] * rk[0]
-            if abs(cross) > 1e-9 * scale:
-                continue
-            for end in (q[j], q[j] + s[j]):
-                tt = float((end - pk) @ rk) / rr
-                if 0.0 < tt < 1.0:
-                    ts.append(tt)
-        out.append(np.unique(np.asarray(ts)))
-    return out
-
-
-def _inside_pieces(a: Array, b: Array, *, keep_same_direction: bool) -> float:
-    """Twice the signed area contribution (shoelace terms) of the pieces of ``a``'s boundary
-    inside ``b``: strictly inside, or on ``b``'s boundary running the same way when
-    ``keep_same_direction``."""
-    r = np.roll(a, -1, axis=0) - a
-    total = 0.0
-    scale = float(np.hypot(*(a.max(axis=0) - a.min(axis=0)))) or 1.0
-    eps = 1e-9 * scale
-    for k, ts in enumerate(_cuts(a, r, b)):
-        t0, t1 = ts[:-1], ts[1:]
-        good = t1 - t0 > 1e-12
-        t0, t1 = t0[good], t1[good]
-        if not len(t0):
-            continue
-        x0 = a[k] + t0[:, None] * r[k]
-        x1 = a[k] + t1[:, None] * r[k]
-        mid = (x0 + x1) / 2
-        dist, edge = distance_to(mid, b)
-        on = dist <= eps
-        inside = points_in(mid, b) & ~on
-        if keep_same_direction:
-            sb = np.roll(b, -1, axis=0) - b
-            same = (sb[edge] @ r[k]) > 0
-            inside |= on & same
-        x0, x1 = x0[inside], x1[inside]
-        total += float(np.sum(x0[:, 0] * x1[:, 1] - x1[:, 0] * x0[:, 1]))
-    return total
-
-
-def intersection_area(
-    a_ring: Sequence[tuple[float, float]], b_ring: Sequence[tuple[float, float]]
-) -> float:
-    """The exact area of the intersection of two simple polygons, by Green's theorem: the
-    intersection's boundary is the part of each boundary inside the other (a stretch both share
-    and run the same way counted once, a stretch they run opposite ways not at all), and its
-    area is the shoelace sum over those pieces."""
-    a, b = _closed(a_ring), _closed(b_ring)
-    if len(a) < 3 or len(b) < 3:
-        return 0.0
-    origin = a.mean(axis=0)
-    a, b = a - origin, b - origin
-    twice = _inside_pieces(a, b, keep_same_direction=True) + _inside_pieces(
-        b, a, keep_same_direction=False
-    )
-    return max(0.0, twice / 2.0)
-
-
-def iou(a: Sequence[tuple[float, float]], b: Sequence[tuple[float, float]]) -> float:
-    inter = intersection_area(a, b)
-    union = abs(ol.signed_area(a)) + abs(ol.signed_area(b)) - inter
-    return inter / union if union > 0 else 0.0
+_closed = polygons.closed
+points_in = polygons.points_in
+distance_to = polygons.distance_to
+intersection_area = polygons.intersection_area
+iou = polygons.iou
+centroid = polygons.centroid
 
 
 def sample_boundary(ring: Array, step: float = SAMPLE_M) -> Array:
     """Points along the ring's boundary at most ``step`` apart, the corners included."""
-    out = []
-    n = len(ring)
-    for k in range(n):
-        a, b = ring[k], ring[(k + 1) % n]
-        m = max(1, math.ceil(math.dist(a, b) / step))
-        t = np.arange(m)[:, None] / m
-        out.append(a + t * (b - a))
-    return np.vstack(out)
+    return polygons.sample_boundary(ring, step)
 
 
 def corners(ring: Sequence[tuple[float, float]], min_turn_deg: float = CORNER_DEG) -> int:
@@ -237,20 +120,6 @@ def corners(ring: Sequence[tuple[float, float]], min_turn_deg: float = CORNER_DE
         np.abs(np.arctan2(prev[:, 0] * d[:, 1] - prev[:, 1] * d[:, 0], (prev * d).sum(axis=1)))
     )
     return int((turn >= min_turn_deg).sum())
-
-
-def centroid(ring: Sequence[tuple[float, float]]) -> tuple[float, float]:
-    p = _closed(ring)
-    o = p[0]
-    q = p - o
-    x, y = q[:, 0], q[:, 1]
-    x1, y1 = np.roll(x, -1), np.roll(y, -1)
-    c = x * y1 - x1 * y
-    a = c.sum() / 2
-    if a == 0:
-        m = p.mean(axis=0)
-        return float(m[0]), float(m[1])
-    return float((x + x1) @ c / (6 * a) + o[0]), float((y + y1) @ c / (6 * a) + o[1])
 
 
 def perimeter(ring: Sequence[tuple[float, float]]) -> float:
