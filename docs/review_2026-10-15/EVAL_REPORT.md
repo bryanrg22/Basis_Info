@@ -30489,3 +30489,208 @@ late during a one-off trace read is still only a seq hole.
 `web/FRONTEND_BACKLOG.md` section 39, and the private run files under
 `$BASIS_EVAL_DATA_DIR/verification/trace_steps/v1/` (the planted-mistake runner and its runs,
 the console views before and after).
+
+## 171. Laser only, Google Earth only, or both: which source a study should trust (2026-12-16)
+
+**Question (Bryan).** "If a system only has LiDAR and Google Earth, which one is it going to
+pick? Whereas if a system only has Google Earth, how are we going to make sure that we're still
+okay?" About 6 in 100 addresses have no lidar (section 130). This section scores three setups
+side by side on the same houses, says what is left for the engineer when a source is missing,
+and recommends a rule. Nothing in the product changes: no setting, no default, no migration,
+no model call, nothing spent. The Google side uses stored answers only (SAM 3 masks from
+2026-12-10, Street View depth readings from section 145, the Earth ruler readings of section
+129); no new capture was taken.
+
+**Answer first.** Where both exist, **the laser's numbers should stand and Google should be the
+check, never a second number to average or swap in.** No combining rule beat the laser on any
+quantity: the best (the footprint on record breaks a disagreement) is identical to the laser on
+33 surveyed roofs, and averaging the wall height with Street View made it worse (2.0 % ->
+4.8 %: worse on 2 of the 3 houses it changes, va1914 from +1.3 % to -17.6 %; the bootstrap
+does not separate them). As a check the overhead
+outline catches most laser drafts made wrong on purpose (a neighbour's strip 28 of 33, a third
+missing 30 of 33, another building 33 of 33 at an overlap line of 0.7) at the cost of flagging
+9 of 33 good drafts; at 0.6 it flags 4 good drafts and catches 11, 19 and 33. **With Google
+alone** the roof outline is as good as the laser's where the picture is sharp (IoU 0.810 against
+0.821, not separated), but a flat picture gives no roof slope and no eave edges, so the roof
+surface and the gutters are always left to the engineer, the wall height needs Street View and
+a point on the eave, and one of four outlines picked the wrong shape (mo1224, perimeter -58 %).
+
+### 171.1 The standard
+
+- **What each source is good at.** The building-extraction literature puts it as lidar giving
+  the more accurate heights and high-resolution imagery the more accurate horizontal edges, and
+  fuses the two for that reason (Gilani, Awrangjeb and Lu, a review; Rottensteiner et al.:
+  fusion improved overall correctness over either source, imagery alone suffering from shadows
+  and occlusion). Sources read: [Demir et al., CMRT09](https://pia.tum.de/isprs/cmrt09/pub/CMRT09_Demir_et_al.pdf),
+  [ISPRS Archives XL-1/89 (2014)](https://isprs-archives.copernicus.org/articles/XL-1/89/2014/isprsarchives-XL-1-89-2014.pdf),
+  [ISPRS XXXVIII-3B paper 131](https://www.isprs.org/proceedings/XXXVIII/part3/b/pdf/131_XXXVIII-part3B.pdf).
+  None of them scores lidar alone, imagery alone and both on one set with one metric, which is
+  what this section does on our sources.
+- **What this means here.** Our lidar is public 3DEP (about 2 points a square metre, section
+  130) and our imagery is 3-inch county orthophotos or Google's 8 cm top view, so the
+  literature's split (imagery for edges) might hold. The test is whether it does, and whether a
+  rule that takes the edges from the picture and the heights from the laser beats the laser.
+- **What a study does today with no source.** Read in the code, not assumed:
+  `basis/domain/measure_drafts.py` drafts an outside row only from a stored lidar shell; where
+  there is none the row keeps today's takeoff formula from the appraisal's area (section 105's
+  "M0"), which is a published method on inputs the study has, not a substitute value (section
+  78). Section 105 measured it on these six houses fed a perfect living area: wall face 32.5 %,
+  wall height 19.0 %, perimeter 16.0 %, gutter 49 % low. **Bryan decided on 2026-12-16 that
+  there is no formula fallback: with no measurement the row is blank for the engineer to
+  enter.** That change is being built on its own branch; on `main` at this section's base
+  (72c923e2) the formula still stands. This section changes neither.
+
+### 171.2 Setup
+
+| Setup | What it is | Exactly how |
+|---|---|---|
+| Laser only | today's default | `shell.derive_kept` with the product's settings (`GEO_LIDAR_OUTLINE=grid`, `GEO_SHELL_PIECES=one`, `GEO_SHELL_OLD_CLASSES=read`, `GEO_SHELL_WALL_PLANES=drop`, `GEO_SHELL_KEEP=larger`, `GEO_LIDAR_DATUM=nad83`), the wall height re-read 9 times (`GEO_SHELL_HEIGHT_READS=9`), the drafts as `exterior_drafts` writes them (`cut_roof=refuse`, `size_check=refuse`, `wall_height=reread`); a test pins these to `Settings()` |
+| Google Earth only | no laser at all | SAM 3's "roof" mask under the pin on the straight-down picture (the highest-scoring instance that covers the pin's pixel, at least 20 m2), traced and scaled by the picture's ground size and then onto the eave's plane (`height_factor`, the eave from Street View where there is one, else Google's terrain); walls 18 in inside; wall height from Street View with the panorama's depth map (`depth / depth foot`, else `depth / foot`; never the road, never the lidar); the Earth ruler where readings are stored (mo1222 only) |
+| Both | the best rule the data allows | tried: (a) the laser, and where its outline and the overhead outline overlap under 0.5 the footprint on record decides; (b) the area both see as roof; (c) the laser with the wall height the mean of the laser and Street View |
+
+Truth: the county's surveyed roof outlines on 33 Fairfax houses (section 128; public) for the
+outline; the HABS drawings of the six houses standing unchanged (sections 105 and 151; public)
+for the quantities. Google's top view is stored for 4 of the 6 (il0491, mo1222, mo1224, va1914);
+Street View for 3 (mo1222, mo1223, va1914). On Fairfax there is no Google capture; the overhead
+side is the county's 3-inch orthophoto, so it is an upper bound for Google's picture, and the
+public 0.6 m NAIP picture is the lower bound.
+
+Run: `python -m evals.combine_sources` (`backEnd/evals/combine_sources.py`), three runs
+(`$BASIS_EVAL_DATA_DIR/verification/combine_sources/v1/run1..3`); run 2 and run 3 are identical
+in every number (determinism). Run 3 is the record; the pictures are drawn by
+`python -m evals.combine_sources_draw`. 10,000 paired bootstrap resamples, seed 171.
+
+### 171.3 The roof outline against the county's survey (33 houses)
+
+| Setup | Measured | IoU mean / median / worst | Boundary mean (m) | Area error abs / signed | IoU less the laser's (95 %) |
+|---|---|---|---|---|---|
+| Laser only | 33 | 0.821 / 0.822 / 0.677 | 0.72 | 15.4 % / +14.3 % | |
+| Overhead only, SAM 3 "roof", 3-inch photo | 33 | 0.810 / 0.851 / 0.214 | 0.76 | 11.3 % / -8.6 % | -0.011 (-0.066 to +0.038); 17 lower / 16 higher |
+| Overhead only, SAM 3 "house", same photo | 33 | 0.815 / 0.829 / 0.466 | 0.75 | 13.7 % / +7.6 % | -0.006 (-0.050 to +0.037) |
+| Overhead only, SAM 3 "roof", 0.6 m NAIP | 28 | 0.628 / 0.658 / 0.159 | 1.61 | 17.9 % / -10.0 % | -0.190 (-0.254 to -0.134); 26 lower / 2 higher |
+| Footprint on record alone | 32 | 0.768 / 0.782 / 0.542 | 0.90 | 12.6 % / -8.1 % | -0.055 (-0.085 to -0.024) |
+| Both (a): footprint breaks a disagreement | 33 | 0.821 / 0.822 / 0.677 | 0.72 | 15.4 % / +14.3 % | +0.000: 32 agree; the one disagreement (ffx09) the footprint gave to the laser |
+| Both (b): the area both see as roof | 33 | 0.817 / 0.867 / 0.219 | 0.72 | 13.0 % / -12.7 % | -0.005 (-0.059 to +0.043) |
+
+Columns: IoU is the shared area over the joined area (1 is a perfect match); boundary is the mean
+distance between the two outlines; area signed is plus where the setup's outline is larger.
+
+- A sharp overhead picture matches the laser on the outline; the laser is larger (it sees the
+  eaves the county's survey may leave out), the picture smaller. Neither is separated from the
+  other. The 0.6 m public picture is clearly worse, and the product already refuses a picture
+  coarser than 0.16 m (`MAX_PIXEL_M`), so it is not a source for this.
+- Neither combination beats the laser. (b) improves the median and ruins the worst house (0.219:
+  where the picture misses, the overlap is the miss).
+
+**As a check** (the same houses, laser drafts made wrong on purpose):
+
+| Laser draft | Overhead outline flags it at 0.5 / 0.6 / 0.7 | Footprint on record flags it at 0.3 / 0.5 | The product's size check refuses |
+|---|---|---|---|
+| as drafted (good) | 1 / 4 / 9 of 33 | 0 / 0 | 0 |
+| a 3.5 m strip of the neighbour's roof added | 4 / 11 / 28 | 0 / 1 | 1 |
+| a third of the roof left out | 7 / 19 / 30 | 0 / 4 | 0 |
+| another building | 33 / 33 / 33 | 32 / 32 | 0 |
+
+The good draft flagged at 0.5 (ffx09, IoU 0.797 against the survey) is a picture fault, not a
+laser fault: a flag means "look", never "the picture is right". Of the laser's five worst
+outlines, 0 are flagged at 0.5, 1 at 0.6 and 3 at 0.7.
+
+**On the 199 coverage houses (section 159)** only the footprint can be tried (no picture is
+stored there). Its overlap catches none of the 3 drafts the readers called wrong at any floor
+from 0.2 to 0.5 (their overlaps 0.68, 0.67, 0.55), and 2 of the author's 4 at 0.5 while
+flagging 35 of the 165 others. The footprint is not a check on the real wrong drafts.
+
+### 171.4 The quantities against the drawings (six HABS houses; n is tiny)
+
+| Quantity | Laser only (n, mean abs) | Google Earth only (n, mean abs) | Both (c) (n, mean abs) | Google less laser (95 %) | Both less laser (95 %) |
+|---|---|---|---|---|---|
+| Roof plan area | 2, 8.6 % | 2, 4.1 % | 2, 8.6 % | -4.5 (-6.3 to -2.6) | 0 |
+| Wall perimeter | 6, 5.7 % | 4, 23.4 % (mo1224 -58 %) | 6, 5.7 % | +15.3 (+1.0 to +40.2) | 0 |
+| Wall height | 6, 2.0 % | 3, 14.5 % (va1914 -36.5 %) | 6, 4.8 % | +11.9 (-1.9 to +35.2) | +2.8 (-0.3 to +8.4) |
+| Siding (wall face before openings) | 6, 5.8 % | 2, 29.3 % | 6, 8.5 % | +19.1 (-2.7 to +40.8) | +2.7 (-0.9 to +9.0) |
+| Gutters | 2, 6.3 % | 0: blank | 2, 6.3 % | | 0 |
+| Roof surface (sloped) | 2, 11.1 % | 0: blank | 2, 11.1 % | | 0 |
+| Today's formula, no source (section 105, fed a perfect living area) | | | | wall face 32.5 %, height 19.0 %, perimeter 16.0 %, gutter 49 % low | |
+
+The laser's row matches sections 105 and 151 (perimeter 5.7 %, height 2.0 %, siding 5.8 %),
+the regression check that the harness runs the product's path unchanged. Bootstrap intervals
+on 2 to 6 houses are wide; the per-house numbers are in the run's `combine_sources.md`.
+
+- **Where Google is wrong, and why.** mo1224: SAM 3's instance under the pin is not the house's
+  roof (IoU 0.255 with the laser, 0.261 with the footprint; the laser and the footprint agree,
+  0.728); the outline check flagged it. va1914: Street View sees a lower wing, so the wall
+  height is 36.5 % low; the height check (Street View more than 10 % from the laser) flagged
+  it. il0491: the capture's centre is 13.4 m from the pin, and picking there instead of at the
+  pin takes the wrong shape (roof plan -40.6 %); picked at the pin it is -4.4 %.
+- **The Earth ruler** (mo1222's roof edge, drawing 18.599 m): read at an 80 m camera range it
+  is +5.2 %, at 640 m +1.1 %; put on the eave's plane (Street View's or the laser's eave) both
+  come within 0.5 %. The ruler is good once the plane is known; Google's top view alone does
+  not know it.
+
+### 171.5 What is left for the engineer
+
+| House | Laser only | Google Earth only |
+|---|---|---|
+| il0491 | nothing | wall height, siding, gutters, roof surface |
+| mo1222 | nothing | gutters, roof surface |
+| mo1223 | nothing | outline, perimeter, siding, gutters, roof surface (no top view stored) |
+| mo1224 | nothing | wall height, siding, gutters, roof surface |
+| mo1857 | nothing | everything (no top view, no Street View stored) |
+| va1914 | nothing | gutters, roof surface |
+
+With Google alone and Street View present, **2 of the 6 rows** stay blank (gutters, roof
+surface: a flat picture has no slope and cannot tell an eave from a gable edge); **without
+Street View, 4** (wall height and siding too). How often Street View is there (section 145): a
+panorama within 50 m of 82.9 % of the 199 houses, and within 100 m of 35 of the 40 with no lidar
+draft; its height also needs a point on the eave, from a person or a model not built.
+
+### 171.6 Verdict
+
+1. **Laser and Google both present: the laser's numbers, Google as a flag.** Show the
+   engineer the overhead outline beside the laser's and flag a row when they overlap under a
+   line (0.6 flags 4 of 33 good drafts and catches all wrong buildings and a third to two
+   thirds of the partial errors; 0.7 catches nearly all at 9 of 33 good flagged), and the
+   wall height when Street View is more than 10 % from it. Never average.
+2. **Google only.** Draft the outline and perimeter from a sharp top view (as good as the
+   laser on 33 roofs), the wall height from Street View where an eave point exists, and leave
+   the roof surface and gutters to the engineer, said as such. Every Google row is a draft the
+   engineer verifies: one of four outlines here picked the wrong shape.
+3. **No source.** Every outside row is blank for the engineer to enter (Bryan's rule of
+   2026-12-16, being built separately; `main` here still keeps the appraisal formula, which is
+   worse than either source on every quantity it was measured on).
+
+Not built: none of this is in the product. Built later it would go behind a setting
+(a flag from the overhead outline, a flag from Street View's height, Google-only drafts).
+
+### 171.7 Verified, and not
+
+Verified: the harness passes the product's settings (a test pins them); the laser numbers
+reproduce sections 105 and 151; two runs agree exactly; every number on the pictures was
+checked against run 3's tables; 13 unit tests.
+
+Not verified, or suspected:
+
+- **n is tiny.** Quantities rest on 2 to 6 houses, Google's on 2 to 4; the 33-roof outline test
+  uses a county photo, not Google's picture.
+- **The overhead check on real wrong drafts is untested**: the 199 coverage houses have no
+  stored picture, so the check was tried on drafts made wrong on purpose. Running SAM 3 on those
+  houses' pictures is the next test (a capture per house: needs approval).
+- The Street View eave points were placed by the session that built section 145's harness
+  (section 158), not by an independent person.
+- Street View's height is the wall it sees (va1914's wing); no rule picks the main wall.
+- The scale onto the eave's plane uses Street View's eave; with no Street View it uses
+  Google's terrain, which moves the outline about 2 %.
+
+### 171.8 Pictures (private)
+
+In `$BASIS_EVAL_DATA_DIR/verification/combine_sources/v1/run3/`: one numbered sheet per setup
+for mo1222 (the Frank Wallace House, HABS; public), `sheet1_laser_only_mo1222.png`,
+`sheet2_google_earth_only_mo1222.png`, `sheet3_both_mo1222.png`, and
+`chart_three_setups.png` (mean error by quantity, the three setups, n and blanks marked; colours
+checked with the dataviz validator, every bar value printed).
+
+**Records.** This section; `backEnd/evals/combine_sources.py`,
+`backEnd/evals/combine_sources_draw.py`, `backEnd/tests/unit/evals/test_combine_sources.py`;
+`backEnd/tests/LEDGER.md`; the run records under
+`$BASIS_EVAL_DATA_DIR/verification/combine_sources/v1/` (listed by
+`python -m evals.registry --component combine_sources`).
