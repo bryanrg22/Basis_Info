@@ -119,7 +119,11 @@ async def test_a_gather_writes_one_row_a_step_and_the_trace_checks_each_file(
     assert "picture_not_saved" not in {gap["code"] for gap in document["gaps"]}
     # The current view the gather stored is what a retried attempt draws on.
     aerial = await g.Gatherer(
-        PgGeoStore(committed), storage, "test-bucket", servers().client(retries=0)
+        PgGeoStore(committed),
+        storage,
+        "test-bucket",
+        servers().client(retries=0),
+        config=CONFIG,
     )._stored_aerial(await PgGeoStore(committed).gather(gid))  # type: ignore[arg-type]
     assert aerial is not None and aerial.label == "current-good-2020"
 

@@ -30660,6 +30660,17 @@ for byte (`plant170.py` in the run files):
 
 17 of 17 caught.
 
+**The gates** (from `backEnd/`, provider keys unset): `ruff check`, `ruff format --check`, plain
+`mypy` (592 files), the catalogue, the OpenAPI document, the frozen rule fingerprints, and the
+client-data guard: clean. Unit suite: 8,990 passed, 16 skipped; 17 errors, all in
+`tests/integration/db/test_linked_accounts.py` and `tests/api/test_input_records.py` (on main,
+untouched here, not marked integration, and needing Docker or `BASIS_TEST_POSTGRES_URL`).
+Integration and slow suite on the local Postgres: 2,502 passed, 9 skipped, 2 failed: a test of
+this section built a `Gatherer` without its `config` (fixed), and one Schemathesis request to
+`POST .../objects` timed out at 10 s while other suites ran on the machine; that operation
+answers 404 for every generated case (the contract study has no photo), before any code of this
+section runs. Both files again, alone: 221 passed, the objects operation's cases 35 s in all.
+
 ### 170.7 What is not done
 
 * **No live capture was run** for this section: the full screenshot and the ruler are tested
