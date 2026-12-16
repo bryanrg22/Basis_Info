@@ -1147,6 +1147,11 @@ Nothing below is built in the app.
   `outline_method: "fitted"` and the route still does not return it. One thing a page could
   use later: a roof whose fitted outline fell back to the cells' has no `outline_method` on
   its shell, so the two can be told apart once the route returns the field.
+* **The squared roof outline (EVAL_REPORT 172; `GEO_LIDAR_OUTLINE=squared`, off).** Nothing
+  for the pages to do while it is off. With it on the outline the pages draw is straight
+  edges and right angles only (a rectangle is four corners), and the stored gather carries
+  `outline_method: "squared"` or `"grid"` where it was refused; the route does not return the
+  field yet.
 * **The size check (EVAL_REPORT 133).** A drafted roof, siding or gutter row now carries
   `inputs.size_check`, a sentence comparing the drafted roof with the building footprint on
   record at the pin (or saying it was not checked); a row the check refused carries the same

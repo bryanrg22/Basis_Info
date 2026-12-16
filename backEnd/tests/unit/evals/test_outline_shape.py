@@ -41,6 +41,7 @@ def test_the_candidates_are_named_once_and_today_s_is_first() -> None:
         "grid": "grid",
         "alpha": "alpha",
         "fitted": "fitted",
+        "squared": "squared",
     }
     swept = osh.sweep()
     assert swept[0].id == "fitted" and len({c.id for c in swept}) == len(swept)
