@@ -208,11 +208,24 @@ no lidar, as before. A survey is found in an index bundled with the code
 (`basis/geo/noaa_ept.json`; `python -m basis.geo.noaa --write` rewrites it from NOAA's
 catalogue). `off` is the gather as before.
 
+**Where NOAA has no survey either** (`GEO_LIDAR_FALLBACK=noaa+usgs`; EVAL_REPORT 155): USGS's
+newest work units are published as plain tiles before they reach the federal index. With
+`noaa+usgs` the gather reads them after NOAA: the work units at the pin from the 3DEP index
+service, the tiles over the area from The National Map (or the work unit's own tile list where
+that fails), each tile downloaded whole (tens to hundreds of MB), decoded and cut to the area.
+`lidar` is then that work unit: `project` its name, `year` its first flight, `credit`,
+`terms_class` (`public-domain`) and `terms_url` the federal source's; the stored record holds
+`source` (`us-usgs-3dep-lidar-tiles`), `source_name` and `tile_lookup` (`tnm` or `vpc`).
+`sources` lists the federal source, NOAA, then the tiles. Tiles over `GEO_LIDAR_TILE_MAX_MB`
+an address are not downloaded (`BASIS-GEO-032`), and a read past `GEO_LIDAR_TILE_DEADLINE_S`
+stops (`BASIS-GEO-006`); either is an incident and the gather goes on with no lidar. A
+download heartbeats as it goes.
+
 **The settings the lidar was read under** (`lidar.settings` on the stored record;
 EVAL_REPORT 161): every setting that shapes which lidar is chosen and what shell is drawn, by
 setting name, with the value in force when the gather ran: `GEO_LIDAR`, `GEO_LIDAR_MAX_NODES`,
 `GEO_LIDAR_DATUM`, `GEO_LIDAR_OUTLINE`, `GEO_LIDAR_AREA`, `GEO_LIDAR_FALLBACK`,
-`GEO_LIDAR_SUFFIX_YEAR`, `GEO_SHELL`, `GEO_SHELL_PIECES`, `GEO_SHELL_OLD_CLASSES`,
+`GEO_LIDAR_TILE_MAX_MB`, `GEO_LIDAR_TILE_DEADLINE_S`, `GEO_LIDAR_SUFFIX_YEAR`, `GEO_SHELL`, `GEO_SHELL_PIECES`, `GEO_SHELL_OLD_CLASSES`,
 `GEO_SHELL_WALL_PLANES`, `GEO_SHELL_SIDE_GRADES`, `GEO_SHELL_KEEP`, `GEO_SHELL_HEIGHT_READS`
 and `GEO_STRUCTURE`. The shell's own record marks a setting only where it changed the shell, so
 before this a result did not say which rules it was produced under when a rule did not fire.
@@ -271,4 +284,5 @@ uv run python -m basis.geo.retest --out results.json   # re-test every registry 
 The worker needs Postgres, Temporal and storage like the study worker, and outbound HTTPS to the
 sources in `basis/geo/sources.json`, raw.githubusercontent.com (the lidar index),
 s3-us-west-2.amazonaws.com (the lidar tiles) and, with `GEO_LIDAR_FALLBACK=noaa`,
-noaa-nos-coastal-lidar-pds.s3.amazonaws.com (the second source's tiles).
+noaa-nos-coastal-lidar-pds.s3.amazonaws.com (the second source's tiles); with `noaa+usgs` also
+index.nationalmap.gov, tnmaccess.nationalmap.gov and rockyweb.usgs.gov (the third source).

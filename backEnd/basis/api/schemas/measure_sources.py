@@ -31,14 +31,15 @@ class MeasureLidarOut(ResponseModel):
     member the `geo.completed` timeline event carries."""
 
     outcome: Literal["used", "none", "failed", "off"] = Field(
-        description="`used`: a lidar record was stored. `none`: the sources asked have no "
-        "lidar at the point. `failed`: the lidar could not be read. `off`: the gather did not "
-        "ask (`GEO_LIDAR` off)."
+        description="`used`: a lidar record was stored. `none`: every source asked has no "
+        "lidar at the point. `failed`: a source could not be read and none after it gave "
+        "lidar. `off`: the gather did not ask (`GEO_LIDAR` off)."
     )
     source: str | None = Field(
-        description="The lidar source's id: the federal index (`us-3dep-lidar`) or the second "
-        "source read where the federal index had none (`us-noaa-digital-coast-lidar`). For "
-        "`none` and `failed`, the last source asked. Null for `off`."
+        description="The lidar source's id: the federal index (`us-3dep-lidar`), or the second "
+        "(`us-noaa-digital-coast-lidar`) or third (`us-usgs-3dep-lidar-tiles`) source read "
+        "where the ones before it had none. With `none`, the last source asked; with `failed`, "
+        "the source that failed. Null for `off`."
     )
     project: str | None = Field(description="The survey's name, with `used`.")
     year: int | None = Field(description="The survey's year, with `used` and where it is known.")

@@ -58,6 +58,7 @@ from basis.geo import (
     site_check,
     structures,
     trace,
+    usgs_tiles,
 )
 from basis.geo.geometry import geojson_bounds, to_mercator
 from basis.geo.http import PoliteClient, SourceError
@@ -75,7 +76,7 @@ LIDAR_NO_PARCEL_HALF_M: Final = 40.0
 #: this from the pin, each way. A building that runs past it is cut there, and refused as cut.
 LIDAR_AREA_CAP_HALF_M: Final = 250.0
 LidarArea = Literal["fixed", "footprint"]
-LidarFallback = Literal["off", "noaa"]
+LidarFallback = Literal["off", "noaa", "noaa+usgs"]
 Box = tuple[float, float, float, float]
 LIDAR_SOURCE: Final = trace.FEDERAL_LIDAR_SOURCE
 
@@ -107,6 +108,10 @@ class GatherConfig:
     shell_height_reads: int = 1
     lidar_area: LidarArea = "fixed"
     lidar_fallback: LidarFallback = "off"
+    #: ``GEO_LIDAR_TILE_MAX_MB`` and ``GEO_LIDAR_TILE_DEADLINE_S`` (EVAL_REPORT 155): the bytes
+    #: and the seconds the third source may spend on one address.
+    lidar_tile_max_bytes: int = 400_000_000
+    lidar_tile_deadline_s: float = 600.0
 
     @classmethod
     def of(cls, settings: Any) -> GatherConfig:
@@ -130,6 +135,8 @@ class GatherConfig:
             shell_height_reads=settings.geo_shell_height_reads,
             lidar_area=settings.geo_lidar_area,
             lidar_fallback=settings.geo_lidar_fallback,
+            lidar_tile_max_bytes=settings.geo_lidar_tile_max_mb * 1_000_000,
+            lidar_tile_deadline_s=settings.geo_lidar_tile_deadline_s,
         )
 
     def lidar_settings(self) -> dict[str, Any]:
@@ -138,6 +145,7 @@ class GatherConfig:
         (``lidar["settings"]``; on the ``geo.completed`` event where there is no lidar
         record), so a later reader knows which rules produced it, a rule that did not fire
         included: the shell's own record marks a setting only where it changed the shell."""
+        megabytes = self.lidar_tile_max_bytes / 1_000_000  # the setting's unit
         return {
             "GEO_LIDAR": self.lidar,
             "GEO_LIDAR_MAX_NODES": self.lidar_max_nodes,
@@ -145,6 +153,8 @@ class GatherConfig:
             "GEO_LIDAR_OUTLINE": self.lidar_outline,
             "GEO_LIDAR_AREA": self.lidar_area,
             "GEO_LIDAR_FALLBACK": self.lidar_fallback,
+            "GEO_LIDAR_TILE_MAX_MB": int(megabytes) if megabytes.is_integer() else megabytes,
+            "GEO_LIDAR_TILE_DEADLINE_S": self.lidar_tile_deadline_s,
             "GEO_LIDAR_SUFFIX_YEAR": self.lidar_suffix_year,
             "GEO_SHELL": self.shell,
             "GEO_SHELL_PIECES": self.shell_pieces,
@@ -552,6 +562,8 @@ class Gatherer:
             return None
         seconds = round(time.monotonic() - started, 2)
         second: shell.PointsRead | None = None
+        fallback: Any = None  # the module of the source that read the points, past the first
+        third: usgs_tiles.TilesRead | None = None
         if summary is None:
             outcomes.append(
                 {
@@ -562,8 +574,12 @@ class Gatherer:
                     "seconds": seconds,
                 }
             )
-            if self._config.lidar_fallback != "noaa" or not self._config.shell:
+            if self._config.lidar_fallback == "off" or not self._config.shell:
                 return None
+            # GEO_LIDAR_FALLBACK=noaa+usgs (EVAL_REPORT 155): where NOAA has none either, or
+            # fails, the USGS work-unit tiles. With noaa, everything below is as it was.
+            then_usgs = self._config.lidar_fallback == "noaa+usgs"
+            noaa_failed = False
             # GEO_LIDAR_FALLBACK (EVAL_REPORT 137): where the federal index has no lidar, the
             # same area from NOAA's coastal surveys, read once for the summary and the shell.
             started = time.monotonic()
@@ -577,25 +593,40 @@ class Gatherer:
                     second = await self._second(row, box)
             except SourceError as exc:
                 await self._failed(row, outcomes, noaa.SOURCE, "lidar", exc, started)
-                return None
+                if not then_usgs:
+                    return None
+                noaa_failed, second = True, None
             seconds = round(time.monotonic() - started, 2)
             if second is None:
-                outcomes.append(
-                    {
-                        "source": noaa.SOURCE,
-                        "kind": "lidar",
-                        "status": "none",
-                        "code": E.GEO_NO_LIDAR,
-                        "seconds": seconds,
-                    }
+                if not noaa_failed:
+                    outcomes.append(
+                        {
+                            "source": noaa.SOURCE,
+                            "kind": "lidar",
+                            "status": "none",
+                            "code": E.GEO_NO_LIDAR,
+                            "seconds": seconds,
+                        }
+                    )
+                if not then_usgs:
+                    return None
+                started = time.monotonic()
+                third = await self._third(row, box, outcomes, started)
+                if third is None:
+                    return None
+                seconds = round(time.monotonic() - started, 2)
+                second, fallback = third.read, usgs_tiles
+                summary = await asyncio.to_thread(
+                    usgs_tiles.summarize, third, row.lon, row.lat, box, shift, asked
                 )
-                return None
-            summary = await asyncio.to_thread(
-                noaa.summarize, second, row.lon, row.lat, box, shift, asked
-            )
+            else:
+                fallback = noaa
+                summary = await asyncio.to_thread(
+                    noaa.summarize, second, row.lon, row.lat, box, shift, asked
+                )
         outcomes.append(
             {
-                "source": LIDAR_SOURCE if second is None else noaa.SOURCE,
+                "source": LIDAR_SOURCE if fallback is None else fallback.SOURCE,
                 "kind": "lidar",
                 "status": "ok",
                 "seconds": seconds,
@@ -629,11 +660,13 @@ class Gatherer:
             out["terms_class"] = "public-domain"
             out["terms_url"] = lidar.TERMS_URL
         else:
-            out["source"] = noaa.SOURCE
-            out["source_name"] = noaa.NAME
-            out["credit"] = noaa.CREDIT
-            out["terms_class"] = noaa.TERMS_CLASS
-            out["terms_url"] = noaa.TERMS_URL
+            out["source"] = fallback.SOURCE
+            out["source_name"] = fallback.NAME
+            out["credit"] = fallback.CREDIT
+            out["terms_class"] = fallback.TERMS_CLASS
+            out["terms_url"] = fallback.TERMS_URL
+            if third is not None:
+                out["tile_lookup"] = third.lookup
         if summary.building is None:
             out["code"] = E.GEO_NO_BUILDING
         elif summary.building.reaches_box_edge:
@@ -685,6 +718,38 @@ class Gatherer:
         return await noaa.read_points(
             self._client, row.lon, row.lat, box, max_nodes=self._config.lidar_max_nodes
         )
+
+    async def _third(
+        self, row: GatherRow, box: Box, outcomes: list[dict[str, Any]], started: float
+    ) -> usgs_tiles.TilesRead | None:
+        """The third source (EVAL_REPORT 155): the USGS work-unit tiles over the area, read
+        whole, capped in bytes and seconds. A failure is recorded as any source's is, and the
+        gather goes on with no lidar."""
+        self._beat("lidar third source")
+        try:
+            got = await usgs_tiles.read_points_within(
+                self._config.lidar_tile_deadline_s,
+                self._client,
+                row.lon,
+                row.lat,
+                box,
+                max_bytes=self._config.lidar_tile_max_bytes,
+                progress=lambda n: self._beat(f"lidar third source {n} bytes"),
+            )
+        except SourceError as exc:
+            await self._failed(row, outcomes, usgs_tiles.SOURCE, "lidar", exc, started)
+            return None
+        if got is None:
+            outcomes.append(
+                {
+                    "source": usgs_tiles.SOURCE,
+                    "kind": "lidar",
+                    "status": "none",
+                    "code": E.GEO_NO_LIDAR,
+                    "seconds": round(time.monotonic() - started, 2),
+                }
+            )
+        return got
 
     def _ranking(self) -> dict[str, bool]:
         """The readers' ranking argument, sent only when ``GEO_LIDAR_SUFFIX_YEAR`` is on: off,

@@ -9,11 +9,14 @@ reads a new one: nothing here needs a key an older gather did not store.
 
 ``outcome`` is what the gather distinguishes:
 
-* ``used``: a lidar record was stored (``source`` the federal index's id, or the second
-  source's where the federal index had none, ``GEO_LIDAR_FALLBACK``);
-* ``none``: the sources asked have no lidar at the point (``code`` ``GEO_NO_LIDAR``);
-* ``failed``: the lidar could not be read (``code`` the failure's; it is also an incident and a
-  ``geo.source_failed`` event);
+* ``used``: a lidar record was stored (``source`` the federal index's id, or the second or
+  third source's where the ones before it had none, ``GEO_LIDAR_FALLBACK``);
+* ``none``: every source asked has no lidar at the point (``source`` the last one asked,
+  ``code`` ``GEO_NO_LIDAR``);
+* ``failed``: a source could not be read and none after it gave lidar (``source`` and ``code``
+  the failure's, the last where more than one failed; it is also an incident and a
+  ``geo.source_failed`` event). A source that failed followed by one with none is ``failed``,
+  not ``none``: the address was not shown to have no lidar;
 * ``off``: the gather did not ask (``GEO_LIDAR`` off): no source of kind ``lidar`` is in its
   outcomes.
 
@@ -106,11 +109,14 @@ def lidar_trace(
         return out
     asked = lidar_outcomes(sources)
     if asked:
-        last = asked[-1]
+        # One source that could not be read is enough to say the lidar was not read: a
+        # later source with none does not show the address has none (the failed one may).
+        unread = [o for o in asked if o.get("status") != "none"]
+        said = unread[-1] if unread else asked[-1]
         out.update(
-            outcome="none" if last.get("status") == "none" else "failed",
-            source=_text(last.get("source")),
-            code=_text(last.get("code")),
+            outcome="failed" if unread else "none",
+            source=_text(said.get("source")),
+            code=_text(said.get("code")),
         )
     if settings is not None:
         out[SETTINGS] = dict(settings)

@@ -22,7 +22,7 @@ import pytest
 from basis.config import Settings
 from basis.errors.codes import E
 from basis.geo import gather as g
-from basis.geo import lidar, noaa, structures, trace
+from basis.geo import lidar, noaa, structures, trace, usgs_tiles
 from basis.geo.gather import GatherConfig
 from basis.geo.http import SourceError
 
@@ -131,6 +131,26 @@ def test_none_failed_and_off_are_read_from_the_outcomes() -> None:
         # the last source asked is the one that decided
         ([none(g.LIDAR_SOURCE), none(noaa.SOURCE)], ("none", noaa.SOURCE, E.GEO_NO_LIDAR)),
         ([none(g.LIDAR_SOURCE), failed], ("failed", noaa.SOURCE, E.GEO_LIDAR_UNREADABLE)),
+        # Three sources (GEO_LIDAR_FALLBACK=noaa+usgs). None at all three: the last one asked.
+        (
+            [none(g.LIDAR_SOURCE), none(noaa.SOURCE), none(usgs_tiles.SOURCE)],
+            ("none", usgs_tiles.SOURCE, E.GEO_NO_LIDAR),
+        ),
+        # A source that failed and a later one with none: not read, and the failure is named.
+        # The address was not shown to have no lidar (the failed source may hold it).
+        (
+            [none(g.LIDAR_SOURCE), failed, none(usgs_tiles.SOURCE)],
+            ("failed", noaa.SOURCE, E.GEO_LIDAR_UNREADABLE),
+        ),
+        # Two that failed: the last of them.
+        (
+            [
+                none(g.LIDAR_SOURCE),
+                failed,
+                {**failed, "source": usgs_tiles.SOURCE, "code": E.GEO_SOURCE_TIMEOUT},
+            ],
+            ("failed", usgs_tiles.SOURCE, E.GEO_SOURCE_TIMEOUT),
+        ),
         (
             [{**failed, "source": g.LIDAR_SOURCE, "code": E.GEO_SOURCE_TIMEOUT}],
             ("failed", g.LIDAR_SOURCE, E.GEO_SOURCE_TIMEOUT),
@@ -178,7 +198,17 @@ def test_every_lidar_setting_of_the_configuration_is_recorded_by_its_name() -> N
     assert all(name == name.upper() and name.lower() in Settings.model_fields for name in recorded)
     not_lidar = {"extent_m", "max_px", "history", "tolerance_pct"}  # the views and the site check
     lidar_fields = {f.name for f in fields(GatherConfig)} - not_lidar
-    assert {name.lower().removeprefix("geo_") for name in recorded} == lidar_fields
+    held_as = {"lidar_tile_max_mb": "lidar_tile_max_bytes"}  # the one field in another unit
+    names = {name.lower().removeprefix("geo_") for name in recorded}
+    assert {held_as.get(name, name) for name in names} == lidar_fields
+    assert (
+        GatherConfig(lidar_tile_max_bytes=250_000_000).lidar_settings()["GEO_LIDAR_TILE_MAX_MB"]
+        == 250
+    )
+    assert (
+        GatherConfig(lidar_tile_max_bytes=1_500_000).lidar_settings()["GEO_LIDAR_TILE_MAX_MB"]
+        == 1.5
+    )
     # the ones the change names: the fallback, the suffix-year rule, the area, max nodes, the
     # datum, pieces, old classes, wall planes, the outline, height reads, side grades, keep
     assert set(recorded) >= {

@@ -27,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from basis.activities.draft_inputs import ExteriorChoice, exterior_choice, exterior_source
 from basis.db.models import GeoGather, PropertyPin
 from basis.errors.codes import E
-from basis.geo import noaa, trace
+from basis.geo import noaa, trace, usgs_tiles
 
 pytestmark = pytest.mark.integration
 
@@ -208,6 +208,28 @@ async def test_the_second_source_failing_after_the_first_had_none_is_a_failed_re
     )
     got = await study.choice()
     assert got.code == E.GEO_LIDAR_UNREADABLE and "could not be read" in (got.reason or "")
+
+
+async def test_a_source_that_failed_before_one_with_none_is_still_a_failed_read(
+    study: Study,
+) -> None:
+    """Three sources: the second could not be read and the third has none. The address was
+    not shown to have no lidar, so the reason is the failure, which another gather may mend."""
+    await study.pin()
+    await study.gather(
+        sources=[
+            *NO_LIDAR,
+            outcome("failed", E.GEO_SOURCE_TIMEOUT, noaa.SOURCE),
+            outcome("none", E.GEO_NO_LIDAR, usgs_tiles.SOURCE),
+        ],
+        lidar=None,
+    )
+    got = await study.choice()
+    assert got.code == E.GEO_SOURCE_TIMEOUT and "could not be read" in (got.reason or "")
+    await study.gather(
+        sources=[*NO_LIDAR, outcome("none", E.GEO_NO_LIDAR, noaa.SOURCE)], lidar=None
+    )
+    assert (await study.choice()).code == E.GEO_NO_LIDAR
 
 
 async def test_a_newer_gather_that_did_not_ask_for_the_lidar_leaves_the_shell_before_it(
