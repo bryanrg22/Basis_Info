@@ -43,6 +43,9 @@ class PinRow:
     version: int
     place_label: str | None = None
     confirmed: bool = False
+    # The footprint on record the placement check tied the pin to (``[[lon, lat], ...]``),
+    # where the grid of the surface's heights is centred (EVAL_REPORT 176); None without one.
+    footprint: tuple[tuple[float, float], ...] | None = None
 
     @property
     def has_point(self) -> bool:
@@ -151,6 +154,25 @@ class Snapshot:
     worker_seen_at: datetime | None
     lease_holder: str | None
     lease_expires_at: datetime | None
+
+
+def footprint_of(check: Any) -> tuple[tuple[float, float], ...] | None:
+    """The building outline a placement check record names (``check.building.outline``,
+    ``[[lon, lat], ...]``), or None: no check, no building, or not an outline (EVAL_REPORT 176)."""
+    building = check.get("building") if isinstance(check, dict) else None
+    outline = building.get("outline") if isinstance(building, dict) else None
+    if not isinstance(outline, list):
+        return None
+    ring: list[tuple[float, float]] = []
+    for point in outline:
+        if (
+            not isinstance(point, list | tuple)
+            or len(point) < 2
+            or not all(isinstance(v, int | float) and not isinstance(v, bool) for v in point[:2])
+        ):
+            return None
+        ring.append((float(point[0]), float(point[1])))
+    return tuple(ring) if len(ring) >= 3 else None
 
 
 def event_detail(incident: Incident, reason: str, resume_at: datetime | None) -> dict[str, Any]:
@@ -409,6 +431,7 @@ class MemoryCaptureStore:
             place_label=label,
             confirmed=False,
             version=pin.version + 1,
+            footprint=footprint_of(check),
         )
         self.pins[row.study_id] = pin
         self.placement_checks[row.study_id] = None if check is None else dict(check)

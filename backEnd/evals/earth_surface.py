@@ -15,9 +15,11 @@ where the truth is known, pretending the lidar is not there:
   3. *the 3D surface under the pointer* (the status bar's height, hovered over a grid round
      the pin; ``CAPTURE_EARTH_SURFACE``), read by :func:`basis.geo.earth_surface.derive`
      into an outline, a ground, an eave, a pitch.
-* **Outlines**: the surface's raised cells traced two ways (``cells``, the lidar's tracer;
-  ``squared``, section 172's), and the building footprint on record at the pin (the
-  placement check's, section 140) as the record the product already reads.
+* **Setups** (:data:`SETUPS`): the product's derivation, and one change at a time: one level
+  ground in place of the plane, one roof shape in place of the wings, the raised cells traced
+  as the lidar's tracer does (``cells``) or squared as section 172 does (``squared``); beside
+  them the building footprint on record at the pin (the placement check's, section 140), the
+  record the product already reads.
 
 Truth: the HABS measured drawings where the house has them (``evals.measure_truth``; public),
 else the product's own lidar draft of the house (the typed-address run's gather, section 174;
@@ -50,6 +52,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Final
 
+from basis.capture import surface as surfaces
 from basis.domain import measure_drafts as md
 from basis.geo import earth_surface as es
 from basis.geo import outline as ol
@@ -60,7 +63,21 @@ from evals import record
 COMPONENT: Final = "earth_surface"
 VERSION: Final = "v1"
 FT: Final = 0.3048
-HOWS: Final[tuple[es.OutlineHow, ...]] = ("regular", "cells", "squared")
+#: The setups compared, by plain name: the product's derivation and one change at a time.
+#: ``grid``: the area read, simulated on a probe that read wider (``half_m`` 21): ``grown`` is
+#: the product's (15 m, then bands where the building is cut, :func:`grown`), a number a fixed
+#: reach in metres.
+SETUPS: Final[dict[str, dict[str, Any]]] = {
+    "product": {},
+    "fixed 15 m grid": {"grid": 15.0},
+    "fixed 21 m grid": {"grid": 21.0},
+    "level ground": {"ground": "level"},
+    "one roof shape": {"compound": False},
+    "cells outline": {"how": "cells"},
+    "squared outline": {"how": "squared"},
+}
+PRODUCT: Final = "product"
+HOWS: Final = tuple(SETUPS)
 #: The quantities scored, with their unit (metres or square metres) and the HABS truth key.
 QUANTITIES: Final[dict[str, tuple[str, str | None]]] = {
     "roof_plan": ("m2", "roof_plan_sf"),
@@ -162,6 +179,35 @@ def pct(value: float | None, truth: float | None) -> float | None:
     return 100.0 * (value - truth) / truth
 
 
+def crop(grid: Mapping[str, Any], half_m: float) -> dict[str, Any] | None:
+    """The grid as if read out to ``half_m`` from its centre; None when it was read less far."""
+    step = float(grid["step_m"])
+    n = int(round(half_m / step))
+    readings = grid.get("readings") or []
+    if not readings or max(max(abs(r[0]), abs(r[1])) for r in readings) < n:
+        return None
+    return {**grid, "readings": [r for r in readings if abs(r[0]) <= n and abs(r[1]) <= n]}
+
+
+def grown(grid: Mapping[str, Any], pin: tuple[float, float]) -> dict[str, Any] | None:
+    """The grid as the capture reads it (``basis.capture.runner``): :data:`surfaces.HALF_M`,
+    then bands (:func:`basis.capture.surface.band`) where the building is cut, taken from the
+    wider probe (a grid read less far than that is the first pass as it is); None when the
+    probe did not read a band the capture would have."""
+    first = crop(grid, surfaces.HALF_M) or dict(grid)
+    have = {(r[0], r[1]): r for r in grid.get("readings") or []}
+    read = list(first["readings"])
+    while True:
+        cells = surfaces.band(
+            read, es.cut_sides({**grid, "readings": read}, pin), step_m=float(grid["step_m"])
+        )
+        if not cells:
+            return {**grid, "readings": read}
+        if any(c not in have for c in cells):
+            return None
+        read += [have[c] for c in cells]
+
+
 def score_house(
     house_id: str,
     grid: Mapping[str, Any],
@@ -182,9 +228,19 @@ def score_house(
         "seconds": grid.get("seconds"),
     }
     for how in HOWS:
-        shell = es.derive(grid, (lat, lon), how=how)
+        options = dict(SETUPS[how])
+        reach = options.pop("grid", "grown")
+        read = grown(grid, (lat, lon)) if reach == "grown" else crop(grid, float(reach))
+        if read is None:  # the probe did not read that far
+            out[how] = {"code": None, "skipped": "the probe read a smaller area", "q": {}}
+            out[how].update({"refusals": [], "kind": None, "fit": None, "vs_lidar": None})
+            out[how]["vs_truth"] = None
+            out[how]["vs_ref"] = None
+            continue
+        shell = es.derive(read, (lat, lon), **options)
         q = earth_quantities(shell)
         entry: dict[str, Any] = {
+            "points": len(read["readings"]),
             "code": shell.code,
             "refusals": [list(r) for r in shell.refusals],
             "q": q,
@@ -204,6 +260,9 @@ def score_house(
         if lidar_q and q.get("pitch") is not None and lidar_q.get("pitch") is not None:
             entry["vs_lidar"]["pitch_deg"] = q["pitch"] - lidar_q["pitch"]  # type: ignore[operator]
         entry["vs_truth"] = {k: pct(q.get(k), truth.get(k)) for k in QUANTITIES} if truth else None
+        # The best reference the house has: the drawings, else the lidar (a reference, not a
+        # truth: section 176 says how far the lidar itself is from the drawings).
+        entry["vs_ref"] = entry["vs_truth"] or entry["vs_lidar"]
         out[how] = entry
     # The footprint on record at the pin (the placement check's building).
     building = (pin.get("placement_check") or {}).get("building") or {}
@@ -225,7 +284,7 @@ def score_house(
         out["footprint"] = fp_q
     # One point of the 3D surface (the search's altitude) and the ruler's terrain.
     terrain, search = _f(pin.get("terrain_m")), _f(pin.get("search_alt_m"))
-    ground = out["regular"]["ground_m"]
+    ground = out[PRODUCT].get("ground_m")
     out["viewer"] = {
         "ruler_terrain_m": terrain,
         "search_alt_m": search,
@@ -252,11 +311,20 @@ def spread(values: Sequence[float]) -> dict[str, Any]:
     }
 
 
-def summary(houses: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+def common(houses: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """The houses every setup was scored on (a probe that read 15 m cannot be cropped to 21)."""
+    return [h for h in houses if not any(h[how].get("skipped") for how in HOWS)]
+
+
+def summary(all_houses: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for how in HOWS:
-        by: dict[str, Any] = {}
-        for against in ("vs_lidar", "vs_truth"):
+        houses = [h for h in all_houses if not h[how].get("skipped")]
+        by: dict[str, Any] = {
+            "houses": len(houses),
+            "points": spread([h[how]["points"] for h in houses if "points" in h[how]]),
+        }
+        for against in ("vs_lidar", "vs_truth", "vs_ref"):
             table: dict[str, Any] = {}
             for name in [*QUANTITIES, "pitch_deg"]:
                 vals = [
@@ -281,6 +349,7 @@ def summary(houses: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
             for name, key in (("roof", "roof_area"), ("siding", "wall_face"), ("gutter", "gutter"))
         }
         out[how] = by
+    houses = list(all_houses)
     fps = [h["footprint"] for h in houses if "footprint" in h]
     out["footprint"] = {
         "iou_lidar": spread([f["iou_lidar"] for f in fps if "iou_lidar" in f]),
@@ -299,11 +368,44 @@ def summary(houses: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     return out
 
 
+COMPARED: Final = ("roof_plan", "perimeter", "eave", "roof_area", "wall_face", "gutter")
+
+
+def compare_table(s: Mapping[str, Any]) -> list[str]:
+    """One row per setup: houses, drafts, points read and the mean absolute % error of each
+    quantity against each house's best reference (n in brackets), pitch in degrees."""
+    head = "| Setup | Houses | Points read (mean) | Roof / siding / gutter drafted | "
+    head += " | ".join(COMPARED) + " | pitch (deg) | Refusals |"
+    lines = [head, "|" + "---|" * (len(COMPARED) + 6)]
+    for how in HOWS:
+        by = s[how]
+        d = by["drafted"]
+        cells = []
+        for name in [*COMPARED, "pitch_deg"]:
+            x = by["vs_ref"][name]
+            cells.append(f"{x['mean_abs']} ({x['n']})" if x.get("n") else "")
+        pts = by["points"].get("mean") if by["points"].get("n") else None
+        lines.append(
+            f"| {how} | {by['houses']} | {'' if pts is None else round(pts)} | "
+            f"{d['roof']} / {d['siding']} / {d['gutter']} | "
+            + " | ".join(cells)
+            + " | "
+            + ", ".join(f"{k} x{v}" for k, v in sorted(by["refusals"].items()))
+            + " |"
+        )
+    return lines
+
+
 def markdown(res: Mapping[str, Any]) -> str:
     lines = ["# Google Earth alone: the 3D surface against the lidar and the drawings", ""]
+    lines += ["## Every setup, every house it could be scored on", ""]
+    lines += compare_table(res["summary"]) + [""]
+    if "summary_common" in res:
+        lines += ["## Every setup, on the houses all setups were scored on", ""]
+        lines += compare_table(res["summary_common"]) + [""]
     for how in HOWS:
         s = res["summary"][how]
-        lines += [f"## Outline `{how}`", ""]
+        lines += [f"## Setup: {how}", ""]
         lines.append(
             f"Drafted: {s['drafted']}; refusals: {s['refusals']}; IoU with the lidar "
             f"outline {s['iou_lidar']}, aligned {s['iou_lidar_aligned']}"
@@ -331,7 +433,7 @@ def markdown(res: Mapping[str, Any]) -> str:
         "|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for h in res["houses"]:
-        e = h["regular"]
+        e = h[PRODUCT]
         v = e.get("vs_truth") or e.get("vs_lidar") or {}
         ref = "drawings" if e.get("vs_truth") else ("lidar" if e.get("vs_lidar") else "none")
 
@@ -362,8 +464,8 @@ def run(args: argparse.Namespace) -> int:
         grid = json.loads(path.read_text(encoding="utf-8"))
         scored = score_house(hid, grid, pins[hid], gathers.get(hid) or {}, truths.get(hid))
         houses.append(scored)
-        rec.case(hid, "passed", detail={"code": scored["regular"]["code"]})
-    res = {"houses": houses, "summary": summary(houses)}
+        rec.case(hid, "passed", detail={"code": scored[PRODUCT]["code"]})
+    res = {"houses": houses, "summary": summary(houses), "summary_common": summary(common(houses))}
     (args.out / "earth_surface.json").write_text(json.dumps(res, indent=1) + "\n", encoding="utf-8")
     text = markdown(res)
     (args.out / "earth_surface.md").write_text(text, encoding="utf-8")

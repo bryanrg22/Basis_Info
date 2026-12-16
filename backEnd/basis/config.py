@@ -1060,12 +1060,14 @@ class Settings(BaseSettings):
     capture_pin_check: Literal["off", "record", "move"] = "move"
     capture_pin_parcel: bool = False
     # CAPTURE_EARTH_SURFACE (false; EVAL_REPORT 176): after the views, one more camera move
-    # straight down over the pin at 120 m, and the pointer moved over a 45 x 45 grid 0.6 m
-    # apart round it while the status bar's height of the surface under the pointer is kept
-    # (basis.capture.surface): the heights on the capture (property_captures.surface, migration
-    # 0047) for MEASURE_DRAFTS_EARTH. About 5 minutes of a capture's browser; no page load, no
-    # click. Needs the text reader (CAPTURE_TESSERACT). The measure tool's elevation profile
-    # was tried first and reads the terrain, not the roof (29 of 30 houses). false: as before.
+    # straight down at 120 m over the footprint on record at the pin (else the pin), and the
+    # pointer moved over a 51 x 51 grid 0.6 m apart round it (grown by 3 m bands where the
+    # building runs to its edge, out to 21 m) while the status bar's height of the surface
+    # under the pointer is kept (basis.capture.surface): the heights on the capture
+    # (property_captures.surface, migration 0047) for MEASURE_DRAFTS_EARTH. About 6.5 minutes
+    # of a capture's browser; no page load, no click. Needs the text reader (CAPTURE_TESSERACT).
+    # The measure tool's elevation profile was tried first and reads the terrain, not the roof
+    # (29 of 30 houses). false: as before.
     capture_earth_surface: bool = False
     capture_clean_views: bool = True
     capture_frame_margin_px: int = Field(default=170, ge=0, le=600)

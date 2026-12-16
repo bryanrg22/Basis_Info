@@ -255,3 +255,63 @@ The draft is not stored until sent (a reload before sending loses it, as an unse
 only by the assets review's draft); a vision model proposing the boxes (M2v) is not offered (EVAL
 106.5: the two models measured put their boxes too far off); the draft's method error (the 90th
 percentile) is not stored with the measurement once sent, only `traced`'s one-pixel bound.
+
+## Part three. Where there is no lidar: the aerial 3D surface (`MEASURE_DRAFTS_EARTH`, off)
+
+About 2 % of US addresses have no lidar after the extra sources (EVAL_REPORT 130, 155, 163),
+and since section 169 their roof, siding and gutter rows wait for the engineer. EVAL_REPORT 176
+drafts them from the heights of the aerial 3D surface instead. The property capture reads those
+heights (`CAPTURE_EARTH_SURFACE`, docs/api/PROPERTY_CAPTURE.md section 6), and they are read
+into a building by `basis.geo.earth_surface.derive`. Both settings are off. With either off,
+every row is what it was, byte for byte (tested).
+
+| Setting | Default | What it does |
+|---|---|---|
+| `CAPTURE_EARTH_SURFACE` | `false` | The capture's `surface` step: the camera straight down at 120 m, and the pointer over a 51 x 51 grid 0.6 m apart (30 m across), centred on the building footprint on record when it lies within 15 m of the pin, else on the pin, and grown by 3 m bands on any side the building runs to, up to 21 m from the centre. Each point's height is read from the viewer's status bar, about 6.5 minutes a house. The record is stored on the capture (`property_captures.surface`, migration 0047). |
+| `MEASURE_DRAFTS_EARTH` | `off` | `no_lidar`: a study whose newest gather found no lidar at the address (`BASIS-GEO-010`) has its roof, siding and gutter rows drafted from the newest succeeded capture's surface. `no_shell`: the same, and also where the lidar was read but no shell was stored. `off`: nothing. A lidar shell always wins. |
+
+**What a drafted row carries.** The same fields as a lidar draft (section 1), with these
+differences:
+* `measure_source` is `earth_draft`.
+* `drawn_by` is `model:earth-surface@v1`.
+* `capture_id` names the capture, in place of the gather.
+* The source in words reads "aerial 3D surface (<date>), property capture <id>".
+* `image.pixel_size_m` is 0.6, the grid's spacing.
+* `draft_expected_error_pct` is section 176's measured error.
+* `MEASURE_DRAFTS_EARTH` is on the row and on `draft.settings`.
+
+The size and shape checks compare against the footprint on record, as they do for a lidar
+draft. The row is flagged `measure:DRAFT_UNVERIFIED` and is verified, edited or replaced like
+any other draft (section 3). The operators' count in `GET /v1/ops/measure-sources` adds
+`from_earth_draft`. No customer-facing sentence names a provider.
+
+**What is drafted, and only from what was read.**
+* The roof: the outline of the raised surface at the eave, times the fitted roof's slope factor.
+* The siding: the walls 18 in inside that outline, times the fitted eave height, less the 15 %
+  openings share.
+* The gutters: the outline's edges that the fitted roof slopes down to.
+
+The fitted roof is one of three primitives, flat, gable (ridge either way) or hip, chosen by BIC
+on the heights. A roof no single primitive fits is cut into two or three rectangular wings
+(an L or a T), and each wing is fitted on its own (section 176.5). The lawn is never drafted.
+
+**Why a row was not drafted.** With the setting on, a row the surface does not draft gets two
+reasons. `draft_not_used` is the lidar's sentence (Part one) followed by the surface's, and
+`draft_not_used_code` stays the lidar cause's code (`BASIS-GEO-010` where no lidar was found).
+The surface's code is written in its sentence, so it can be counted from there:
+
+| The surface's sentence | Its code |
+|---|---|
+| no property pictures have been taken | none |
+| the pin is not confirmed on the building | none |
+| the aerial 3D surface could not be read | `BASIS-AERIAL-001` |
+| the newest property pictures did not read the aerial 3D surface | `BASIS-AERIAL-005` |
+| the aerial 3D surface was read around an earlier pin | none |
+| nothing stands 2 m above the ground near the pin, or the ground round the building falls over one in three | `BASIS-AERIAL-002` |
+| the raised surface under the pin runs to the edge of the area read | `BASIS-AERIAL-003` |
+| a part the surface did not read: no simple roof or set of wings fits it, a flat roof's gutters | `BASIS-AERIAL-004` |
+
+**Not built.** The engineer's page does not yet say that a draft came from the aerial surface,
+or that its expected error is larger (web/FRONTEND_BACKLOG.md section 22). No house has been
+captured end to end by the product's runner against the live viewer. Section 176's houses were
+read by a probe that mirrors the runner step for step (EVAL_REPORT 176.6).

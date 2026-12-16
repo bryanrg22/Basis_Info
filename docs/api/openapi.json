@@ -17054,7 +17054,7 @@
           "code": {
             "type": "string",
             "title": "Code",
-            "description": "The `BASIS-CAPTURE-<nnn>` (docs/ERROR_CODES.md); `BASIS-AERIAL-001` for the `surface` part."
+            "description": "The `BASIS-CAPTURE-<nnn>` (docs/ERROR_CODES.md); for the `surface` part the `BASIS-AERIAL-<nnn>` that the heights could not be read."
           },
           "message": {
             "type": "string",

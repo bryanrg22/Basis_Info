@@ -230,7 +230,9 @@ async def earth_choice(session: AsyncSession, study_id: uuid.UUID) -> EarthChoic
             f"({E.AERIAL_NO_SURFACE})",
             E.AERIAL_NO_SURFACE,
         )
-    lat, lon = record.get("lat"), record.get("lon")
+    # The grid is centred on the footprint on record where there is one; the pin it was read
+    # for is kept beside it (``pin_lat``, ``pin_lon``; the centre on a record without them).
+    lat, lon = record.get("pin_lat", record.get("lat")), record.get("pin_lon", record.get("lon"))
     if (
         not isinstance(lat, int | float)
         or not isinstance(lon, int | float)

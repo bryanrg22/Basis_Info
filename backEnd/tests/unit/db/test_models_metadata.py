@@ -172,8 +172,9 @@ SPEC_TABLES = {
     # 0043_pin_placement_check (EVAL_REPORT 140): placement_check.
     "property_pins": "study_id address lat lon source place_label placement_check confirmed "
     "confirmed_by confirmed_at updated_by version updated_at",
+    # 0047_capture_surface (EVAL_REPORT 176): surface.
     "property_captures": "id study_id requested_by status pin_version workflow_id code reason "
-    "resume_at started_at finished_at views notes updated_at",
+    "resume_at started_at finished_at views notes surface updated_at",
     # 0037_capture_history (EVAL_REPORT 99): the notes; the views' date, leaf and street camera.
     "capture_views": "id study_id capture_id pin_version kind label lat lon ground_alt_m range_m "
     "fov_deg heading_deg tilt_deg pixel_size_m imagery_date width height uri sha256 bytes "
@@ -412,6 +413,8 @@ SPEC_CHECKS = {
     "ck_step_pictures_status_valid",
     "ck_step_pictures_saved_has_file",
     "ck_step_pictures_missing_has_code",
+    # The aerial surface (0047).
+    "ck_property_captures_surface_is_object",
     # Saved street-level views (0041).
     "ck_saved_street_views_heading_range",
     "ck_saved_street_views_pitch_range",
@@ -794,8 +797,9 @@ def test_jsonb_columns_store_none_as_sql_null() -> None:
     # signer details (0032): report_signatures.letterhead; capture notes (0037):
     # property_captures.notes; public geographic sources (0038): geo_gathers.sources / lidar,
     # geo_views.bbox, geo_parcels.geometry / attributes; the placement check (0043):
-    # property_pins.placement_check; step pictures (0046): step_pictures.detail
-    assert len(jsonb) == 47
+    # property_pins.placement_check; step pictures (0046): step_pictures.detail; the aerial
+    # surface (0047): property_captures.surface
+    assert len(jsonb) == 48
     for name, column in jsonb:
         assert table(name).c[column].type.none_as_null, f"{name}.{column}"
 

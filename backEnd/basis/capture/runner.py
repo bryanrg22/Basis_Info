@@ -83,7 +83,15 @@ from basis.capture.imagery_date import (
 )
 from basis.capture.plan import PlannedView, plan
 from basis.capture.signals import Frame, PageRecord, Signal, detect, frame_stats
-from basis.capture.store import CaptureRow, CaptureStore, Incident, NewView, Note, PinRow
+from basis.capture.store import (
+    CaptureRow,
+    CaptureStore,
+    Incident,
+    NewView,
+    Note,
+    PinRow,
+    footprint_of,
+)
 from basis.config import Settings
 from basis.errors.codes import E
 from basis.pictures import SOURCE_CAPTURE, Drawn, Pictures, Where
@@ -248,6 +256,7 @@ class CaptureRunner:
         self._heartbeat = heartbeat or (lambda _step: None)
         self._options = options or CaptureOptions()
         self._pin_checker = pin_checker
+        self._footprint: tuple[tuple[float, float], ...] | None = None
         # EVAL_REPORT 170 (STEP_PICTURES): every view's full screenshot, the measure tool's
         # line on screen, and the index of every picture the capture keeps.
         self._pictures = pictures or Pictures.off()
@@ -288,6 +297,9 @@ class CaptureRunner:
 
     # ------------------------------------------------------------------ the capture
     async def _capture(self, row: CaptureRow, pin: PinRow) -> Outcome:
+        # The footprint on record the pin is tied to (EVAL_REPORT 176): the stored check's,
+        # replaced by this capture's own check when it runs one.
+        self._footprint = pin.footprint
         await self._admit(row, "load")
         await self._store.start(row.id, self._clock())
         have = await self._store.labels(row.id)
@@ -389,6 +401,7 @@ class CaptureRunner:
             if check is not None and check.get("applied"):
                 lon, lat = check["point"]
             await self._store.place_pin(row.id, lat, lon, label, self._clock(), check=check)
+            self._footprint = footprint_of(check)
             centre = Camera(lat, lon, camera.alt_m, START_RANGE_M, camera.fov_deg)
         if self._options.terrain_altitude:
             async with self._steps.step("terrain"):
@@ -653,7 +666,8 @@ class CaptureRunner:
         the share :func:`basis.geo.earth_surface.derive` needs) leaves a note and no record:
         the outside rows then wait for the engineer as before; a record is kept even when some
         points were not read (they are null, and the derivation decides)."""
-        cam = surfaces.camera(centre)
+        lat, lon, how = surfaces.centred(centre.lat, centre.lon, self._footprint)
+        cam = surfaces.camera(centre, (lat, lon))
         layout = self._options.layout
         started = self._clock()
         await self._navigate(row, browser, "move", cam.address(self._options.origin))
@@ -669,15 +683,26 @@ class CaptureRunner:
                 )
                 return
             reader = functools.partial(surfaces.read_strips, tesseract=tesseract)
-        points = surfaces.grid(layout, cam)
-        strips = await browser.pointer_strips(
-            [(p.x, p.y) for p in points], surfaces.strip_box(layout), surfaces.PAUSE_S
-        )
-        await self._progress("surface")
-        heights = await asyncio.to_thread(reader, strips)
-        seconds = (self._clock() - started).total_seconds()
-        rec = surfaces.record(cam, layout, points, heights, seconds=seconds)
-        from basis.geo.earth_surface import MIN_READ_SHARE
+        from basis.geo.earth_surface import MIN_READ_SHARE, cut_sides
+
+        pin = (centre.lat, centre.lon)
+        points: list[surfaces.Point] = []
+        heights: list[float | None] = []
+        todo = surfaces.grid(layout, cam)
+        while todo:
+            strips = await browser.pointer_strips(
+                [(p.x, p.y) for p in todo], surfaces.strip_box(layout), surfaces.PAUSE_S
+            )
+            await self._progress("surface")
+            points += todo
+            heights += await asyncio.to_thread(reader, strips)
+            seconds = (self._clock() - started).total_seconds()
+            rec = surfaces.record(cam, layout, points, heights, seconds=seconds, pin=pin, how=how)
+            if rec["read"] < MIN_READ_SHARE * rec["points"]:
+                break
+            # The building runs to the grid's edge: read a band beyond it (section 176.5).
+            sides = await asyncio.to_thread(cut_sides, rec, pin)
+            todo = surfaces.at(layout, cam, surfaces.band(rec["readings"], sides))
 
         if rec["read"] < MIN_READ_SHARE * rec["points"]:
             await self._part_failed(

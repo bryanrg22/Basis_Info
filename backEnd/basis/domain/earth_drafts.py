@@ -61,7 +61,7 @@ EARTH: Final = md.DraftMethod(
         ),
         "roof": (
             "roof surface: the outline's plan area x the slope of a gable, hip or flat roof "
-            "fitted to the surface's heights",
+            "fitted to the surface's heights (one to each wing of an L or a T)",
         ),
         "gutter": ("gutters on the outline's edges the fitted roof slopes down to",),
     },

@@ -32,6 +32,7 @@ from basis.capture.store import (
     alert_payload,
     blocked_alert_key,
     event_detail,
+    footprint_of,
 )
 from basis.db.models import (
     CaptureIncident,
@@ -161,6 +162,7 @@ class PgCaptureStore:
                 version=row.version,
                 place_label=row.place_label,
                 confirmed=row.confirmed,
+                footprint=footprint_of(row.placement_check),
             )
 
     async def reference_date(self, study_id: uuid.UUID) -> tuple[date, str] | None:

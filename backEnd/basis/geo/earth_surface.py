@@ -14,8 +14,11 @@ the model-driven roof of the building-reconstruction literature (a gable or hip 
 to the heights inside the outline: Maas and Vosselman 1999; the primitive library of Huang,
 Brenner and Sester 2013), because a 1 m reading cannot carry plane segmentation:
 
-1. the ground: the 10th percentile of the grid, then the median of a ring 1 to 2.5 m outside
-   the building;
+1. the ground, a plane (``ground="plane"``, the default; section 176.5): the lower envelope of
+   the grid (a plane fitted to the readings, then again to those not above it, until it rests
+   on the lowest), then refitted on a ring 1 to 2.5 m outside the building, so a house on a
+   sloping lot stands on its own slope. ``ground="level"`` (the first version) takes one
+   height, the 10th percentile of the grid, then the median of the ring;
 2. the building: the cells at least :data:`RAISED_M` above the ground, the 4-connected part
    under the pin (or the nearest within :data:`SEED_REACH_M`), holes filled; it may not touch
    the edge of the grid (cut, or joined to the neighbour's roof or a tree);
@@ -76,9 +79,26 @@ OVERHANG_M: Final = 0.4572
 MIN_EDGE_M: Final = 1.5
 #: An outline edge within this angle of the ridge is an eave of a gable roof.
 EAVE_ALONG_DEG: Final = 30.0
+#: The most wings a compound roof is cut into (an L is two, a T two or three).
+MAX_PIECES: Final = 3
+#: A wing's cells further than this (or 2.5 times its residual) off its first fit are the other
+#: wing's roof running into it, and are left out of its second fit.
+TRIM_M: Final = 0.75
+#: A part of the outline smaller than this is a porch or a bay, not a wing with its own roof
+#: (section 176.5: il0491's 15 m2 corner was split off as a flat wing, and its gutters lost
+#: 11 m); the cut that would make one is not tried.
+MIN_WING_M2: Final = 25.0
+TRIMS: Final = 3
 
-RoofKind = Literal["flat", "gable", "hip"]
+RoofKind = Literal["flat", "gable", "hip", "compound"]
 OutlineHow = Literal["regular", "cells", "squared"]
+GroundHow = Literal["plane", "level"]
+#: The lower envelope's tolerance: a reading this far above the plane still rests on it (the
+#: readings are whole metres), and the share of the grid it may not shrink under.
+ENVELOPE_M: Final = 0.5
+ENVELOPE_MIN_SHARE: Final = 0.15
+#: A ground plane steeper than this is not a lot a house stands on (1 in 3).
+MAX_GROUND_SLOPE: Final = 1 / 3
 Point = tuple[float, float]
 
 
@@ -169,10 +189,24 @@ class RoofFit:
     rms_m: float
     cells: int
     rms_by_kind: dict[str, float]
+    # A gable whose ridge runs across the rectangle (along its short sides): a wing's roof
+    # carried on through the main block of a T or a cross-gable (section 176.5, h010).
+    across: bool = False
 
     @property
     def pitch_deg(self) -> float:
         return math.degrees(math.atan(self.slope))
+
+    def ridge(self, rectangle: Sequence[Point]) -> tuple[NDArray[np.float64], float]:
+        """The ridge's direction (a unit vector) on ``rectangle`` and the span the roof falls
+        over from it (the rectangle's side across the ridge)."""
+        r = np.asarray(rectangle, dtype=np.float64)
+        e1, e2 = r[1] - r[0], r[3] - r[0]
+        l1, l2 = float(np.hypot(*e1)), float(np.hypot(*e2))
+        (long_v, long_m), (short_v, short_m) = sorted(
+            ((e1 / l1, l1), (e2 / l2, l2)), key=lambda t: -t[1]
+        )
+        return (short_v, long_m) if self.across else (long_v, short_m)
 
 
 @dataclass(frozen=True, slots=True)
@@ -197,6 +231,12 @@ class EarthShell:
     gutter_m: float | None = None
     fit: dict[str, Any] | None = None
     read_share: float | None = None
+    ground_slope_pct: float | None = None  # the ground plane's fall, rise over run in %
+    # The ground: height = a + b * east + c * north, metres from the grid's target (the
+    # plane the raised cells and the roof heights are measured from; pictures draw on it).
+    ground_plane: tuple[float, float, float] | None = None
+    # With ``AERIAL_CUT``: the grid's sides the building reached (west, east, south, north).
+    cut_sides: tuple[str, ...] = ()
 
     def record(self) -> dict[str, Any]:
         """JSON-ready (what a draft writes on its record and the harness keeps)."""
@@ -220,6 +260,8 @@ class EarthShell:
             "gutter_m": self.gutter_m,
             "fit": self.fit,
             "read_share": self.read_share,
+            "ground_slope_pct": self.ground_slope_pct,
+            "ground_plane": None if self.ground_plane is None else list(self.ground_plane),
         }
 
 
@@ -248,6 +290,163 @@ def _seed(grid: Grid, raised: NDArray[np.bool_]) -> tuple[int, int] | None:
     return int(ii[k]), int(jj[k])
 
 
+Plane = tuple[float, float, float]  # z = a + b * east + c * north
+
+
+def _plane_fit(xy: NDArray[np.float64], z: NDArray[np.float64]) -> Plane:
+    a = np.column_stack([np.ones(len(z)), xy[:, 0], xy[:, 1]])
+    coef, *_ = np.linalg.lstsq(a, z, rcond=None)
+    return float(coef[0]), float(coef[1]), float(coef[2])
+
+
+def _plane_at(plane: Plane, xy: NDArray[np.float64]) -> NDArray[np.float64]:
+    return np.asarray(plane[0] + plane[1] * xy[:, 0] + plane[2] * xy[:, 1], dtype=np.float64)
+
+
+def _lower_envelope(xy: NDArray[np.float64], z: NDArray[np.float64]) -> Plane:
+    """The plane the grid's lowest readings rest on: fitted to every reading, then again to
+    those not above it (within :data:`ENVELOPE_M`), until the set stops changing or would
+    fall under :data:`ENVELOPE_MIN_SHARE` of the grid; a roof or a tree is above it after the
+    first fit and never comes back. The progressive filters of the terrain-model literature
+    (Zhang et al. 2003; Axelsson 2000) do this with windows; one plane suffices on 30 m."""
+    keep = np.ones(len(z), dtype=bool)
+    plane = _plane_fit(xy, z)
+    for _ in range(30):
+        below = z - _plane_at(plane, xy) <= ENVELOPE_M
+        if below.sum() < max(3, ENVELOPE_MIN_SHARE * len(z)) or bool(np.all(below == keep)):
+            break
+        keep = below
+        plane = _plane_fit(xy[keep], z[keep])
+    return plane
+
+
+Rect = list[Point]  # four corners, counter-clockwise
+
+
+def _bic(fits: Sequence[RoofFit]) -> float:
+    """The Bayesian information criterion of fits over disjoint cells taken together."""
+    n = sum(f.cells for f in fits)
+    rss = sum(f.rms_m**2 * f.cells for f in fits)
+    params = sum(1 if f.kind == "flat" else 2 for f in fits)
+    return n * math.log(max(rss / max(n, 1), 1e-6)) + params * math.log(max(n, 2))
+
+
+def _slabs(ring: Sequence[Point], theta: float, axis: int) -> list[Rect]:
+    """A rectilinear ring (edges along ``theta`` and ``theta + 90`` degrees) cut into
+    rectangles by lines through its corners across ``axis`` (0: cuts at each corner's x in
+    the building's frame; 1: at each y), neighbouring slabs of the same span merged: an L or a
+    T comes apart into its wings (the cell decomposition of Kada and McKinley 2009). Empty
+    when a slab crosses the ring more than once (a U, a courtyard)."""
+    q = np.asarray(ring, dtype=np.float64)
+    c, s_ = math.cos(-theta), math.sin(-theta)
+    rot = np.array([[c, -s_], [s_, c]])
+    p = q @ rot.T
+    if axis == 1:
+        p = p[:, ::-1]
+    xs = sorted({round(float(x), 6) for x in p[:, 0]})
+    n = len(p)
+    spans: list[tuple[float, float, float, float]] = []  # x0, x1, y0, y1
+    for x0, x1 in zip(xs, xs[1:], strict=False):
+        if x1 - x0 < 1e-6:
+            continue
+        mid = (x0 + x1) / 2
+        ys = sorted(
+            float(p[k][1] + (p[(k + 1) % n][1] - p[k][1]) * (mid - p[k][0]) / dx)
+            for k in range(n)
+            if (dx := float(p[(k + 1) % n][0] - p[k][0])) != 0
+            and min(p[k][0], p[(k + 1) % n][0]) < mid < max(p[k][0], p[(k + 1) % n][0])
+        )
+        if len(ys) != 2:
+            return []
+        if spans and abs(spans[-1][2] - ys[0]) < 1e-6 and abs(spans[-1][3] - ys[1]) < 1e-6:
+            spans[-1] = (spans[-1][0], x1, ys[0], ys[1])
+        else:
+            spans.append((x0, x1, ys[0], ys[1]))
+    back = rot  # rotate by +theta
+    out: list[Rect] = []
+    for x0, x1, y0, y1 in spans:
+        corners = np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]])
+        if axis == 1:
+            corners = corners[:, ::-1][[0, 3, 2, 1]]
+        world = corners @ back
+        out.append([(float(x), float(y)) for x, y in world])
+    return out
+
+
+def _inside(xy: NDArray[np.float64], rect: Rect) -> NDArray[np.bool_]:
+    r = np.asarray(rect)
+    e1, e2 = r[1] - r[0], r[3] - r[0]
+    d = xy - r[0]
+    a = d @ e1 / float(e1 @ e1)
+    b = d @ e2 / float(e2 @ e2)
+    return np.asarray((a >= 0) & (a <= 1) & (b >= 0) & (b <= 1), dtype=bool)
+
+
+@dataclass(frozen=True, slots=True)
+class Piece:
+    """One wing of a compound roof: its rectangle and the primitive fitted on it."""
+
+    rect: Rect
+    fit: RoofFit
+
+    @property
+    def plan_m2(self) -> float:
+        r = np.asarray(self.rect)
+        return float(np.hypot(*(r[1] - r[0])) * np.hypot(*(r[3] - r[0])))
+
+
+def fit_compound(
+    xy: NDArray[np.float64], h: NDArray[np.float64], ring: Sequence[Point]
+) -> list[Piece] | None:
+    """A roof of two to :data:`MAX_PIECES` wings: the squared outline cut into rectangles both
+    ways (:func:`_slabs`), a primitive fitted on each wing's cells (:func:`fit_roof`); the cut
+    whose wings all fit within :data:`MAX_FIT_RMS_M` with the lowest residual wins. None when
+    no cut fits (section 176.5: an L-shaped house no single primitive fits)."""
+    if len(ring) < 6:
+        return None
+    r = np.asarray(ol.min_area_rectangle(np.asarray(ring)))
+    e1, e2 = r[1] - r[0], r[3] - r[0]
+    along = e1 if np.hypot(*e1) >= np.hypot(*e2) else e2
+    theta = math.atan2(float(along[1]), float(along[0]))
+    best: tuple[float, list[Piece]] | None = None
+    for axis in (0, 1):
+        rects = _slabs(ring, theta, axis)
+        if not 2 <= len(rects) <= MAX_PIECES:
+            continue
+        pieces: list[Piece] = []
+        rss = 0.0
+        for rect in rects:
+            sides = np.asarray(rect)
+            a, b = np.hypot(*(sides[1] - sides[0])), np.hypot(*(sides[3] - sides[0]))
+            if min(a, b) < 2.0 or a * b < MIN_WING_M2:
+                break
+            cells = _inside(xy, rect)
+            fit = fit_roof(xy[cells], h[cells], rect) if cells.sum() >= 6 else None
+            if fit is not None:
+                # Where the wings meet, the other wing's roof runs into this one's cells (the
+                # valley): leave out what is far off this wing's primitive and fit again.
+                wing_xy, wing_h = xy[cells], h[cells]
+                for _ in range(TRIMS):
+                    off = np.abs(wing_h - roof_height(fit, rect, wing_xy))
+                    near = off <= max(TRIM_M, 2.5 * fit.rms_m)
+                    if not 6 <= near.sum() < len(near):
+                        break
+                    refit = fit_roof(wing_xy[near], wing_h[near], rect)
+                    if refit is None:
+                        break
+                    fit = refit
+            if fit is None or fit.rms_m > MAX_FIT_RMS_M:
+                break
+            pieces.append(Piece(rect, fit))
+            rss += fit.rms_m**2 * fit.cells
+        else:
+            cells_total = sum(p.fit.cells for p in pieces)
+            score = math.sqrt(rss / max(cells_total, 1))
+            if best is None or score < best[0]:
+                best = (score, pieces)
+    return None if best is None else best[1]
+
+
 def _ring(mask: NDArray[np.bool_], step: float) -> NDArray[np.bool_]:
     from scipy import ndimage
 
@@ -256,6 +455,23 @@ def _ring(mask: NDArray[np.bool_], step: float) -> NDArray[np.bool_]:
     near = ndimage.binary_dilation(mask, iterations=inner)
     far = ndimage.binary_dilation(mask, iterations=outer)
     return np.asarray(far & ~near, dtype=bool)
+
+
+def roof_height(
+    fit: RoofFit, rectangle: Sequence[Point], xy: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    """The fitted primitive's height above the ground at ``xy`` (:func:`fit_roof`'s model)."""
+    r = np.asarray(rectangle, dtype=np.float64)
+    e1, e2 = r[1] - r[0], r[3] - r[0]
+    l1, l2 = float(np.hypot(*e1)), float(np.hypot(*e2))
+    u, v = (e1 / l1, e2 / l2) if l1 >= l2 else (e2 / l2, e1 / l1)
+    long_m, short_m = max(l1, l2), min(l1, l2)
+    centre = r.mean(axis=0)
+    du = np.clip(long_m / 2 - np.abs((xy - centre) @ u), 0, None)
+    dv = np.clip(short_m / 2 - np.abs((xy - centre) @ v), 0, None)
+    gable = du if fit.across else dv
+    d = {"flat": np.zeros(len(xy)), "gable": gable, "hip": np.minimum(du, dv)}[fit.kind]
+    return np.asarray(fit.eave_m + fit.slope * d, dtype=np.float64)
 
 
 def fit_roof(
@@ -279,7 +495,11 @@ def fit_roof(
     fits: dict[str, tuple[float, float, float]] = {}
     flat_a = float(np.mean(h))
     fits["flat"] = (flat_a, 0.0, float(np.sum((h - flat_a) ** 2)))
-    for kind, d in (("gable", np.clip(dv, 0, None)), ("hip", np.clip(np.minimum(du, dv), 0, None))):
+    for kind, d in (
+        ("gable", np.clip(dv, 0, None)),
+        ("gable_across", np.clip(du, 0, None)),
+        ("hip", np.clip(np.minimum(du, dv), 0, None)),
+    ):
         design = np.stack([np.ones(n), d], axis=1)
         coef, *_ = np.linalg.lstsq(design, h, rcond=None)
         a, b = float(coef[0]), float(coef[1])
@@ -295,7 +515,8 @@ def fit_roof(
     best = min(fits, key=bic)
     a, b, rss = fits[best]
     return RoofFit(
-        kind=best,  # type: ignore[arg-type]
+        kind="gable" if best == "gable_across" else best,  # type: ignore[arg-type]
+        across=best == "gable_across",
         eave_m=a,
         slope=b,
         rms_m=math.sqrt(rss / n),
@@ -347,14 +568,132 @@ def _outline(
     return list(ol.trace_cells(mask, west=west, south=south, cell=step))
 
 
+def _compound_roof(
+    pieces: Sequence[Piece],
+    main: Piece,
+    roof_m: Sequence[Point],
+    scale: float,
+    plan: float,
+    grid: Grid,
+    refusals: list[tuple[str, str, str]],
+) -> tuple[
+    RoofKind | None,
+    float | None,
+    float | None,
+    float | None,
+    float | None,
+    float | None,
+    list[list[list[float]]],
+    dict[str, Any],
+]:
+    """The quantities of a roof of wings: the eave the main (largest) wing's, the roof surface
+    each wing's plan over its own slope, the ridge the highest wing's, the gutters the outline's
+    edges under a wing's eave (a gable wing's along its ridge, a hip wing's all round, a flat
+    wing's none). ``scale``: from the wings' plane to the eave's."""
+    record: dict[str, Any] = {
+        "kind": "compound",
+        "pieces": [
+            {
+                "kind": p.fit.kind,
+                "eave_m": round(p.fit.eave_m, 3),
+                "slope": round(p.fit.slope, 4),
+                "ridge_across": p.fit.across,
+                "rms_m": round(p.fit.rms_m, 3),
+                "cells": p.fit.cells,
+                "plan_m2": round(p.plan_m2 * scale * scale, 2),
+                "rect": [lonlat(grid.lat, grid.lon, x * scale, y * scale) for x, y in p.rect],
+            }
+            for p in pieces
+        ],
+    }
+    for p in pieces:
+        if not EAVE_M[0] <= p.fit.eave_m <= EAVE_M[1] or p.fit.pitch_deg > MAX_PITCH_DEG:
+            refusals.append(
+                (
+                    "roof",
+                    E.AERIAL_ROOF_UNFIT,
+                    f"a wing of the roof is not a house's (eave {p.fit.eave_m:.2f} m, pitch "
+                    f"{p.fit.pitch_deg:.1f} degrees)",
+                )
+            )
+            return None, None, None, None, None, None, [], record
+    total = sum(p.plan_m2 for p in pieces)
+    surface = sum(p.plan_m2 / math.cos(math.radians(p.fit.pitch_deg)) for p in pieces)
+    area = plan * surface / total
+    pitch = sum(p.plan_m2 * p.fit.pitch_deg for p in pieces) / total
+
+    def ridge_of(p: Piece) -> float:
+        span = p.fit.ridge(p.rect)[1] * scale
+        return p.fit.eave_m + (p.fit.slope * span / 2 if p.fit.kind != "flat" else 0.0)
+
+    ridge = max(ridge_of(p) for p in pieces)
+    rects = [np.asarray(p.rect) * scale for p in pieces]
+    eaves: list[list[list[float]]] = []
+    gutter = 0.0
+    n = len(roof_m)
+    for k in range(n):
+        a, b = np.asarray(roof_m[k]), np.asarray(roof_m[(k + 1) % n])
+        length = float(np.hypot(*(b - a)))
+        if length == 0:
+            continue
+        d = (b - a) / length
+        inward = np.array([-d[1], d[0]])  # the ring is counter-clockwise
+        steps = max(1, int(length / 0.25))
+        under = 0.0
+        for t in (np.arange(steps) + 0.5) / steps:
+            point = a + (b - a) * t + inward * 0.3
+            for piece, rect in zip(pieces, rects, strict=True):
+                if not _inside(point[None, :], [tuple(c) for c in rect])[0]:
+                    continue
+                if piece.fit.kind == "hip":
+                    under += length / steps
+                elif piece.fit.kind == "gable":
+                    cos = abs(float(d @ piece.fit.ridge(piece.rect)[0]))
+                    if cos >= math.cos(math.radians(EAVE_ALONG_DEG)):
+                        under += length / steps
+                break
+        if under > 0:
+            gutter += under
+            eaves.append(
+                [
+                    lonlat(grid.lat, grid.lon, *map(float, a)),
+                    lonlat(grid.lat, grid.lon, *map(float, b)),
+                ]
+            )
+    if gutter == 0:
+        refusals.append(("gutter", E.AERIAL_ROOF_UNFIT, "a flat roof: no edge it slopes to"))
+    return (
+        "compound",
+        main.fit.eave_m,
+        pitch,
+        area,
+        ridge,
+        gutter or None,
+        eaves,
+        record,
+    )
+
+
+def cut_sides(record: Mapping[str, Any], pin: tuple[float, float] | None = None) -> tuple[str, ...]:
+    """The sides of the grid read so far that the building under the pin runs to, for the
+    capture to read further (:func:`basis.capture.surface.band`); empty when it does not, or
+    when there is no building to follow."""
+    shell = derive(record, pin)
+    return shell.cut_sides if shell.code == E.AERIAL_CUT else ()
+
+
 def derive(
     record: Mapping[str, Any],
     pin: tuple[float, float] | None = None,
     *,
     how: OutlineHow = "regular",
+    ground: GroundHow = "plane",
+    compound: bool = True,
 ) -> EarthShell:
     """The outside read from a stored grid (module doc). ``pin``: (lat, lon), default the
-    grid's target (the capture centres it on the pin). ``how``: the outline (:func:`_outline`)."""
+    grid's target. ``how``: the outline (:func:`_outline`); ``ground``: a plane or one level
+    (module doc, step 1); ``compound``: a roof no primitive fits is tried as two or three
+    wings (:func:`fit_compound`)."""
     from scipy import ndimage
 
     try:
@@ -372,11 +711,18 @@ def derive(
             f"{MIN_READ_SHARE:.0%})",
             read_share=round(share, 3),
         )
-    ground = float(np.nanpercentile(z, 10))
+    ri, rj = np.nonzero(read)
+    gi_all, gj_all = np.meshgrid(np.arange(z.shape[0]), np.arange(z.shape[1]), indexing="ij")
+    all_xy = grid.xy(gi_all, gj_all)
+    if ground == "plane":
+        plane = _lower_envelope(grid.xy(ri, rj), z[ri, rj])
+    else:
+        plane = (float(np.nanpercentile(z, 10)), 0.0, 0.0)
     mask: NDArray[np.bool_] | None = None
     seed: tuple[int, int] | None = None
     for _ in range(2):  # the ground from the low points, then from the ring round the building
-        raised = read & (z - ground >= RAISED_M)
+        under = plane[0] + plane[1] * all_xy[..., 0] + plane[2] * all_xy[..., 1]
+        raised = read & (z - under >= RAISED_M)
         seed = _seed(grid, raised)
         if seed is None:
             return _refused(
@@ -384,31 +730,71 @@ def derive(
                 "building",
                 f"nothing stands {RAISED_M:g} m above the ground within {SEED_REACH_M:g} m "
                 "of the pin on the 3D surface",
-                ground_m=round(ground, 2),
+                ground_m=round(_plane_at(plane, np.asarray([grid.pin_m], dtype=np.float64))[0], 2),
                 read_share=round(share, 3),
             )
         mask = _component(raised, seed)
         ring = _ring(mask, step) & read & ~raised
         if int(ring.sum()) >= MIN_RING_CELLS:
-            ground = float(np.median(z[ring]))
+            if ground == "plane":
+                # The slope from all the ground away from the building (a narrow ring of
+                # whole-metre steps reads a slope short: 12 % for 15 % on the synthetic lot),
+                # its level from the ring round it.
+                away = read & ~ndimage.binary_dilation(
+                    mask, iterations=max(1, round(RING_M[0] / step))
+                )
+                flat = away & (np.abs(z - under) <= 1.0)
+                gi, gj = np.nonzero(flat)
+                if len(gi) >= MIN_RING_CELLS:
+                    plane = _plane_fit(grid.xy(gi, gj), z[gi, gj])
+                ri2, rj2 = np.nonzero(ring)
+                offset = float(np.median(z[ri2, rj2] - _plane_at(plane, grid.xy(ri2, rj2))))
+                plane = (plane[0] + offset, plane[1], plane[2])
+            else:
+                plane = (float(np.median(z[ring])), 0.0, 0.0)
     assert mask is not None and seed is not None
     raised_cells = int(mask.sum())
+    ii, jj = np.nonzero(mask)
+    xy = grid.xy(ii, jj)
+    under_cells = _plane_at(plane, xy)
+    # The ground's height is the plane's under the building's middle.
+    ground_m = float(_plane_at(plane, xy.mean(axis=0, keepdims=True))[0])
+    slope = math.hypot(plane[1], plane[2])
     base: dict[str, Any] = {
-        "ground_m": round(ground, 2),
+        "ground_m": round(ground_m, 2),
         "raised_cells": raised_cells,
         "read_share": round(share, 3),
+        "ground_slope_pct": round(100 * slope, 1),
+        "ground_plane": (round(plane[0], 3), round(plane[1], 5), round(plane[2], 5)),
     }
-    if mask[0, :].any() or mask[-1, :].any() or mask[:, 0].any() or mask[:, -1].any():
+    if slope > MAX_GROUND_SLOPE:
+        return _refused(
+            E.AERIAL_NO_BUILDING,
+            "building",
+            f"the ground round the building falls {100 * slope:.0f} % (over "
+            f"{100 * MAX_GROUND_SLOPE:.0f} %): not a lot the surface can be read on",
+            **base,
+        )
+    sides = tuple(
+        side
+        for side, edge in (
+            ("west", mask[0, :]),
+            ("east", mask[-1, :]),
+            ("south", mask[:, 0]),
+            ("north", mask[:, -1]),
+        )
+        if edge.any()
+    )
+    if sides:
         return _refused(
             E.AERIAL_CUT,
             "building",
             "the raised surface under the pin runs to the edge of the area read: it may be cut "
             "there, or be joined to a neighbour's roof or a tree",
+            cut_sides=sides,
             **base,
         )
-    ii, jj = np.nonzero(mask)
-    xy = grid.xy(ii, jj)
-    h = z[ii, jj] - ground
+    h = z[ii, jj] - under_cells
     # The outline traced on the cells of the target plane, then brought to the eave's plane.
     west = (grid.i0 - 0.5) * step
     south = (grid.j0 - 0.5) * step
@@ -426,7 +812,18 @@ def derive(
     rectangle = ol.min_area_rectangle(np.asarray(_scaled(traced, first)))
     interior = np.asarray(ndimage.binary_erosion(mask), dtype=bool)[ii, jj]
     fit = fit_roof(seen[interior], h[interior], rectangle) if interior.sum() >= 6 else None
-    eave_above_target = (fit.eave_m if fit is not None else float(np.median(h))) + ground
+    # No one primitive fits: the roof's wings, each its own (an L, a T; section 176.5).
+    pieces: list[Piece] | None = None
+    if compound and how == "regular" and interior.sum() >= 12:
+        pieces = fit_compound(seen[interior], h[interior], _scaled(traced, first))
+        if pieces and fit is not None and fit.rms_m <= MAX_FIT_RMS_M:
+            # Both fit: the wings only where they explain the heights better for their extra
+            # parameters (BIC; a flat block over an L fits within the limit, section 176.5).
+            if _bic([fit]) <= _bic([p.fit for p in pieces]):
+                pieces = None
+    main = max(pieces, key=lambda p: p.plan_m2) if pieces else None
+    eave_guess = main.fit.eave_m if main else (fit.eave_m if fit else float(np.median(h)))
+    eave_above_target = eave_guess + ground_m
     factor = (grid.range_m - (eave_above_target - grid.target_alt_m)) / grid.range_m
     roof_m = ol.ccw(_scaled(traced, factor))
     plan = abs(ol.signed_area(roof_m))
@@ -452,7 +849,11 @@ def derive(
     eave = ridge = pitch = area = gutter = None
     kind: RoofKind | None = None
     eaves: list[list[list[float]]] = []
-    if fit is None:
+    if pieces and main:
+        kind, eave, pitch, area, ridge, gutter, eaves, fit_record = _compound_roof(
+            pieces, main, roof_m, factor / first, plan, grid, refusals
+        )
+    elif fit is None:
         refusals.append(
             ("roof", E.AERIAL_ROOF_UNFIT, "too few cells inside the outline to fit a roof")
         )
@@ -464,6 +865,7 @@ def derive(
             "cells": fit.cells,
             "eave_m": round(fit.eave_m, 3),
             "slope": round(fit.slope, 4),
+            "ridge_across": fit.across,
         }
         if fit.rms_m > MAX_FIT_RMS_M:
             refusals.append(
@@ -471,7 +873,8 @@ def derive(
                     "roof",
                     E.AERIAL_ROOF_UNFIT,
                     f"no simple roof fits the surface (residual {fit.rms_m:.2f} m, over "
-                    f"{MAX_FIT_RMS_M:g} m): the roof is not one gable, hip or flat block",
+                    f"{MAX_FIT_RMS_M:g} m): the roof is not one gable, hip or flat block, "
+                    "nor two or three wings of them",
                 )
             )
         elif not EAVE_M[0] <= fit.eave_m <= EAVE_M[1] or fit.pitch_deg > MAX_PITCH_DEG:
@@ -487,9 +890,8 @@ def derive(
             kind = fit.kind
             eave = fit.eave_m
             pitch = fit.pitch_deg
-            r = np.asarray(rectangle)
-            short = min(float(np.hypot(*(r[1] - r[0]))), float(np.hypot(*(r[3] - r[0]))))
-            ridge = eave + fit.slope * short / 2 if kind != "flat" else eave
+            along, span = fit.ridge(rectangle)
+            ridge = eave + fit.slope * span / 2 if kind != "flat" else eave
             area = plan / math.cos(math.radians(pitch))
             ring_pts = list(roof_m)
             if kind == "flat":
@@ -497,8 +899,6 @@ def derive(
                     ("gutter", E.AERIAL_ROOF_UNFIT, "a flat roof: no edge it slopes to")
                 )
             else:
-                e1, e2 = r[1] - r[0], r[3] - r[0]
-                along = e1 if np.hypot(*e1) >= np.hypot(*e2) else e2
                 theta = math.atan2(float(along[1]), float(along[0]))
                 total = 0.0
                 for k in range(len(ring_pts)):
@@ -541,8 +941,11 @@ __all__ = [
     "EarthShell",
     "Grid",
     "GridError",
+    "Piece",
     "RoofFit",
+    "cut_sides",
     "derive",
+    "fit_compound",
     "fit_roof",
     "grid_of",
     "lonlat",

@@ -79,11 +79,12 @@ class Reason:
 class ExteriorRows:
     rows: int = 0
     from_lidar_draft: int = 0
-    # EVAL_REPORT 176: rows drafted from the aerial 3D surface where there was no lidar.
-    from_earth_draft: int = 0
     drafts_unverified: int = 0
     not_drafted: int = 0
     reasons: tuple[Reason, ...] = ()
+    # EVAL_REPORT 176: rows drafted from the aerial 3D surface where there was no lidar (last,
+    # so the fields before keep their places).
+    from_earth_draft: int = 0
 
 
 @dataclass(frozen=True, slots=True)

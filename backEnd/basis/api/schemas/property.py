@@ -215,8 +215,8 @@ class CaptureNoteOut(ResponseModel):
         "EVAL_REPORT 176) could not be read."
     )
     code: str = Field(
-        description="The `BASIS-CAPTURE-<nnn>` (docs/ERROR_CODES.md); `BASIS-AERIAL-001` for "
-        "the `surface` part."
+        description="The `BASIS-CAPTURE-<nnn>` (docs/ERROR_CODES.md); for the `surface` part the "
+        "`BASIS-AERIAL-<nnn>` that the heights could not be read."
     )
     message: str = Field(description="What to tell the engineer; never names the provider.")
 

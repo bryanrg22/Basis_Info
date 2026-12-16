@@ -5279,7 +5279,7 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         "outcome",
         STEP_AERIAL,
         "basis.geo.earth_surface",
-        "The raised surface under the pin runs to the edge of the grid read round it (26 m "
+        "The raised surface under the pin runs to the edge of the grid read round it (30 m "
         "across): the building is larger than the grid, or its roof joins a neighbour's or a "
         "tree's on the 3D surface (EVAL_REPORT 176). Nothing is drafted.",
         "`takeoff.inputs.draft_not_used` on the roof, siding and gutter rows, with this code.",
@@ -5291,11 +5291,12 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         "outcome",
         STEP_AERIAL,
         "basis.geo.earth_surface",
-        "No simple roof (one gable, hip or flat block) fits the 3D surface inside the outline "
-        "within 0.9 m, or the one that fits has an eave outside 2 to 15 m or a pitch over 55 "
-        "degrees, or (gutters) the roof is flat (EVAL_REPORT 176). The part it names is not "
-        "drafted; a part that does not need the roof's shape may still be.",
-        "`takeoff.inputs.draft_not_used` on the rows of that part, with this code.",
+        "No simple roof (one gable, hip or flat block, nor two or three rectangular wings of "
+        "them) fits the 3D surface inside the outline within 0.9 m, or the one that fits has an "
+        "eave outside 2 to 15 m or a pitch over 55 degrees, or (gutters) the roof is flat "
+        "(EVAL_REPORT 176). The part it names is not drafted; a part that does not need the "
+        "roof's shape may still be.",
+        "`takeoff.inputs.draft_not_used` on the rows of that part, the code in its sentence.",
         "Measure the part in the measure tool.",
         "no",
     ),

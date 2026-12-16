@@ -3,7 +3,8 @@
 
 * The status bar's readout is parsed in every form seen or allowed for, and anything else is
   no height.
-* The grid: 45 x 45 points 0.6 m apart round the view's centre, north up, in viewport pixels.
+* The grid: 51 x 51 points 0.6 m apart round the view's centre, north up, in viewport pixels,
+  centred on the footprint on record at the pin when there is one near it, else on the pin.
 * Off (the default), a capture is exactly the one before: the pointer is never moved.
 * On, one more camera move straight down over the pin at 120 m (a governed move), the pointer
   over the grid, the heights read on a thread, the record on the capture and its picture.
@@ -13,6 +14,7 @@
 
 from __future__ import annotations
 
+import math
 import random
 import threading
 import uuid
@@ -29,7 +31,7 @@ from basis.capture.camera import Camera, parse
 from basis.capture.frame import Layout
 from basis.capture.governor import GovernorConfig
 from basis.capture.runner import CaptureOptions, CaptureRunner, Done, Waiting
-from basis.capture.store import MemoryCaptureStore, PinRow
+from basis.capture.store import MemoryCaptureStore, PinRow, footprint_of
 from basis.config import Settings
 from basis.errors.codes import E
 from basis.geo import earth_surface as es
@@ -77,12 +79,12 @@ def test_anything_else_is_no_height(text: str) -> None:
     assert surfaces.parse_height(text) is None
 
 
-def test_the_grid_is_45_by_45_points_0_6_m_apart_north_up() -> None:
+def test_the_grid_is_51_by_51_points_0_6_m_apart_north_up() -> None:
     cam = surfaces.camera(Camera(41.6, -93.6, 250.0, 589.0, 35.0, 30.0, 45.0))
     assert (cam.range_m, cam.heading_deg, cam.tilt_deg) == (120.0, 0.0, 0.0)
     assert (cam.lat, cam.lon, cam.alt_m) == (41.6, -93.6, 250.0)
     points = surfaces.grid(LAYOUT, cam)
-    assert len(points) == 45 * 45
+    assert len(points) == 51 * 51
     pixel = LAYOUT.pixel_size_m(120.0, 35.0)
     centre = next(p for p in points if (p.i, p.j) == (0, 0))
     assert (centre.x, centre.y) == (720.0, 620.0)
@@ -219,11 +221,12 @@ async def test_on_one_more_move_reads_the_grid_and_stores_the_record() -> None:
         0.0,
     )
     assert [k for k, _, _ in rig.store.navigations] == ["load"] + ["move"] * 7
-    assert rig.browser.pointer_calls == [(2025, surfaces.strip_box(LAYOUT), surfaces.PAUSE_S)]
+    assert rig.browser.pointer_calls == [(2601, surfaces.strip_box(LAYOUT), surfaces.PAUSE_S)]
     rec = rig.store.surfaces[rig.capture.id]
     assert rig.row.surface is True
-    assert (rec["points"], rec["read"]) == (2025, 2025)
+    assert (rec["points"], rec["read"]) == (2601, 2601)
     assert rec["lat"] == 41.6 and rec["range_m"] == 120.0
+    assert (rec["centred_on"], rec["pin_lat"], rec["pin_lon"]) == ("pin", 41.6, -93.6)
     # The derivation reads the roof the strips described.
     shell = es.derive(rec)
     assert shell.code is None and shell.roof_kind == "flat"
@@ -235,6 +238,145 @@ async def test_on_one_more_move_reads_the_grid_and_stores_the_record() -> None:
     assert rig.row.notes == () and rig.store.incidents == {}
     ended = {f["detail"]["step"]: f for e, f in rig.store.steps if e == "capture.step_ended"}
     assert ended["surface"]["detail"]["outcome"] == "ok"
+
+
+def ring_round(lat: float, lon: float, half_e: float, half_n: float) -> list[list[float]]:
+    """A closed [lon, lat] rectangle round (lat, lon), as a placement check stores one."""
+    dlat = math.degrees(half_n / 6_371_008.8)
+    dlon = math.degrees(half_e / (6_371_008.8 * math.cos(math.radians(lat))))
+    corners = [(-1, -1), (1, -1), (1, 1), (-1, 1), (-1, -1)]
+    return [[lon + a * dlon, lat + b * dlat] for a, b in corners]
+
+
+def test_the_grid_is_centred_on_the_footprint_near_the_pin_else_on_the_pin() -> None:
+    lat, lon = 41.6, -93.6
+    near = ring_round(lat - 0.00006, lon, 6.0, 9.0)  # its centre 6.7 m south of the pin
+    c_lat, c_lon, how = surfaces.centred(lat, lon, near)
+    assert how == "footprint on record"
+    assert c_lat == pytest.approx(lat - 0.00006, abs=1e-9) and c_lon == pytest.approx(lon)
+    # The closing corner is not counted twice: an open ring has the same centre.
+    assert surfaces.centred(lat, lon, near[:-1])[:2] == pytest.approx((c_lat, c_lon))
+    far = ring_round(lat - 0.0002, lon, 6.0, 9.0)  # 22 m away: another building's
+    assert surfaces.centred(lat, lon, far) == (lat, lon, "pin")
+    for nothing in (None, [], [[lon, lat]], [[lon, lat], [lon, lat + 1e-5]]):
+        assert surfaces.centred(lat, lon, nothing) == (lat, lon, "pin")
+
+
+def test_the_footprint_is_read_from_a_placement_check_and_nothing_else() -> None:
+    ring = ring_round(41.6, -93.6, 6.0, 9.0)
+    assert footprint_of({"building": {"outline": ring}}) == tuple((a, b) for a, b in ring)
+    for bad in (
+        None,
+        {},
+        {"building": None},
+        {"building": {"outline": None}},
+        {"building": {"outline": "x"}},
+        {"building": {"outline": [[1.0, 2.0], [3.0]]}},
+        {"building": {"outline": [[1.0, True], [3.0, 4.0], [5.0, 6.0]]}},
+        {"building": {"outline": [[1.0, 2.0], [3.0, 4.0]]}},
+    ):
+        assert footprint_of(bad) is None, bad
+
+
+async def test_a_long_house_off_the_pin_is_read_whole_round_its_footprint() -> None:
+    """Section 176.5: mo1222's pin sits 6 m from one end of a 19.5 m house; round the pin the
+    grid cut it. Centred on the footprint on record, the house is inside and drafted."""
+    lat, lon = 41.6, -93.6
+    centre_lat = lat - math.degrees(5.0 / 6_371_008.8)  # the house's middle, 5 m south
+    pixel = LAYOUT.pixel_size_m(120.0, 35.0)
+
+    def long_house(x: float, y: float) -> bytes:
+        east, north = (x - 720.0) * pixel, (620.0 - y) * pixel
+        return b"254" if abs(east) <= 4.3 and abs(north) <= 9.75 else b"250"
+
+    rig = Rig(FakeBrowser(strips=long_house, height=1240))
+    pin = PinRow(
+        STUDY,
+        None,
+        lat,
+        lon,
+        "engineer",
+        3,
+        confirmed=True,
+        footprint=footprint_of({"building": {"outline": ring_round(centre_lat, lon, 4.3, 9.75)}}),
+    )
+    rig.store.pins[STUDY] = pin
+    assert await rig.run() == Done(6)
+    cam = parse(rig.browser.moves[6])
+    assert cam is not None
+    assert cam.lat == pytest.approx(centre_lat, abs=1e-7) and cam.lon == pytest.approx(lon)
+    rec = rig.store.surfaces[rig.capture.id]
+    assert rec["centred_on"] == "footprint on record"
+    assert (rec["pin_lat"], rec["pin_lon"]) == (lat, lon)
+    shell = es.derive(rec, (lat, lon))
+    assert shell.code is None
+    assert shell.roof_plan_m2 == pytest.approx(8.6 * 19.5, rel=0.12)
+    # Round the pin alone, the same house runs past the 13 m the grid used to reach.
+    assert 9.75 + 5.0 > 13.0
+
+
+async def test_a_house_past_the_grids_edge_is_read_on_by_bands_beyond_it() -> None:
+    """Section 176.5 (h007): the footprint on record sits 4 m off the house, and the house runs
+    past the 15 m the grid reaches round it. The capture reads a 3 m band beyond each side the
+    house reaches, the camera unmoved, until it is inside; the house is then drafted whole."""
+    lat, lon = 41.6, -93.6
+    pixel = LAYOUT.pixel_size_m(120.0, 35.0)
+
+    def house(x: float, y: float) -> bytes:  # 10 m east-west, 2 to 17 m south of the pin
+        east, north = (x - 720.0) * pixel, (620.0 - y) * pixel
+        return b"254" if abs(east) <= 5.0 and -17.0 <= north <= -2.0 else b"250"
+
+    rig = Rig(FakeBrowser(strips=house, height=1240))
+    rig.store.pins[STUDY] = PinRow(STUDY, None, lat, lon, "engineer", 3, confirmed=True)
+    assert await rig.run() == Done(6)
+    n = round(surfaces.HALF_M / surfaces.STEP_M)
+    k = round(surfaces.GROW_M / surfaces.STEP_M)
+    # The grid, then one band south (its south side reached): 51 x 5 points; no camera move.
+    assert [c[0] for c in rig.browser.pointer_calls] == [(2 * n + 1) ** 2, (2 * n + 1) * k]
+    assert len(rig.browser.moves) == 7
+    rec = rig.store.surfaces[rig.capture.id]
+    assert rec["points"] == (2 * n + 1) ** 2 + (2 * n + 1) * k
+    assert min(r[1] for r in rec["readings"]) == -(n + k)
+    shell = es.derive(rec, (lat, lon))
+    assert shell.code is None
+    assert shell.roof_plan_m2 == pytest.approx(10 * 15, rel=0.12)
+    # Read 15 m round the pin alone, it was cut on its south side.
+    first = {**rec, "readings": [r for r in rec["readings"] if r[1] >= -n]}
+    assert es.cut_sides(first, (lat, lon)) == ("south",)
+
+
+async def test_the_grid_grows_no_further_than_its_limit() -> None:
+    """A raised surface running past the grid on two sides (a terrace of houses) is read out to
+    21 m on those sides and no further, the other two not at all, and refused as cut."""
+    pixel = LAYOUT.pixel_size_m(120.0, 35.0)
+
+    def slab(x: float, y: float) -> bytes:  # 16 m deep, east to west across everything
+        return b"254" if abs((620.0 - y) * pixel) <= 8.0 else b"250"
+
+    rig = Rig(FakeBrowser(strips=slab, height=1240))
+    assert await rig.run() == Done(6)
+    rec = rig.store.surfaces[rig.capture.id]
+    n = round(surfaces.HALF_M / surfaces.STEP_M)
+    reach = round(surfaces.MAX_HALF_M / surfaces.STEP_M)
+    ii = [r[0] for r in rec["readings"]]
+    jj = [r[1] for r in rec["readings"]]
+    assert (min(ii), max(ii), min(jj), max(jj)) == (-reach, reach, -n, n)
+    # Every cell of that rectangle once.
+    assert rec["points"] == (2 * reach + 1) * (2 * n + 1)
+    assert len(set(zip(ii, jj, strict=True))) == rec["points"]
+    assert len(rig.browser.pointer_calls) == 3  # the grid, then two rounds of bands
+    shell = es.derive(rec)
+    assert shell.code == E.AERIAL_CUT and set(shell.cut_sides) == {"west", "east"}
+
+
+def test_the_bands_cover_the_corners_and_stop_at_the_limit() -> None:
+    cells = [[i, j, 0.0] for i in range(-2, 3) for j in range(-2, 3)]
+    got = surfaces.band(cells, ("east", "north"), step_m=1.0, grow_m=2.0, max_half_m=3.0)
+    # East: 1 column (to the limit), as tall as the grid; north: 1 row, as wide as both.
+    assert sorted(got) == sorted([(3, j) for j in range(-2, 3)] + [(i, 3) for i in range(-2, 4)])
+    assert surfaces.band(cells, (), step_m=1.0) == []
+    edge = [[i, j, 0.0] for i in range(-3, 4) for j in range(-3, 4)]
+    assert surfaces.band(edge, ("west", "south"), step_m=1.0, max_half_m=3.0) == []
 
 
 async def test_without_a_text_reader_the_part_is_noted_and_nothing_stored() -> None:

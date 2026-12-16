@@ -1561,6 +1561,27 @@ these; the app shows none of them yet. No screen is designed here.
   quantity); the others are measured with it (`measured_with_asset`, $0). Entering the value on
   either row prices the property's quantity once.
 
+## 22. Drafts from the aerial 3D surface where there is no lidar (EVAL_REPORT 176)
+
+Behind `CAPTURE_EARTH_SURFACE` and `MEASURE_DRAFTS_EARTH`, both off. Nothing here needs a new
+screen; each item is a value the existing screens do not read yet.
+
+* **A third `measure_source`.** A roof, siding or gutter row drafted from the aerial 3D surface
+  carries `measure_source` `earth_draft` and `measure_source_text` "drafted by Basis from the
+  aerial 3D surface, not verified" ("verified by the engineer" once verified). It is a draft
+  like the lidar's: `draft`, `measurement` (dashed in the measure tool, `drawn_by`
+  `model:earth-surface@v1`, `image.pixel_size_m` 0.6) and `measure:DRAFT_UNVERIFIED`. The
+  assets screen treats any `draft` the same way already; check the wording reads right with
+  "aerial 3D surface" in place of "lidar", and that `capture_id` (not `gather_id`) is what
+  names the source.
+* **Its expected error is larger** (`draft_expected_error_pct`, section 176): the verify
+  prompt could say so plainly ("from the aerial surface; check it").
+* **`GET /v1/ops/measure-sources`** counts these rows apart (`from_earth_draft`, beside
+  `from_lidar_draft`); no page reads either count yet.
+* **A capture note with part `surface`** (`BASIS-AERIAL-001`): the heights could not be read.
+  The Property page already shows it with the other parts' notes (its `message`); nothing to
+  add unless the page groups notes by part.
+
 ## Testing
 
 `web/tests/firm-pages.test.cjs` renders the firm pages (Home, Library, Activity, Team,

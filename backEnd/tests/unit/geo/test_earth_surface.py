@@ -33,24 +33,39 @@ def house(
     quantum: float = 1.0,
     centre: tuple[float, float] = (0.0, 0.0),
     extra: list[tuple[float, float, float, float, float]] | None = None,
+    tilt: tuple[float, float] = (0.0, 0.0),
+    wing: tuple[float, float, float, float] | None = None,
 ) -> dict[str, Any]:
     """A grid over one roof (``length`` x ``span`` metres, its eave ``eave`` above the ground,
-    turned ``theta``); ``extra`` adds flat blocks ``(x, y, half_x, half_y, height)``."""
+    turned ``theta``); ``extra`` adds flat blocks ``(x, y, half_x, half_y, height)``; ``tilt``
+    the ground's rise per metre east and north (a sloping lot); ``wing`` a second gable
+    ``(x, y, length, span)`` running north-south, joined to the first (an L or a T)."""
     n = int(round(HALF / STEP))
     t = math.tan(math.radians(pitch))
     c, s = math.cos(theta), math.sin(theta)
 
-    def height(x: float, y: float) -> float:
+    def roof(x: float, y: float) -> float:
         u = (x - centre[0]) * c + (y - centre[1]) * s
         v = -(x - centre[0]) * s + (y - centre[1]) * c
         du, dv = length / 2 - abs(u), span / 2 - abs(v)
+        best = 0.0
         if du >= 0 and dv >= 0:
-            d = dv if kind == "gable" else min(du, dv) if kind == "hip" else 0.0
-            return eave + t * d
+            d = {"gable": dv, "gable_across": du, "hip": min(du, dv)}.get(kind, 0.0)
+            best = eave + t * d
+        if wing is not None:
+            wx, wy, wl, ws = wing
+            dn, de = wl / 2 - abs(y - wy), ws / 2 - abs(x - wx)
+            if dn >= 0 and de >= 0:
+                best = max(best, eave + t * de)
+        if best:
+            return best
         for bx, by, hx, hy, bh in extra or []:
             if abs(x - bx) <= hx and abs(y - by) <= hy:
                 return bh
         return 0.0
+
+    def height(x: float, y: float) -> float:
+        return tilt[0] * x + tilt[1] * y + roof(x, y)
 
     readings = []
     for i in range(-n, n + 1):
@@ -264,3 +279,86 @@ def test_offsets_round_trip() -> None:
     lon, lat = es.lonlat(39.0, -94.0, 12.0, -7.0)
     east, north = es.offset_m(39.0, -94.0, lat, lon)
     assert east == pytest.approx(12.0, abs=1e-6) and north == pytest.approx(-7.0, abs=1e-6)
+
+
+def test_a_house_on_a_sloping_lot_stands_on_its_own_slope() -> None:
+    """Section 176.5 (h010): on a lot falling 15 % one level ground took the high side of the
+    lot for a building and ran it to the grid's edge; the ground plane reads the house."""
+    grid = house("gable", tilt=(0.15, 0.0))
+    level = es.derive(grid, ground="level")
+    assert level.code == E.AERIAL_CUT
+    shell = es.derive(grid)
+    assert shell.code is None and shell.roof_kind == "gable"
+    assert shell.ground_slope_pct == pytest.approx(15.0, abs=2.0)
+    assert shell.roof_plan_m2 == pytest.approx(14 * 9, rel=0.08)
+    assert shell.eave_m == pytest.approx(3.0, abs=0.6)
+    assert shell.pitch_deg == pytest.approx(30.0, abs=3.0)
+    # Flat ground: the plane is level and the house reads as before, to the last digit.
+    assert es.derive(house("gable")).record() == es.derive(
+        house("gable"), ground="level"
+    ).record() | {"ground_slope_pct": 0.0}
+
+
+def test_a_lot_steeper_than_one_in_three_is_refused() -> None:
+    shell = es.derive(house("gable", tilt=(0.5, 0.0)))
+    assert shell.code == E.AERIAL_NO_BUILDING
+    assert "falls" in shell.refusals[0][2]
+
+
+def test_an_l_shaped_house_is_read_as_two_wings() -> None:
+    """Section 176.5 (h010): no one gable or hip fits an L, and a flat block over it fits within
+    the limit (a wrong roof); cut into its wings, each fits, and the wings win on BIC."""
+    grid = house("gable", length=14.0, span=8.0, centre=(0.0, 3.0), wing=(4.0, -3.0, 10.0, 6.0))
+    alone = es.derive(grid, compound=False)
+    assert alone.roof_kind == "flat" and alone.fit is not None
+    assert alone.fit["rms_m"] < es.MAX_FIT_RMS_M
+    shell = es.derive(grid)
+    assert shell.code is None and shell.refusals == ()
+    assert shell.roof_kind == "compound" and shell.fit is not None
+    assert [p["kind"] for p in shell.fit["pieces"]] == ["gable", "gable"]
+    # The plan: the main wing 14 x 8 (y -1 to 7), the wing's 6 x 7 below it (y -8 to -1).
+    plan = 14 * 8 + 6 * 7
+    assert shell.roof_plan_m2 == pytest.approx(plan, rel=0.08)
+    # Where the wing's roof runs into the main wing's cells (the valley) the main wing reads
+    # flatter and its eave higher: a known bias of fitting each wing alone (section 176.5:
+    # 26 degrees for 30, the eave 0.46 m high, the roof surface 6 % short on this house).
+    assert shell.pitch_deg == pytest.approx(30.0, abs=5.0)
+    assert shell.eave_m == pytest.approx(3.0, abs=0.6)
+    assert shell.roof_area_m2 == pytest.approx(plan / math.cos(math.radians(30)), rel=0.1)
+    # The gutters: the main wing's two long eaves less where the wing joins, the wing's two
+    # below the main wing.
+    assert shell.gutter_m == pytest.approx(14 + (14 - 6) + 2 * 7, rel=0.15)
+
+
+def test_the_slabs_cut_an_l_both_ways_and_refuse_a_u() -> None:
+    ell = [(0.0, 0.0), (10.0, 0.0), (10.0, 4.0), (4.0, 4.0), (4.0, 9.0), (0.0, 9.0)]
+    by_x = es._slabs(ell, 0.0, 0)
+    by_y = es._slabs(ell, 0.0, 1)
+    area = sorted(round(abs(ol.signed_area(r)), 6) for r in by_x)
+    assert area == [24.0, 36.0] and len(by_y) == 2
+    assert sum(abs(ol.signed_area(r)) for r in by_y) == pytest.approx(10 * 4 + 4 * 5)
+    u = [(0, 0), (9, 0), (9, 6), (6, 6), (6, 2), (3, 2), (3, 6), (0, 6)]
+    assert es._slabs([(float(a), float(b)) for a, b in u], 0.0, 1) == []
+
+
+def test_a_gable_whose_ridge_runs_across_the_house_is_read_that_way() -> None:
+    """A ridge along the short sides (a wing's roof carried through, section 176.5): the
+    pitch, the ridge and the gutters are those of that roof, not of one along the long axis."""
+    shell = es.derive(house("gable_across", quantum=0.01))
+    assert shell.code is None and shell.roof_kind == "gable"
+    assert shell.fit is not None and shell.fit["ridge_across"] is True
+    assert shell.pitch_deg == pytest.approx(30.0, abs=2.0)
+    assert shell.ridge_m == pytest.approx(3.0 + math.tan(math.radians(30)) * 7.0, abs=0.4)
+    # The gutters run along the two short eaves, 9 m each.
+    assert shell.gutter_m == pytest.approx(2 * 9, rel=0.08)
+    along = es.derive(house("gable", quantum=0.01))
+    assert along.fit is not None and along.fit["ridge_across"] is False
+
+
+def test_a_porch_at_a_corner_is_not_a_wing() -> None:
+    """Section 176.5 (il0491): a low 14 m2 block at a corner, cut off as a flat wing, cost the
+    hip's gutters along it; a wing under 25 m2 is not tried, and the house stays one hip."""
+    shell = es.derive(house("hip", extra=[(9.0, -2.75, 2.0, 1.75, 2.5)]))
+    assert shell.code is None and shell.roof_kind == "hip"
+    assert shell.roof_plan_m2 == pytest.approx(14 * 9 + 4 * 3.5, rel=0.08)
+    assert shell.gutter_m == pytest.approx(2 * (14 + 9) + 2 * 3.5, rel=0.1)

@@ -15,6 +15,7 @@ heights (a synthetic gable house, ``tests/unit/geo/test_earth_surface.py``):
 
 from __future__ import annotations
 
+import math
 import re
 import uuid
 from datetime import UTC, datetime
@@ -250,3 +251,20 @@ async def test_no_usable_surface_the_rows_wait_with_both_reasons(
         if code is not None:
             assert code in why
         assert takeoff.inputs["draft_not_used_code"] == E.GEO_NO_LIDAR
+
+
+async def test_a_grid_centred_on_the_footprint_is_matched_by_its_pin(
+    deps: Deps, analyzed: SeededStudy, activity_env: Env
+) -> None:
+    """Section 176.5: the grid is centred on the footprint on record, 3 m from the pin here; the
+    record keeps the pin it was read for, which is what is matched to the study's pin."""
+    await seed_extraction(deps, analyzed, MEASURED_FIELDS)
+    await add_exterior(deps, analyzed)
+    south = LAT - math.degrees(3.0 / 6_371_008.8)
+    record = {**surface_record(lat=south), "pin_lat": LAT, "pin_lon": LON}
+    record["centred_on"] = "footprint on record"
+    await seed_no_lidar(deps, analyzed, surface=record)
+    rows = await run(deps, analyzed, activity_env, **ON)
+    for label in LABELS:
+        _, takeoff = carrier(rows, label)
+        assert takeoff.inputs[md.DRAFT]["drawn_by"] == ed.DRAWN_BY, label

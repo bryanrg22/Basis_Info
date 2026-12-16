@@ -253,6 +253,10 @@ async def test_the_placement_check_is_stored_with_the_pin_and_cleared_by_a_hand_
         "building": {"outline": [[-93.6, 41.6], [-93.59, 41.6], [-93.59, 41.61]]},
     }
     assert await store.place_pin(capture_id, 41.60, -93.60, "1 Main St, IA", NOW, check=check) == 2
+    # The surface's grid is centred on the building the check names (EVAL_REPORT 176).
+    pin_row = await store.pin(study_id)
+    assert pin_row is not None
+    assert pin_row.footprint == ((-93.6, 41.6), (-93.59, 41.6), (-93.59, 41.61))
     async with session_scope(committed) as session:
         pin = await session.get(PropertyPin, study_id)
         assert pin is not None and pin.placement_check == check
@@ -287,6 +291,8 @@ async def test_the_placement_check_is_stored_with_the_pin_and_cleared_by_a_hand_
             precondition=None,
         )
         assert moved.row.source == "engineer" and moved.row.placement_check is None
+    moved_pin = await store.pin(study_id)
+    assert moved_pin is not None and moved_pin.footprint is None  # moved by hand: the pin's own
     # A pin placed without a check stores none, and a new address clears a search's check.
     other_study, other_capture = await seeded(committed)
     await store.place_pin(other_capture, 41.60, -93.60, None, NOW)
