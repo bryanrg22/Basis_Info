@@ -15,6 +15,17 @@ dates read by hand:
 * the status bar, by OCR (tesseract on the strip scaled up four times, one text line): read
   every view right, today's and history's, and it shows the imagery actually drawn. Shipped.
 
+**A view the viewer shows no date on** (EVAL_REPORT 178). The viewer leaves the date out of
+its status bar on some views: on the wide aerial of 25 of 30 captures of section 174, and on
+every view of 2 houses, the status bar reads ``Google  100%  Data attribution`` and then the
+scale bar, with nothing between (Google's help: no date is shown where the imagery has no date
+information, or at every zoom level). Every unread view of section 174 was such a view, and
+every view that showed a date was read. An empty date slot is now said to be one
+(:data:`NO_DATE_SHOWN`) instead of read: the strip's darkest pixel is checked first (the date's
+text is dark grey on a light bar: the 145 strips with a date reach 0, the 35 without stay
+at 217 or above), so the reader is not run on an empty bar and its noise is not reported as an
+unreadable date.
+
 Tesseract is a system program (``CAPTURE_TESSERACT``, else ``tesseract`` on the path), not a
 Python dependency. When it is missing, fails, or reads no date, the view keeps
 ``imagery_date`` null with the reason in ``imagery_date_note``; nothing fails. CPU work and a
@@ -37,6 +48,9 @@ EARLIEST_YEAR: Final = 1930
 _SLASHED: Final = re.compile(r"(?<!\d)(\d{1,2})/(\d{1,2})/(\d{4})(?!\d)")
 _GAP: Final = re.compile(r"(?<=[\d/])\s+(?=[\d/])")
 METHOD: Final = "status-bar"
+#: A strip with no pixel darker than this (0 to 255 grey) holds no text (module doc).
+TEXT_GREY: Final = 160
+NO_DATE_SHOWN: Final = "the viewer showed no imagery date on this view (its date slot is empty)"
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,8 +111,25 @@ def ocr_line(png: bytes, tesseract: str) -> str:
     return done.stdout.decode(errors="replace").strip()
 
 
+def shows_text(strip_png: bytes) -> bool | None:
+    """Whether the strip holds any text (a pixel darker than :data:`TEXT_GREY`); None when it
+    is not a readable image."""
+    from PIL import Image, UnidentifiedImageError
+
+    try:
+        with Image.open(io.BytesIO(strip_png)) as image:
+            extrema = image.convert("L").getextrema()
+    except (OSError, UnidentifiedImageError, ValueError):
+        return None
+    darkest = extrema[0]
+    return isinstance(darkest, int | float) and darkest < TEXT_GREY
+
+
 def read_status_date(strip_png: bytes, tesseract: str | None, *, latest_year: int) -> DateReading:
-    """The imagery date in a status-bar strip (:func:`basis.capture.frame.crop_view`)."""
+    """The imagery date in a status-bar strip (:func:`basis.capture.frame.crop_view`); an
+    empty date slot says so (:data:`NO_DATE_SHOWN`) without running the reader."""
+    if shows_text(strip_png) is False:
+        return DateReading(None, None, NO_DATE_SHOWN)
     if tesseract is None:
         return DateReading(None, None, "no text reader (tesseract) is installed")
     try:

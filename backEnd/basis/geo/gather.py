@@ -65,6 +65,7 @@ from basis.geo import (
     registry,
     shell,
     site_check,
+    source_dates,
     step_pictures,
     structures,
     trace,
@@ -131,6 +132,10 @@ class GatherConfig:
     #: at the pin is outlined and kept beside the shell (``lidar["overhead"]``). Off: nothing
     #: made, the record as before.
     overhead: bool = False
+    #: ``GEO_SOURCE_DATES`` (EVAL_REPORT 178) on: when each source was captured is stored
+    #: beside it (the lidar record's ``captured`` and ``dates``, each view's outcome's and the
+    #: footprint's ``captured``). Off: no request made, the records as before.
+    source_dates: bool = False
 
     @classmethod
     def of(cls, settings: Any) -> GatherConfig:
@@ -158,6 +163,7 @@ class GatherConfig:
             lidar_tile_deadline_s=settings.geo_lidar_tile_deadline_s,
             lidar_tile_connections=settings.geo_lidar_tile_connections,
             overhead=settings.measure_drafts_overhead_check != "off",
+            source_dates=settings.geo_source_dates,
         )
 
     def lidar_settings(self) -> dict[str, Any]:
@@ -188,6 +194,7 @@ class GatherConfig:
             "GEO_STRUCTURE": self.structure,
             # Written only when on, so a gather made with it off stores the record as before.
             **({"MEASURE_DRAFTS_OVERHEAD_CHECK": True} if self.overhead else {}),
+            **({"GEO_SOURCE_DATES": True} if self.source_dates else {}),
         }
 
 
@@ -266,6 +273,9 @@ class Gatherer:
         self._pictures = pictures or Pictures.off()
         self._keep_points = keep_points
         self._aerial: step_pictures.Aerial | None = None
+        # EVAL_REPORT 178 (GEO_SOURCE_DATES): when the current view was taken, for the overhead
+        # outline drawn on it.
+        self._current_captured: dict[str, Any] | None = None
         # EVAL_REPORT 175 (MEASURE_DRAFTS_OVERHEAD_CHECK): the segmenter the roof at the pin is
         # outlined with on the current view; None: no outline is made.
         self._segmenter = segmenter
@@ -533,18 +543,41 @@ class Gatherer:
             self._aerial = step_pictures.Aerial(
                 image.data, *image.box.bbox, view_label(kind, source.id, year)
             )
-        outcomes.append(
-            {
-                "source": source.id,
-                "kind": kind,
-                "status": "ok",
-                "year": year,
-                "seconds": seconds,
-                "pixel_size_m": round(image.box.pixel_size_m, 4),
-                "bytes": len(image.data),
-            }
-        )
+        outcome: dict[str, Any] = {
+            "source": source.id,
+            "kind": kind,
+            "status": "ok",
+            "year": year,
+            "seconds": seconds,
+            "pixel_size_m": round(image.box.pixel_size_m, 4),
+            "bytes": len(image.data),
+        }
+        if self._config.source_dates:
+            outcome["captured"] = await self._view_captured(row, source, kind, year)
+        outcomes.append(outcome)
         return True
+
+    async def _view_captured(
+        self, row: GatherRow, source: Source, kind: str, year: int | None
+    ) -> dict[str, Any]:
+        """``GEO_SOURCE_DATES`` (EVAL_REPORT 178): when the view was taken. The current view's
+        image catalogue is asked (:func:`basis.geo.imagery.acquired_at`, one request); a
+        history view is dated by its registry year. Never fails the gather."""
+        if kind != "current":
+            return source_dates.registry_year(source.id, year, source.year_label).record()
+        async with self._step("imagery date", source=source.id):
+            try:
+                got = await imagery.acquired_at(self._client, source, row.lat, row.lon, year)
+            except Exception as exc:  # a date is a record; it never fails the gather
+                logger.warning(
+                    "imagery date not read",
+                    extra={"source_id": source.id, "gather_id": str(row.id), "error": repr(exc)},
+                )
+                got = source_dates.unknown(
+                    source.id, source_dates.OVERHEAD, f"the date could not be read: {exc!r}"[:200]
+                )
+        self._current_captured = got.record()
+        return self._current_captured
 
     async def _imagery(
         self, row: GatherRow, outcomes: list[dict[str, Any]], stored: set[str]
@@ -728,6 +761,9 @@ class Gatherer:
             }
         )
         out = asdict(summary)
+        # The reader's days flown are stored as the record's dates (GEO_SOURCE_DATES), never as
+        # themselves: a record made with the setting off holds what it held before.
+        out.pop("flown", None)
         # The settings in force, always (EVAL_REPORT 161). Beside them, a record made with the
         # defaults holds exactly what it held before EVAL_REPORT 129.
         out[trace.SETTINGS] = self._config.lidar_settings()
@@ -761,6 +797,8 @@ class Gatherer:
             if third is not None:
                 out["tile_lookup"] = third.lookup
                 out["tile_connections"] = third.connections
+        if self._config.source_dates:
+            out.update(await self._lidar_dates(row, summary, fallback, third))
         if summary.building is None:
             out["code"] = E.GEO_NO_BUILDING
         elif summary.building.reaches_box_edge:
@@ -780,6 +818,65 @@ class Gatherer:
             if self._config.overhead and isinstance(out["shell"], dict) and out["shell"]:
                 out["overhead"] = await self._overhead(row)
         return out
+
+    async def _lidar_dates(
+        self,
+        row: GatherRow,
+        summary: lidar.LidarSummary,
+        fallback: Any,
+        third: usgs_tiles.TilesRead | None,
+    ) -> dict[str, Any]:
+        """``GEO_SOURCE_DATES`` (EVAL_REPORT 178): the survey's dates, as
+        :func:`basis.geo.source_dates.lidar_record` stores them: the days its points over the
+        building were flown (read with them), its published collection window (the federal
+        index's work unit, asked once; NOAA's catalogue, packaged; the USGS work unit read)
+        and the year in its name. Never fails the gather: what could not be read is a date
+        unknown with the reason."""
+        source = LIDAR_SOURCE if fallback is None else str(fallback.SOURCE)
+        name = summary.project
+        if fallback is noaa:
+            name_year = source_dates.title_year(name)
+        else:
+            name_year = lidar.survey_year(name)
+        named = source_dates.name_captured(source, name, name_year)
+        published: source_dates.Captured | None
+        unit: str | None = None
+        self._beat("lidar dates")
+        async with self._step("lidar dates", source=source):
+            try:
+                if fallback is None:
+                    published, unit = await source_dates.work_unit_window(
+                        self._client, row.lon, row.lat, name, summary.flown, source
+                    )
+                elif fallback is noaa:
+                    published = source_dates.noaa_captured(source, name)
+                elif third is not None:
+                    got = third.unit
+                    unit = got.name
+                    published = source_dates.window_captured(
+                        source,
+                        source_dates.WorkUnit(
+                            got.name,
+                            got.project,
+                            got.link,
+                            source_dates.ms_date(got.collect_start),
+                            source_dates.ms_date(got.collect_end),
+                        ),
+                        "read",
+                    )
+                else:
+                    published = None
+            except Exception as exc:  # a date is a record; it never fails the gather
+                logger.warning(
+                    "lidar dates not read",
+                    extra={"source_id": source, "gather_id": str(row.id), "error": repr(exc)},
+                )
+                published = source_dates.unknown(
+                    source,
+                    source_dates.LIDAR,
+                    f"the published dates could not be read: {exc!r}"[:200],
+                )
+        return source_dates.lidar_record(source, summary.flown, published, named, unit)
 
     async def _overhead(self, row: GatherRow) -> dict[str, Any]:
         """``MEASURE_DRAFTS_OVERHEAD_CHECK`` (EVAL_REPORT 175): the roof outline the current view
@@ -807,6 +904,8 @@ class Gatherer:
                     overhead.outline_at, view, row.lon, row.lat, self._segmenter
                 )
             step.mark("ok" if got.get("code") is None else "none", got.get("code"))
+            if self._config.source_dates and self._current_captured is not None:
+                got = {**got, "captured": self._current_captured}
             return got
 
     async def _structure(self, row: GatherRow, outcomes: list[dict[str, Any]]) -> dict[str, Any]:
@@ -841,7 +940,12 @@ class Gatherer:
         outcomes.append(
             {"source": structures.SOURCE, "kind": "structure", "status": "ok", "seconds": seconds}
         )
-        return structures.as_record(found)
+        record = structures.as_record(found)
+        if self._config.source_dates:
+            record["captured"] = source_dates.structure_captured(
+                structures.SOURCE, found.image_date
+            ).record()
+        return record
 
     async def _second(self, row: GatherRow, box: Box) -> shell.PointsRead | None:
         self._beat("lidar second source")

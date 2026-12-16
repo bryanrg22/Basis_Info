@@ -106,6 +106,9 @@ class WorkUnit:
     ql: str
     category: str
     vert_crs: str
+    #: The last day of collection, as the index gives it (EVAL_REPORT 178); None where it
+    #: gives none.
+    collect_end: int | None = None
 
     @property
     def year(self) -> int | None:
@@ -157,7 +160,7 @@ def _unit(attrs: Mapping[str, Any]) -> WorkUnit | None:
     name, link = attrs.get("workunit"), attrs.get("lpc_link")
     if not isinstance(name, str) or not isinstance(link, str) or not link.startswith("https://"):
         return None
-    start = attrs.get("collect_start")
+    start, end = attrs.get("collect_start"), attrs.get("collect_end")
     return WorkUnit(
         name=name,
         project=str(attrs.get("project") or ""),
@@ -166,6 +169,7 @@ def _unit(attrs: Mapping[str, Any]) -> WorkUnit | None:
         ql=str(attrs.get("ql") or ""),
         category=str(attrs.get("lpc_category") or ""),
         vert_crs=str(attrs.get("vert_crs") or ""),
+        collect_end=int(end) if isinstance(end, int | float) else None,
     )
 
 
@@ -187,7 +191,9 @@ async def work_units(client: PoliteClient, lon: float, lat: float) -> list[WorkU
             "geometryType": "esriGeometryPoint",
             "inSR": "4326",
             "spatialRel": "esriSpatialRelIntersects",
-            "outFields": "workunit,project,lpc_link,collect_start,ql,lpc_category,vert_crs",
+            "outFields": (
+                "workunit,project,lpc_link,collect_start,collect_end,ql,lpc_category,vert_crs"
+            ),
             "returnGeometry": "false",
             "f": "json",
         },
@@ -358,6 +364,7 @@ def decode_tile(
                         np.asarray(chunk.classification, dtype=np.int64)[k],
                         np.asarray(chunk.return_number, dtype=np.int64)[k],
                         np.asarray(chunk.number_of_returns, dtype=np.int64)[k],
+                        t=None if (t := lidar.gps_time(chunk)) is None else t[k],
                     )
                 )
     except Exception as exc:  # laspy raises several types for a bad file
@@ -380,6 +387,7 @@ def to_product_frame(
         points.return_number,
         points.number_of_returns,
         name,
+        points.t,
     )
     return moved.within(box_mercator)
 
@@ -604,4 +612,5 @@ def summarize(
         bytes=read.bytes,
         skipped=read.skipped,
         outline_method=drawn_as,
+        flown=lidar.flown_of(pts.x, pts.y, pts.t, (x0, y0, x1, y1), building, lon),
     )

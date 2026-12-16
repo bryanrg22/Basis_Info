@@ -56,6 +56,7 @@ that is not valid is 422.
 | `gathers` | how many gathers of the public records the study has, any status |
 | `gather` | the newest gather by when it was asked for, whatever its status (the one `GET .../property/public` shows); null when there is none. `stale`: gathered more than 1 m from the pin's current point |
 | `gather.lidar` | null until the gather has succeeded. Then the lidar outcome, the member the `geo.completed` event carries (docs/api/TIMELINE_AND_AUDIT.md): `outcome` `used` / `none` / `failed` / `off`, `source`, `project`, `year`, `code`, `shell` `drafted` / `refused` / `unread` / `off`, `shell_code` (the first part the shell refused), `footprint_on_record` |
+| `gather.lidar.captured` | when the survey was captured, as its lidar record stores it (`GEO_SOURCE_DATES`, EVAL_REPORT 178): `start`, `end`, `precision` `day` / `range` / `year` / `unknown`, `how` `data` / `published` / `name` / `unknown`, `note` (docs/api/PUBLIC_GEO.md). Null for a gather made without it, with no lidar, or whose stored date cannot be read |
 | `gather.lidar.settings` | the lidar settings the gather ran under, by setting name, as stored on its lidar record (docs/api/PUBLIC_GEO.md). Null for a gather made before they were stored and for a gather with no lidar record, whose `geo.completed` event carries them |
 | `captures`, `captures_succeeded` | property captures of the study (docs/api/PROPERTY_CAPTURE.md): all, and those that finished |
 | `saved_street_views` | street-level views the engineer saved |

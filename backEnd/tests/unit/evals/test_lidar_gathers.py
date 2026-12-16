@@ -97,7 +97,12 @@ async def test_one_gather_is_the_products_own_with_no_parcel_and_no_photograph(
     stub(monkeypatch)
     kept = await gathered()
     assert kept["status"] == "succeeded" and kept["incidents"] == []
-    assert kept["requests"] == 1  # the footprint on record; the stub readers ask nothing
+    # the footprint on record and the 3DEP index for the survey's dates (GEO_SOURCE_DATES,
+    # EVAL_REPORT 178); the stub readers ask nothing
+    assert kept["requests"] == 2
+    # the index has no answer here: the date is unknown with the reason, never a failure
+    assert kept["lidar"]["dates"]["published"]["precision"] == "unknown"
+    assert kept["lidar"]["captured"]["how"] == "name"  # the stub's points carry no GPS time
     assert [(o["kind"], o["status"]) for o in kept["sources"]] == [
         ("structure", "ok"),
         ("lidar", "ok"),
@@ -116,7 +121,7 @@ async def test_one_gather_is_the_products_own_with_no_parcel_and_no_photograph(
     # a 17 x 11 m roof on a 16 x 16 m footprint on record
     assert 0.55 < row["overlap"] < 0.7 and 0.65 < row["size_ratio"] < 0.8
     assert set(row["quantities"]) == {"siding", "roof", "gutter"}
-    assert row["quantities"]["roof"].endswith(" SF") and row["requests"] == 1
+    assert row["quantities"]["roof"].endswith(" SF") and row["requests"] == 2
 
 
 async def test_a_house_with_no_federal_lidar_is_drafted_from_the_second_source_and_says_so(

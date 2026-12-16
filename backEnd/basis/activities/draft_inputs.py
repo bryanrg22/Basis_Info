@@ -32,7 +32,7 @@ from basis.db.repositories.room import RoomRepository
 from basis.domain import measure_drafts as md
 from basis.domain.rooms import normalize_room_type
 from basis.errors.codes import E
-from basis.geo import trace
+from basis.geo import source_dates, trace
 from basis.workflow.contracts import RoomDraftOut
 
 SAME_POINT_M: Final = 1.0  # as the property routes decide a view or gather is the pin's
@@ -171,6 +171,7 @@ def shell_source(
         structure if isinstance(structure, dict) else None,
         named if isinstance(named, str) and named else None,
         overhead if isinstance(overhead, dict) else None,
+        tuple(source_dates.draft_sources(lidar)),
     )
 
 
