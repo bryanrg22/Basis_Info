@@ -29226,6 +29226,335 @@ run, no study priced. Nobody has read this section's one picture.
 `third_source.json` and `.md`, the picture), `planted/` (the script, both passes). No tile was
 written to disk. Nothing was paid: the source is free and needs no key.
 
+## 164. One study's whole trace: everything recorded in one list, and what is missing said out loud (2026-12-15)
+
+Bryan asked whether every step of a study is traced: every user action, everything that was
+called and how long it took, and for a model call its cost, latency, prompt and response; all
+of it in one place, for the user and for the firm, with a schema, organised well enough that he
+can go into the system and verify a study on his own when something goes wrong. He added that
+the trace must never look complete or healthy when it is not, and that it is for Basis
+developers only.
+
+The answer before this section: almost all of it was recorded, in fifteen tables and one
+storage folder, and nothing put it together. This section adds the one view: a builder, a
+read-only command and an operator route. No table, no migration, no setting, no workflow
+change, no model call, nothing spent. What the tables do not record is listed in 164.8 and is
+not fixed here.
+
+### 164.1 What the established work does, and what was taken
+
+Read before the design, each from its own published page:
+
+* **The OpenTelemetry trace model** (the tracing API specification). A span has a name, a
+  start, an end, a parent, attributes, events and a status that stays unset unless the code
+  says ok or error. **Taken:** the vocabulary. An entry has a name, a start (`at`), a
+  `duration_ms`, a `status` that is null unless the row says, and a parent for a call
+  (`parent_seq`). **Not taken:** trace and span ids are not stored or invented. A study is one
+  trace (its id) and an entry's row id is its span; the mapping is written in the document
+  (docs/api/STUDY_TRACE.md 4.4) so an exporter can be added without a schema change. No
+  OpenTelemetry SDK or collector is added: the facts are already in PostgreSQL, and a second
+  copy in a tracing backend would be one more place that can disagree.
+* **The OpenTelemetry generative AI conventions** (client inference spans; their status is
+  "Development"). Provider, requested and response model, response id, finish reasons, input,
+  output, cached and reasoning tokens are attributes; the prompt and the answer are opt-in, with
+  a reference attribute for content kept in external storage. **Taken:** `llm_calls` already
+  has a column for each of those, so a call's `detail` keeps the ledger's names and the document
+  gives the `gen_ai.*` name beside each; and the opt-in rule: the trace carries the stored
+  files' URIs and sha256 by default and inlines content only when asked (`payloads`), bounded.
+  **Not taken:** the span name format and the event names, which would rename columns for no
+  gain here.
+* **An audit log's entry and how a long operation is logged** (Google Cloud's audit logs page).
+  An entry says who (the caller), what (the method), on which resource, when, with a unique
+  id; a long-running operation writes one entry when it starts and one when it completes,
+  linked by an operation id with first and last marked. **Taken:** the envelope (actor, name,
+  resource ids, time, the row's own id) on every entry. **The difference that matters:** Basis
+  writes one row a step attempt, at its end (`activity.completed`, `.failed`, `.cancelled`). A
+  step that never ends leaves no event. The trace finds it from `activity_results`, where the
+  step claims its key before it works (164.4), which covers the first attempt only (164.8).
+* **The product's own precedent** for an operator reading a firm's data: the open is written to
+  the study's timeline before the bytes are read, with a required reason, and the firm sees it
+  (section 79). The route does the same.
+
+### 164.2 What was built
+
+| Piece | Where |
+|---|---|
+| The rows of one study, read in one transaction; `seq` values no row holds, counted | `basis/db/repositories/study_trace.py` (`StudyTraceRepository.load`, `.refresh`, `read_only`) |
+| The stored files a study names, and reading them (existence, size, sha256 of the whole file, content kept up to the caps) | `basis/audit/trace_files.py` |
+| The builder: rows (and what reading the files found) in, the document out; pure | `basis/audit/study_trace.py` (`build_trace`, `page`) |
+| The console view, the command, `--follow` | `basis/audit/trace_console.py`; `python -m basis.audit.study_trace <study id>` |
+| The operator route and its schema | `basis/api/routes/study_trace.py`, `basis/api/schemas/study_trace.py`; `GET /v1/ops/studies/{id}/trace` |
+| The document's description | `docs/api/STUDY_TRACE.md` |
+
+**The schema** (`schema_version` 1). The document has `study` (id, name, status, stage,
+revision, the firm's id and name, who created it, the workflow id, each run), `verdict`,
+`entries`, `totals`, `problems`, `gaps`, `not_checked`, `known_limits`, `matching`, `clock` and
+`payloads`. Every entry has the same envelope:
+
+`seq`, `parent_seq`, `depth`, `at`, `recorded_at`, `kind`, `name`, `actor` (type, user id,
+display), `org_id`, `study_id`, `stage`, `revision`, `run` (the runs row and Temporal's run
+id), `step` (activity, activity id, attempt), `duration_ms`, `status`, `code`, `request_id`,
+`ids`, `detail`.
+
+Sixteen kinds: `run`, `stage`, `step`, `model_call`, `external_call`, `user_action`,
+`operator_action`, `model_change`, `system`, `input`, `output`, `signature`, `alert`,
+`client_error`, `gather`, `capture`.
+
+**No entry twice.** Every `study_events` row is exactly one entry. A row of another table that
+an event stands for (a document, a review, a correction, a signature, a gather, a capture, a
+browser error) is carried on that event's entry. A row no event stands for gets an entry of its
+own and is a gap. A paid call (`llm_calls`) is always its own entry.
+
+**Which step a call belongs to.** A call is nested under a step attempt only when exactly one
+attempt fits: the same run, the same activity name, the same attempt number, and the call's row
+written inside the attempt's window (the end row's time minus its duration, to the end row's
+time, both the database clock). When several fit (the same activity running for several photos
+at once), the one whose activity id contains the call's entity id, if it is the only one.
+Otherwise the call stays at the top level with the reason and is a gap. A call is never
+attached by a guess.
+
+**Totals** per stage and per step: steps, attempts, failed or cancelled attempts, step time,
+longest attempt, model calls, other paid calls, call errors, tokens (input, output, cached,
+reasoning), cost, call latency; the same for the study, with counts by kind and by event type.
+
+**Payloads.** By default a call carries the URIs and sha256 of its stored request and response.
+`--payloads` (the command) or `payloads=true` (the route, for the calls on the page) inlines
+them: at most 256 KiB a file, and 32 MiB (the command) or 8 MiB (the route) in all; a cut one is
+marked `truncated`, one past the total is left out and counted.
+
+**The route.** `GET /v1/ops/studies/{study_id}/trace?reason=...`, operators only
+(`OPS_OPERATOR_UIDS`), any firm's study, `verify`, `payloads`, `format=json|ndjson`, `limit`
+(default 500, at most 2000) and `cursor`. A firm role, owner included, is 403. The open is
+written to the study's timeline first (`operator.trace_accessed`: the operator, the reason,
+what was asked for), where the firm reads it. The rows are read in one short transaction that
+is closed before a file is opened; files are hashed on threads, eight at a time; the document
+is built and serialised on a thread; `ndjson` streams one line an entry.
+
+**The command.** `python -m basis.audit.study_trace <study id> [--verify] [--payloads]
+[--out FILE] [--follow] [--storage-dir DIR]`. One aligned line an entry (time, elapsed since
+the first entry, kind, name, who, attempt, duration, tokens in/out, cost, status and code),
+calls indented under their step, then the totals, the problems, the gaps, what is not checked,
+and the verdict as the last line. Every read runs in a `READ ONLY` transaction, so PostgreSQL
+refuses a write. Exit status 0 only for a complete and healthy trace.
+
+### 164.3 A trace that cannot look fine when it is not
+
+* `verdict.complete` is true only when no gap is open; `verdict.healthy` only when no problem
+  is open.
+* A trace whose stored files were not all opened is never complete: `files_not_checked` is a
+  gap, `verdict.files_checked` is false, and the console's last line says the files were not
+  opened.
+* Every finding names the entry (`seq`, name, row id) and the reason in words.
+* A failure that a later row resolved (a failed attempt whose retry completed) stays listed,
+  marked resolved; it is not removed.
+* `not_checked` and `known_limits` are in every document and printed every time, under the
+  heading "no gap above does not mean these are fine" (164.8).
+* An event type the builder has never seen still gets its entry.
+
+### 164.4 Broken on purpose: does the trace say so
+
+Each case starts from the test suite's small study, in which nothing is wrong and the verdict
+is complete and healthy, breaks one thing, and checks the verdict, the finding's code, the
+entry it names and the reason. Where the break can be made in the real thing it is: in
+PostgreSQL (the rolled-back write, the two transactions held open so they commit out of order,
+the claimed step) and in storage (the file deleted, the file rewritten).
+
+| Broken on purpose | What the trace says | Where it is made | Caught |
+|---|---|---|---|
+| A step that started and never ended (the worker killed mid-attempt) | gap `step_open`; an entry with status `open`, no duration | rows; and PostgreSQL through `ActivityResultRepository.claim` | yes |
+| A step that failed | problem `step_failed`, open, with the code and the error | rows | yes |
+| A failed attempt later retried with success | both attempts are entries (1 `error`, 2 `ok`); the problem is listed, marked resolved; the study is healthy | rows | yes |
+| A cancelled attempt | problem `step_cancelled` | rows | yes |
+| A later attempt recorded and an earlier one not | gap `step_attempt_missing` | rows | yes |
+| A call's stored request missing | gap `file_missing`, naming the call and the URI | rows; storage (file deleted); the route | yes |
+| A call's stored response missing | the same | rows; storage; the command | yes |
+| A call's stored request or response changed | gap `file_hash_mismatch` with the recorded and the actual sha256 | rows; storage (one byte changed); the route, with `verify` and with `payloads` alone | yes |
+| A file storage could not read | gap `file_unreadable` (not a pass) | rows | yes |
+| A call with no stored request or response at all | gap `call_payload_not_stored` | rows | yes |
+| A call that belongs to no recorded step | gap `call_unattached` with the reason (eight situations) | rows | yes |
+| A failed call | problem `call_failed`, open until its step completes | rows | yes |
+| A run with no `run.ended` | gap `run_open` (no end at all; and a row that ended with no event) | rows | yes |
+| A run that did not complete | problem `run_not_completed`, open until a later run | rows | yes |
+| A run the events and the table disagree about | gap `run_record_mismatch` | rows | yes |
+| A processing stage entered with no step under it | gap `stage_without_steps` (left, and still current); a review stage with none is not one | rows | yes |
+| A failed stage; a failed study; a stalled study; refused corrections | problems `stage_failed`, `study_failed`, `study_stalled`, `corrections_refused` | rows | yes |
+| A gather or a capture that failed | problems `gather_failed`, `capture_failed`, with the code | rows | yes |
+| A gather or a capture still queued, running or waiting | gaps `gather_open`, `capture_open` | rows | yes |
+| One failed source of a gather; a failed part of a capture | problems `gather_source_failed`, `capture_part_failed` | rows | yes |
+| An export missing from storage | gap `file_missing` on `export.written` | rows; storage | yes |
+| An export whose bytes differ from `export.written` | gap `file_hash_mismatch` | rows; storage | yes |
+| A report file changed; a signed report missing | the same two gaps on their entries | rows; storage | yes |
+| A hole in `seq` | gap `event_seq_hole` naming the event before it and the lost values | rows; PostgreSQL (a transaction that takes a value and rolls back) | yes |
+| Events out of `seq` order | gap `event_out_of_order` naming the event | rows; PostgreSQL (two transactions, the slow one writing last) | yes |
+| An engineer's event with no user, or with no request id | gaps `event_without_actor`, `action_without_request_id` | rows | yes |
+| A row with no event; an event whose row is gone | gaps `row_without_event`, `event_row_missing` | rows | yes |
+| Minutes of silence in a processing stage; a processing study gone silent | gap `quiet_range`; silence at a review gate is not one | rows | yes |
+| A purged study | gap `files_purged`; the deleted files read `purged`, an export that is gone is still `file_missing` | rows; the route | yes |
+| The stored files not opened, or not all of them | gap `files_not_checked`; never complete | rows; the command; the route | yes |
+
+Not caught, by construction (164.8): a worker killed during a retry, and a provider call that
+failed before its ledger row was written.
+
+**One false alarm found and fixed while writing these.** A cancelled attempt leaves its
+`activity_results` row `running` for good (`run_once` re-raises the cancellation and records
+nothing). The first version of the builder read that row as a step still running and reported
+`step_open` beside `step_cancelled`. It now treats a `running` row whose latest attempt has an
+end row as ended; the cancellation or failure is in `problems`.
+
+**One wrong measure found and fixed.** The silence check first counted a stage visit's whole
+length as activity, so no silence inside a visit could ever be seen. Only a step attempt and a
+call count as work now.
+
+### 164.5 The real study
+
+Run privately on a copy of the live-8 database (the source was never written or migrated: it
+is still at migration 0042 with the same row count; the copy was migrated to head and dropped
+afterwards), for the study with the most timeline events, with the stored files of that run.
+Counts only; the study is a client's, and the output files are in the verification tree
+(`$BASIS_EVAL_DATA_DIR/verification/study_trace/v1/`).
+
+| Known fact | The trace |
+|---|---|
+| 767 timeline events of 32 types | 767 events of 32 types, each exactly one entry |
+| 172 `activity.completed`, each with a duration | 172 step attempts, 172 with a duration, 0 failed |
+| 398 provider calls, $4.14 | 398 call entries (342 model calls, 56 other paid calls), $4.142003 |
+| 796 stored request and response files | 796 opened, 796 matching their recorded sha256 |
+| 3 signatures | 3 `report.signed` entries; 3 signed reports opened and matching |
+
+Beyond those: 1,169 entries (the 767 events, the 398 calls, and 4 browser error records no
+event stands for); 3 runs; 867 stored files named in all (796 call payloads, 53 uploads, 3
+exports, 9 report files, 3 signed reports, 3 assets tables), every one present, and the 864
+with a recorded sha256 matching it; 395 of the 398 calls nested under their step attempt (234
+by the window alone, 161 by the entity among attempts running at once), 3 not (below); tokens
+1,228,143 in and 108,039 out; step time 29 minutes 11 seconds. The command took under 2
+seconds with every file opened and every payload inlined (one run).
+
+**What the trace says is wrong or missing for that study** (the computed findings; the verdict
+is not complete and not healthy):
+
+| Finding | Count | What it is |
+|---|---|---|
+| gap `action_without_request_id` | 258 | engineer events written by the workflow (corrections applied, entities corrected) carry no request id: the id is not carried into the workflow |
+| gap `event_without_actor` | 56 | `entity.corrected` rows are the engineer's and name no user |
+| gap `row_without_event` | 4 | 4 of the 6 browser error records have no `client.error` event |
+| gap `call_unattached` | 3 | 3 `site_draft` localization calls were made from the API, outside any workflow step |
+| gap `run_version_unknown` | 3 | all 3 runs recorded the workflow version as `unknown` |
+| gap `worker_steps_not_recorded` | 3 | 1 gather and 2 captures: their workers write no step events |
+| problem `client_error` | 6 | 6 browser errors on the study |
+| problem `capture_part_failed` | 2 | 2 parts of a capture did not work |
+
+No hole in `seq` inside the study's range, no pair out of order, no open step, no missing or
+changed file. Read with no file opened, the same study adds `files_not_checked` (328 open
+gaps). Pointed at an empty storage folder, it reports 867 files missing. `--follow` on the
+finished study printed every entry once and ended. The row counts and the highest `seq` of the
+copy were the same before and after the command's runs.
+
+**The route on the same copy** (the application in process with the test verifier, the copy's
+database and the run's storage): a page of 500 entries is 1.04 MB and took 0.3 s, with every
+file verified 0.27 s; all 1,172 entries with the 796 payloads inlined, 6.3 MB in 0.21 s; the
+whole trace as `ndjson`, 2.0 MB in 0.14 s; three pages of 500 covered every entry once; a
+user who is not an operator got 403; the eight opens left eight access rows. Timings are single
+runs on a laptop with a warm cache, not a benchmark.
+
+### 164.6 Tests
+
+| File | Tests | What |
+|---|---|---|
+| `tests/unit/audit/test_study_trace.py` | 33 | the envelope, every row once, order (equal times, rows of different tables), calls under steps and the eight situations in which a call stays unattached, totals that add up, payload caps, paging, the document validated against the route's schema, the document's codes all in `STUDY_TRACE.md` |
+| `tests/unit/audit/test_study_trace_broken.py` | 49 | the table in 164.4 |
+| `tests/unit/audit/test_trace_console.py` | 11 | aligned lines, calls indented, the ending in order with the verdict last, exit status, bad arguments |
+| `tests/integration/db/test_study_trace_rows.py` | 18 | the loader on PostgreSQL, another study's rows staying out, refresh, the breaks made in PostgreSQL and in storage, the command printing and changing no table, a write through its session refused, `--follow` ending at a gate |
+| `tests/api/test_study_trace_api.py` | 20 | the operator's read, the access row and the firm seeing it, refused opens recording nothing, 403 for the firm's owner and another firm's, no route outside `/v1/ops`, pages, `ndjson`, payloads for the page only, the purged study, and the firm's own reads unchanged |
+
+**Regression.** `GET .../timeline/steps`, `.../audit`, `.../spend` and `.../calls` answer the
+same before and after an operator's open with `verify` and `payloads`; `.../timeline` gains
+exactly the access row. The existing suites for those routes pass unchanged.
+
+**Planted mistakes.** 48 mistakes were planted in the code one at a time (the verdict always
+true, a changed file passing the hash check, a call outside the window attached, an open step
+skipped, a failed attempt never or always resolved, a hole not reported, the session able to
+write, the route needing no operator, the open not recorded, and so on), and the tests run
+after each. 46 were caught as the tests were first written. Two were not: ordering
+the entries by the rows' own order instead of by time (no test had placed a row of another
+table between two events), and the route opening every call's stored files instead of the
+page's (the answer was the same; only what was read differed). A test was added for each (rows
+of different tables interleave by time; how many files a page leaves unopened), and both are
+caught now: 48 of 48. Two planted mistakes made a test loop without end (a follow that never
+stops, a page that ignores its cursor); the run was stopped after 180 seconds and counted as
+caught.
+
+### 164.7 Gates
+
+Run from `backEnd/` with the provider keys unset and `BASIS_ENV=test`, on the branch as
+committed:
+
+| Gate | Result |
+|---|---|
+| `ruff check .` | pass |
+| `ruff format --check .` | pass (1,248 files) |
+| `mypy` (no path) | pass (583 source files) |
+| `python -m basis.errors.catalogue --check` | up to date (no code added) |
+| `python -m basis.api.openapi --check` | up to date (regenerated with the route) |
+| `python -m evals.freeze_rule_fingerprints --check` | frozen tables match |
+| `pytest -m "not integration and not slow"` | 8,723 passed, 16 skipped, no errors, in 4 min 45 s |
+| `pytest tests/api tests/integration/db/test_study_trace_rows.py tests/integration/db/test_migrations.py` (local PostgreSQL) | 1,707 passed, 2 skipped, 107 subtests passed, in 14 min 49 s; this includes the Schemathesis contract test and the known-routes list |
+| `node --test web/tests/*.test.cjs` | 691 passed |
+| `python3 tooling/check_no_client_data.py --ci` | 2,268 files, no problems (after main was merged in) |
+
+The unit selection picks up twelve tests of `tests/integration/db/test_linked_accounts.py`,
+which is on main and carries no `integration` marker; they need a database, so that file
+errors at set-up (17 errors) when neither Docker nor `BASIS_TEST_POSTGRES_URL` is there, and
+passes with the local PostgreSQL. It is not touched here. The Temporal lifecycle suite and the
+rest of the integration suite were not run: nothing in `basis/workflow`, the activities or the
+workers changed.
+
+### 164.8 What the trace cannot show: not fixed here
+
+These are gaps in what is recorded, found while building the view. The trace says each of them
+in every document; none is fixed in this change.
+
+* **No `org_id` on `study_events` or `llm_calls`.** The firm is read through `studies.org_id`.
+* **The API request id is not carried into the workflow.** A step or a call cannot be tied to
+  the request that started the run, and the workflow's engineer-attributed events carry none
+  (258 on the real study).
+* **Geo and capture workers write no per-step events.** A gather or capture is requested,
+  started and finished; what happened in between is not recorded.
+* **Some failed provider calls write no ledger row.** A call that fails before its row is
+  written leaves nothing to count; the trace cannot see an absence.
+* **A step's start is not an event.** Only the end of an attempt is on the timeline. The first
+  attempt's start is known from `activity_results`; a retry does not reset that row, so a
+  worker killed in attempt 2 or later leaves no row of its own (the earlier failure stays an
+  open problem), and a step killed before it claimed its row leaves nothing.
+* **`workflow_version` is `unknown` on every run of the real study.**
+* **`entity.corrected` names no user** (56 on the real study).
+* **Running the command is not recorded** (it cannot write). The route's opens are.
+* **The firm's own history (`org_events`) and the gate drafts are not in a study's trace.**
+* **`GET .../timeline/steps` groups attempts by activity id alone.** `record_run_start` and
+  `record_run_end` use the same activity id in every run, so that route shows three runs'
+  attempts as one step (run on two synthetic runs: one step with two attempts there, two steps
+  here). The trace keys a step by run and activity id. The route is not changed
+  here.
+
+### 164.9 What is not verified
+
+* The route was not called over HTTP on a deployed or locally served stack with a real sign-in;
+  it was exercised in process, on synthetic studies and on the private copy.
+* One real study, on one machine. A study with a failed step, a retry, an open run or a purge
+  was not available as real data: those are shown on synthetic rows, and on PostgreSQL and
+  storage where the break can be made there.
+* `--follow` was shown on rows written between reads by the test, and on a finished real study;
+  it was not watched against a live worker.
+* Storage was the local folder; Google Cloud Storage was not read.
+* Nothing was measured for a study much larger than this one (1,169 entries, 867 files).
+* The Schemathesis contract test covers the route's declared shape, but the
+  contract application names no operator, so it sees the route's 401, 403 and 422 answers, not
+  its 200 body. The 200 body is checked against the same model (`StudyTraceOut`) in the unit
+  and API tests.
+
+**Records.** This section, `docs/api/STUDY_TRACE.md`, `backEnd/tests/LEDGER.md`,
+`web/FRONTEND_BACKLOG.md` section 38, and the private run files under
+`$BASIS_EVAL_DATA_DIR/verification/study_trace/v1/`.
+
 ## 165. The third lidar source: refusals waited out, freed connections reused, and the large houses read (2026-12-15)
 
 **What this section is.** Section 163 left the third source (`GEO_LIDAR_FALLBACK=noaa+usgs`) off
