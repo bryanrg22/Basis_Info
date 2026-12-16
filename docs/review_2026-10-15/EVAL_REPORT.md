@@ -32635,3 +32635,263 @@ Files: `backEnd/basis/geo/pin_geocode.py` (new), `basis/geo/pin_check.py`,
 `census.json`, `nominatim.json`, `checks.json`, `layers.json`, `pin_geocoder.json`,
 `pin_geocoder.md`, `report/` (the run record), `pictures/`, `live/` (runs, collected, scored,
 pictures), `founder/h005/`), with `stack.sh` beside it.
+
+## 178. When each outside source was captured: the lidar's days flown, the pictures' dates, and Google Earth's empty date slot (2026-12-16)
+
+The product owner asked (2026-12-16): what year is the lidar on the house we are using, when
+was it taken, and the same for every other source, Google Earth included. Until now a gather
+said only the year in the lidar survey's name, the overhead picture's registry year and the
+footprint layer's picture date (stored, never shown); a Google Earth view's date was read by
+OCR and left unread on 35 of 180 views of section 174 without saying why. This section records,
+for every outside source a measurement stands on, when it was captured, as precisely as the
+source allows and how that is known, on the gather, the property page and every drafted row,
+and says when the sources fall in different years. Public metadata only; nothing paid, no
+capture taken, no key created, no deploy.
+
+**The answer first.** For the lidar, the day it was flown over the house is now read from the
+points themselves (each point carries the second it was recorded): **200 of the 207 houses with
+lidar** are dated this way, 169 to a single day; 6 more by the survey's published collection
+window; 1 stays unknown with the reason. The year Basis showed until now (the year in the
+survey's name) was the year flown on only **102 of 193** houses: every USGS staging name
+(`..._2015_LAS_2017`, 55 houses) gave the year the data was delivered, 1 to 4 years late, and 35
+names gave a year before the flight. The overhead picture is dated to the day on 121 of
+199 houses (every NAIP picture but one; the state orthophotos give the year only), the footprint
+on record on 199 of 199. Google Earth: the 35 of 180 views section 174 could not read show no
+date on screen at all (Google prints none on most wide views and on two houses' every view);
+the record now says so instead of calling them unreadable, and every date read before is read
+the same. On 130 of 199 houses the sources a measurement stands on were captured six or more
+years apart, and the property page and each drafted row now say so. Behind `GEO_SOURCE_DATES`,
+**on**: no quantity changes (501 drafted rows on 170 houses hashed identical).
+
+### 178.1 The standard
+
+| Source | The standard | What Basis takes |
+|---|---|---|
+| Lidar points | ASPRS LAS 1.4 (R15), the GPS Time field and global encoding bit 0: *adjusted standard GPS time* is seconds since 1980-01-06 00:00:00 minus 10^9; without the bit, *GPS week seconds* (0 to 604,800, the week not said). USGS Lidar Base Specification (all editions since 1.0, 2012): adjusted standard GPS time required | each point's time, read with the points Basis already downloads; the day is the local solar day at the house, the leap seconds taken off (IERS Bulletin C: 18 s since 2017) |
+| Entwine tiles Basis reads (USGS 3DEP on AWS, `usgs-lidar-public`) | LAS 1.2, point format 1, header bit 0 on every tile read, whatever the source said | the kind of time is told from the values: all inside one week's seconds is week time (unknown); otherwise adjusted, and a date after today tried as standard; no date between 1993 and today is refused |
+| 3DEP work units | USGS WESM data dictionary: `collect_start`, `collect_end`, "the first and last day data was collected for the work unit"; the 3DEP Elevation Index layer 24 | the work unit at the pin, matched by the survey's name (the Entwine name or the USGS staging folder name less `USGS_LPC_` and `_LAS_<year>`), else by being the only one there whose window holds the days flown |
+| NOAA Digital Coast | the STAC item collection: `start_datetime`, `end_datetime`, else `datetime` (1 January used for a year with no day) | packaged as `basis/geo/noaa_dates.json` (1,003 surveys, 35 KB; `python -m basis.geo.noaa --write-dates <collection> --on <day fetched>`): the catalogue is 190 MB and has no per-item address |
+| NAIP and state orthophotos | ArcGIS ImageServer catalogue items (`/query`, `Category=1`): `acquisition_date` (USGS NAIP Plus), `date` (NC), `SrcImgDate`; USDA FPAC's quarter-quad file name `m_<quad>_<quarter>_<zone>_<res>_<YYYYMMDD>[_<processed>]` | the date field, else the name's day, kept to the view's year; else the registry's year or range |
+| USA Structures | ORNL/FEMA schema: `IMAGE_DATE`, the date of the imagery the footprint was drawn from | already read with the footprint; now stored as its date |
+| Google Earth | Google's help: the imagery date is shown in the status bar; "no date" where the imagery has none, and not at every zoom | the status-bar date as before (section 99); an empty date slot said to be empty |
+| Street View | Maps JavaScript API `StreetViewPanoramaData.imageDate` ("YYYY-MM") | not stored: the saved view has no date column (backlog) |
+| Parcels | per-layer fields only (Minnesota `edit_date`, New Jersey `PCLLASTUPD`, Ohio `CurrentTo`, Indiana `loaddate`, North Carolina `revisedate`; Maryland none); a layer's `editingInfo.dataLastEditDate` | none read: a parcel is a legal record whose edit date is not when its boundary was drawn; listed as unknown with that reason |
+
+Every date is stored the same way: `start`, `end`, `precision` (`day`, `range`, `year`,
+`unknown`), `how` (`data`, `published`, `name`, `unknown`) and a `note` in words. Nothing is
+guessed: what cannot be known is `unknown` with the reason.
+
+### 178.2 What was built
+
+* `basis/geo/source_dates.py` (new): one date's shape (`Captured`: `start`, `end`,
+  `precision`, `how`, `note`) and every reader's rule (178.1): `flown_days` (the points' GPS
+  time to the days flown), `work_unit_window` (the 3DEP index asked once at the pin, the work
+  unit matched by name or by the days flown), `noaa_captured` (the packaged catalogue dates),
+  `catalogue_dates` and `naip_name_date` (image catalogues), `structure_captured`,
+  `earth_captured`, `parcel_captured` (unknown, with the reason), `lidar_record` (the three
+  lidar dates side by side, the most direct one as `captured`, and `disagrees` in words),
+  `spread` (the years apart), `from_record` (a stored date read back; an old or malformed one
+  is not a date).
+* The lidar readers (`lidar.py`, `shell.py`, `noaa.py`, `usgs_tiles.py`) keep each point's GPS
+  time beside its coordinates (`Points.t`, `ShellPoints.t`; none where a tile has none) and
+  each summary says the days its points over the building were flown (`flown`). No new
+  download: the times come in the tiles already read. The shell never reads them.
+* `basis/geo/imagery.py`: `acquired_at`, the current view's catalogue date at the point (one
+  request, image services only), kept to the view's year; else the registry's year with the
+  reason.
+* `basis/geo/gather.py`: with `GEO_SOURCE_DATES` (default on) the lidar record stores
+  `captured` and `dates`, the footprint on record `structure.captured`, each stored view's
+  outcome `captured`, the overhead outline (section 175, when on) the current view's date. Two
+  public requests a gather (the 3DEP index, the image catalogue); each in its own traced step
+  (`lidar dates`, `imagery date`), and a failure is a date unknown with the reason, never a
+  failed gather. Off: no request, every record as before (a test compares them).
+* `basis/geo/trace.py`: the lidar outcome (timeline `geo.completed`, `GET /v1/ops/measure-sources`)
+  carries `captured` only where the record stores one, so an old gather's event is unchanged.
+* `basis/domain/measure_drafts.py`, `basis/activities/draft_inputs.py`: each drafted roof,
+  siding and gutter row carries `source_dates` (one line: each source's date, how known, and
+  the years apart) and its draft record `source_dates` and `source_dates_text`, kept when the
+  engineer verifies or replaces it. Only the dates are added.
+* `basis/capture/imagery_date.py`: an empty date slot is said to be one (178.5).
+* `GET /v1/studies/{id}/property/public`: `lidar.captured`, `lidar.dates`, `current.taken`,
+  `history[].taken`, `source_dates` (`sources`, `spread`); `GET /v1/ops/measure-sources`:
+  `gather.lidar.captured`. OpenAPI regenerated; docs/api/PUBLIC_GEO.md, MEASURE_SOURCES.md,
+  MEASURE_DRAFTS.md; the screen needs in web/FRONTEND_BACKLOG.md section 41.
+* No migration (the dates live in JSON members the gather already stores), no new error code
+  (a date that cannot be read is a record, not a failure).
+
+### 178.3 The houses and the harness
+
+`python -m evals.source_dates` (`lidar`, `pictures`, `earth`, `quantities`, `score`) runs the
+product's own readers, nothing re-implemented: section 130's 199 coverage houses and the ten
+HABS houses of `evals/fixtures/measure_truth` (209), each read as the gather reads it
+(`lidar.summarize` with `GEO_LIDAR_SUFFIX_YEAR` as shipped, else NOAA, else the USGS work units;
+`work_unit_window`, `noaa_captured`); the current public view section 175 fetched for each
+coverage house, dated by `imagery.acquired_at`; the footprint on record's picture date section
+130 stored; and the 180 status strips of section 174's thirty typed-address captures (twenty of
+them coverage houses, ten HABS), read by the reader before and after 178.5. The USGS tiles (the
+third source, 2 houses) are 20 to 385 MB each and were not downloaded: those two are dated by
+their work unit's window only. Public requests only (the 3DEP index, the Entwine tiles, the
+image catalogues), two workers at most; about 25 s a house. Run files:
+`$BASIS_EVAL_DATA_DIR/verification/source_dates/v1/run1/` (`lidar/`, `pictures.json`,
+`earth.json`, `quantities.json`, `summary.json`, `logs/`).
+
+### 178.4 How often each date is known, how precisely, and how
+
+| Source (houses that have it) | date found | to the day | a range of days | the year only | how known |
+|---|---|---|---|---|---|
+| **Lidar survey** (207 of 209 have lidar) | **206 (99.5 %)** | 169 | 37 | 0 | the points' own GPS time 200; the published window 6 (3 surveys of 2006-07 whose points carry GPS week seconds, 1 NOAA survey of 2003 with no time, the 2 USGS-tiles houses not read here); unknown 1 (h186, `MN_FullState`: week seconds, and no work unit at the pin is named as it) |
+| Lidar, the published window (207) | 205 (99 %) | | 205 | | WESM matched by name 182, by the days flown 13 (`NY_NewYorkCity` 4, GA `_2018` names whose unit is `_2019` 4, `KY_FullState` 2, three staging names whose unit is named otherwise), the USGS tiles' own unit 2; NOAA's catalogue 8; none 2 (h186 `MN_FullState`, week time; h114 `KY_FullState`, whose one unit at the pin does not hold its days flown) |
+| Lidar, the year in the name (207) | 199 | | | 199 | the name (8 carry no year: `NY_NewYorkCity` 4, `KY_FullState` 3, `MN_FullState` 1) |
+| **Overhead picture**, the current public view (199) | **199** | 118 | 3 | 78 | the catalogue's acquisition day 121 (NAIP: 121 of 122); the registry's year 78 (every state orthophoto service read here gives no day at the point: CT, FL, IL, IN, KY, MA, MD, MN, MO, NC, NJ, OH, PA, TX, WI) |
+| **Footprint on record** (199) | **199** | 199 | | | USA Structures' `IMAGE_DATE` |
+| **Google Earth** (180 views, 30 houses) | 145 views; 28 of 30 houses | 145 | | | the status bar; the other 35 views show no date (178.5) |
+| Parcel | 0 | | | | not read (178.1) |
+| Street View | 0 | | | | not stored (178.7) |
+
+Lidar days flown: 169 of the 200 dated by their points were flown in one day over the house;
+31 over several: 23 within two weeks, 8 over 18 to 171 days (New York City 18 days; Santa Cruz
+24; the FL counties across New Year 2018-19, 29; h141 `OK_Panhandle_B1B_2018` 35; h078
+`CA_AlamedaCo_2_2021` 43, flown in 2019; h151 `CA_LosAngeles_1_B23` 52; h143
+`VA_West_Chesapeake_B1_2017` 2017-12-01 and 2018-05-21, 171). No point time was read as
+standard time, none was implausible, and no day was left out as a stray on any house: the
+adjusted-time rule held on every survey that carries times.
+
+**The name's year against the day flown** (193 houses with both): the same year on **102
+(53 %)**. Where it differs, it differs by the kind of name:
+
+| Name kind | same year | name later | name earlier |
+|---|---|---|---|
+| USGS staging folder `USGS_LPC_<unit>_<year>_LAS_<delivery>` (55) | 0 | **55**: Basis's year is the delivery year, 1 to 4 years after the flight | 0 |
+| A plain project name `<state>_<area>_<year>` (110) | 77 | 1 | 32: flown the next season (GA_Central_1_2018 flown 2020-01; IN_Statewide B1 2017 flown 2018-04 here) |
+| A 2021-on work unit `_<letter><yy>` (21) | 18 | 0 | 3 (AL_SWCentral_1_B22 flown 2023-01) |
+| NOAA's title (7) | 7 | 0 | 0 |
+
+So the year Basis showed for the lidar (`project_year`: the largest four-digit year in the
+name) was the year flown on 53 % of these houses, a year or more after it on 56, before it on
+35; up to 4 years off. Every staging name was wrong by its delivery year.
+
+**The points against the published window** (199 with both): inside it on **190**; outside on
+9, each opened:
+
+* five a few days to three weeks outside (h081 one day before; h162 five days before; h171
+  three days after; la0726 twelve days before; NOAA h155 three weeks before, h128 six days
+  after): the window is the work unit's published collection dates and the points are the
+  data; the gap is small and the point times are consistent within each house (no strays).
+* three a year apart: h016 (`IN_Statewide_Opt2_B1_2017`) flown 2018-04-19 against a window and a
+  vendor report of 2017-03-03 to 2017-04-26 (the vendor's swath list for B1 has only 2017
+  days); the Entwine survey's source tiles at the house are named `in2018_...`; h024
+  (`OR_OLCMetro_2019`) flown 2019-06-16 against 2020-05-08 to 2020-09-03; h036
+  (`CA_SaltonSea_EarthMRI_3_D21`) flown 2021-11-08 against 2022-11-02 to 2022-11-30. In the
+  last two the name agrees with the points, not the window. Which is right was not settled (a
+  re-flight not in the window, or the published window being wrong); the record keeps both and
+  says they disagree (`dates.disagrees`).
+
+### 178.5 Google Earth: why 35 of 180 views had no date, and the fix
+
+Section 174 read the imagery date on 145 of section 174's 180 stored views (OCR of the status
+bar, section 99) and left 35 unread: the wide aerial of 25 of 30 houses, and every view of h004
+and h019. Each of the 35 stored full screenshots was opened: on every one the viewer's status
+bar reads `Google  100%  Data attribution` and then the scale bar, with no date between them;
+on every read view the date is there. Google's help says the date is not shown where the
+imagery has no date information, and not at every zoom level. So no unread view was a
+misread: the viewer showed none. Before, the reader ran OCR on the empty slot and reported its
+noise (`ee: es ame ae`) as "no date in the status bar".
+
+The fix: the strip's darkest pixel is checked first. The date is dark text on a light,
+translucent bar: the 145 strips with a date reach 0 (72 to 111 pixels under 110); the 35
+without one stay at 217 to 220. A strip with nothing darker than 160 is said to show no date
+(`the viewer showed no imagery date on this view (its date slot is empty)`), and the reader is
+not run. A strip that is not a picture, or holds any text, goes to the reader as before.
+
+| Stored views (section 174, 30 houses) | dated before | dated after | no date, said so |
+|---|---|---|---|
+| close top view | 28 of 30 | 28 of 30 | 2 (h004, h019) |
+| wide top view | 5 of 30 | 5 of 30 | 25 |
+| the four sides | 112 of 120 | 112 of 120 | 8 (h004, h019) |
+| **all** | **145 of 180** | **145 of 180, every date the same** | **35** |
+
+Checked further on 181 other stored strips (the earlier sections' captures under `measure_truth/captures`): 155 dated, 26
+empty, none empty with a date in it and none with text called empty. The read rate cannot rise:
+the dates that are missing are not on the screen. What changes is that the record says why.
+A view zoomed further in would show a date where the wide one does not (the close view of 28 of
+30 houses does); the capture already takes the close view, so the capture's date is the close
+view's. h004 and h019 show no date at any view: their imagery has none Google shows.
+
+Not verified: a translucent bar over very dark imagery could fall under the 160 line with no
+text in it; it would then be read by OCR as before (the old behaviour), never be called empty
+wrongly. The dark-theme viewer was not seen.
+
+### 178.6 The sources a house's measurement stands on, side by side
+
+Of the 199 coverage houses with two or more dated sources (lidar, the overhead picture, the
+footprint on record), the dates fall within the same year on 2, 1 to 2 years apart on 12, 3
+to 5 years on 55 and **6 years or more on 130**. The lidar is the oldest on 106 (flown 2003 to
+2024, median 2018), the footprint's picture on 81 (2004 to 2025, median 2020); the overhead
+picture is the newest on 120 (2011 to 2025, median 2022). A house built on, or
+an addition made, after the survey would show as a disagreement between the draft and the
+picture; each property page and each drafted row now says how far apart they are
+(`source_dates.spread`, `takeoff.inputs.source_dates`).
+
+### 178.7 No quantity changes; tests; what is not built
+
+**Quantities.** `quantities` re-derives each of section 159's stored shells from its stored
+points as the gather does, once as stored and once with every point carrying a GPS time, and
+writes each house's drafts with and without the dates this run found (the product's
+`shell_source` and `exterior_drafts` under the shipped settings). Shells compared: 182 (the
+195 stored shells less 13 whose points were not kept), all identical (hash of the whole record);
+houses whose drafts were compared: 195, every row's quantity, inputs and record identical once
+the dates' own keys are left out; 501 rows drafted on 170 houses, all 501 carrying
+`source_dates`. With the setting off the gather makes no request and stores exactly what it
+stored before (a unit test compares the records); the timeline event and the operators' lidar
+outcome change only where a date is stored. On by default: nothing it adds changes a number.
+
+**Tests.** `tests/unit/geo/test_source_dates.py` (40), `tests/unit/evals/test_source_dates_eval.py`
+(2), and changes to the trace, history-module, gathers-harness, public-records and
+measure-sources tests (`tests/LEDGER.md`). Eight mistakes were planted and each failed a test: no
+leap seconds, no 10^9 offset, the UTC day instead of the local one, view dates and lidar dates
+written while off, cut points dropping their times, no empty-slot check, dates not on the rows.
+Unit suite 9,432 passed, 16 skipped (with the merge of section 177); Postgres and Temporal
+suites 2,524 passed, 9 skipped (before that merge).
+
+**Not built.**
+
+* **Street View.** The panel can read the panorama's month (`StreetViewPanoramaData.imageDate`)
+  when the engineer saves a view; the save route takes no date and the table has no column for
+  one. A migration and a field, then the frontend sends it (web/FRONTEND_BACKLOG.md section 41).
+  Stored answers only were in scope.
+* **Parcels.** Some layers carry an edit date (178.1); none says when the boundary was drawn,
+  so none is read; the parcel is listed as unknown with that reason.
+* **The Census geocoder** (section 177, merged while this was built): it asks the current
+  address-range benchmark and stores no release date.
+* **History views** keep the registry's year (only the current view's catalogue is asked: one
+  request a gather).
+* **The USGS tiles' points** (the third source) are dated in the product as the other sources
+  are (their GPS time is kept), but the harness did not download those tiles; the 2 houses are
+  dated here by their work unit's window.
+
+### 178.8 What is not verified, and the recommendation
+
+* The three year-apart disagreements (h016, h024, h036) are recorded, not resolved: the points
+  and the published window cannot both be right, and no flight report was found that says
+  which.
+* The empty-slot line (160) rests on 61 empty strips (35 here, 26 elsewhere) and 300 with text;
+  a translucent bar over very dark imagery was not seen; it would fall back to OCR as before.
+* No live gather was run with the setting on: the gather path is covered by unit tests with
+  scripted sources and the harness ran the same reader functions on the public sources.
+* The day flown is the local solar day (longitude / 15 hours), not the house's civil time zone.
+  9 of the 200 dated houses have points on two adjacent days (h015, h020, h031, h049, h052,
+  h093, h119, h179, va1914); whether each is one flight across local midnight or two flights
+  was not checked (the harness keeps the days, not the times). Either way the record gives the
+  range, not one wrong day.
+* Two public requests a gather were added and not timed on a live gather.
+
+**Recommendation: on** (`GEO_SOURCE_DATES=true`, the default here): it changes no quantity,
+needs no migration, and answers the question for 206 of 207 lidar surveys from the data
+itself or the survey's published dates, 121 of 199 overhead pictures to the day, every
+footprint, and every Google Earth view that shows a date. The screens are Bryan's
+(web/FRONTEND_BACKLOG.md section 41). Separately, the lidar's `year` (used to rank surveys
+newest first and shown today) is the delivery year on every staging name: whether ranking should
+use the year flown is a question for a later section, not changed here.
+
+Run files: `$BASIS_EVAL_DATA_DIR/verification/source_dates/v1/run1/` (`lidar/`, `pictures.json`,
+`earth.json`, `quantities.json`, `summary.json`, `logs/`, `founder/h003/` and `founder/h016/`).

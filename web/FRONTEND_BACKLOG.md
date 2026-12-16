@@ -1424,8 +1424,9 @@ measurement came from) is Bryan's to decide; the API offers no firm route for th
   the saved-views route takes no date and the table has no column for one yet. Send it with the
   save once the API takes it (a migration and a field; not built in section 178).
 * **Parcels and the geocoder.** The parcel layers give no per-parcel date Basis reads (some give a
-  layer edit date, which is not when the boundary was drawn); the Census geocoder's address
-  ranges carry a vintage (PR #277). Neither is shown; both are listed as unknown with the reason.
+  layer edit date, which is not when the boundary was drawn): the parcel is listed as unknown
+  with that reason. The Census geocoder (EVAL_REPORT 177) asks the current address-range
+  benchmark (`Public_AR_Current`) and stores no release date; it is not in the list yet.
 
 ## 17. The traced measurement: what the API offers and the app does not use (EVAL_REPORT 97)
 
