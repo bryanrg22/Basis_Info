@@ -44,13 +44,14 @@ placed it, the check is `off`, or the pin predates migration `0043`):
 | Member | Meaning |
 |---|---|
 | `status` | `on_building`: the search's point is on the building the address names. `moved`: the address names a building the point is not on (`point` is on it). `refused`: no single building could be tied to the address (`why`, `code`); the pin stays where the search put it. `unchecked`: the building footprints could not be read (`BASIS-GEO-031`). |
-| `by` | What tied the address to the building: `address_point` (the national address points hold the typed number and street there), `recorded_address` (the building's footprint records the typed number and street), or `null` when refused. The point alone never ties a building: with nothing on record the check is refused (`BASIS-GEO-028` when the point is on a building no record names, `BASIS-GEO-030` when it is on none), never moved to the nearest building, because by position alone the point named another building every time it was measured (section 140.4). The evaluation harness can still score `pin` (the check's own `use_pin` switch); the product does not use it. |
+| `by` | What tied the address to the building: `address_point` (the national address points hold the typed number and street there), `recorded_address` (the building's footprint records the typed number and street), `parcel` (with `CAPTURE_PIN_PARCEL` on: the one lot near whose site address is the typed one, and the one building on it; below), or `null` when refused. The point alone never ties a building: with nothing on record the check is refused (`BASIS-GEO-028` when the point is on a building no record names, `BASIS-GEO-030` when it is on none), never moved to the nearest building, because by position alone the point named another building every time it was measured (section 140.4). The evaluation harness can still score `pin` (the check's own `use_pin` switch); the product does not use it. |
 | `applied` | `true` when the pin was moved onto the building (`move` only); the views are then centred on it. |
 | `searched`, `point`, `moved_m` | Where the search put the point, a point on the building, and the distance between (`[lon, lat]`, metres). |
 | `building` | The building's footprint on record (`outline`, `area_m2`) and `address_on_record` (its footprint records the typed number and street). |
 | `address_point` | Whether the address points hold the typed number and street (`found`), how far from the search's point (`to_search_m`), how the source placed it (`placement`), how many places carry it (`places`), `direction_dropped` (matched only ignoring East, West ...), and `spelling_close` (matched one letter away from the street typed, at the only place near carrying it; streets of 8 letters or more in their one spelling). |
 | `disagreement` | Set when the search's point is on one building and the records tie the address to another. |
 | `why`, `code` | The reason for a refusal: `BASIS-GEO-028` no address point, `-029` two places or two buildings, `-030` no building near, `-031` unchecked. |
+| `parcel` | Present only with `CAPTURE_PIN_PARCEL` on and only when the parcel tier was asked (below): `tied`, `source` (the registry's parcel layer), `parcel_id`, `lots` (lots near carrying the typed address), `buildings` (buildings on record standing on the lot) and `why` when nothing was tied. |
 
 Two spellings of one address are compared after USPS Publication 28's abbreviations (suffixes,
 directions, ordinals, route names); a unit is dropped; a post office box or a rural route box has
@@ -64,6 +65,17 @@ national building footprints (USA Structures, the same layer as the size check, 
 source that fails is recorded in the check's `sources` (operators); the capture never stops for
 the check. The engineer's confirmation stays the last word: moving the pin by hand clears
 `placement_check`, and nothing is measured before the pin is confirmed.
+
+**The parcel tier (`CAPTURE_PIN_PARCEL`, off; EVAL_REPORT 174).** Where the two records refused
+for want of a record (`-028`, `-030`), the check can ask the state's open parcel layer
+(`sources.json`, kind `parcels`, with a site-address field) for the lots within 200 m of the
+search's point whose site address is the typed one. Exactly one lot, with exactly one building on
+record standing on it (its interior point inside the lot, 40 m2 or more), ties the address
+(`by: parcel`); two lots, no building or several buildings tie nothing, and the refusal stands
+with the tier's reason in `parcel.why`. It never runs over a building a record named, nor where
+two address points or two footprints carry the typed address, nor for a line without a house
+number. One more request per parcel layer covering the point (two when the lot reaches past the
+footprints already read); a layer that fails is recorded in `sources` and the check goes on.
 
 What the page should show (`web/FRONTEND_BACKLOG.md` section 35): the building's outline under
 the pin, and in words when the pin is not on it (`moved` and not `applied`, `refused`,

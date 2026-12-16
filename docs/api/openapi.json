@@ -27797,6 +27797,7 @@
                 "enum": [
                   "address_point",
                   "recorded_address",
+                  "parcel",
                   "pin"
                 ]
               },
@@ -27805,7 +27806,7 @@
               }
             ],
             "title": "By",
-            "description": "What tied the address to the building: the address point for the typed number and street, or the footprint's recorded address. `pin` (the point's position alone) is never produced by the product's check, which refuses instead (EVAL_REPORT 140.4); null when refused or unchecked."
+            "description": "What tied the address to the building: the address point for the typed number and street, the footprint's recorded address, or `parcel` (`CAPTURE_PIN_PARCEL` on: the one lot near carrying the typed address and the one building on it, EVAL_REPORT 174). `pin` (the point's position alone) is never produced by the product's check, which refuses instead (EVAL_REPORT 140.4); null when refused or unchecked."
           },
           "applied": {
             "type": "boolean",
@@ -27901,6 +27902,17 @@
             ],
             "title": "Disagreement",
             "description": "Set when the search's point is on one building and the records tie the address to another."
+          },
+          "parcel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlacementParcelOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The parcel tier's answer (`CAPTURE_PIN_PARCEL`, EVAL_REPORT 174); null when the tier is off or was not asked (a record named a building, or the records disagree)."
           }
         },
         "type": "object",
@@ -27919,6 +27931,72 @@
         ],
         "title": "PlacementCheckOut",
         "description": "Which building the typed address names near the search's point (EVAL_REPORT 140,\n`CAPTURE_PIN_CHECK`). Null when nothing checked the point: the engineer placed it, the\ncheck is off, or the pin predates it."
+      },
+      "PlacementParcelOut": {
+        "properties": {
+          "tied": {
+            "type": "boolean",
+            "title": "Tied",
+            "description": "One lot carried the typed address and one building stood on it."
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source",
+            "description": "The registry's parcel layer that answered."
+          },
+          "parcel_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parcel Id",
+            "description": "The lot's id in that layer."
+          },
+          "lots": {
+            "type": "integer",
+            "title": "Lots",
+            "description": "Lots within 200 m of the search's point carrying the address."
+          },
+          "buildings": {
+            "type": "integer",
+            "title": "Buildings",
+            "description": "Buildings on record (40 m2 or more) standing on the lot."
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why",
+            "description": "Why nothing was tied; null when tied."
+          }
+        },
+        "type": "object",
+        "required": [
+          "tied",
+          "source",
+          "parcel_id",
+          "lots",
+          "buildings",
+          "why"
+        ],
+        "title": "PlacementParcelOut",
+        "description": "The parcel tier of the placement check (`CAPTURE_PIN_PARCEL`, EVAL_REPORT 174)."
       },
       "PointIn": {
         "properties": {

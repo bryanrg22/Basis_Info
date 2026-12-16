@@ -1237,6 +1237,11 @@ check that ties the address to a building puts the pin on it before the views ar
     no building here, so the pin is on a building nothing ties to the address (in section
     140 the pin alone was on another building more often than on the house). Say "Nothing on
     record ties this address to the building under the pin" rather than nothing.
+  * `by` `parcel` (only with `CAPTURE_PIN_PARCEL` on, EVAL_REPORT 174): the building was tied
+    through the lot carrying the typed address, not by a record of the building itself. Say
+    "The lot recorded for this address has one building: the pin is on it". A refusal with
+    `parcel.why` set ("2 buildings stand on the lot carrying the typed address") is worth
+    showing: it tells the engineer which lot to look at.
 * **No provider names.** The page names no source; the building footprint needs its credit
   where it is drawn (`basis.geo.structures.CREDIT`, the same credit the size check's footprint
   carries). The address points are public domain.

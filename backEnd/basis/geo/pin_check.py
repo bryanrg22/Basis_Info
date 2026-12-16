@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from typing import Any, Final
 
 from basis.errors.codes import E
-from basis.geo import structures
+from basis.geo import registry, structures
 from basis.geo.geometry import ellipsoid_area_m2
 from basis.geo.http import PoliteClient, SourceError
 
@@ -704,6 +704,7 @@ async def check_pin(
     margin_m: float,
     use_address_point: bool = True,
     use_pin: bool = True,
+    parcels: Sequence[registry.Source] | None = None,
 ) -> dict[str, Any]:
     """Which building the typed ``address`` names near the search's ``pin`` (lon, lat): the
     record stored on the pin as ``check`` (docs/api/PROPERTY_CAPTURE.md, EVAL_REPORT 140).
@@ -712,7 +713,11 @@ async def check_pin(
     ``unchecked`` when the footprints could not be read (the source's failure is in
     ``sources``). A failing address-point service is recorded and the check goes on without
     it. Nothing here is guessed: a pin that cannot be tied to one building is refused with the
-    reason, and the pin stays where the search put it."""
+    reason, and the pin stays where the search put it.
+
+    ``parcels`` (``CAPTURE_PIN_PARCEL``, EVAL_REPORT 174; None: off): the parcel layers the
+    third tier may ask when the two records refused for want of a record
+    (:mod:`basis.geo.pin_parcel`); its answer is stored as ``parcel``."""
     sources: list[dict[str, Any]] = []
     started = time.monotonic()
     try:
@@ -759,6 +764,23 @@ async def check_pin(
     decision = decide(
         pin, footprints, key, found, radius_m=radius_m, margin_m=margin_m, use_pin=use_pin
     )
+    parcel: dict[str, Any] | None = None
+    if (
+        parcels is not None
+        and key is not None
+        and decision.status == "refused"
+        and decision.code in (E.GEO_PIN_NO_ADDRESS_POINT, E.GEO_PIN_OFF_BUILDING)
+        # Two address points or two footprints carrying the typed address is the records
+        # disagreeing, not a record missing (EVAL_REPORT 140.9): the lot does not settle it.
+        and (found is None or found.code != E.GEO_PIN_AMBIGUOUS)
+        and sum(f.address_key == key and f.area_m2 >= MIN_BUILDING_M2 for f in footprints) < 2
+    ):
+        from basis.geo import pin_parcel  # the tier reads this module's records
+
+        tie = await pin_parcel.parcel_tie(client, parcels, key, pin, footprints, sources)
+        parcel = pin_parcel.record(tie)
+        if tie.footprint is not None:
+            decision = by_parcel(pin, tie.footprint, footprints, radius_m, margin_m)
     building = None
     if decision.footprint is not None:
         building = {
@@ -791,5 +813,33 @@ async def check_pin(
         "why": why,
         "code": code,
         "disagreement": decision.disagreement,
+        **({} if parcel is None else {"parcel": parcel}),
         "sources": sources,
     }
+
+
+def by_parcel(
+    pin: tuple[float, float],
+    footprint: Footprint,
+    footprints: Sequence[Footprint],
+    radius_m: float,
+    margin_m: float,
+) -> Decision:
+    """The decision when the one building on the one lot carrying the address is the answer
+    (:mod:`basis.geo.pin_parcel`): on it, or moved onto it, with the pin's own building kept
+    as ``disagreement`` when the pin sat on another."""
+    if inside(pin, footprint.ring):
+        return Decision("on_building", "parcel", footprint, pin, 0.0)
+    at_pin = pick_building(footprints, pin, radius_m=radius_m, margin_m=margin_m)
+    disagreement = None
+    if at_pin.footprint is not None and at_pin.distance_m == 0.0:
+        disagreement = "the search's pin is on another building"
+    point = interior_point(footprint.ring)
+    return Decision(
+        "moved",
+        "parcel",
+        footprint,
+        point,
+        round(ground_m(pin, point), 1),
+        disagreement=disagreement,
+    )

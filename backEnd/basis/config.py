@@ -989,6 +989,15 @@ class Settings(BaseSettings):
     # building 24 times; from the check's points 58 and 2 (the building's own centre: 66 of
     # 124 and 1). Nothing ties a building by the pin alone: with no record the check refuses
     # and the pin stays where the search put it, unconfirmed, for the engineer to place.
+    # CAPTURE_PIN_PARCEL (false; EVAL_REPORT 174): a third record for the placement check. Where
+    # the two records refused for want of one (GEO_PIN_NO_ADDRESS_POINT, GEO_PIN_OFF_BUILDING), the state's open parcel
+    # layer is asked for the one lot within 200 m whose site address is the typed one, and the
+    # one building on record standing on it ties the address (basis.geo.pin_parcel). Two lots
+    # or two buildings on the lot tie nothing (no guess by size). On section 140's 39 refusals
+    # (400 houses) it tied 3, each the house, and none wrong; 16 were in states with no open
+    # layer carrying site addresses, 16 lots held several buildings (the largest would have
+    # been another building 8 times) and 4 had no lot carrying the address. 20 checks that
+    # named the house were unchanged. Off: 3 of 39, all in Florida, is too little to ship yet.
     property_capture: bool = False
     capture_task_queue: str = "basis-capture"
     capture_spacing_min_s: float = Field(default=8.0, ge=0, le=600)
@@ -1023,6 +1032,7 @@ class Settings(BaseSettings):
     capture_headless: bool = True
     capture_terrain_altitude: bool = True
     capture_pin_check: Literal["off", "record", "move"] = "move"
+    capture_pin_parcel: bool = False
     capture_clean_views: bool = True
     capture_frame_margin_px: int = Field(default=170, ge=0, le=600)
     capture_tesseract: str | None = None
