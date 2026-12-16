@@ -54,9 +54,9 @@ from evals import measure_truth as mt
 HOUSE = "mo1222"
 ADDRESS = "601 W Truman Rd, Independence, MO 64050"
 AERIAL = "current-mo-2023-2024-2024"  # the gather's view: MSDIS leaf-off aerial, 15 cm
-SPAN_M = (52.0, 24.3)  # the picture's ground width and height (m), centred on the roof
-OUT = (980, 458)  # the picture's size on the page (the viewBox the shapes are drawn in)
-STORED = (1280, 598)  # the stored picture, for dense screens (the photo is 15 cm, about 2x here)
+SPAN_M = (40.0, 26.0)  # the picture's ground width and height (m), centred on the roof
+OUT = (980, 637)  # the picture's size on the page (the viewBox the shapes are drawn in)
+STORED = (1280, 832)  # the stored picture, for dense screens (the photo is 15 cm, about 2x here)
 R = 6378137.0  # the spherical Web Mercator radius (basis.geo.geometry)
 # The product's settings today (backEnd/basis/config.py): derive's keywords, and the keep rule.
 SETTINGS = {"outline": "grid", "pieces": "one", "old_classes": "read", "wall_planes": "drop"}
