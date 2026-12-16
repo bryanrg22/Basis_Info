@@ -134,7 +134,9 @@ client-data guard on every commit.
 - **Git:** one branch per change (`<owner>/<topic>`), commits in plain sentences, no
   `Co-Authored-By` lines and no mention of AI or an assistant in commits or PR bodies.
   Bryan merges; open the PR with the body `.github/PULL_REQUEST_TEMPLATE.md` asks for.
-  **The PR body is for Bryan to read in a minute** (his rule, 2026-12-16): one plain sentence
+  **The PR body is for Bryan to read in a minute** (his rule, 2026-12-16): the problem in
+  everyday words, what it changes in Basis, and where it fits (the project and which step of
+  it); every technical word explained in a few plain words or left out; one plain sentence
   of what changes, a before/after he can see (screenshot, real output, or a Mermaid chart),
   what was measured as a chart and a few short bullets, "is it safe" and "not checked" as
   bullets; every technical detail folded into the `<details>` block at the end.

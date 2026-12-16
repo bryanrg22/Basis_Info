@@ -314,7 +314,10 @@ and is what CI runs), every runner prints its cost, and the tests never call a p
   never bypassed.
 - **The pull request body** follows `.github/PULL_REQUEST_TEMPLATE.md`, written for the
   maintainer to understand in a minute without reading code (his rule since 2026-12-16):
-  one plain sentence of what changes; a before/after he can see (a screenshot, a short excerpt
+  the problem in everyday words; what it changes in Basis (for the engineer, the report, or
+  us); where it fits (the project it belongs to and which step of it, with the step before
+  and the next one); every technical word explained in a few plain words where it first
+  appears, or left out; one plain sentence of what changes; a before/after he can see (a screenshot, a short excerpt
   of real output, or a Mermaid chart, which GitHub renders); what was measured as a chart and
   three to five one-number bullets; "is it safe" (what the tests and the planted mistakes
   prove, CI, any deploy order) and "not checked" as short bullets. The technical part (what

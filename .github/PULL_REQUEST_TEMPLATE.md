@@ -2,7 +2,25 @@
      No jargon above the fold, numbers over adjectives, short bullets, no attribution lines,
      no AI credits. Everything technical goes in the folded "Details" block at the end.
      Private pictures (a client's house, a study's photos or figures) never go here.
-     docs/DEVELOPING.md section 9 explains each part. -->
+     A technical word is either explained in a few plain words where it first appears
+     ("lidar: a public laser scan of the ground and buildings, flown by government planes") or
+     left out. docs/DEVELOPING.md section 9 explains each part. -->
+
+## The problem
+
+Two or three sentences in everyday words: what was wrong or missing, as an engineer or a
+customer would notice it.
+
+## What it changes in Basis
+
+The impact on the product: what the engineer sees or does differently, what gets more accurate
+or faster in the report, or what we (Basis) can now see or fix.
+
+## Where it fits
+
+The project this belongs to and which step of it, for example "Better measurements (Google
+Earth and public 3D scans): step 2 of 4, filling in houses the first scans miss". Say what the
+step before was and what comes next.
 
 ## What changes
 
