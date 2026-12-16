@@ -28779,3 +28779,105 @@ not touch: the workflow and the activities' contracts are as they were.
 
 **Records.** This section and `backEnd/tests/LEDGER.md`. There is no run file: nothing was
 measured on eval data.
+
+## 162. The lidar shell and the exterior drafts on by default (2026-12-15)
+
+Bryan asked why the lidar drafts were still off as shipped and whether they should stay off,
+and then said to turn them on. This section is what was turned on, what was not and why, and
+what a deployment still has to do before a building is measured. No model call, nothing spent,
+no migration, no new error code, no workflow change. No outside source was looked up: the
+question is which of our own measured settings ship on, and the evidence is the sections below.
+
+**What the default rests on.** Section 105 (the shell against measured drawings: wall face
+32.5 % -> 6.4 % mean absolute error, gutter 49 % -> 6 %, against today's formula from the
+appraisal's area), section 110 (every drafted row is a draft, `measure:DRAFT_UNVERIFIED`, and
+the report is withheld while an unverified draft's exposure is over $250), sections 131 to 154
+(the fixes that are on by default) and section 159 (199 houses with every fix
+on: a roof drafted on 170, refused on 25, wrong on 3 to 5 by reader, unclear on 41). The wrong
+and unclear roofs are the reason a draft is never final: the engineer verifies it or corrects it.
+
+**What was read in the code before changing anything.**
+
+1. Three switches on three processes had to agree: `PUBLIC_GEO` (the API starts a gather and
+   shows the Property part), `GEO_SHELL` (the gather's worker stores the shell) and
+   `MEASURE_DRAFTS_EXTERIOR` (the study's worker drafts the rows). Forget the second and every
+   row says no shell was stored; forget the third and nothing says anything.
+2. A gather runs in its own process (`python -m basis.geo`, with the `geo` dependency group).
+   Neither `docker-compose.yml` nor the parked staging plan (`infra/staging/run.tf`) runs it,
+   and the standard image does not install that group (`uv sync --frozen --no-dev`). With
+   `PUBLIC_GEO` on by default the API would start gathers that no process picks up. The
+   property pictures are the same: their worker is behind a compose profile, in its own image.
+3. In the app a pin gets its first point only from the property pictures' address search
+   (`web/live/property.js`: the address form, and "No point yet: the address is searched when
+   the pictures are taken"). The pictures (`PROPERTY_CAPTURE`) are off by default (finding 2).
+   The API takes a point on
+   `PUT .../property/pin`; the page has no field for one (`web/FRONTEND_BACKLOG.md` section 37).
+
+**What changed.**
+
+| Setting | Before | Now | Why |
+|---|---|---|---|
+| `GEO_SHELL` | false | true | The takeoff reads the shell (section 110), so "off until the takeoff reads it" no longer holds. A gather reads the tiles a second time for it (section 105: about as many requests again as the summary) |
+| `MEASURE_DRAFTS_EXTERIOR` | false | unset | Unset: a study that has asked for a public records gather (a `geo_gathers` row in any state) is drafted, and no other study. `true`: every study. `false`: none (`draft_inputs.exterior_on`) |
+| `PUBLIC_GEO` | false | false | Finding 2: it needs a process the shipped deployments do not run. It is now the one switch: a deployment that runs the gather's worker and sets it gets the shell and the drafts with nothing else to set |
+| `GEO_FACADE` | false | false | Section 157: nine placements on two houses, too few |
+| `PROPERTY_CAPTURE` | false | false | Finding 2: its worker and its image. Not the imagery's terms: Bryan, 2026-12-15, said those are not a reason to hold anything back while the product is being proven |
+
+**Why the study's own record decides, and not a flat `true` or a second setting.** A flat `true`
+writes "no public records gather has been made for this study" on three rows of every study in
+a deployment that gathers nothing, and the app shows it as a hint to measure the row by hand: a
+message with nothing behind it, on every study. Following `PUBLIC_GEO` was built first and
+dropped: the worker that prices the rows would have to carry the API's setting, so the same
+silent disagreement as finding 1 moved to another name. Whether the study asked for a gather is
+in the table both processes read. A gather that is still running, that failed or that found no
+lidar counts as asked: the rows keep the formula and say which (section 161's sentences and
+codes). A study nobody gathered for has no reason written, because nobody asked for its
+building to be measured.
+
+With the shell on, the settings that only act beside it now act in every gather: the footprint
+on record, the area read, the fallbacks, the wall height read again, each side's own height and
+the kept roof (sections 131 to 154, all measured with the shell on). A study that has a gather
+and is priced again (a reprice, a reopened review) is drafted from then on.
+
+**What it does, case by case** (each line is a test on Postgres through the real activity):
+
+| The study | Setting unset | `true` | `false` |
+|---|---|---|---|
+| never asked for a gather (no pin, an unconfirmed pin, a confirmed pin) | today's rows, every column equal to `false` | today's rows with the reason | today's rows |
+| a gather with a shell, pin confirmed | drafted from the shell, each row a draft to verify | the same | today's rows |
+| a gather queued or running | today's rows: "no public records gather has finished yet" | the same | today's rows |
+| a gather that failed | today's rows: "the newest failed" and its code | the same | today's rows |
+| a gather that found no lidar | today's rows: the reason and `BASIS-GEO-010` | the same | today's rows |
+| another study's gather | does not count | | |
+
+**Tests.** `tests/unit/activities/test_exterior_drafts_default.py` (13, Postgres),
+`tests/unit/activities/test_exterior_drafts_planner.py` (7), the two settings files changed, and
+two existing tests that priced a study holding a stored shell on the default settings and
+expected today's rows: they now set the setting to false for that run, which is the default
+change showing where it should. Fourteen mistakes were planted one at a time (unset read as
+always off or always on, only a finished gather counting, any study's gather counting, the
+setting ignored, false read as unset, the planner ignoring the study's answer or not being
+given it, each default put back): 14 of 14 failed a test.
+
+**Suites and gates** (provider keys unset, Postgres on the local test server). `ruff check`
+clean; `ruff format --check` 1,235 files; plain `mypy` 576 files clean; the catalogue, the
+OpenAPI document and the rule fingerprints up to date; the client-data guard 2,254 files clean.
+Unit suite 8,629 passed, 16 skipped in 276 s. Integration and slow suite 2,425 passed, 8
+skipped, 1 failed in 1,611 s: the contract test's case for `GET /v1/cost-indices/runs`, a read
+timeout on a route this change does not touch; the file alone passed twice afterwards (215
+passed, 106 subtests, each time). `node --test web/tests/*.test.cjs` 691 passed.
+
+**Not verified.** No live study was priced under the new default (the local stack sets both
+settings by name, so it reads neither default). No gather was run against the live sources for
+this section: the shell on by default is the code path sections 105 to 159 ran with it set.
+The app was read, not opened: finding 3 is from the page's source.
+
+**Still to do before a deployment measures a building with nothing set.** Run the gather's
+worker and the pictures' worker in the deployment (an image with the `geo` group, the capture
+image out of its profile) and turn `PUBLIC_GEO` and `PROPERTY_CAPTURE` on; or give the pin a
+first point without the pictures (section 37 of the backlog). Neither is built here: Docker
+was not running on this machine and 1.2 GB of disk was free, so no image could be built to
+show a changed stack starting.
+
+**Records.** This section and `backEnd/tests/LEDGER.md`. There is no run file: nothing was
+measured on eval data.

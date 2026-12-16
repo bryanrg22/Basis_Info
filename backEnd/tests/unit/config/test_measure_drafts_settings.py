@@ -1,4 +1,5 @@
-"""The MEASURE_DRAFTS_* settings (EVAL_REPORT 110): both drafts off by default, the interior
+"""The MEASURE_DRAFTS_* settings (EVAL_REPORT 110): the exterior drafts unset by default (a
+study that gathered public records is drafted, EVAL_REPORT 162), the interior off, the interior
 step at section 107's setup, the verify threshold at section 110.4's $250; each turned on or set
 by the environment, a bad value refused, a non-Claude effort refused for a Claude model, and the
 interior setting carried onto the workflow input the API starts."""
@@ -38,11 +39,37 @@ def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[pytest.Monk
 
 def test_the_defaults(env: pytest.MonkeyPatch) -> None:
     s = load_settings()
-    assert (s.measure_drafts_exterior, s.measure_drafts_interior) == (False, False)
+    # Unset since EVAL_REPORT 162: the study's own gather decides (draft_inputs.exterior_on).
+    assert (s.measure_drafts_exterior, s.measure_drafts_interior) == (None, False)
     assert s.measure_interior_model == "claude-sonnet-5-5"
     assert s.measure_interior_reasoning_effort == "low"
     assert s.measure_interior_max_tokens == 1200
     assert s.measure_draft_verify_usd == 250.0
+
+
+@pytest.mark.parametrize(("raw", "expected"), [(None, None), ("true", True), ("false", False)])
+def test_the_exterior_setting_has_three_states(
+    env: pytest.MonkeyPatch, raw: str | None, expected: bool | None
+) -> None:
+    """Unset is not false: a study that asked for a gather is then drafted (EVAL_REPORT 162,
+    ``draft_inputs.exterior_on``), whatever PUBLIC_GEO says on the process that prices it."""
+    for public_geo in ("true", "false"):
+        env.setenv("PUBLIC_GEO", public_geo)
+        if raw is not None:
+            env.setenv("MEASURE_DRAFTS_EXTERIOR", raw)
+        reset_settings()
+        assert load_settings().measure_drafts_exterior is expected
+
+
+def test_a_blank_value_is_refused_as_for_every_other_switch(env: pytest.MonkeyPatch) -> None:
+    """Unset means the variable is absent. A blank one is refused, as a blank
+    MEASURE_DRAFTS_INTERIOR is: it is not read as "follow the gather"."""
+    for name in ("MEASURE_DRAFTS_EXTERIOR", "MEASURE_DRAFTS_INTERIOR"):
+        env.setenv(name, "")
+        reset_settings()
+        with pytest.raises(ValidationError):
+            load_settings()
+        env.delenv(name)
 
 
 def test_each_can_be_set(env: pytest.MonkeyPatch) -> None:

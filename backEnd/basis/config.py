@@ -716,8 +716,16 @@ class Settings(BaseSettings):
     # AI-drafted measurements in the priced path (EVAL_REPORT 110; basis.domain.measure_drafts),
     # each priced at once as a draft (`takeoff.inputs.draft`, review reason
     # `measure:DRAFT_UNVERIFIED`) that the engineer verifies in the measure tool.
-    # MEASURE_DRAFTS_EXTERIOR (false): the roof, siding and gutter rows from the building shell
-    # a gather stored (GEO_SHELL) around the confirmed pin instead of the GLA rectangle: walls x
+    # MEASURE_DRAFTS_EXTERIOR (unset since EVAL_REPORT 162, false until then): the roof, siding
+    # and gutter rows from the building shell a gather stored (GEO_SHELL) around the confirmed
+    # pin instead of the GLA rectangle; where no shell can be drafted from, the row keeps
+    # today's formula and says why. Unset: for every study that has asked for a public records
+    # gather (a `geo_gathers` row in any state), and for no other, so a study nobody gathered
+    # for is priced exactly as before and a deployment without gathers (PUBLIC_GEO off) changes
+    # nothing. The study's own record decides, not a second setting, because the worker prices
+    # the rows and the API starts the gathers: two settings on two processes could disagree
+    # without a sign. true: every study, so one never gathered for says so on its three rows.
+    # false: none (`draft_inputs.exterior_on`). Walls x
     # main eave less today's 15 % openings, the roof outline x its planes' slope, the eave edges
     # (section 105: wall face 32.5 -> 6.4 % mean absolute error, gutter 49 -> 6 %; the footprint
     # stays the appraisal's). MEASURE_DRAFTS_INTERIOR (false): one vision call per kitchen,
@@ -768,7 +776,7 @@ class Settings(BaseSettings):
     # 138 kept 1 moves over 10 % and none over 20 %; on the six measured houses the mean error
     # of the wall height goes from 2.3 to 2.0 %. A shell stored without re-reads drafts on its
     # one read and says so. eave: the one read, as before.
-    measure_drafts_exterior: bool = False
+    measure_drafts_exterior: bool | None = None
     measure_drafts_cut_roof: Literal["draft", "refuse"] = "refuse"
     measure_drafts_size_check: Literal["off", "refuse"] = "refuse"
     measure_drafts_wall_height: Literal["eave", "reread"] = "reread"
@@ -977,12 +985,14 @@ class Settings(BaseSettings):
     # (1.0): the least time between two requests to one host; GEO_REQUEST_TIMEOUT_S (60) and
     # GEO_RETRIES (3) bound one request (section 101: the slowest source answered in 22 s).
     # GEO_HISTORY (true): fetch one view per year too. GEO_LIDAR (true) and GEO_LIDAR_MAX_NODES
-    # (64; 14 in the measured gather). GEO_SHELL (false): also draft the building shell from the
+    # (64; 14 in the measured gather). GEO_SHELL (true since EVAL_REPORT 162; false is the
+    # gather before): also draft the building shell from the
     # same lidar (walls less an 18 in overhang, the main eave, roof planes and pitch, gutters,
     # the wall face; basis.geo.shell) and store it beside the summary, unpriced: section 105
     # measured it against today's formulas on the HABS houses (wall face 32.5 % -> 6.4 % mean
-    # absolute error, eave height 19.0 % -> 2.3 %, perimeter 16.0 % -> 5.8 %); off until the
-    # takeoff reads it. It reads the tiles a second time. GEO_FACADE (false): facades measured
+    # absolute error, eave height 19.0 % -> 2.3 %, perimeter 16.0 % -> 5.8 %). It was off until
+    # the takeoff read it (MEASURE_DRAFTS_EXTERIOR). It reads the tiles a second time.
+    # GEO_FACADE (false): facades measured
     # from a ground photo and the wall's known length (basis.geo.facade: single-view metrology
     # on the wall's and the openings' corners, the photo's field of view); section 109 measured
     # it on corners an engineer placed (gpt-6.1-sol placing them: within 2 points of it):
@@ -1048,7 +1058,7 @@ class Settings(BaseSettings):
     # priced from (section 105: it loses to the lidar as an outline). A source that fails
     # is an incident and the shell is stored all the same.
     geo_lidar_outline: Literal["grid", "alpha", "fitted"] = "grid"
-    geo_shell: bool = False
+    geo_shell: bool = True
     geo_shell_pieces: Literal["all", "one"] = "one"
     # GEO_SHELL_OLD_CLASSES (read; EVAL_REPORT 134.1): read lets the shell's own classification
     # take a roof from the point classes an old project keeps real returns in. Before the LAS

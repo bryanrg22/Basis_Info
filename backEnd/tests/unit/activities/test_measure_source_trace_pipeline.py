@@ -9,7 +9,7 @@ on the measured house of ``test_measure_drafts_pipeline`` (Postgres):
   is still there after the engineer verifies the draft;
 * a row a stored shell refused names them too (the rules ran), with the catalogue's
   ``BASIS-MEASURE-004``; a row with no shell to read names none (no rule ran);
-* with ``MEASURE_DRAFTS_EXTERIOR`` off no row carries any of it.
+* with ``MEASURE_DRAFTS_EXTERIOR`` set to false no row carries any of it.
 """
 
 from __future__ import annotations
@@ -199,7 +199,9 @@ async def test_with_the_exterior_drafts_off_no_row_carries_any_of_it(
     await add_exterior(deps, analyzed)
     await seed_shell(deps, analyzed)
     await add_gather(deps, analyzed, sources=lidar_outcome("none", E.GEO_NO_LIDAR), lidar=None)
-    await activity_env.run(ProcessAssets(settings_for(deps)).run, process(analyzed))
+    # Set to false: left unset, a study with a gather is drafted (EVAL_REPORT 162).
+    off = settings_for(deps, measure_drafts_exterior=False)
+    await activity_env.run(ProcessAssets(off).run, process(analyzed))
     rows = await rows_by_label(deps, analyzed.study_id, 1)
     assert rows["roof"][0][1].quantity == D("2018.36")  # main's value
     for found in rows.values():

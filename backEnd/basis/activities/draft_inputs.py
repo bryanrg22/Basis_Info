@@ -1,5 +1,7 @@
 """What ``process_assets`` drafts from (EVAL_REPORT 110; :mod:`basis.domain.measure_drafts`).
 
+* :func:`exterior_on`: whether the study's outside rows are drafted at all (the setting, or
+  unset whether the study asked for a gather; EVAL_REPORT 162).
 * :func:`exterior_choice` (``MEASURE_DRAFTS_EXTERIOR``): the building shell of the study's
   newest succeeded gather that asked for the lidar (EVAL_REPORT 161: until then, of the newest
   that stored a shell), only when the pin is confirmed and the gather was taken at the pin's
@@ -22,7 +24,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from basis.db.models import Asset, Component, GeoGather, PropertyPin, Room, Takeoff
@@ -59,6 +61,18 @@ class ExteriorChoice:
 def _coded(why: str, code: str | None) -> ExteriorChoice:
     """No shell, for a cause with a catalogue code: the code after the sentence and beside it."""
     return ExteriorChoice(None, why if code is None else f"{why} ({code})", code)
+
+
+async def exterior_on(session: AsyncSession, study_id: uuid.UUID, setting: bool | None) -> bool:
+    """Whether this study's roof, siding and gutter rows are drafted from a building shell
+    (``MEASURE_DRAFTS_EXTERIOR``, EVAL_REPORT 162): the setting where it is set; unset, whether
+    the study has asked for a public records gather, in any state (one still running or one
+    that failed has :func:`exterior_choice` say so on the rows). A study with none is priced
+    as before, with no reason written: nobody asked for its building to be measured."""
+    if setting is not None:
+        return setting
+    asked = await session.scalar(select(exists().where(GeoGather.study_id == study_id)))
+    return bool(asked)
 
 
 async def exterior_choice(session: AsyncSession, study_id: uuid.UUID) -> ExteriorChoice:
@@ -262,4 +276,4 @@ async def _previous_records(
     return out
 
 
-__all__ = ["ExteriorChoice", "exterior_choice", "exterior_source", "room_drafts"]
+__all__ = ["ExteriorChoice", "exterior_choice", "exterior_on", "exterior_source", "room_drafts"]

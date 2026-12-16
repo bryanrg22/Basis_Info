@@ -64,7 +64,8 @@ that is not valid is 422.
 | `exterior.drafts_unverified` | of those, the ones nobody has verified |
 | `exterior.not_drafted`, `exterior.reasons` | rows the lidar did not draft, which keep the appraisal's formula, and why: `takeoff.inputs.draft_not_used` and `draft_not_used_code` as written, grouped, most rows first (the sentences and codes: docs/api/MEASURE_DRAFTS.md) |
 
-A study priced with `MEASURE_DRAFTS_EXTERIOR` off has rows with neither a draft nor a reason:
+A study priced with the exterior drafts off (`MEASURE_DRAFTS_EXTERIOR` false, or left unset on a
+study that never asked for a gather: EVAL_REPORT 162) has rows with neither a draft nor a reason:
 `rows` counts them and the other three are 0.
 
 **The newest gather and the gather the drafts stand on.** The drafts stand on the newest

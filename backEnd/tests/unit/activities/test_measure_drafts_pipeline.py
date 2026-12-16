@@ -232,7 +232,10 @@ async def test_off_every_row_is_todays_even_with_a_shell_and_room_drafts(
     given = process(analyzed, key="k-again").model_copy(
         update={"room_drafts": (kitchen_draft(kitchen, analyzed),)}
     )
-    await activity_env.run(ProcessAssets(plain).run, given)
+    # Set to false for the run with the shell: left unset, a study with a gather is drafted
+    # (EVAL_REPORT 162; the first run, unset and with no gather, is main's rows).
+    off = settings_for(deps, measure_drafts_exterior=False)
+    await activity_env.run(ProcessAssets(off).run, given)
     after = await snapshot(deps, analyzed.study_id, 1)
     assert after == before
     for row in after:
