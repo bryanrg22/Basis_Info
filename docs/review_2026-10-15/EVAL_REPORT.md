@@ -30664,7 +30664,8 @@ for byte (`plant170.py` in the run files):
 `mypy` (592 files), the catalogue, the OpenAPI document, the frozen rule fingerprints, and the
 client-data guard: clean. Unit suite: 8,990 passed, 16 skipped; 17 errors, all in
 `tests/integration/db/test_linked_accounts.py` and `tests/api/test_input_records.py` (on main,
-untouched here, not marked integration, and needing Docker or `BASIS_TEST_POSTGRES_URL`).
+untouched here, not marked integration, and needing Docker or `BASIS_TEST_POSTGRES_URL`;
+with it set: 17 passed).
 Integration and slow suite on the local Postgres: 2,502 passed, 9 skipped, 2 failed: a test of
 this section built a `Gatherer` without its `config` (fixed), and one Schemathesis request to
 `POST .../objects` timed out at 10 s while other suites ran on the machine; that operation
