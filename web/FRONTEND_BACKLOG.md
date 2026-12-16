@@ -1160,6 +1160,13 @@ Nothing below is built in the app.
   (`lidar.structure`: its outline, area and image date) is stored with the gather and not
   returned by `GET .../property/public` yet; drawn over the public image beside the lidar
   outline it would show the disagreement at a glance.
+* **The shape check (EVAL_REPORT 173; `MEASURE_DRAFTS_SHAPE_CHECK`, off).** Nothing for the
+  pages to do while it is off. With `flag`, a drafted roof, siding or gutter row whose roof does
+  not match the footprint on record in shape or place carries the review reason
+  `measure:DRAFT_SHAPE_DIFFERS`, and every drafted row carries `inputs.shape_check`, a sentence
+  saying what was compared and what failed. The fix is the engineer's look at the outline: the
+  footprint drawn over the lidar outline on the public image (not returned by
+  `GET .../property/public` yet, as for the size check) is what would make it quick.
 * **The wall height read again (EVAL_REPORT 135).** A drafted siding row now carries
   `inputs.wall_height`, a sentence saying how many of nine re-reads of the wall height agree
   and what their median is; a siding row whose height did not hold carries the same sentence

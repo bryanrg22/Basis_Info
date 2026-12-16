@@ -5190,7 +5190,9 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         "refused that part (EVAL_REPORT 110), with `MEASURE_DRAFTS_CUT_ROOF=refuse` its "
         "roof reaches the edge of the area read (EVAL_REPORT 131), or, with "
         "`MEASURE_DRAFTS_SIZE_CHECK=refuse`, its roof is under half or over twice the "
-        "building footprint on record at the pin (EVAL_REPORT 133). The row waits for the "
+        "building footprint on record at the pin (EVAL_REPORT 133), or, with "
+        "`MEASURE_DRAFTS_SHAPE_CHECK=refuse`, its roof does not match that footprint in shape "
+        "or place (EVAL_REPORT 173, `BASIS-MEASURE-013`). The row waits for the "
         "engineer, unpriced (`input:roof_area`, `input:siding_area`, `input:gutter_length`; "
         "EVAL_REPORT 169); with `MEASURE_FORMULA_FALLBACK=true` it keeps the formula from "
         "the appraisal. A cause the catalogue has its own code for is written with that code "
@@ -5202,6 +5204,26 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         "Confirm the pin and gather the public records again with `GEO_SHELL` on, or measure "
         "the quantity in the measure tool.",
         "no",
+    ),
+    _e(
+        E.MEASURE_DRAFT_SHAPE_DIFFERS,
+        "flag",
+        "process_assets",
+        "basis.domain.measure_drafts",
+        "With `MEASURE_DRAFTS_SHAPE_CHECK=flag`, the lidar shell's drafted roof does not match "
+        "the building footprint on record at the pin in shape or place: moved onto the roof by "
+        "up to 4 m, the footprint shares under 0.6 of the area the two cover together "
+        "(EVAL_REPORT 173). The roof, siding and gutter rows are drafted and priced as before, "
+        "and each is marked for the engineer. On the coverage houses the mark fell mostly on "
+        "drafts of a roof that is not the one at the pin; it misses a strip or lobe of a "
+        "neighbour's roof or a tree. With `refuse` the rows are not drafted and wait for the "
+        "engineer instead (`BASIS-MEASURE-004`).",
+        "`review_reasons` `measure:DRAFT_SHAPE_DIFFERS` on the roof, siding and gutter rows; "
+        "`takeoff.inputs.shape_check` says what was compared and what failed, in words.",
+        "Open the roof outline on the picture in the measure tool at the assets review: "
+        "verify it if it is this building's roof, or draw or enter the measurement.",
+        "no",
+        signal="measure:DRAFT_SHAPE_DIFFERS",
     ),
     _e(
         E.MEASURE_INTERIOR_BUDGET,
