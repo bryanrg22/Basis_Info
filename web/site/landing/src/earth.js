@@ -17,10 +17,11 @@
 // still. If the photo is not there (it is not in the repository; see web/README.md), the card is
 // hidden.
 //
-// While the two figures are compared, demo.html?figure=earth shows this one in the street
-// figure's place (this module is imported before street.js, so the swap happens before it mounts).
-if (new URLSearchParams(location.search).get('figure') === 'earth') {
-  document.querySelectorAll('[data-street]').forEach((b) => { b.removeAttribute('data-street'); b.setAttribute('data-earth', ''); });
+// This is the demo page's figure. demo.html?figure=street shows the earlier street-level porch
+// figure in its place (this module is imported before street.js, so the swap happens before
+// either mounts).
+if (new URLSearchParams(location.search).get('figure') === 'street') {
+  document.querySelectorAll('[data-earth]').forEach((b) => { b.removeAttribute('data-earth'); b.setAttribute('data-street', ''); });
 }
 const SVGNS = 'http://www.w3.org/2000/svg';
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');

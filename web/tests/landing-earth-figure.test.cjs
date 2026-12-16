@@ -8,6 +8,7 @@ const raw=fs.readFileSync(path.join(landing,'src/data/earth.json'),'utf8');
 const data=JSON.parse(raw);
 const script=fs.readFileSync(path.join(landing,'src/earth.js'),'utf8');
 const entry=fs.readFileSync(path.join(landing,'src/entry.js'),'utf8');
+const page=fs.readFileSync(path.join(landing,'demo.html'),'utf8');
 const config=path.join(__dirname,'../../backEnd/basis/config.py');
 const {width:W,height:H}=data.photo;
 const inside=(p,ring)=>{let c=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const [xi,yi]=ring[i],[xj,yj]=ring[j];if((yi>p[1])!==(yj>p[1])&&p[0]<(xj-xi)*(p[1]-yi)/(yj-yi)+xi)c=!c}return c};
@@ -175,6 +176,12 @@ test('each wall side of 3 m or more is labelled with its own length, inside the 
 test('no dot of this roof is drawn above the ridge, and the record says how many were left off',()=>{
  assert(Number.isInteger(data.engine.hidden_above_ridge)&&data.engine.hidden_above_ridge>=0);
  for(const r of rows.filter(r=>r[3]===3))assert(r[2]<=data.side.ridge_m+0.3+0.05,`${r} above the ridge`);
+});
+
+test('the demo page shows this card by default, described in words for screen readers',()=>{
+ assert.match(page,/<div class="msr" data-earth role="img" aria-label="[^"]*laser scan[^"]*each wall&#8217;s length[^"]*measurements basis drafted\."><\/div>/);
+ assert(!/data-street/.test(page),'the porch card is only reached with ?figure=street');
+ assert(entry.indexOf("import './earth.js'")<entry.indexOf("import './street.js'"),'earth.js must load first so the swap runs before either mounts');
 });
 
 test('the bar shows the basis mark beside the word',()=>{

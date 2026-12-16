@@ -36,10 +36,12 @@ test('every line, tick and label anchor sits inside the picture',()=>{
  for(const l of data.lines)for(const [x,y] of [l.from,l.to,...l.reach.flat()])assert(x>=8&&x<=w-8&&y>=8&&y<=h-8,`${l.id}: ${x}, ${y} outside ${w} x ${h}`);
 });
 
-test('the page carries the figure, describes the readings it shows, and loads no viewer or key',()=>{
- assert.match(page,/class="msr" data-street role="img"/);
- const said=n=>`${Math.floor(n/12)} feet ${n%12} inch`;
- for(const l of data.lines)assert(page.includes(said(l.inches)),`demo.html does not say ${said(l.inches)}`);
+test('the figure is reached at demo.html?figure=street, and loads no viewer or key',()=>{
+ // the demo page carries the overhead card; ?figure=street swaps it for this one before either mounts
+ const earth=fs.readFileSync(path.join(landing,'src/earth.js'),'utf8');
+ assert.match(page,/class="msr" data-earth role="img"/);
+ assert.match(earth,/get\('figure'\) === 'street'/);
+ assert.match(earth,/setAttribute\('data-street', ''\)/);
  assert(!/maps\.googleapis|key=/.test(page+script));
  assert.match(script,/box\.hidden = true/);// no picture, no figure
  assert.equal(data.photo.src,'../../assets/street-house.webp');
