@@ -277,7 +277,9 @@ def read_reading(
             reading.prompts = sorted(str(v) for v in named.values() if v)
         elif run.get("prompt"):
             reading.prompts = [str(run["prompt"])]
-    ledger = record.read_ledger(directory)
+    # The calls that reached a model: a failed attempt with no usage reported is a row since
+    # EVAL_REPORT 168 (developer_only, cost 0) and is not one.
+    ledger = [r for r in record.read_ledger(directory) if not r.get("developer_only")]
     if ledger:
         reading.calls = len(ledger)
         reading.cost_usd = round(sum(float(r.get("cost_usd") or 0) for r in ledger), 6)

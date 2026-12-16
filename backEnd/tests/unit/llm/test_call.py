@@ -85,9 +85,30 @@ async def test_a_bad_response_is_recorded_and_charged_then_raised() -> None:
     assert ctx.budget.calls == 1
 
 
-async def test_an_error_before_the_model_is_not_recorded() -> None:
+async def test_an_error_before_the_model_is_a_developer_only_row_that_costs_nothing() -> None:
+    """EVAL_REPORT 168: before, a 429 wrote no row. Now it writes one, for Basis developers
+    only, at cost 0, and the budget is not charged (nothing was reported spent)."""
     error = ProviderRateLimited("429", provider="azure", status=429)
     ctx = context()
+    with pytest.raises(ProviderRateLimited):
+        await call_model(ScriptedProvider([ScriptedTurn(raise_error=error)]), request(), ctx)
+    [record] = ctx.recorder.records  # type: ignore[attr-defined]
+    assert record.entry.developer_only and record.cost_usd == 0
+    assert (record.status, record.entry.error_kind, record.entry.http_status) == (
+        "error",
+        "rate_limited",
+        429,
+    )
+    assert record.entry.attempt is not None and record.entry.attempt.call_attempt == 1
+    assert record.entry.attempt.followed_by is None
+    assert ctx.budget.calls == 0
+
+
+async def test_with_attempts_off_an_error_before_the_model_is_not_recorded() -> None:
+    """LLM_LEDGER_ATTEMPTS=off: the ledger as before section 168."""
+    error = ProviderRateLimited("429", provider="azure", status=429)
+    ctx = context()
+    ctx.recorder.records_attempts = False  # type: ignore[attr-defined]
     with pytest.raises(ProviderRateLimited):
         await call_model(ScriptedProvider([ScriptedTurn(raise_error=error)]), request(), ctx)
     assert ctx.recorder.records == []  # type: ignore[attr-defined]

@@ -5,6 +5,14 @@
 of every kind, dollars, latency), and :meth:`page` lists the rows oldest first with a keyset
 cursor on ``(created_at, id)`` (EVAL_REPORT section 40; ``GET /v1/studies/{id}/spend`` and
 ``/calls``, the export's ``summary.spend``).
+
+Rows for Basis developers only (EVAL_REPORT 168): a failed attempt of a model call that the
+provider reported no usage for (``developer_only``: a retried or fallen-back 429 or 5xx, a
+timeout, a refused request, a cancelled call) costs 0 and is read by the developers' study
+trace only. :meth:`spend`, :meth:`page` and :meth:`list_for_study` (the firm's
+``GET .../spend``, ``.../calls`` and the export) leave it out, so a firm sees what it saw
+before the row existed; :meth:`spent_usd` (the budget) sums every row, which is the same
+total because such a row costs 0 (the database refuses anything else).
 """
 
 from __future__ import annotations
@@ -101,6 +109,10 @@ _SUMS = (
 )
 
 
+#: What a firm-facing read sees: every row but the developers' (EVAL_REPORT 168).
+FIRM_ROWS: Final = LlmCall.developer_only.is_(False)
+
+
 def _group(key: Any, row: Any) -> SpendGroup:
     return SpendGroup(
         key=None if key is None else str(key),
@@ -172,25 +184,29 @@ class LlmCallRepository:
         return Decimal((await self._session.scalar(stmt)) or 0)
 
     async def list_for_study(self, study_id: uuid.UUID) -> list[LlmCall]:
+        """The study's rows a firm sees (the export), oldest first."""
         stmt = (
             select(LlmCall)
-            .where(LlmCall.study_id == study_id)
+            .where(LlmCall.study_id == study_id, FIRM_ROWS)
             .order_by(LlmCall.created_at, LlmCall.id)
         )
         return list((await self._session.scalars(stmt)).all())
 
     async def spend(self, study_id: uuid.UUID) -> Spend:
-        """The study's rollup: the total and one line per stage, activity, component, model
-        and kind (lines ordered by cost, largest first, then key)."""
+        """The study's rollup as a firm sees it (no developer-only row): the total and one
+        line per stage, activity, component, model and kind (lines ordered by cost, largest
+        first, then key)."""
         total_row = (
-            await self._session.execute(select(*_SUMS).where(LlmCall.study_id == study_id))
+            await self._session.execute(
+                select(*_SUMS).where(LlmCall.study_id == study_id, FIRM_ROWS)
+            )
         ).one()
         groups: dict[str, list[SpendGroup]] = {}
         for name in GROUPINGS:
             column = getattr(LlmCall, name)
             stmt = (
                 select(column.label("key"), *_SUMS)
-                .where(LlmCall.study_id == study_id)
+                .where(LlmCall.study_id == study_id, FIRM_ROWS)
                 .group_by(column)
                 .order_by(func.sum(LlmCall.cost_usd).desc(), column.nulls_last())
             )
@@ -218,7 +234,7 @@ class LlmCallRepository:
         """``limit`` rows oldest first after ``cursor``, optionally of one activity, kind or
         entity."""
         limit = max(1, min(limit, MAX_CALL_PAGE))
-        stmt = select(LlmCall).where(LlmCall.study_id == study_id)
+        stmt = select(LlmCall).where(LlmCall.study_id == study_id, FIRM_ROWS)
         if activity is not None:
             stmt = stmt.where(LlmCall.activity == activity)
         if kind is not None:

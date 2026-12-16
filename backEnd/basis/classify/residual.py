@@ -27,6 +27,12 @@ message with 'tool_calls'"), so every loop that searched ended in a provider err
 The trace (every tool call with its arguments, whether it was refused, and the chunks it
 returned) and one record per model call (tokens, cost, latency) are returned so the
 caller can write ``llm_calls`` rows and the behavioral evals can assert on them.
+
+With a ``ledger``, every attempt of every model call is recorded as :func:`basis.llm.call.
+call_model` records it (EVAL_REPORT 168): an answer when its tools have run, and since 168
+also a failed call (an unusable answer that spent tokens is priced and charged; before, the
+loop recorded nothing for it), the attempts the provider or the pool retried, and a call the
+loop's own deadline cancelled.
 """
 
 from __future__ import annotations
@@ -43,8 +49,9 @@ from pydantic import ValidationError
 
 from basis.classify.schemas import Classification, ComponentView
 from basis.classify.tools import BoundTool, ToolOutcome, refusal
-from basis.llm.call import CallContext, record_response
-from basis.llm.errors import ProviderAccountError
+from basis.llm import attempts as attempt_log
+from basis.llm.call import CallAttempts, CallContext, record_error, record_response
+from basis.llm.errors import ProviderAccountError, ProviderError
 from basis.llm.provider import (
     Budget,
     BudgetExceededError,
@@ -56,6 +63,7 @@ from basis.llm.provider import (
 )
 
 ACTIVITY: Final = "process_assets"
+COMPONENT: Final = f"{__name__}.run_residual"
 # Placeholder price (USD per million tokens, gpt-4o-mini list price) until the provider
 # cost table from basis.llm (S3-B) is wired in by the caller through ``price``.
 DEFAULT_INPUT_USD_PER_MTOK: Final = 0.15
@@ -194,6 +202,7 @@ async def _record(
     response: ChatResponse,
     elapsed_ms: int,
     tools: list[ToolCallTrace],
+    attempts: CallAttempts | None,
 ) -> float:
     """The ledger row of one call, with the tools it asked for and their timings beside the
     answer (written once the tools have run); returns the recorded cost."""
@@ -202,10 +211,56 @@ async def _record(
         request,
         response,
         elapsed_ms=elapsed_ms,
-        component=f"{__name__}.run_residual",
+        component=COMPONENT,
         tools=[t.record() for t in tools],
+        attempts=attempts,
     )
     return float(recorded.cost_usd)
+
+
+async def _complete(
+    provider: ChatProvider,
+    request: ChatRequest,
+    ledger: CallContext | None,
+    budget: Budget,
+    started: float,
+) -> tuple[ChatResponse, CallAttempts | None]:
+    """The provider's answer, every failed attempt recorded on the way (EVAL_REPORT 168): a
+    failure is recorded as the call's last row (an unusable answer priced and charged) and
+    raised; a cancellation (the loop's deadline) or an exception of our own is recorded and
+    raised."""
+    attempts = None if ledger is None else CallAttempts.open(ledger, request, COMPONENT)
+    token = attempt_log.activate(attempts)
+    try:
+        response = await provider.complete(request)
+    except ProviderError as error:
+        attempt_log.deactivate(token)
+        if ledger is not None:
+            recorded = await record_error(
+                ledger,
+                request,
+                error,
+                provider=getattr(provider, "name", "unknown"),
+                elapsed_ms=_elapsed(started),
+                component=COMPONENT,
+                attempts=attempts,
+            )
+            if recorded is not None and error.usage is not None:
+                budget.charge(float(recorded.cost_usd))
+        raise
+    except BaseException as exc:
+        attempt_log.deactivate(token)
+        if attempts is not None:
+            await attempts.interrupted(
+                exc, provider=getattr(provider, "name", "unknown"), elapsed_ms=_elapsed(started)
+            )
+        raise
+    attempt_log.deactivate(token)
+    return response, attempts
+
+
+def _elapsed(started: float) -> int:
+    return int((time.monotonic() - started) * 1000)
 
 
 async def run_residual(
@@ -260,12 +315,12 @@ async def run_residual(
                 study_id=study_id,
                 activity=activity,
             )
-            response = await provider.complete(request)
+            response, attempts = await _complete(provider, request, ledger, budget, started)
             elapsed_ms = int((time.monotonic() - started) * 1000)
             traces_before = len(outcome.tool_calls)
 
             if ledger is not None and not response.tool_calls:
-                cost = await _record(ledger, request, response, elapsed_ms, [])
+                cost = await _record(ledger, request, response, elapsed_ms, [], attempts)
             elif ledger is None:
                 cost = price(response.model, response.usage)
             else:
@@ -325,7 +380,12 @@ async def run_residual(
                     # the budget was charged the provisional price above, which the
                     # recorder's price equals for a call without cache tokens.
                     actual = await _record(
-                        ledger, request, response, elapsed_ms, outcome.tool_calls[traces_before:]
+                        ledger,
+                        request,
+                        response,
+                        elapsed_ms,
+                        outcome.tool_calls[traces_before:],
+                        attempts,
                     )
                     outcome.calls[-1] = dataclasses.replace(outcome.calls[-1], cost_usd=actual)
                 continue

@@ -30490,6 +30490,222 @@ late during a one-off trace read is still only a seq hole.
 `$BASIS_EVAL_DATA_DIR/verification/trace_steps/v1/` (the planted-mistake runner and its runs,
 the console views before and after).
 
+## 168. Every attempt of a model call on the ledger: retries, fallbacks, failures with no usage and cancellations (2026-12-16)
+
+The study trace's list of what it cannot check (docs/api/STUDY_TRACE.md "Not checked", 164.8)
+said: "Provider calls that failed before a ledger row was written: a call with no `llm_calls` row
+leaves nothing to count." This section closes it, the fourth and last step of making a study
+traceable end to end for Basis developers (step 1, one trace of everything a study did, 164;
+step 2, one request id and the firm on every row, 166; step 3, every step's start and cleaner
+logs, 167). Every attempt of a model call is now a row of the paid-call ledger, linked to its
+call. For Basis developers only: what a firm reads (the spend rollup, the call list, the export)
+is what it read before, row for row and cent for cent (168.5).
+
+### 168.1 What the established work does, and what was taken
+
+* **OpenTelemetry's HTTP client conventions** (semantic conventions, HTTP spans): one span for
+  each request sent over the wire, including each resend, with `http.request.resend_count`
+  (the resend's ordinal) on each; `error.type` is the status code or the exception's type, a
+  short low-cardinality value; a cancellation the caller asked for is not an error. **Taken:**
+  one `llm_calls` row an attempt, `call_attempt` = resend count + 1, `error_kind` a short fixed
+  list (`basis.llm.attempts.ERROR_KINDS`), `http_status`, and a `cancelled` status that is not
+  counted as a failure.
+* **OpenTelemetry's GenAI conventions** (already the ledger's column names, 40): one span for
+  the logical operation, the model call. **Taken:** every attempt of one call shares
+  `logical_call_id`; `followed_by` (`retry`, `fallback`) on an attempt that did not end the
+  call; the row with no `followed_by` is the outcome the caller got.
+* **What the providers charge for a failed request.** A web search found no statement from
+  either provider on whether a request that failed with a 429, a 5xx or a timeout on our side
+  is billed. **Taken:** an attempt the provider reported usage for is priced from it as before;
+  one with no usage reported costs 0 and says so (`usage_reported: false` on the trace), which
+  is what is known, never a guess at what might have been billed (AGENTS.md: no substitute value
+  reaches dollars).
+* **The SDKs' own retries.** Checked, not assumed: both providers are built with
+  `max_retries=0` (`client.max_retries == 0`, read from the built client) and a 429 sends
+  exactly 2 HTTP requests (the provider's own single retry), for OpenAI, Azure OpenAI and
+  Anthropic alike (the probe, 168.2). So every request sent passes through code Basis owns.
+
+### 168.2 What was found: the requests sent and the rows written, before
+
+A probe (`verification/trace_llm_attempts/v1/probe.py`) runs the real providers, built by their
+own `from_settings`, over a mock HTTP transport, through the pool and `call_model` (or the
+classifier's loop), and counts the HTTP requests sent against the rows written. 14 scenarios:
+
+| Scenario | Outcome | Requests | Rows before | Rows after | Cost before | Cost after |
+|---|---|---|---|---|---|---|
+| clean | answer | 1 | 1 | 1 | 0.000228 | 0.000228 |
+| 429, then an answer | answer | 2 | 1 | 2 | 0.000228 | 0.000228 |
+| 503, then an answer | answer | 2 | 1 | 2 | 0.000228 | 0.000228 |
+| 429 twice, the other host answers | answer | 3 | 1 | 3 | 0.000228 | 0.000228 |
+| 503 twice on each host | unavailable | 4 | **0** | 4 | 0 | 0 |
+| timeout | unavailable | 1 | **0** | 1 | 0 | 0 |
+| connection refused | unavailable | 1 | **0** | 1 | 0 | 0 |
+| refusal (answered, unusable) | bad response | 1 | 1 | 1 | 0.000228 | 0.000228 |
+| invalid JSON (answered, unusable) | bad response | 1 | 1 | 1 | 0.000228 | 0.000228 |
+| 400 configuration | config error | 1 | **0** | 1 | 0 | 0 |
+| 401 account | account error | 1 | **0** | 1 | 0 | 0 |
+| 413 input rejected | rejected | 1 | **0** | 1 | 0 | 0 |
+| cancelled in flight | cancelled | 1 | **0** | 1 | 0 | 0 |
+| classifier loop: a refusal | bad response | 1 | **0** | 1 | **0** | 0.000228 |
+| **All** | | **21** | **6** | **21** | **0.001368** | **0.001596** |
+
+Five places dropped or folded a row (line numbers before the change):
+
+1. `basis/llm/providers.py:490-499` and `basis/llm/anthropic_provider.py:481-490`: the
+   provider's single retry of a 429 or 5xx swallowed the first attempt's error; the call's one
+   row (if any) described the second. 5 of the 15 missing rows in the probe.
+2. `basis/llm/pool.py:110-122`: the fallback to the other host swallowed the primary's last
+   error. 2 of them.
+3. `basis/llm/call.py:305-306`: `record_error` wrote nothing for a failure with no usage (a 429
+   or 5xx after the retry, a timeout, a connection failure, a 400, 401 or 413). 6 of them.
+4. `basis/llm/call.py:336`: `call_model` caught `ProviderError` only, so a call cancelled in
+   flight (the classifier's deadline, Temporal cancelling an activity) or broken by our own code
+   wrote nothing. 1 of them.
+5. `basis/classify/residual.py:263`: the classifier's own loop called the provider with no error
+   recording at all, so a refusal or invalid JSON it **paid for** never reached the ledger: the
+   one lost-money path found (0.000228 in the probe, every residual refusal in production). 1 of
+   them.
+
+### 168.3 What was built
+
+| Piece | What | Where |
+|---|---|---|
+| The attempt sink | A context variable holding the running call's attempts. Whoever swallows an error to try again writes that attempt's row: the provider before its retry wait (`followed_by: retry`), the pool before it falls back (`fallback`). Each asyncio task copies the context, so calls side by side keep their own. With no sink (setting off, a provider used outside a recorded call) every report is a no-op. | `basis/llm/attempts.py`, `providers.py`, `anthropic_provider.py`, `pool.py` |
+| The call's rows | `call_model` opens the call's attempts, numbers every row, writes the final one: the answer, the failure (priced from its usage, else `developer_only` at 0), or the cancellation or our own exception (`cancelled` / `internal`, then re-raised unchanged). | `basis/llm/call.py` (`CallAttempts`, `failed_entry`, `record_error`) |
+| The classifier's loop | The same recording around its own provider call: a refusal it paid for is a priced row and charged to the loop's budget; a deadline is a `cancelled` row. | `basis/classify/residual.py` |
+| Error kinds | `ProviderError.cause` (`timeout`, `connection`, `refusal`) set where the provider maps the failure; `error_kind` reads class, status and cause. | `basis/llm/errors.py`, `attempts.py` |
+| Pricing | A `developer_only` entry is priced at 0 whatever its usage, with no price row. | `basis/llm/recorder.py` (`price_entry`) |
+| The table | Migration `0045_llm_call_attempts`: `logical_call_id`, `call_attempt`, `followed_by`, `error_kind`, `http_status`, `developer_only` (false on every row before); status admits `cancelled`; checks: an attempt names its call, numbered from 1, `followed_by` in (`retry`, `fallback`), a developer-only row costs 0 and is never `ok`. | `basis/db/models.py`, `alembic/versions/0045_llm_call_attempts.py` |
+| The firm's reads | `FIRM_ROWS` (`developer_only IS false`) on the spend rollup, the call list and the export. | `basis/db/repositories/llm_call.py` |
+| The trace | Every attempt an entry (`attempt <n>` in the name, the attempt's facts in `detail`); four gaps (168.6); totals `retried_attempts`, `cancelled_calls`, `developer_only_calls`; a failed attempt is resolved when a later attempt of its call answered. | `basis/audit/study_trace.py`, `basis/api/schemas/study_trace.py` |
+| The evaluation ledger | Every attempt a line of `llm_calls.jsonl`, as in production; `records` (what the runners count) and the manifest's `count`, cost and prompts are the calls that reached a model, as before; `attempts_without_usage` beside them. | `evals/record.py`, `evals/outside_views.py`, `evals/site_score.py`, `evals/appraisal/run.py` |
+| The setting | `LLM_LEDGER_ATTEMPTS`, on. Off: one row a call as before 168, and the trace lists each such call as `call_attempts_not_recorded`. | `basis/config.py`, `.env.example`, the worker's and the two routes' recorders |
+
+A row that carries money is written as the ledger always wrote it: if it cannot be written the
+call fails, because the spend must be counted. A developer-only row is written best effort: a
+write that fails is logged and the call goes on; the hole it leaves in the numbering is a gap on
+the trace (`call_attempt_missing`, `call_final_missing`), never a complete call. A first version
+shielded that write from cancellation (`asyncio.shield`); the predict-rooms account-stop test
+caught that it changed the order the room tasks ran in (a shield is a task of its own, so every
+failed call yielded to the event loop where it did not before), and the shield was removed: a
+cancellation that lands inside the write can lose the row, which the trace then reports.
+
+### 168.4 Who reads `llm_calls`, and what each now gives
+
+| Reader | What it reads | Change |
+|---|---|---|
+| `GET .../spend` (rollup) | `LlmCallRepository.spend` | none: developer rows filtered (`FIRM_ROWS`) |
+| `GET .../calls` (rows) | `LlmCallRepository.page` | none: filtered |
+| The export (`summary.spend`, `rev-<n>.calls.jsonl`) | `list_for_study`, `spend` | none: filtered |
+| The study budget | `spent_usd`, the sum over every row | none: developer rows cost 0, which the database enforces |
+| The ops evidence page | rows with `status = 'ok'` | none: a developer row is never `ok` (enforced) |
+| The developer trace and console | every row | every attempt shown (168.6) |
+| Evaluation runners (`records`, manifest) | `FileLedgerRecorder.records`, `llm_calls.jsonl` | none: counts and cost are the calls that reached a model; developer lines counted apart |
+| `evals.outside_views`, `evals.site_score`, `evals.appraisal.run` | the run's ledger file or records | none: developer rows left out of their counts |
+
+One intended change a firm can see: a residual classifier call that the model refused, or that
+returned invalid JSON, is now an `error` row with its cost (168.2, path 5). The money was spent
+before as well; it is now counted, in the budget and in the rollup.
+
+### 168.5 Regression: the firm sees what it saw
+
+`tests/integration/db/test_llm_attempt_rows.py` makes one scripted study twice in PostgreSQL,
+through the real providers and the production recorder, with the setting off and on: four
+calls (rate limited once then answered, timed out, clean, refused). 5 HTTP requests each time.
+Off: 3 rows. On: 5 rows, 2 of them developer-only (`rate_limited`, `timeout`). The spend total,
+the rollup by kind and by activity, every row of the call list and of the export, and the budget
+sum are equal between the two studies; the firm's total is 3 x 0.000228 either way, and the sum
+over every row equals it. The database refuses setting a developer row's cost to 0.01.
+
+### 168.6 The trace
+
+Every attempt is an entry under its step. Four gaps, so the trace never calls a call complete
+when one of its attempts could be missing:
+
+| Gap | When |
+|---|---|
+| `call_attempts_not_recorded` | a model call with no `logical_call_id`: recorded before 168, or with the setting off |
+| `call_attempt_missing` | the attempts of a call are not numbered 1 to n without a hole |
+| `call_final_missing` | no row says how the call ended (in flight, a stopped worker, a lost last write) |
+| `call_attempts_inconsistent` | one number twice, two final rows, or an attempt after the final one |
+
+The study trace's "not checked" item now reads: a call none of whose rows could be written,
+and the attempts inside the two external steps (168.8).
+
+### 168.7 Tests, and the mistakes planted to prove they bite
+
+New tests (counts as run): `tests/unit/llm/test_call_attempts.py` 38 (every failure kind over
+the real SDK clients and a mock transport, the classifier loop, cancellation, concurrency, the
+setting), `tests/unit/audit/test_study_trace_attempts.py` 15 (every gap, the totals, the
+resolution of a failed attempt), `tests/integration/db/test_llm_attempt_rows.py` 3 (168.5), the
+0045 migration test, 1 test in `tests/unit/evals/test_record.py`, 1 in `tests/unit/llm/test_call.py`.
+Eight existing tests asserted that a failure with no usage leaves no row; each now asserts the
+developer row, its kind, its cost of 0 and that nothing was charged (LEDGER.md).
+
+The same method as 164 to 167 (`verification/trace_llm_attempts/v1/mutate.py`): one mistake at a
+time planted in the code, the eleven test files above run, the file restored.
+
+| Run | Planted | Caught | Survived |
+|---|---|---|---|
+| 1 (`mutate_run1.txt`) | 50 | 47 | 3 |
+| 2, the survivors after two tests were added (`mutate_run2_survivors.txt`) | 3 | 2 | 1 |
+
+The three that survived run 1: the provider not naming itself before it sends (a call cancelled
+after a fallback named the pool, not the host; a test now cancels a call on the second host);
+a row that carries money having its failed write swallowed like a developer row's (only an
+answer's write was tested; a test now breaks the write of a refusal's priced row); and the pool
+naming the other host on the fallen-back row, which is **equivalent**: the row takes the
+provider the error itself names, which the error mapping always sets, so the planted change
+cannot alter a row. **49 of 50 caught, the last one equivalent.** The mistakes cover the
+providers' retry (OpenAI and Anthropic), the pool's fallback, the context variable, the error
+kinds, the call's numbering, linking, developer flag, cancellation and charging, the classifier
+loop, pricing, the firm filter, three database rules, nine trace checks, the evaluation ledger
+and the setting.
+
+### 168.8 What is not verified
+
+* **No live provider.** Every number here is from the real SDK clients over a mock transport;
+  no paid call was made. What a real 429 or 5xx carries (a `Retry-After`, usage on an error) is
+  the mapping's, unchanged by this section.
+* **Whether a failed request is billed.** No provider statement was found; a developer row's 0
+  is what was reported, not a proof.
+* **The document analysis client and the localizer.** Azure Document Intelligence runs through
+  azure-core's default retry policy (not turned off), and a 429, 5xx or timeout there writes no
+  row; only a bad response is recorded. The SAM 3 localizer polls and retries in its own HTTP
+  code, one row a step. Both stay in the trace's "not checked" list.
+* **A call none of whose rows could be written** (the database down for the whole call, a
+  worker killed before the first attempt's row) leaves nothing to count, as before.
+* **A cancellation that lands inside a developer row's write** loses that row (168.3); the
+  trace shows the hole, but the hole was not produced on a real worker.
+* **Volume.** Under a provider outage a call writes up to 4 rows instead of 0 or 1; the extra
+  writes were not measured under load (EVAL_REPORT 31's harness).
+* **An in-flight call** reads `call_final_missing` until its last row lands; the console's
+  `--follow` shows it resolved on the next read, not tested here.
+
+### 168.9 The gates
+
+From `backEnd/`, provider keys unset, on this branch before the commit: `ruff check .` clean,
+`ruff format --check .` 1271 files formatted, plain `mypy` no issues in 587 source files,
+`python -m basis.errors.catalogue --check` up to date (no new code), `python -m
+basis.api.openapi --check` up to date (regenerated for the three new trace totals),
+`python -m evals.freeze_rule_fingerprints --check` match. Unit suite (`not integration and not
+slow`): 9004 passed, 16 skipped, 17 errors; the 17 are the database tests of
+`tests/api/test_input_records.py` and `tests/integration/db/test_linked_accounts.py`, which
+carry no `integration` mark and need PostgreSQL; with `BASIS_TEST_POSTGRES_URL` set they pass
+(17 passed), unchanged by this section. Integration and slow suite against the local
+PostgreSQL 18 (`(integration or slow) and not eval_data`): 2497 passed, 9 skipped, 107 subtests
+passed, in 34 min. `alembic check` on a fresh database upgraded to `0045`: no new operations
+(the database dropped after). The client-data guard runs at the commit.
+
+Where it is: `basis/llm/attempts.py` (new), `basis/llm/call.py`, `providers.py`,
+`anthropic_provider.py`, `pool.py`, `errors.py`, `recorder.py`, `basis/classify/residual.py`,
+`basis/db/models.py`, migration `0045_llm_call_attempts`, `basis/db/repositories/llm_call.py`,
+`basis/audit/study_trace.py`, `basis/api/schemas/study_trace.py`, `basis/config.py`,
+`.env.example`, `evals/record.py` and three readers; `docs/api/STUDY_TRACE.md` section 11,
+`docs/api/SPEND.md`, `backEnd/tests/LEDGER.md`, and the private run files under
+`$BASIS_EVAL_DATA_DIR/verification/trace_llm_attempts/v1/` (the probe and its before and after
+results, the planted-mistake runner and its two runs).
+
 ## 171. Laser only, Google Earth only, or both: which source a study should trust (2026-12-16)
 
 **Question (Bryan).** "If a system only has LiDAR and Google Earth, which one is it going to

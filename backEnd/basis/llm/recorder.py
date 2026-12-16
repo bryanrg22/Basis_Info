@@ -1,5 +1,12 @@
 """Writes one ``llm_calls`` row per paid call, in its own short transaction: the ledger.
 
+Since EVAL_REPORT 168 a model call is one row an attempt (``LLM_LEDGER_ATTEMPTS``, on by
+default; :mod:`basis.llm.attempts`): an attempt the provider retried or the pool sent to the
+other host, a failure with no usage reported and a call cancelled in flight are rows too,
+linked by ``logical_call_id`` and numbered by ``call_attempt``. A failed attempt with no usage
+reported is ``developer_only``: priced at 0 (:func:`price_entry`, never a guess; the database
+refuses any other cost) and left out of every firm-facing read.
+
 The row is written right after the call returns (or fails after reaching the model),
 independently of the activity's work transaction: the tokens were spent even if the
 activity later rolls back or is retried, and the study budget is a SUM over these rows
@@ -57,9 +64,24 @@ KIND_SEGMENTATION = "segmentation"
 KINDS = (KIND_CHAT, KIND_DOCUMENT_ANALYSIS, KIND_LOCALIZATION, KIND_SEGMENTATION)
 STATUS_OK = "ok"
 STATUS_ERROR = "error"
+# An attempt the caller cancelled (a deadline, an activity cancellation): not an error, as
+# OpenTelemetry treats a cancellation the caller asked for (EVAL_REPORT 168).
+STATUS_CANCELLED = "cancelled"
+STATUSES = (STATUS_OK, STATUS_ERROR, STATUS_CANCELLED)
 CONTENT_TYPE = "application/json"
 MAX_ERROR = 1000
 NO_USAGE = Usage(input_tokens=0, output_tokens=0)
+
+
+@dataclass(frozen=True, slots=True)
+class AttemptMark:
+    """Which attempt of which logical call a row is (EVAL_REPORT 168, :mod:`basis.llm.attempts`):
+    the call's id, the attempt's number from 1, and what followed it (``retry``,
+    ``fallback``; ``None`` on the attempt whose outcome the caller got)."""
+
+    logical_call_id: uuid.UUID
+    call_attempt: int
+    followed_by: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,6 +132,16 @@ class LedgerEntry:
     # origin names); None outside one.
     api_request_id: str | None = field(default_factory=context_request_id)
     user_id: uuid.UUID | None = field(default_factory=context_user_id)
+    # The attempt (EVAL_REPORT 168): which attempt of which logical call (None: a row written
+    # with LLM_LEDGER_ATTEMPTS off, or a non-token step), how a failed one failed
+    # (:data:`basis.llm.attempts.ERROR_KINDS`) and its HTTP status where one came back.
+    # ``developer_only``: a failed attempt the provider reported no usage for, which the
+    # ledger did not record before 168; it costs 0 (the database refuses anything else) and
+    # no firm-facing read shows it.
+    attempt: AttemptMark | None = None
+    error_kind: str | None = None
+    http_status: int | None = None
+    developer_only: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -269,6 +301,12 @@ def ledger_columns(record: CallRecord, *, build_sha: str | None = None) -> dict[
         "response_sha256": record.response_sha256,
         "api_request_id": e.api_request_id,
         "user_id": e.user_id,
+        "logical_call_id": None if e.attempt is None else e.attempt.logical_call_id,
+        "call_attempt": None if e.attempt is None else e.attempt.call_attempt,
+        "followed_by": None if e.attempt is None else e.attempt.followed_by,
+        "error_kind": e.error_kind,
+        "http_status": e.http_status,
+        "developer_only": e.developer_only,
     }
 
 
@@ -280,6 +318,9 @@ def price_entry(entry: LedgerEntry) -> tuple[Decimal, str | None, str | None]:
     usage by the table (:func:`basis.llm.cost.cost_decimal`); a non-token kind keeps the
     cost it was given (what the provider metered), or ``quantity x unit_price`` when the
     caller gave none, and names no price row."""
+    if entry.developer_only:
+        # A failed attempt with no usage reported: nothing to price, never a guess.
+        return Decimal(0).quantize(COST_QUANTUM), None, PRICING_VERSION
     if entry.kind == KIND_CHAT:
         return cost_decimal(entry.model, entry.usage), priced_as(entry.model), PRICING_VERSION
     if entry.cost_usd is not None:
@@ -365,9 +406,17 @@ def with_refs(record: CallRecord, refs: PayloadRefs) -> CallRecord:
 # --------------------------------------------------------------------------- recorders
 
 
+def records_attempts(recorder: object) -> bool:
+    """Whether calls recorded by ``recorder`` write one row per attempt (EVAL_REPORT 168;
+    ``LLM_LEDGER_ATTEMPTS``). A recorder that does not say does (the evaluation ledgers)."""
+    return bool(getattr(recorder, "records_attempts", True))
+
+
 class LlmCallRecorder:
     """The production recorder: an ``llm_calls`` row through :class:`LlmCallRepository`,
-    the payloads through ``storage`` (none archived when no storage is given)."""
+    the payloads through ``storage`` (none archived when no storage is given).
+    ``attempts``: one row per attempt of a model call (``LLM_LEDGER_ATTEMPTS``,
+    :mod:`basis.llm.attempts`)."""
 
     def __init__(
         self,
@@ -376,11 +425,13 @@ class LlmCallRecorder:
         storage: Storage | None = None,
         bucket: str | None = None,
         build_sha: str | None = None,
+        attempts: bool = True,
     ) -> None:
         self._sessionmaker = sessionmaker
         self._storage = storage if bucket else None
         self._bucket = bucket
         self._build_sha = build_sha
+        self.records_attempts = attempts
 
     async def record(self, entry: LedgerEntry) -> CallRecord:
         cost, price_row, pricing_version = price_entry(entry)
@@ -410,6 +461,7 @@ class MemoryRecorder:
     records: list[CallRecord] = field(default_factory=list)
     payloads: dict[str, bytes] = field(default_factory=dict)
     bucket: str = "memory"
+    records_attempts: bool = True
 
     async def record(self, entry: LedgerEntry) -> CallRecord:
         cost, price_row, pricing_version = price_entry(entry)

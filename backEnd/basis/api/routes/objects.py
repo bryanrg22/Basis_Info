@@ -337,6 +337,7 @@ async def record_prompt_spend(
         storage=request.app.state.storage,
         bucket=request.app.state.storage_bucket,
         build_sha=settings.git_sha,
+        attempts=settings.llm_ledger_attempts,
     )
     # No budget is reserved here (the engineer's prompt is bounded by the route's timeout
     # and the localizer's own reserve), so the context carries an empty one.

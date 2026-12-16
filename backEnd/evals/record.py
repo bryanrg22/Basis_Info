@@ -380,12 +380,18 @@ def read_ledger(directory: Path) -> list[dict[str, Any]]:
 class FileLedgerRecorder:
     """A :class:`~basis.llm.recorder.Recorder` that writes the study ledger's record into a
     run directory: one JSONL line per call (:func:`ledger_row`) and the two payload files,
-    priced and redacted as production does. Keeps every record in ``records`` as
-    :class:`~basis.llm.recorder.MemoryRecorder` does, so the runners read it the same way."""
+    priced and redacted as production does. Keeps the records in ``records`` as
+    :class:`~basis.llm.recorder.MemoryRecorder` does, so the runners read it the same way.
+
+    Every attempt of a model call is a line of the file (EVAL_REPORT 168), as in production;
+    ``records`` keeps the calls that reached a model, as it did before, so every runner's
+    ``calls``, ``models_reported`` and cost read what they read before. A failed attempt the
+    provider reported no usage for (``developer_only``, cost 0) is kept in ``attempts``."""
 
     def __init__(self, out: Path, *, build_sha: str | None = None) -> None:
         self.out = out
         self.records: list[CallRecord] = []
+        self.attempts: list[CallRecord] = []
         self._build_sha = build_sha
         self._payloads = out / PAYLOAD_DIR
         self._ledger = out / LEDGER_FILE
@@ -426,7 +432,7 @@ class FileLedgerRecorder:
         )
         with self._ledger.open("a", encoding="utf-8") as handle:
             handle.write(redact_api_keys(line) + "\n")
-        self.records.append(record)
+        (self.attempts if entry.developer_only else self.records).append(record)
         return record
 
     def spent(self) -> Decimal:
@@ -1106,7 +1112,11 @@ class EvalRun:
         return read_ledger(self.out)
 
     def _calls(self) -> dict[str, Any]:
-        rows = self._rows()
+        # The calls that reached a model, as the manifest counted them before every attempt
+        # had a row (EVAL_REPORT 168); the failed attempts the provider reported no usage for
+        # (developer_only, cost 0) are counted apart.
+        every = self._rows()
+        rows = [r for r in every if not r.get("developer_only")]
         chat = [r for r in rows if r.get("kind") == KIND_CHAT]
 
         def total(key: str) -> int:
@@ -1115,6 +1125,7 @@ class EvalRun:
         own = self.recorder.records
         calls: dict[str, Any] = {
             "count": len(rows),
+            "attempts_without_usage": len(every) - len(rows),
             "by_kind": dict(sorted(Counter(str(r.get("kind")) for r in rows).items())),
             "errors": sum(1 for r in rows if r.get("status") == STATUS_ERROR),
             "cost_usd": round(float(sum(Decimal(str(r.get("cost_usd") or 0)) for r in rows)), 6),
@@ -1124,8 +1135,8 @@ class EvalRun:
             "cache_creation_input_tokens": total("cache_creation_input_tokens"),
             "reasoning_output_tokens": total("reasoning_output_tokens"),
             "latency_ms": sum(int(r.get("latency_ms") or 0) for r in rows),
-            "ledger": LEDGER_FILE if rows else None,
-            "payloads": PAYLOAD_DIR if rows else None,
+            "ledger": LEDGER_FILE if every else None,
+            "payloads": PAYLOAD_DIR if every else None,
         }
         if len(own) != len(rows):
             calls["this_run"] = {
@@ -1136,7 +1147,7 @@ class EvalRun:
         return calls
 
     def _components(self) -> dict[str, Any]:
-        rows = self._rows()
+        rows = [r for r in self._rows() if not r.get("developer_only")]
         found: dict[str, dict[str, Any]] = {
             key: {**value, "calls": 0} for key, value in self.declared_prompts.items()
         }
@@ -1226,7 +1237,7 @@ class EvalRun:
             "files": {
                 "log": LOG_FILE if (self.out / LOG_FILE).exists() else None,
                 "summary": SUMMARY_FILE if summary is not None else None,
-                "ledger": LEDGER_FILE if self.recorder.records else None,
+                "ledger": LEDGER_FILE if self.recorder.records or self.recorder.attempts else None,
                 "results": RESULTS_FILE,
                 "report": REPORT_FILE,
             },

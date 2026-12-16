@@ -57,6 +57,19 @@ where the call was made: an API route (a site item's draft) or an activity, whos
 the request that started or moved the run. Null on a row written before, and on a call of a run
 no request started. The developer trace reads them (docs/api/STUDY_TRACE.md section 10).
 
+**Every attempt, for Basis developers only (EVAL_REPORT 168, migration `0045`,
+`LLM_LEDGER_ATTEMPTS`, on).** A model call can send more than one request: the provider retries
+a 429 or a 5xx once, and the pool then sends the call to the other host. Since 168 every
+attempt is a row, linked by `logical_call_id` and numbered by `call_attempt`, with
+`followed_by`, `error_kind` and `http_status`. An attempt that failed with no usage reported (a
+429, a 5xx, a timeout, a refused request, a call cancelled in flight) is `developer_only`: it
+costs 0 (the database refuses any other cost) and neither route on this page nor the export
+returns it, so what a firm reads is what it read before, row for row and cent for cent; the
+budget's SUM is unchanged because the rows cost 0. An attempt that answered and could not be
+used (a refusal, invalid JSON) is priced and shown as before; the residual classifier's loop
+now records one too (before 168 its tokens were spent and not on the ledger). The developer
+trace shows every attempt (docs/api/STUDY_TRACE.md section 11).
+
 ## Examples
 
 ```http
