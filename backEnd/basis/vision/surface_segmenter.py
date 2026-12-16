@@ -141,7 +141,10 @@ class LocalMask2Former:
         self._names = {int(k): str(v) for k, v in model.config.id2label.items()}
         self._model = model
 
-    def segment_sync(self, image: Image.Image) -> SurfaceMasks:
+    def segments_sync(self, image: Image.Image) -> list[tuple[str, Mask]]:
+        """Every panoptic segment as ``(ADE20K class name, mask)``, each the image's size (CPU:
+        call on a thread). The overhead roof outline (:mod:`basis.geo.overhead`, EVAL_REPORT
+        175) reads its building classes from the same segments."""
         import torch
 
         with self._lock:
@@ -157,12 +160,13 @@ class LocalMask2Former:
                 target_sizes=[(image.height, image.width)],
             )[0]
         segmentation = result["segmentation"].cpu().numpy()
-        return union_by_surface(
-            [
-                (self._names[int(s["label_id"])], segmentation == s["id"])
-                for s in result["segments_info"]
-            ]
-        )
+        return [
+            (self._names[int(s["label_id"])], segmentation == s["id"])
+            for s in result["segments_info"]
+        ]
+
+    def segment_sync(self, image: Image.Image) -> SurfaceMasks:
+        return union_by_surface(self.segments_sync(image))
 
     async def segment(
         self,
