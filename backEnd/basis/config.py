@@ -1109,6 +1109,13 @@ class Settings(BaseSettings):
     # because the walls' gain is inside its interval on six houses and because of section
     # 139.7: a jog of 1 to 1.5 m is drawn in one read and not in another, so 21 of 145 houses
     # move over 5 % between reads against the grid's 10 (over 10 %: 4 against 1).
+    # squared (EVAL_REPORT 172) draws the roof as rectangles on cells laid along the
+    # building's direction, every edge on the outermost roof points beside it moved out half
+    # a point spacing (basis.geo.outline.squared_outline): straight edges, right angles only,
+    # the jogs of one cell taken out; refused (the cells' outline kept) under 30 roof points,
+    # in two pieces, off the building's cells by over 1 m on average, or where a wall at an
+    # angle would be drawn as a staircase. Off: section 172 gives the measurements and the
+    # recommendation; Bryan decides.
     public_geo: bool = False
     geo_task_queue: str = "basis-geo"
     geo_extent_m: float = Field(default=160.0, ge=20, le=1000)
@@ -1135,7 +1142,7 @@ class Settings(BaseSettings):
     # source MEASURE_DRAFTS_SIZE_CHECK compares the drafted roof with. Never drafted or
     # priced from (section 105: it loses to the lidar as an outline). A source that fails
     # is an incident and the shell is stored all the same.
-    geo_lidar_outline: Literal["grid", "alpha", "fitted"] = "grid"
+    geo_lidar_outline: Literal["grid", "alpha", "fitted", "squared"] = "grid"
     geo_shell: bool = True
     geo_shell_pieces: Literal["all", "one"] = "one"
     # GEO_SHELL_OLD_CLASSES (read; EVAL_REPORT 134.1): read lets the shell's own classification

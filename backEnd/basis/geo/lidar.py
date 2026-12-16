@@ -100,8 +100,10 @@ OUTLINE_TOLERANCE_M: Final = CELL_M * math.sqrt(2)
 # houses with a county's roof outlines, overlap 0.769 against the cells' 0.745 as placed and
 # 0.853 against 0.805 with the datum difference; area error 9 % against 21 %), or the fitted
 # outline (EVAL_REPORT 139: squared lines along the cells' boundary, each on the outermost roof
-# points beside it; :func:`fitted_ring`).
-OutlineMethod = Literal["grid", "alpha", "fitted"]
+# points beside it; :func:`fitted_ring`), or the squared outline (EVAL_REPORT 172: the
+# building's rectangles on cells laid along its own direction, each edge on the roof's edge;
+# :func:`squared_ring`).
+OutlineMethod = Literal["grid", "alpha", "fitted", "squared"]
 ALPHA_SPACINGS: Final = 1.5
 NO_SHIFT: Final = (0.0, 0.0)
 CREDIT: Final = "U.S. Geological Survey, 3D Elevation Program (3DEP) lidar"
@@ -494,6 +496,28 @@ def fitted_ring(
     return ring if len(ring) >= 3 and shapes.is_simple_ccw(ring) else []
 
 
+def squared_ring(
+    mask: NDArray[np.bool_],
+    east: NDArray[np.float64],
+    north: NDArray[np.float64],
+    *,
+    west_m: float,
+    south_m: float,
+) -> list[tuple[float, float]]:
+    """The roof outline squared to the building's two directions, each edge on the roof's
+    edge (ground metres east and north; :func:`basis.geo.outline.squared_outline`, EVAL_REPORT
+    172). Empty where no such ring is drawn (too few roof points, a shape two directions do
+    not draw): the caller keeps the cells' outline."""
+    from basis.geo import outline as shapes
+
+    if east.size < 3:
+        return []
+    ring = shapes.squared_outline(
+        mask, np.column_stack([east, north]), west=west_m, south=south_m, cell=CELL_M
+    )
+    return ring if len(ring) >= 3 and shapes.is_simple_ccw(ring) else []
+
+
 def measure(
     points: Points,
     lon: float,
@@ -599,6 +623,8 @@ def measure_drawn(
         drawn = alpha_ring(east[is_b][on], north[is_b][on], footprint)
     elif outline == "fitted":
         drawn = fitted_ring(mask, east[is_b][on], north[is_b][on], west_m=west_m, south_m=south_m)
+    elif outline == "squared":
+        drawn = squared_ring(mask, east[is_b][on], north[is_b][on], west_m=west_m, south_m=south_m)
     else:
         drawn = []
     if drawn:

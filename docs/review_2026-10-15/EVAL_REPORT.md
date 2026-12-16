@@ -31125,3 +31125,286 @@ checked with the dataviz validator, every bar value printed).
 `backEnd/tests/LEDGER.md`; the run records under
 `$BASIS_EVAL_DATA_DIR/verification/combine_sources/v1/` (listed by
 `python -m evals.registry --component combine_sources`).
+
+## 172. A squared roof outline, and every outline source side by side (2026-12-16)
+
+Bryan, on the lidar outline drawn over a house: "why does the outline look so bad on the
+house? ... That's terrible." Today's outline (`grid`, section 104.2) traces the 0.5 m cells and
+simplifies them, so a straight wall comes out as a run of kinks and a house as 18 corners where
+the county draws 12 (section 128). Section 139 built `fitted` (squared lines on the cells'
+boundary): right corners, but about 0.25 m small all round and jogs of 1 to 1.5 m that come and
+go between reads (139.5, 139.7). This section builds a third, `squared`, behind
+`GEO_LIDAR_OUTLINE`, and then, at the coordinator's request, scores every outline source the
+project has on the same houses: the laser's four outlines, SAM 3's masks on the county photo and
+on the public NAIP photo, the federal footprint on record, and combinations of them, at the
+surveys' own density and thinned to 8, 4 and 2 roof points a square metre. **Nothing is made
+the default.** No paid call, no capture, no deploy.
+
+**The answer first.** The squared outline draws what Bryan asked for: straight edges, right
+angles only, and about the county's number of corners (12.6 against 11.6; today's 16.7). On 34
+surveyed roofs it overlaps the county's outline as well as `fitted` and better than today's
+(IoU 0.838 against 0.821, +0.016 +-0.007); between reads with 1 % of the points left out it is
+as steady as today's (9 houses over 5 % against today's 10; `fitted` 21); and it is the only
+laser outline that holds up on a sparse scan (at 2 points a square metre IoU 0.749 against
+0.685 to 0.706). It is **not** better than everything: the alpha shape still overlaps the county
+best on dense scans (0.852), and on a sparse scan SAM 3 on a sharp overhead photo (the county's
+3-inch one) beats every laser outline (0.816). No combination of sources beat the squared laser
+outline on the surveys as flown. Built behind `GEO_LIDAR_OUTLINE=squared`, tested, **off**;
+the recommendation is in 172.10 and the decision is Bryan's.
+
+| | Today (`grid`) | `alpha` | `fitted` (139) | `squared` (new) |
+|---|---|---|---|---|
+| 34 county roofs, product settings: IoU mean / worst | 0.821 / 0.677 | 0.852 / 0.704 | 0.842 / 0.710 | 0.838 / 0.703 |
+| The same, against `squared` (paired, 95 %) | -0.016 (+-0.007) | +0.014 (+-0.014) | +0.004 (+-0.006) | |
+| Corners a house (the county's 11.6) | 16.7 | 15.4 | 10.9 | 12.6 |
+| Corners that are right angles | 13 % | 18 % | 96 % | 100 % |
+| Area against the county's, signed / abs | +14.4 / 15.4 % | +6.1 / 8.8 % | +9.2 / 11.3 % | +12.6 / 13.7 % |
+| Thinned to 2 points a m2 (3 seeds, 101 reads): IoU mean / worst | 0.706 / 0.130 | 0.694 / 0.099 | 0.685 / 0.106 | 0.749 / 0.144 |
+| The same: area signed | -20.4 % | -24.4 % | -25.5 % | -9.6 % |
+| Steadiness, 145 houses, same cells: roof perimeter median move; houses over 5 % / 10 % | 0.83 %; 10 / 1 | 0.72 %; 19 / 6 | 0.32 %; 21 / 4 | 0.67 %; 9 / 2 |
+| The same, roof area median move | 0.67 % | 0.71 % | 0.63 % | 1.19 % |
+| mo1222 (public, drawn roof plan 1,948 sq ft): area; perimeter; corners | -6.4 %; +0.6 %; 10 | -11.2 %; -4.4 %; 8 | -10.1 %; -3.7 %; 4 | -3.6 %; -0.7 %; 4 |
+| Gutter, the two measured houses with one (product drafts) | 6.3 % | | | 0.7 % (-5.6 +-5.2) |
+| Siding, six measured houses (product drafts, mean abs) | 13.8 % | | | 13.3 % (-0.6 +-3.6) |
+| 188 coverage houses: siding drafted | 155 | | | 152 (6 lost, 3 gained: the wall-height re-read) |
+| 48 synthetic roofs (6 shapes x 4 angles x 2 densities): own corners, all square | | | | 48 of 48 |
+| CPU, median house | none | 0.005 s | 0.008 s | 0.007 s |
+| Default | on | off | off | **off** |
+
+### 172.1 The standard
+
+Read before building (the list and links: `$BASIS_EVAL_DATA_DIR/verification/squared_outline/v1/research.md`):
+
+| Work | What it does | What Basis takes from it |
+|---|---|---|
+| Zhang, Yan and Chen 2006 (IEEE TGRS 44(9)) | the dominant direction from the boundary, every edge parallel or perpendicular to it | the direction search, as `fitted` already does (139) |
+| Sampath and Shan 2007 (PE&RS 73(7)) | regularized lidar edges sit 18 to 21 % of the point spacing from the truth; the largest offset is about one spacing, inward (the last return is inside the roof's edge) | each edge moved **out** half a point spacing (`SQUARED_OUT`; `fitted` left this out and read 0.25 m small) |
+| Kwak and Habib 2014 (ISPRS J. 93); 2012 ISPRS paper (XXXIX-B3/285) | recursive minimum bounding rectangle: the building as rectangles added and taken away; the recursion depth set by the point density | the rectangles read off cells laid along the building, the cells sized to the scan (1.25 spacings, never under 0.5 m) and the shortest edge too (1 m or 2.5 spacings) |
+| Albers, Kada and Wichmann 2016 (XLI-B3/555) | alpha shape, then the directions, then each edge re-placed on the points | the order: directions first, positions after |
+| Esri Regularize Building Footprint (ArcGIS 3D Analyst) | a right-angle method with a tolerance; buildings that fail it are left to another method | refusals: the ring off the cells by over 1 m on average, a staircase, two pieces, under 30 points: the cells' outline is kept |
+| `buildingregulariser` (PyPI) | an open version of Esri's tool: principal directions, edges at 0, 45 or 90 degrees, circles | **not** taken: no 45-degree edges; such a wing is refused and left to the cells' outline (a measured gap, 172.9) |
+
+### 172.2 The method (`basis/geo/outline.py`, `squared_outline`)
+
+1. **The building's direction**: the 3 m chords of the cells' boundary, turned up to 5 degrees
+   to where the outermost roof points lie straightest (the same search as `fitted`, 139.4).
+2. **Cells laid along that direction**: the roof points turned by it and binned on cells of
+   0.5 m or 1.25 point spacings (the larger), closed and hole-filled; their boundary is all
+   right angles. Two pieces: refused.
+3. **The scan's steps taken out on the cells**: every edge under one and a half cells goes,
+   shortest first; a step joins its two sides at their length-weighted place; a one-cell finger
+   or notch loses its cap and its shorter side.
+4. **Every side placed on the points**: the median of the outermost roof point of each metre
+   beside it, moved out half a point spacing.
+5. **Short edges out**: every edge under 1 m or 2.5 spacings (the larger) is taken out the same
+   way, the joined side placed again.
+6. **Checked**: a simple counter-clockwise ring; the area between it and the building's own
+   cells over its perimeter at most 1 m; no run of 8 short edges (under 4 m) turning left and
+   right in turn (a wall at an angle drawn as a staircase). Otherwise nothing is drawn and the
+   shell keeps the cells' outline (`outline_method` says which).
+
+The walls stay the roof outline moved in by the overhang (`shell.py`, unchanged); the roof's
+plan area and planes stay the cells'. Pure CPU, about 0.01 s a house, inside `shell.derive`,
+which the gather already runs on a thread.
+
+The staircase threshold was read off data, not assumed: on 168 coverage houses the longest run
+is 4 or under on 159, 5 to 7 on 7, and 9 and 22 on two (a block of several buildings, h122,
+and an irregular roof under trees, h147); a 45-degree wing on a synthetic roof gives 8 to 13 at
+6 to 25 points a square metre. A first version refused at 4: it refused 21 of 168 houses,
+several of them plain houses with a few bays (h041, h062); looked at, not kept.
+
+### 172.3 Setup
+
+Every candidate runs through the product's own code (`shell.derive_kept` with
+`GEO_SHELL_PIECES=one`, `GEO_SHELL_OLD_CLASSES=read`, `GEO_SHELL_WALL_PLANES=drop`,
+`GEO_SHELL_KEEP=larger`, `GEO_LIDAR_DATUM=nad83`), one setting changed at a time. Truths: the
+county's surveyed roof outlines of 34 Fairfax houses (section 128; the two the shell drafts no
+outline for are left out), the HABS drawings (sections 105 and 151), the 145 and 188 coverage
+houses of sections 135 and 159. Photos and footprints are stored answers only: SAM 3 masks of
+2026-12-10 on the county 3-inch photo and on NAIP 0.6 m, Google's close view for the HABS
+houses where captured (4 of 6), USA Structures footprints from section 133's run. Fairfax has
+no Google capture (as section 171 found), so the county photo stands for a sharp overhead
+picture and NAIP for a poor one. No new capture, no model call.
+
+Runs (`$BASIS_EVAL_DATA_DIR/verification/squared_outline/v1/`): `dev1` and `run1` the first
+version; `run2` with the cells sized to the scan; `run3` the version committed (the staircase
+refusal added), every number here from `run3`. Commands in `run3.sh`:
+`evals.outline_shape shape|steady|product` (section 139's harness, with `--outlines grid,squared
+--keep larger` added for the product stage) and the new `evals.outline_sources
+fairfax|habs|report|pictures`. Paired bootstrap as in section 139.
+
+### 172.4 The laser's outlines on the county's roofs, and the settings swept
+
+`outline_shape shape` (section 139's settings, no keep) reproduces 139's numbers for grid,
+alpha and fitted exactly, and adds squared and its sweep:
+
+| Setting (one changed) | IoU mean | Area signed | Corners | Right angles | Steady, same cells: over 5 % / 10 % |
+|---|---|---|---|---|---|
+| squared as built | 0.822 | +17.8 % | 13.5 | 98 % | 9 / 2 |
+| edges not moved out (`out` 0) | 0.830 | +13.9 % | 13.5 | 98 % | (every copy: 22 / 6 against 13 / 5) |
+| moved out 0.25 spacing | 0.828 | +15.8 % | 13.5 | 98 % | (every copy: 15 / 6) |
+| shortest edge 1.5 m | 0.818 | +18.0 % | 10.1 | 100 % | (every copy: 15 / 6) |
+| shortest edge 3 spacings | 0.822 | +17.8 % | 13.5 | 98 % | 14 / 3 |
+| cells and edge not sized to the scan | 0.822 | +17.8 % | 13.5 | 98 % | 19 / 4 |
+| no staircase refusal | 0.823 | +17.7 % | 13.6 | 100 % | 9 / 2 |
+
+The county's outlines favour no outward move (+0.008 IoU), the measured houses' roof plans
+favour half a spacing (mo1222 -3.6 % against -8.6 % at 0; il0491 +9.9 against +6.3 %): the
+county traces walls under the eaves in places, the drawings the eaves. Half a spacing is
+Sampath and Shan's mean offset and the steadier of the two; kept. Sizing the cells to the scan
+changes nothing at Fairfax's density and halves the houses that jump between reads on the
+coverage set (19 to 9 over 5 %).
+
+### 172.5 Every source side by side, as surveyed (34 county roofs)
+
+| Source | IoU mean / median / worst | Area signed / abs | Corners | Right angles | IoU less squared's (95 %) |
+|---|---|---|---|---|---|
+| Laser, today's | 0.821 / 0.824 / 0.677 | +14.4 / 15.4 % | 16.7 | 13 % | -0.016 (+-0.007) |
+| Laser, alpha | 0.852 / 0.860 / 0.704 | +6.1 / 8.8 % | 15.4 | 18 % | +0.014 (+-0.014) |
+| Laser, fitted | 0.842 / 0.845 / 0.710 | +9.2 / 11.3 % | 10.9 | 96 % | +0.004 (+-0.006) |
+| **Laser, squared** | 0.838 / 0.850 / 0.703 | +12.6 / 13.7 % | 12.6 | 100 % | |
+| SAM 3 "house", county 3-inch photo | 0.815 / 0.829 / 0.466 | +7.6 / 13.7 % | 21.1 | 3 % | -0.023 (+-0.046) |
+| SAM 3 "roof", county photo | 0.808 / 0.844 / 0.214 | -8.8 / 11.6 % | 17.7 | 5 % | -0.031 (+-0.058) |
+| SAM 3 "house" squared on its own direction | 0.810 / 0.824 / 0.464 | +7.5 / 13.7 % | 10.3 | 100 % | -0.027 (+-0.045) |
+| SAM 3 "house", NAIP 0.6 m photo | 0.624 / 0.639 / 0.283 | +14.3 / 27.2 % | 67.7 | 78 % | -0.215 (+-0.044) |
+| Footprint on record (USA Structures) | 0.771 / 0.785 / 0.542 | -7.7 / 12.4 % | 5.5 | 94 % | -0.068 (+-0.033) |
+| Both: SAM 3 placed by the squared laser | 0.818 / 0.853 / 0.520 | +7.6 / 13.7 % | 21.1 | 3 % | -0.019 (+-0.038) |
+| Both: SAM 3 placed and sized by the laser | 0.789 / 0.795 / 0.473 | +12.5 / 13.6 % | 21.1 | 3 % | -0.049 (+-0.030) |
+| Both: SAM 3 squared on the laser's direction, placed by it | 0.823 / 0.854 / 0.512 | +7.6 / 13.7 % | 10.4 | 100 % | -0.015 (+-0.040) |
+| Both: squared laser, edges snapped onto the photo's | 0.827 / 0.836 / 0.712 | +11.3 / 13.1 % | 12.7 | 100 % | -0.010 (+-0.013) |
+| Both: squared laser; SAM 3 where it misses the footprint | 0.838 (no house missed) | | | | +0.000 |
+| Both: footprint placed by the squared laser | 0.792 / 0.815 / 0.545 | -7.7 / 12.4 % | 5.5 | 94 % | -0.047 (+-0.035) |
+| Both: SAM 3 on NAIP, squared and placed by the laser | 0.712 / 0.742 / 0.290 | +14.2 / 27.0 % | 12.8 | 100 % | -0.128 (+-0.047) |
+
+Our laser and SAM 3 numbers match section 171's on the same houses (laser 0.821, SAM 3 "house"
+0.815; footprint 0.771 on 33 against 171's 0.768 on 32). The federal footprint as a check:
+the squared outline and the footprint overlap at 0.5 or more on all 34 houses, so the rule
+"where they disagree, take the photo's shape" never fired as flown.
+
+### 172.6 By point density (the same 34 roofs thinned at random, 3 seeds a level)
+
+| Roof points a m2 | today's | alpha | fitted | **squared** | SAM 3 county photo | footprint | Both: under 3 pts/m2 SAM 3 squared and placed, else squared |
+|---|---|---|---|---|---|---|---|
+| as flown (6 to 45) | 0.821 | 0.852 | 0.842 | 0.838 | 0.815 | 0.771 | 0.838 |
+| 8 | 0.837 | 0.850 | 0.854 | 0.847 | 0.815 | 0.771 | 0.847 |
+| 4 | 0.838 | 0.829 | 0.840 | 0.840 | 0.815 | 0.771 | 0.840 |
+| 2 | 0.706 | 0.694 | 0.685 | 0.749 | 0.816 | 0.772 | 0.790 (+0.041 +-0.028) |
+
+Area signed at 2 points a m2: today's -20.4 %, alpha -24.4 %, fitted -25.5 %, squared -9.6 %,
+the density rule +7.6 %. Under about 3 points a square metre the cells leave bays in the roof
+and every laser outline reads small; the squared one, binning on cells of 1.25 spacings, least.
+A sharp overhead photo then wins; NAIP does not (0.624 at any density). The real surveys run
+from 2.2 roof points a m2 (ga0157) to 14.5 (la0726) on the HABS houses, and 6 to 45 on the
+county houses; the 188 coverage houses' median spacing is about 0.5 m (about 4 a m2).
+
+Refusals by level (the squared outline fell back to the cells' outline): as flown 0 of 34,
+8 points 1 of 102, 4 points 1 of 102, 2 points 0 of 102 (fitted: 0, 3, 1, 2).
+
+### 172.7 The measured houses (HABS; public)
+
+The product's drafts (nine re-reads of the wall height, `GEO_SHELL_KEEP=larger`), six houses:
+
+| Row | today's mean abs | squared mean abs | Against today's (95 %) | Each house, squared |
+|---|---|---|---|---|
+| siding (gross wall area) | 13.84 % | 13.29 % | -0.6 (+-3.6) | il0491 -11.6, mo1222 -2.6, mo1223 -21.3, mo1224 -14.1, mo1857 -11.3, va1914 -18.7 |
+| roof surface (2 houses) | 11.11 % | 9.28 % | -1.8 (+-11.3) | il0491 +14.2, mo1222 -4.4 |
+| gutter (2 houses) | 6.26 % | 0.68 % | -5.6 (+-5.2) | il0491 -0.5, mo1222 -0.8 |
+
+One read of the shell (`outline_shape shape`): perimeter 6.5 % mean abs (today's 5.8, fitted
+4.8), long side 9.4 % (13.7, 6.9; -4.2 +-1.8 against today's), wall face 5.9 % (6.4, 5.8),
+eave height 3.0 % (2.3, 1.5). The long side and the gutter are better than today's; the
+perimeter and the eave height are not, and none of the walls' differences is outside its
+interval. SAM 3 on Google's close view of mo1222, scaled to the eave's height: area +3.8 %,
+perimeter +0.4 %; the footprint on record -0.6 % and +1.0 % (one house; not a pattern).
+
+### 172.8 Steadiness and the product's drafts
+
+145 coverage houses, five copies with 1 % of the points left out (section 135.5's seeds), the
+copies whose building is the same cells: roof perimeter median move 0.67 % (today's 0.83,
+fitted 0.32), houses over 5 % 9 (10, 21), over 10 % 2 (1, 4); wall perimeter over 5 % 11
+(12, 20); gutter over 10 % 44 (49, 37). The roof area moves more (median 1.19 % against
+0.67 %): squaring takes or gives a whole step of the roof's edge. Every copy: over 5 % 13
+(12, 24).
+
+188 coverage houses, the product's drafts with `GEO_LIDAR_OUTLINE=squared` against today's:
+roof drafted on 160 of 160 (median change +1.2 %, 11 over 10 %), gutter 160 of 160 (median
++1.25 %, 60 over 10 %: the gutter follows the eave edges, which squaring redraws), siding 152
+against 155: lost h054, h070, h090, h163, h165, h199, gained h022, h153, h190, every one by
+the wall-height re-read (section 135: the eave the height is read from follows the outline, and
+nine reads must agree). The size check (`BASIS-GEO-018`) refused the same 12 shells under
+both. Of section 159's five houses read as wrong, h090 is now refused its siding; h096,
+h120, h171 change by under 15 %; h188's gutter goes from 104 to 60 ft (not checked against a
+truth).
+
+### 172.9 What the squared outline does not do
+
+- **A wing at an angle** (45 degrees) is refused and drawn as today (the cells traced); the
+  established tools draw 45-degree edges (`buildingregulariser`), this one does not.
+- **Trees classified as roof** are squared with the roof (ffx23: a tree on each end becomes
+  two rectangles). The outline is not the cause; the shell's classes are (section 134).
+- **Under about 3 points a square metre** every laser outline is small; the squared one least.
+  A sharp overhead photo would do better there, and is not what the product has nationwide
+  (NAIP is poor, Google's close view is captured on request).
+
+### 172.10 Recommendation (Bryan decides)
+
+1. **Turn on `GEO_LIDAR_OUTLINE=squared`** as the outline engineers see and edit: it is the
+   only one with straight edges, right angles and the building's own corners that is also as
+   steady as today's, at least as accurate as today's everywhere measured (IoU +0.016 +-0.007;
+   the gutter -5.6 points; the long side -4.2), and far better on sparse scans. The price: 3
+   fewer siding drafts of 155 on the coverage set (the re-read refuses), and the roof area
+   moving a little more between reads.
+2. **Do not combine sources by default.** No combination beat the squared laser outline as
+   flown. Keep the footprint and SAM 3 as checks (section 171 reaches the same answer).
+3. **Sparse scans** (under 3 roof points a m2): SAM 3's shape squared and placed by the laser
+   is +0.041 (+-0.028) IoU better on a sharp photo. Worth building only with a sharp overhead
+   source; not built here.
+4. Not recommended: alpha (best IoU, but kinks and inward walls, 129.2), fitted (more jumps
+   between reads, worse on sparse scans).
+
+### 172.11 Tests, planted mistakes, gates
+
+- `tests/unit/geo/test_squared_outline.py` (80 tests): six shapes (rectangle, L, T, U,
+  courtyard, terrace) at 0, 17, 30 and 45 degrees and 6 and 25 points a m2 come back with their
+  own corners, all square, perimeter within 2.5 % and area within 5 % (48 of 48); a sparse scan,
+  a scan in rows, a shed and a hall, 1 % of the points left out (perimeter under 0.5 %), 0.3 m
+  of noise, a one-cell jog removed and a 2 m bay kept; each refusal with its reason (too few
+  points, no cells, two buildings, a 45-degree wing, a ring off the cells); a tree over the
+  roof; a roof cut by the area's edge; the setting off never draws it; **grid, alpha and fitted
+  give byte-identical records to `main`** (sha256 of five roofs' shells and summaries, the
+  hashes taken from `origin/main` 3c54b8d7's code and pinned); a refusal keeps the cells'
+  outline in the shell and the summary; the datum shift; the setting reaches the gather.
+- `tests/unit/evals/test_outline_sources.py` (12 tests): placing, sizing, squaring along the
+  laser, snapping onto the photo's edges, the combinations, thinning, the density bands, and the
+  laser's methods are the product's own shells. `tests/unit/evals/test_outline_shape.py` takes
+  the new candidate.
+- **Planted mistakes, 12 of 12 caught** (each applied alone, both outline test files run):
+  edges moved inward (58 tests fail), one-cell steps kept (1), no check against the cells (1),
+  no staircase refusal (4), the building's direction ignored (47), two buildings joined (1),
+  too few points drawn (1), cells not sized to the scan (1), the shell naming a squared ring
+  "grid" (54), the shell never drawing squared (57), today's outline simplified at 0.70 m
+  instead of 0.71 (2: the pinned records), squared made the default (2). The runner and its
+  output: `run3/planted.txt`.
+- **Gates** (provider keys unset): ruff check and format, plain `mypy` (586 files), the error
+  catalogue, the OpenAPI document and the frozen rule fingerprints up to date; the unit suite
+  9,041 passed, 16 skipped (its 17 Postgres-backed tests then run against the local Postgres:
+  17 passed); the integration and slow suite 2,493 passed, 9 skipped; the client-data guard
+  clean.
+
+**Not verified.** No live gather or study was run with the setting on; the Property page and
+the measure tool were not looked at with a squared outline. The truths are 34 county roofs, two
+drawn roof plans and six drawn wall sets: the walls' and the roof area's differences are inside
+their intervals. The thinned reads are random thinning of dense scans, not old sparse surveys
+(whose points also lie in flight lines). h188's gutter change (104 to 60 ft) and the six siding
+drafts lost to the re-read were not checked against a truth. The staircase threshold was set on
+this data (168 houses); a held-out set was not kept. Google's close view exists for four HABS
+houses only; Fairfax has none.
+
+**Records.** `backEnd/basis/geo/outline.py` (`squared_outline`, `stair_run`), `lidar.py`
+(`squared_ring`, `OutlineMethod`), `shell.py` (the `squared` branch), `config.py` and
+`.env.example` (`GEO_LIDAR_OUTLINE=squared`, off), `docs/api/PUBLIC_GEO.md`,
+`web/FRONTEND_BACKLOG.md`, `backEnd/evals/outline_sources.py` (new), `evals/outline_shape.py`
+(the squared candidate and sweep, `--outlines`, `--keep`), `backEnd/tests/LEDGER.md`, and the
+private run files under `$BASIS_EVAL_DATA_DIR/verification/squared_outline/v1/` (`research.md`,
+`run3.sh`, `run3/` with its record, the pictures `run3/sources/pictures/mo1222_sources.jpg` and
+six county houses, kept there because they show private houses).
