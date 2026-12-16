@@ -1304,6 +1304,31 @@ Read in `web/live/property.js`, not run in a browser. Nothing below is built.
 * **Why it matters now.** Since section 162 a study that has asked for a gather is drafted with
   no setting to turn on; the first point is the one step that still needs the pictures.
 
+## 38. A study's whole trace: what the API offers and the app does not use (EVAL_REPORT 164, December 2026)
+
+Nothing below is built, and none of it belongs in the firm's app: the trace is for Basis
+developers only (platform operators), so the only place a screen could go is the developer
+pages (`web/developer/`), never a study's screens.
+
+* **What the API offers.** `GET /v1/ops/studies/{id}/trace?reason=...` (docs/api/STUDY_TRACE.md):
+  everything recorded about one study in one time-ordered list with one envelope an entry
+  (who, when, how long, which step and attempt, status, code), each paid call nested under the
+  step attempt it belongs to with its model, tokens, cost and the references to its stored
+  prompt and answer; `totals` per stage and per step; `problems` and `gaps`, each naming the
+  entry and the reason; and a `verdict` (`complete`, `healthy`). `verify=true` opens every
+  stored file and compares it with its recorded sha256; `payloads=true` inlines the page's
+  prompts and answers; `limit` and `cursor` page it, `format=ndjson` streams it.
+* **What a developer screen would need to respect.** `reason` is required and every open is
+  written to the study's timeline, where the firm reads it: a screen must ask for the reason
+  before it loads anything and must not re-fetch on its own (each fetch, each page included, is
+  one more access row). The verdict and the open gaps belong at the top and cannot be folded
+  away: a trace read without `verify` is never complete, and the page has to say that the
+  files were not opened rather than show an empty gaps list. `not_checked` is part of the
+  answer and should stay on the screen.
+* **What exists instead today.** The command `python -m basis.audit.study_trace <study id>`
+  prints the same document at a terminal and writes it as one JSON file (`--out`); it needs
+  the database and writes nothing.
+
 ## 17. The traced measurement: what the API offers and the app does not use (EVAL_REPORT 97)
 
 The backend accepts a measurement the engineer **traced** instead of typed

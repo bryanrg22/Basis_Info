@@ -89,6 +89,11 @@ Event vocabulary (``event_type``; the actor in brackets):
   docs/api/OPS_DOCUMENTS.md): ``actor_id`` the operator's ``users`` row, ``entity_id`` the
   document, ``detail`` the reason, ``client_error_id``, the file's name, kind, sha256 and
   size; recorded before the bytes are read (migration ``0030``).
+* ``operator.trace_accessed`` [operator]: a Basis platform operator opened the study's whole
+  trace (``GET /v1/ops/studies/{id}/trace``, docs/api/STUDY_TRACE.md), which shows the
+  study's prompts, answers and file references: ``actor_id`` the operator's ``users`` row,
+  ``entity_type`` ``study``, ``detail`` the reason and what was asked for (``verify``,
+  ``payloads``, ``format``, ``limit``, ``cursor``); recorded before anything is read.
 * ``property.pin_set`` [engineer]: ``PUT .../property/pin`` (``before``/``after`` the pin,
   ``detail`` the versions); ``property.pin_placed`` [system]: the capture's search put the
   found point on a pin that had only an address (docs/api/PROPERTY_CAPTURE.md);

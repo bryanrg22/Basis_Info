@@ -13490,6 +13490,196 @@
         }
       }
     },
+    "/v1/ops/studies/{study_id}/trace": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "One study's whole trace, any firm (platform operators; every open is recorded)",
+        "description": "Everything recorded about the study in one ordered list with one envelope: the timeline's events, every paid call with its model, tokens, cost and stored prompt and answer references (nested under the step attempt it belongs to where that can be proved), the files in and out, gathers and captures; `totals` per stage and per step; `problems` (what went wrong) and `gaps` (what the trace cannot show), each naming the entry and the reason; and a `verdict` whose `complete` is true only when no gap is open. `verify` opens every stored file the trace names and compares it with its recorded sha256; `payloads` inlines the page's stored prompts and answers (bounded). Without `verify` the verdict is never complete. `format=ndjson` streams the whole trace, one JSON line an entry after a `head` line. Each open appends `operator.trace_accessed` to the study's timeline (the operator, the reason) before anything is read; the firm sees it. Operators only (`OPS_OPERATOR_UIDS`; docs/api/STUDY_TRACE.md).",
+        "operationId": "get_study_trace_v1_ops_studies__study_id__trace_get",
+        "security": [
+          {
+            "FirebaseIdToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "study_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Study id.",
+              "title": "Study Id"
+            },
+            "description": "Study id."
+          },
+          {
+            "name": "reason",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 300,
+              "pattern": "^[\\x09-\\x0d\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028-\\u2029\\u202f\\u205f\\u3000]*[^\\x00\\x09-\\x0d\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028-\\u2029\\u202f\\u205f\\u3000][^\\x00]*$",
+              "description": "Why the file is opened (what support is helping with), not blank; recorded on the study's timeline, which the firm sees. No client figures.",
+              "title": "Reason"
+            },
+            "description": "Why the file is opened (what support is helping with), not blank; recorded on the study's timeline, which the firm sees. No client figures."
+          },
+          {
+            "name": "verify",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Open every stored file the trace names (requests, responses, exports, signed reports, uploads) and compare it with its recorded sha256.",
+              "default": false,
+              "title": "Verify"
+            },
+            "description": "Open every stored file the trace names (requests, responses, exports, signed reports, uploads) and compare it with its recorded sha256."
+          },
+          {
+            "name": "payloads",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Inline the stored request and response of the page's calls (at most 256 KiB each and 8 MiB in all; `truncated` marks a cut one).",
+              "default": false,
+              "title": "Payloads"
+            },
+            "description": "Inline the stored request and response of the page's calls (at most 256 KiB each and 8 MiB in all; `truncated` marks a cut one)."
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "json",
+                "ndjson"
+              ],
+              "type": "string",
+              "description": "`json`: one page. `ndjson`: the whole trace, one line an entry.",
+              "default": "json",
+              "title": "Format"
+            },
+            "description": "`json`: one page. `ndjson`: the whole trace, one line an entry."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 2000,
+              "minimum": 1,
+              "description": "Entries per page (`json`).",
+              "default": 500,
+              "title": "Limit"
+            },
+            "description": "Entries per page (`json`)."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The previous page's `next_cursor` (`json`).",
+              "title": "Cursor"
+            },
+            "description": "The previous page's `next_cursor` (`json`)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The trace: a page of entries as JSON, or the whole trace as newline-delimited JSON.",
+            "content": {
+              "application/x-ndjson": {},
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudyTraceOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed, expired or revoked bearer token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed (`errors` lists each field), or an `Idempotency-Key` was reused with a different request.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A dependency (the database) is unavailable; see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Your role is too low for this action (the study or firm is visible to you); `no-firm`: you are not a member of any firm; `email-unverified`: your sign-in does not verify the invited email.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to you (the two are indistinguishable).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/studies/{study_id}/property/site-drafts": {
       "post": {
         "tags": [
@@ -34379,6 +34569,109 @@
         ],
         "title": "StudyStatus"
       },
+      "StudyTraceOut": {
+        "properties": {
+          "schema_version": {
+            "type": "integer",
+            "title": "Schema Version"
+          },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At"
+          },
+          "study": {
+            "$ref": "#/components/schemas/TraceStudyOut"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/TraceVerdictOut"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/TraceEntryOut"
+            },
+            "type": "array",
+            "title": "Entries",
+            "description": "This page's entries, in trace order."
+          },
+          "totals": {
+            "$ref": "#/components/schemas/TraceTotalsOut",
+            "description": "Of the whole trace, not of the page."
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/TraceFindingOut"
+            },
+            "type": "array",
+            "title": "Problems",
+            "description": "What the rows say went wrong."
+          },
+          "gaps": {
+            "items": {
+              "$ref": "#/components/schemas/TraceFindingOut"
+            },
+            "type": "array",
+            "title": "Gaps",
+            "description": "What the trace cannot show, or what does not add up."
+          },
+          "not_checked": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Not Checked",
+            "description": "What a trace with no gap still does not prove."
+          },
+          "known_limits": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Known Limits"
+          },
+          "matching": {
+            "type": "string",
+            "title": "Matching",
+            "description": "The rule that nests a call under a step attempt."
+          },
+          "clock": {
+            "type": "string",
+            "title": "Clock"
+          },
+          "payloads": {
+            "$ref": "#/components/schemas/TracePayloadsOut"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor",
+            "description": "The last entry's `seq` when more follow; null on the last page."
+          }
+        },
+        "type": "object",
+        "required": [
+          "schema_version",
+          "generated_at",
+          "study",
+          "verdict",
+          "entries",
+          "totals",
+          "problems",
+          "gaps",
+          "not_checked",
+          "known_limits",
+          "matching",
+          "clock",
+          "payloads"
+        ],
+        "title": "StudyTraceOut"
+      },
       "StudyWorkflowOut": {
         "properties": {
           "workflow_id": {
@@ -34690,6 +34983,1160 @@
         },
         "type": "object",
         "title": "TokensOut"
+      },
+      "TraceActorOut": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "title": "Type",
+            "description": "`engineer`, `operator`, `model` or `system`."
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id",
+            "description": "The person (`users.id`), when one acted."
+          },
+          "display": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display",
+            "description": "The person's display name, else their email, as the users table has it."
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "user_id",
+          "display"
+        ],
+        "title": "TraceActorOut"
+      },
+      "TraceCreatorOut": {
+        "properties": {
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          },
+          "display": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "display"
+        ],
+        "title": "TraceCreatorOut"
+      },
+      "TraceEntryOut": {
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "title": "Seq",
+            "description": "Position in the trace, from 1."
+          },
+          "parent_seq": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Seq",
+            "description": "The step attempt a call is nested under; null at the top level."
+          },
+          "depth": {
+            "type": "integer",
+            "title": "Depth",
+            "description": "0 at the top level, 1 under a step attempt."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At",
+            "description": "When it began, on the database clock: the row's time minus its measured duration for a step attempt and a call, the row's time otherwise."
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Recorded At",
+            "description": "When the row was written (database clock)."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "run",
+              "stage",
+              "step",
+              "model_call",
+              "external_call",
+              "user_action",
+              "operator_action",
+              "model_change",
+              "system",
+              "input",
+              "output",
+              "signature",
+              "alert",
+              "client_error",
+              "gather",
+              "capture"
+            ],
+            "title": "Kind"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "An event's type (`review.decided`), a step's activity id, a call's operation and model (`chat <model>`), or `<table>.row` for a row no event stands for."
+          },
+          "actor": {
+            "$ref": "#/components/schemas/TraceActorOut"
+          },
+          "org_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Org Id",
+            "description": "The study's firm (read through `studies.org_id`)."
+          },
+          "study_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Study Id"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage",
+            "description": "The study's stage on the row, when it carries one."
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TraceRunRefOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The execution, where the row names one."
+          },
+          "step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TraceStepRefOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "On a step attempt and on a call."
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms",
+            "description": "A step attempt's duration, a call's elapsed time, a stage visit's length, a gather's or capture's started-to-finished time."
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "error",
+                  "cancelled",
+                  "open"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status",
+            "description": "`ok`, `error`, `cancelled`, or `open` (started, no end recorded); null when the row says nothing about an outcome."
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code",
+            "description": "The row's `BASIS-<AREA>-<nnn>` code, if it has one."
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id",
+            "description": "The API request that wrote the row (never a provider's request id)."
+          },
+          "ids": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Ids",
+            "description": "`source` (the table) and `id` (the row), and the ids it links to: `event_seq`, `entity_type`/`entity_id`, `document_id`, `review_id`, `correction_id`, `signature_id`, `client_error_id`, `gather_id`, `capture_id`, `call_id`, `parent_id`."
+          },
+          "detail": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Detail",
+            "description": "The row's own facts (docs/api/STUDY_TRACE.md section 4)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "seq",
+          "parent_seq",
+          "depth",
+          "at",
+          "recorded_at",
+          "kind",
+          "name",
+          "actor",
+          "org_id",
+          "study_id",
+          "stage",
+          "revision",
+          "run",
+          "step",
+          "duration_ms",
+          "status",
+          "code",
+          "request_id",
+          "ids",
+          "detail"
+        ],
+        "title": "TraceEntryOut",
+        "description": "One thing that happened. Every entry has this envelope, whatever its kind."
+      },
+      "TraceFindingItemOut": {
+        "properties": {
+          "entry": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry",
+            "description": "The entry's `seq`; null when it is about no one entry."
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id",
+            "description": "The entry's row id."
+          },
+          "open": {
+            "type": "boolean",
+            "title": "Open",
+            "description": "False when a later row resolved it."
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "entry",
+          "name",
+          "id",
+          "open",
+          "reason"
+        ],
+        "title": "TraceFindingItemOut"
+      },
+      "TraceFindingOut": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "what": {
+            "type": "string",
+            "title": "What",
+            "description": "What the code means."
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "open": {
+            "type": "integer",
+            "title": "Open"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TraceFindingItemOut"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "At most 200; `more` counts the rest."
+          },
+          "more": {
+            "type": "integer",
+            "title": "More"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "what",
+          "count",
+          "open",
+          "items",
+          "more"
+        ],
+        "title": "TraceFindingOut"
+      },
+      "TraceOrgOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "TraceOrgOut"
+      },
+      "TracePayloadsOut": {
+        "properties": {
+          "requested": {
+            "type": "boolean",
+            "title": "Requested"
+          },
+          "included": {
+            "type": "integer",
+            "title": "Included"
+          },
+          "truncated": {
+            "type": "integer",
+            "title": "Truncated"
+          },
+          "omitted": {
+            "type": "integer",
+            "title": "Omitted",
+            "description": "Left out because the total cap was reached."
+          },
+          "missing": {
+            "type": "integer",
+            "title": "Missing",
+            "description": "Asked for and not read (not in storage)."
+          },
+          "bytes": {
+            "type": "integer",
+            "title": "Bytes"
+          },
+          "max_bytes_each": {
+            "type": "integer",
+            "title": "Max Bytes Each"
+          },
+          "max_bytes_total": {
+            "type": "integer",
+            "title": "Max Bytes Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "requested",
+          "included",
+          "truncated",
+          "omitted",
+          "missing",
+          "bytes",
+          "max_bytes_each",
+          "max_bytes_total"
+        ],
+        "title": "TracePayloadsOut"
+      },
+      "TraceRunOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id",
+            "description": "Temporal's run id."
+          },
+          "workflow_id": {
+            "type": "string",
+            "title": "Workflow Id"
+          },
+          "workflow_version": {
+            "type": "string",
+            "title": "Workflow Version"
+          },
+          "input_revision": {
+            "type": "integer",
+            "title": "Input Revision"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "run_id",
+          "workflow_id",
+          "workflow_version",
+          "input_revision",
+          "started_at",
+          "ended_at",
+          "outcome"
+        ],
+        "title": "TraceRunOut"
+      },
+      "TraceRunRefOut": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id",
+            "description": "`runs.id`; null when the row is unknown."
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id",
+            "description": "Temporal's run id; null when unknown."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "run_id"
+        ],
+        "title": "TraceRunRefOut"
+      },
+      "TraceStageTotalsOut": {
+        "properties": {
+          "steps": {
+            "type": "integer",
+            "title": "Steps"
+          },
+          "step_attempts": {
+            "type": "integer",
+            "title": "Step Attempts"
+          },
+          "step_failures": {
+            "type": "integer",
+            "title": "Step Failures",
+            "description": "Attempts that failed or were cancelled."
+          },
+          "step_ms": {
+            "type": "integer",
+            "title": "Step Ms"
+          },
+          "step_ms_max": {
+            "type": "integer",
+            "title": "Step Ms Max"
+          },
+          "model_calls": {
+            "type": "integer",
+            "title": "Model Calls"
+          },
+          "external_calls": {
+            "type": "integer",
+            "title": "External Calls",
+            "description": "Paid calls that are not model calls."
+          },
+          "call_errors": {
+            "type": "integer",
+            "title": "Call Errors"
+          },
+          "input_tokens": {
+            "type": "integer",
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "type": "integer",
+            "title": "Output Tokens"
+          },
+          "cache_read_input_tokens": {
+            "type": "integer",
+            "title": "Cache Read Input Tokens"
+          },
+          "cache_creation_input_tokens": {
+            "type": "integer",
+            "title": "Cache Creation Input Tokens"
+          },
+          "reasoning_output_tokens": {
+            "type": "integer",
+            "title": "Reasoning Output Tokens"
+          },
+          "cost_usd": {
+            "type": "string",
+            "title": "Cost Usd",
+            "description": "Dollars, as a decimal string."
+          },
+          "call_latency_ms": {
+            "type": "integer",
+            "title": "Call Latency Ms"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage"
+          },
+          "visits": {
+            "type": "integer",
+            "title": "Visits"
+          },
+          "time_ms": {
+            "type": "integer",
+            "title": "Time Ms",
+            "description": "The closed visits' lengths, summed."
+          },
+          "review_wait_ms": {
+            "type": "integer",
+            "title": "Review Wait Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "steps",
+          "step_attempts",
+          "step_failures",
+          "step_ms",
+          "step_ms_max",
+          "model_calls",
+          "external_calls",
+          "call_errors",
+          "input_tokens",
+          "output_tokens",
+          "cache_read_input_tokens",
+          "cache_creation_input_tokens",
+          "reasoning_output_tokens",
+          "cost_usd",
+          "call_latency_ms",
+          "stage",
+          "visits",
+          "time_ms",
+          "review_wait_ms"
+        ],
+        "title": "TraceStageTotalsOut"
+      },
+      "TraceStepRefOut": {
+        "properties": {
+          "activity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activity",
+            "description": "The activity's name (`analyze_photo`)."
+          },
+          "activity_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activity Id",
+            "description": "The step (`analyze_photo:<document id>:r1`); null on a call that could not be tied to a step."
+          },
+          "attempt": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt",
+            "description": "The attempt; null on a step with no end row."
+          }
+        },
+        "type": "object",
+        "required": [
+          "activity",
+          "activity_id",
+          "attempt"
+        ],
+        "title": "TraceStepRefOut"
+      },
+      "TraceStepTotalsOut": {
+        "properties": {
+          "steps": {
+            "type": "integer",
+            "title": "Steps"
+          },
+          "step_attempts": {
+            "type": "integer",
+            "title": "Step Attempts"
+          },
+          "step_failures": {
+            "type": "integer",
+            "title": "Step Failures",
+            "description": "Attempts that failed or were cancelled."
+          },
+          "step_ms": {
+            "type": "integer",
+            "title": "Step Ms"
+          },
+          "step_ms_max": {
+            "type": "integer",
+            "title": "Step Ms Max"
+          },
+          "model_calls": {
+            "type": "integer",
+            "title": "Model Calls"
+          },
+          "external_calls": {
+            "type": "integer",
+            "title": "External Calls",
+            "description": "Paid calls that are not model calls."
+          },
+          "call_errors": {
+            "type": "integer",
+            "title": "Call Errors"
+          },
+          "input_tokens": {
+            "type": "integer",
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "type": "integer",
+            "title": "Output Tokens"
+          },
+          "cache_read_input_tokens": {
+            "type": "integer",
+            "title": "Cache Read Input Tokens"
+          },
+          "cache_creation_input_tokens": {
+            "type": "integer",
+            "title": "Cache Creation Input Tokens"
+          },
+          "reasoning_output_tokens": {
+            "type": "integer",
+            "title": "Reasoning Output Tokens"
+          },
+          "cost_usd": {
+            "type": "string",
+            "title": "Cost Usd",
+            "description": "Dollars, as a decimal string."
+          },
+          "call_latency_ms": {
+            "type": "integer",
+            "title": "Call Latency Ms"
+          },
+          "activity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activity"
+          }
+        },
+        "type": "object",
+        "required": [
+          "steps",
+          "step_attempts",
+          "step_failures",
+          "step_ms",
+          "step_ms_max",
+          "model_calls",
+          "external_calls",
+          "call_errors",
+          "input_tokens",
+          "output_tokens",
+          "cache_read_input_tokens",
+          "cache_creation_input_tokens",
+          "reasoning_output_tokens",
+          "cost_usd",
+          "call_latency_ms",
+          "activity"
+        ],
+        "title": "TraceStepTotalsOut"
+      },
+      "TraceStudyOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "The study's property name."
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "stage": {
+            "type": "string",
+            "title": "Stage"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "purged_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purged At"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Code"
+          },
+          "org": {
+            "$ref": "#/components/schemas/TraceOrgOut"
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/TraceCreatorOut"
+          },
+          "workflow_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Id"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/TraceRunOut"
+            },
+            "type": "array",
+            "title": "Runs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "status",
+          "stage",
+          "revision",
+          "created_at",
+          "purged_at",
+          "failure_code",
+          "org",
+          "created_by",
+          "workflow_id",
+          "runs"
+        ],
+        "title": "TraceStudyOut"
+      },
+      "TraceStudyTotalsOut": {
+        "properties": {
+          "steps": {
+            "type": "integer",
+            "title": "Steps"
+          },
+          "step_attempts": {
+            "type": "integer",
+            "title": "Step Attempts"
+          },
+          "step_failures": {
+            "type": "integer",
+            "title": "Step Failures",
+            "description": "Attempts that failed or were cancelled."
+          },
+          "step_ms": {
+            "type": "integer",
+            "title": "Step Ms"
+          },
+          "step_ms_max": {
+            "type": "integer",
+            "title": "Step Ms Max"
+          },
+          "model_calls": {
+            "type": "integer",
+            "title": "Model Calls"
+          },
+          "external_calls": {
+            "type": "integer",
+            "title": "External Calls",
+            "description": "Paid calls that are not model calls."
+          },
+          "call_errors": {
+            "type": "integer",
+            "title": "Call Errors"
+          },
+          "input_tokens": {
+            "type": "integer",
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "type": "integer",
+            "title": "Output Tokens"
+          },
+          "cache_read_input_tokens": {
+            "type": "integer",
+            "title": "Cache Read Input Tokens"
+          },
+          "cache_creation_input_tokens": {
+            "type": "integer",
+            "title": "Cache Creation Input Tokens"
+          },
+          "reasoning_output_tokens": {
+            "type": "integer",
+            "title": "Reasoning Output Tokens"
+          },
+          "cost_usd": {
+            "type": "string",
+            "title": "Cost Usd",
+            "description": "Dollars, as a decimal string."
+          },
+          "call_latency_ms": {
+            "type": "integer",
+            "title": "Call Latency Ms"
+          },
+          "entries": {
+            "type": "integer",
+            "title": "Entries"
+          },
+          "events": {
+            "type": "integer",
+            "title": "Events"
+          },
+          "event_types": {
+            "type": "integer",
+            "title": "Event Types"
+          },
+          "first_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First At"
+          },
+          "last_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last At"
+          },
+          "span_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Span Ms"
+          },
+          "runs": {
+            "type": "integer",
+            "title": "Runs"
+          },
+          "files_named": {
+            "type": "integer",
+            "title": "Files Named"
+          }
+        },
+        "type": "object",
+        "required": [
+          "steps",
+          "step_attempts",
+          "step_failures",
+          "step_ms",
+          "step_ms_max",
+          "model_calls",
+          "external_calls",
+          "call_errors",
+          "input_tokens",
+          "output_tokens",
+          "cache_read_input_tokens",
+          "cache_creation_input_tokens",
+          "reasoning_output_tokens",
+          "cost_usd",
+          "call_latency_ms",
+          "entries",
+          "events",
+          "event_types",
+          "first_at",
+          "last_at",
+          "span_ms",
+          "runs",
+          "files_named"
+        ],
+        "title": "TraceStudyTotalsOut"
+      },
+      "TraceTotalsOut": {
+        "properties": {
+          "study": {
+            "$ref": "#/components/schemas/TraceStudyTotalsOut"
+          },
+          "by_kind": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "By Kind"
+          },
+          "by_event": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "By Event",
+            "description": "The timeline's events by type."
+          },
+          "by_stage": {
+            "items": {
+              "$ref": "#/components/schemas/TraceStageTotalsOut"
+            },
+            "type": "array",
+            "title": "By Stage"
+          },
+          "by_step": {
+            "items": {
+              "$ref": "#/components/schemas/TraceStepTotalsOut"
+            },
+            "type": "array",
+            "title": "By Step"
+          }
+        },
+        "type": "object",
+        "required": [
+          "study",
+          "by_kind",
+          "by_event",
+          "by_stage",
+          "by_step"
+        ],
+        "title": "TraceTotalsOut"
+      },
+      "TraceVerdictOut": {
+        "properties": {
+          "complete": {
+            "type": "boolean",
+            "title": "Complete",
+            "description": "True only when no gap is open. Never true when the stored files the trace names were not all opened."
+          },
+          "healthy": {
+            "type": "boolean",
+            "title": "Healthy",
+            "description": "True only when no problem is open."
+          },
+          "open_gaps": {
+            "type": "integer",
+            "title": "Open Gaps"
+          },
+          "open_problems": {
+            "type": "integer",
+            "title": "Open Problems"
+          },
+          "files_checked": {
+            "type": "boolean",
+            "title": "Files Checked",
+            "description": "Every stored file the trace names was opened."
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          }
+        },
+        "type": "object",
+        "required": [
+          "complete",
+          "healthy",
+          "open_gaps",
+          "open_problems",
+          "files_checked",
+          "summary"
+        ],
+        "title": "TraceVerdictOut"
       },
       "UnplacedPhotoOut": {
         "properties": {
