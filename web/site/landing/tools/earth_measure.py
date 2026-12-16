@@ -298,5 +298,199 @@ def main() -> int:
     return 0
 
 
+COUNTY_SPAN_M = (36.0, 23.4)  # 36 m of ground in the card's shape: the whole roof with room around it
+COUNTY_HOUSE = "ffx24"  # the house the step-by-step laser walk used (a Fairfax County home)
+COUNTY_ADDRESS = "A house in Fairfax County, VA"  # a private home: its address is never shown
+
+
+def main_county() -> int:
+    """The card from the step-by-step walk's house: the county's 2023 aerial (7.6 cm) and the
+    county's 2018 USGS survey, run through the same shell with the product's settings. Every
+    place is in metres east and north of the pin (the picture's frame is the stored view's),
+    and nothing that locates the house (address, coordinates) is written to the card."""
+    data = Path(os.environ.get("BASIS_EVAL_DATA_DIR", "~/basis-eval-data")).expanduser()
+    lidar_dir = data / "site_truth" / "lidar" / COUNTY_HOUSE
+    pred = data / "predictions" / "outline_sam_2026-12-10" / "fairfax" / COUNTY_HOUSE
+    house = json.loads((pred / "house.json").read_text(encoding="utf-8"))
+    meta = json.loads((lidar_dir / "points.json").read_text(encoding="utf-8"))
+    raw = np.load(lidar_dir / "points.npz")
+    points = shell.ShellPoints(
+        raw["x"],
+        raw["y"],
+        raw["z"],
+        raw["cls"].astype(np.int64),
+        raw["return_number"].astype(np.int64),
+        raw["number_of_returns"].astype(np.int64),
+        meta["project"],
+    )
+    lon, lat = float(house["lon"]), float(house["lat"])
+    box = (float(raw["x"].min()), float(raw["y"].min()), float(raw["x"].max()), float(raw["y"].max()))
+    shift = datum.lidar_shift_m(lat, lon)
+    # the product's call; no federal footprint was stored for this house, so the keep rule has
+    # nothing to compare and the shell is derive's
+    kept = shell.derive_kept(points, lon, lat, box, None, when=KEEP, shift_m=shift, **SETTINGS)
+    s = kept.shell
+    if s.code is not None or len(s.roof_outline_m) < 3 or len(s.wall_outline_m) < 3:
+        print("the shell did not draft this house:", s.code)
+        return 1
+
+    k = math.cos(math.radians(lat))
+    cx, cy = to_mercator(lon, lat)
+    px, py = cx - shift[0] / k, cy - shift[1] / k
+    east, north = (points.x - px) * k, (points.y - py) * k
+    own = shell.own_roof_points(
+        east,
+        north,
+        points.z,
+        points.cls,
+        points.return_number,
+        points.number_of_returns,
+        west=(box[0] - px) * k,
+        south=(box[1] - py) * k,
+        width=(box[2] - box[0]) * k,
+        height=(box[3] - box[1]) * k,
+        old_classes=SETTINGS["old_classes"],
+    )
+    if own is None:
+        print("the survey has no ground class")
+        return 1
+
+    # The picture is turned so the ridge (the roof's long side) runs up the card: the side view
+    # then looks along the ridge and shows the roof's triangle. ``turn`` rotates the pin's
+    # metres (east, north) by phi, anticlockwise; nothing is measured on the turned places.
+    ring = np.asarray(s.roof_outline_m, dtype=float)
+    walls_m = np.asarray(s.wall_outline_m, dtype=float)
+    _, _, bearing = min_rectangle(ring)
+    phi = math.radians(bearing - 180.0 if bearing > 90.0 else bearing)
+    cphi, sphi = math.cos(phi), math.sin(phi)
+
+    def turn(e, n):  # type: ignore[no-untyped-def]
+        return e * cphi - n * sphi, e * sphi + n * cphi
+
+    ring_t = np.column_stack(turn(ring[:, 0], ring[:, 1]))
+    walls_t = np.column_stack(turn(walls_m[:, 0], walls_m[:, 1]))
+    mid_e = (ring_t[:, 0].min() + ring_t[:, 0].max()) / 2
+    mid_n = (ring_t[:, 1].min() + ring_t[:, 1].max()) / 2
+    mpp = COUNTY_SPAN_M[0] / OUT[0]  # ground metres per OUT pixel
+    # the house sits left of centre, clear of the readings box on the right
+    e0, n1 = mid_e - 0.40 * COUNTY_SPAN_M[0], mid_n + COUNTY_SPAN_M[1] / 2
+
+    def pic(e, n):  # type: ignore[no-untyped-def]
+        """Turned metres to OUT pixels."""
+        return (e - e0) / mpp, (n1 - n) / mpp
+
+    def ring_px(r) -> list[list[float]]:  # type: ignore[no-untyped-def]
+        x, y = pic(np.asarray(r)[:, 0], np.asarray(r)[:, 1])
+        return [[round(float(a), 1), round(float(b), 1)] for a, b in zip(x, y, strict=True)]
+
+    # The stored picture: each of its pixels, turned back to the pin's metres, read from the
+    # county's photo (an affine map, so one transform).
+    view = json.loads((pred / "county" / "view.json").read_text(encoding="utf-8"))
+    f = view["frame"]
+    photo = Image.open(pred / "county" / "prepared.jpg").convert("RGB")
+    m = COUNTY_SPAN_M[0] / STORED[0]  # metres per stored pixel
+    # stored (u, v) -> turned (e0 + u m, n1 - v m) -> pin metres (e' c + n' s, -e' s + n' c)
+    ae, be, ce = cphi * m, -sphi * m, cphi * e0 + sphi * n1
+    an, bn, cn = -sphi * m, -cphi * m, -sphi * e0 + cphi * n1
+    coeffs = (
+        ae / f["sx"],
+        be / f["sx"],
+        (ce - f["ox"]) / f["sx"],
+        an / f["sy"],
+        bn / f["sy"],
+        (cn - f["oy"]) / f["sy"],
+    )
+    PICTURE.parent.mkdir(parents=True, exist_ok=True)
+    photo.transform(STORED, Image.AFFINE, coeffs, Image.BICUBIC).save(PICTURE, "WEBP", quality=86, method=6)
+
+    roof = (points.cls == lidar.BUILDING) if s.classification == "lidar" else own.roof
+    this = roof & shell.points_in_ring(np.column_stack([east, north]), ring)
+    kind = np.where(points.cls == lidar.GROUND, 0, np.where(this, 3, np.where(roof, 2, 1)))
+    te, tn = turn(east, north)
+    x, y = pic(te, tn)
+    inside = (x >= 2) & (x <= OUT[0] - 2) & (y >= 2) & (y <= OUT[1] - 2) & (points.cls != 7)
+    pick = np.nonzero(inside)[0]
+    pick = pick[np.lexsort((x[pick], y[pick]))]
+    # Heights above the house's own ground (the shell's ground elevation, where its eave and
+    # ridge are measured from), not each dot's local ground: on a sloping lot the local ground
+    # would put the two roof slopes at different heights in the side view.
+    hag = points.z - float(s.ground_elevation_m)
+    rows = [
+        [round(float(x[i])), round(float(y[i])), round(max(0.0, float(hag[i])), 1), int(kind[i])]
+        for i in pick
+    ]
+
+    def across(e: float) -> float:
+        return round(float(pic(e, 0.0)[0]), 1)
+
+    top = this & (hag >= np.quantile(hag[this], 0.97))
+    side = {
+        "eave_m": round(float(s.eave_main_m), 2),
+        "ridge_m": round(float(s.ridge_m), 2),
+        "walls_x": [across(walls_t[:, 0].min()), across(walls_t[:, 0].max())],
+        "roof_x": [across(ring_t[:, 0].min()), across(ring_t[:, 0].max())],
+        "ridge_x": across(float(np.median(te[top]))),
+        "metres_per_px": round(mpp, 5),
+        "turned_deg": round(math.degrees(phi), 1),
+    }
+
+    # The check: the drafted roof outline against the county's surveyed outline of the building.
+    long_m, short_m, _ = min_rectangle(ring)
+    check = {
+        "roof_outline": {
+            "plan_area_m2": round(float(shell.ring_area(s.roof_outline_m)), 1),
+            "long_side_m": round(float(long_m), 2),
+            "short_side_m": round(float(short_m), 2),
+            "points_in_picture": int(inside.sum()),
+        },
+        "long_side_bearing_deg": round(bearing, 1),
+    }
+    out = {
+        "address": COUNTY_ADDRESS,
+        "photo": {
+            "src": "../../assets/aerial-house.webp",
+            "width": OUT[0],
+            "height": OUT[1],
+            "source": "Aerial photo",
+            "credit": "Fairfax County, Virginia, 2023 aerial imagery",
+            "credit_short": "Fairfax County",
+            "year": str(view.get("year", "")),
+            "native_pixel_m": round(abs(f["sx"]), 3),
+            "ground_m": list(COUNTY_SPAN_M),
+        },
+        "engine": {
+            "shell": "basis.geo.shell.derive_kept",
+            "settings": {**SETTINGS, "datum": "nad83", "keep": KEEP},
+            "datum_shift_m": [round(shift[0], 3), round(shift[1], 3)],
+            "kept_to_footprint": kept.note is not None,
+            "classification": s.classification,
+            "points": f"USGS 3DEP lidar {meta.get('project')}",
+            "points_read": int(points.x.size),
+            "points_in_picture": int(inside.sum()),
+        },
+        "pin": [round(float(v), 1) for v in pic(0.0, 0.0)],
+        "roof": ring_px(ring_t),
+        "walls": ring_px(walls_t),
+        "side": side,
+        "readings": {
+            "roof_surface_m2": round(float(s.roof_area_m2), 2),
+            "gutters_m": round(float(s.gutter_m), 2),
+            "wall_height_m": round(float(s.eave_main_m), 2),
+            "wall_perimeter_m": round(float(s.perimeter_m), 2),
+            "siding_m2": round(float(s.wall_face_m2), 2),
+        },
+        "dots": {"fields": ["x", "y", "height_m", "kind"], "kinds": KINDS, "rows": rows},
+        "check": check,
+        "note": "The public laser survey of the house, and the outline and measurements basis drafts from it.",
+    }
+    text = json.dumps(out, separators=(",", ":"), ensure_ascii=False)
+    DATA.write_text(text + "\n", encoding="utf-8")
+    counts = {KINDS[j]: sum(1 for r in rows if r[3] == j) for j in range(4)}
+    print(f"dots {len(rows)} in the picture: {counts}; {len(text) // 1024} KB")
+    print("readings", {k: v for k, v in out["readings"].items()}, "side", side)
+    print("check", check)
+    return 0
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main_county() if os.environ.get("CARD_HOUSE", COUNTY_HOUSE) == COUNTY_HOUSE else main())

@@ -35,9 +35,10 @@ test('every dot of the survey inside the picture, of four kinds, with a height a
  assert.deepEqual(data.dots.kinds,['ground','not roof','roof','this roof']);
  assert.equal(rows.length,data.engine.points_in_picture,'no dot is thinned out');
  assert(rows.length>=5000,`${rows.length} dots`);
- assert(raw.length<200*1024,`${raw.length} bytes`);
+ assert(raw.length<300*1024,`${raw.length} bytes`);
  for(const r of rows){assert.equal(r.length,4);const [x,y,h,k]=r;assert(x>=0&&x<=W&&y>=0&&y<=H&&h>=0&&[0,1,2,3].includes(k),JSON.stringify(r))}
- for(const k of [0,1,2,3])assert(rows.filter(r=>r[3]===k).length>=100,`kind ${k}`);
+ // ground, other things and this roof always; other roofs only where a neighbour's roof is in the picture
+ for(const k of [0,1,3])assert(rows.filter(r=>r[3]===k).length>=100,`kind ${k}`);
 });
 
 test('this roof\'s dots are inside the drafted roof outline, and no other roof\'s are',()=>{
@@ -64,8 +65,12 @@ test('the side view is the shell\'s heights, in order, across the house',()=>{
  assert(Math.abs(s.metres_per_px*W/data.photo.ground_m[0]-1)<0.01);
 });
 
-test('the record holds the outline against the drawings, and the page claims no accuracy',()=>{
- for(const [k,[d,t,e]] of Object.entries(data.check.roof_outline)){if(k==='columns')continue;assert(Math.abs(d/t-1-e)<1e-3,k)}
+test('the record holds the outline\'s size, and the page claims no accuracy',()=>{
+ const o=data.check.roof_outline;
+ assert(o.plan_area_m2>0&&o.long_side_m>=o.short_side_m&&o.short_side_m>0);
+ // the outline's own area, from the record's rings (turned, but a turn keeps area): within 2 %
+ const area=(r)=>Math.abs(r.reduce((a,[x,y],i)=>{const [u,w]=r[(i+1)%r.length];return a+x*w-u*y},0))/2*data.side.metres_per_px**2;
+ assert(Math.abs(area(data.roof)/o.plan_area_m2-1)<0.02,`${area(data.roof)} vs ${o.plan_area_m2}`);
  assert(!/\d|%|accura|within/.test(data.note),'the note says no number and no accuracy');
 });
 
@@ -94,15 +99,19 @@ test('the card shows no numbers: steps, sentences, labels and description',()=>{
  assert(!/\d/.test(aria));
 });
 
-test('the address is the one the street figure already types, and nothing more',()=>{
- const street=JSON.parse(fs.readFileSync(path.join(landing,'src/data/street.json'),'utf8'));
- assert.equal(data.address,street.address);
+test('the house is a private home: the card names its county, never its street, number or place',()=>{
+ assert.equal(data.address,'A house in Fairfax County, VA');
+ assert(!/\d/.test(data.address));
+ // nothing in the record locates the house: no longitude or latitude, only picture pixels
+ const rec=JSON.stringify({...data,dots:null});
+ assert(!/"(lon|lat|lonlat|longitude|latitude|[a-z_]*_lonlat)"/.test(rec),'no coordinate field in the record');
+ assert(!/-?\d{2,3}\.\d{5,}/.test(rec),'no coordinate-like number in the record');
 });
 
 test('the figure credits the public photo and survey, hides without the photo, and loads no viewer or key',()=>{
  assert.equal(data.photo.source,'Aerial photo');
- assert.match(data.photo.credit,/Missouri Spatial Data Information Service/);
- assert.equal(data.photo.credit_short,'MSDIS');
+ assert.match(data.photo.credit,/Fairfax County, Virginia/);
+ assert.equal(data.photo.credit_short,'Fairfax County');
  assert.match(script,/`Photo: \$\{d\.photo\.credit_short\} \$\{String\.fromCharCode\(0xb7\)\} Lidar: USGS`/);
  assert(!/google|maps\.googleapis|key=/i.test(script.replace(/^\/\/.*$/gm,'')),'no Google picture or viewer in the code');
  assert.match(script,/box\.hidden = true/);

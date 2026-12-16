@@ -71,8 +71,10 @@ writes it). Without it the demo page hides the figure.
 The overhead figure (`demo.html?figure=earth`, shown in the street figure's place while the two are
 compared: the address typed into an empty card, the aerial photo, the laser dots, the roof dots, the
 outline and a side view, in a loop) needs `web/assets/aerial-house.webp` the same way: the public
-aerial photo the study's records gather stored for the house (Missouri Spatial Data Information
-Service, open with credit), cropped by `tools/earth_measure.py`.
+county's 2023 aerial photo of the house the step-by-step laser walk used (a private Fairfax County
+home: the card names only its county, and its address and coordinates are never written), turned
+so the ridge runs up the card and cropped by `tools/earth_measure.py`. `CARD_HOUSE=mo1222` builds
+the earlier card from the public HABS house instead.
 
 ## Regenerating the figures' data
 
