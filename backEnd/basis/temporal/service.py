@@ -59,7 +59,8 @@ from basis.temporal.names import (
     STUDY_WORKFLOW,
     study_workflow_id,
 )
-from basis.workflow.contracts import RetryAck, StudyStatusView, StudyWorkflowInput
+from basis.workflow.contracts import RetryAck, RetryRequest, StudyStatusView, StudyWorkflowInput
+from basis.workflow.origin import Origin, cancel_reason
 
 DEFAULT_CALL_TIMEOUT_S: Final = 5.0
 # Closed executions that did not complete. REJECT_DUPLICATE never re-runs them, so a start
@@ -158,14 +159,16 @@ class WorkflowService(Protocol):
 
     async def query_status(self, workflow_id: str) -> StudyStatusView: ...
 
-    async def cancel(self, workflow_id: str, reason: str) -> None:
+    async def cancel(self, workflow_id: str, reason: str, origin: Origin | None = None) -> None:
         """Request Temporal cancellation (the execution closes ``CANCELED``, so ``restart``
-        can run the study again); ``WorkflowNotRunningError`` if it has closed."""
+        can run the study again); ``WorkflowNotRunningError`` if it has closed. ``origin``:
+        the request asking for it, sent in the cancellation's reason (EVAL_REPORT 166)."""
         ...
 
-    async def retry(self, workflow_id: str) -> RetryAccepted:
+    async def retry(self, workflow_id: str, request: RetryRequest | None = None) -> RetryAccepted:
         """Update ``retry``: run the failed stage again. ``RetryRefusedError`` when no
-        stage has failed, ``WorkflowNotRunningError`` if the workflow has closed."""
+        stage has failed, ``WorkflowNotRunningError`` if the workflow has closed. ``request``:
+        the request asking for it, the update's argument (EVAL_REPORT 166)."""
         ...
 
     async def check(self) -> None:
@@ -302,7 +305,7 @@ class TemporalWorkflowService:
             raise _mapped(exc, workflow_id) from exc
         return view
 
-    async def cancel(self, workflow_id: str, reason: str) -> None:
+    async def cancel(self, workflow_id: str, reason: str, origin: Origin | None = None) -> None:
         """Temporal's cancellation request, not the ``cancel_study`` signal.
 
         The signal (what this sent before EVAL_REPORT 76) let the workflow return normally,
@@ -320,6 +323,10 @@ class TemporalWorkflowService:
         tells the API to answer 409 ``workflow-closed``. An execution that closes between
         the two calls gets a request it ignores: the answer is 202 for a study that is
         stopped either way. A second request while the first is being handled is accepted.
+
+        With ``origin`` the reason sent is JSON with the engineer's reason and the request
+        (:func:`basis.workflow.origin.cancel_reason`): a cancellation carries a reason string
+        and nothing else, and the workflow reads the request from it (EVAL_REPORT 166).
         """
         described = await self.describe(workflow_id)  # WorkflowNotFoundError when unknown
         if described.status != "RUNNING":
@@ -329,17 +336,25 @@ class TemporalWorkflowService:
         handle = self.client.get_workflow_handle(workflow_id)
         try:
             async with asyncio.timeout(self.call_timeout):
-                await handle.cancel(reason=reason, rpc_timeout=self._rpc_timeout)
+                await handle.cancel(
+                    reason=reason if origin is None else cancel_reason(reason, origin),
+                    rpc_timeout=self._rpc_timeout,
+                )
         except Exception as exc:
             raise _mapped(exc, workflow_id) from exc
 
-    async def retry(self, workflow_id: str) -> RetryAccepted:
+    async def retry(self, workflow_id: str, request: RetryRequest | None = None) -> RetryAccepted:
         handle = self.client.get_workflow_handle(workflow_id)
         try:
             async with asyncio.timeout(self.call_timeout):
-                ack: RetryAck = await handle.execute_update(
-                    RETRY_UPDATE, result_type=RetryAck, rpc_timeout=self._rpc_timeout
-                )
+                if request is None:
+                    ack: RetryAck = await handle.execute_update(
+                        RETRY_UPDATE, result_type=RetryAck, rpc_timeout=self._rpc_timeout
+                    )
+                else:
+                    ack = await handle.execute_update(
+                        RETRY_UPDATE, request, result_type=RetryAck, rpc_timeout=self._rpc_timeout
+                    )
         except WorkflowUpdateFailedError as exc:
             cause = exc.cause
             message = cause.message if isinstance(cause, ApplicationError) else str(exc)

@@ -61,9 +61,10 @@ class TraceEntryOut(ResponseModel):
 
     seq: int = Field(description="Position in the trace, from 1.")
     parent_seq: int | None = Field(
-        description="The step attempt a call is nested under; null at the top level."
+        description="The step attempt a call is nested under, or the first event of the API "
+        "request that made it; null at the top level."
     )
-    depth: int = Field(description="0 at the top level, 1 under a step attempt.")
+    depth: int = Field(description="0 at the top level, 1 under a step attempt or a request.")
     at: datetime = Field(
         description="When it began, on the database clock: the row's time minus its "
         "measured duration for a step attempt and a call, the row's time otherwise."
@@ -75,7 +76,10 @@ class TraceEntryOut(ResponseModel):
         "operation and model (`chat <model>`), or `<table>.row` for a row no event stands for."
     )
     actor: TraceActorOut
-    org_id: uuid.UUID = Field(description="The study's firm (read through `studies.org_id`).")
+    org_id: uuid.UUID = Field(
+        description="The row's firm: its own `org_id` for an event and a call (migration "
+        "0044, held to the study's by a foreign key), the study's for any other row."
+    )
     study_id: uuid.UUID
     stage: str | None = Field(description="The study's stage on the row, when it carries one.")
     revision: int | None
@@ -91,7 +95,9 @@ class TraceEntryOut(ResponseModel):
     )
     code: str | None = Field(description="The row's `BASIS-<AREA>-<nnn>` code, if it has one.")
     request_id: str | None = Field(
-        description="The API request that wrote the row (never a provider's request id)."
+        description="The API request (its `X-Request-Id`) that wrote the row or caused it: "
+        "for a step and a call in a run, the request that started the run or moved it on "
+        "(EVAL_REPORT 166). Never a provider's request id (`detail.provider_request_id`)."
     )
     ids: dict[str, Any] = Field(
         description="`source` (the table) and `id` (the row), and the ids it links to: "
@@ -227,6 +233,24 @@ class TracePayloadsOut(ResponseModel):
     max_bytes_total: int
 
 
+class TraceRequestOut(ResponseModel):
+    """One API request id on the trace and what it reached (EVAL_REPORT 166)."""
+
+    request_id: str
+    user_ids: list[uuid.UUID] = Field(
+        description="The users its entries name (an engineer's action, a call, a run's "
+        "`requested_by`)."
+    )
+    first_seq: int = Field(description="Its first entry's `seq`.")
+    last_seq: int = Field(description="Its last entry's `seq`.")
+    first_at: datetime
+    events: int = Field(description="Its entries other than step attempts and calls.")
+    steps: int = Field(description="The step attempts it caused.")
+    calls: int = Field(description="The paid calls it caused.")
+    cost_usd: str = Field(description="What those calls cost: dollars, as a decimal string.")
+    runs_started: list[uuid.UUID] = Field(description="The runs (`runs.id`) it started.")
+
+
 class StudyTraceOut(ResponseModel):
     schema_version: int
     generated_at: datetime
@@ -234,6 +258,9 @@ class StudyTraceOut(ResponseModel):
     verdict: TraceVerdictOut
     entries: list[TraceEntryOut] = Field(description="This page's entries, in trace order.")
     totals: TraceTotalsOut = Field(description="Of the whole trace, not of the page.")
+    requests: list[TraceRequestOut] = Field(
+        description="Every API request id on the whole trace, in order of its first entry."
+    )
     problems: list[TraceFindingOut] = Field(description="What the rows say went wrong.")
     gaps: list[TraceFindingOut] = Field(
         description="What the trace cannot show, or what does not add up."

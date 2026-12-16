@@ -114,5 +114,5 @@ def test_the_workflow_input_carries_the_interior_setting(env: pytest.MonkeyPatch
     env.setenv("MEASURE_DRAFTS_INTERIOR", str(on).lower())
     reset_settings()
     study = SimpleNamespace(id=uuid.uuid4(), org_id=uuid.uuid4(), revision=1)
-    got = workflow_input(study, load_settings())  # type: ignore[arg-type]
+    got = workflow_input(study, load_settings(), requested_by=uuid.uuid4())  # type: ignore[arg-type]
     assert got.measure_drafts_interior is on

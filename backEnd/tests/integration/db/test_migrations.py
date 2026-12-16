@@ -122,6 +122,11 @@
   downgrades back to ``0041`` exactly;
 * ``0043_pin_placement_check`` adds ``property_pins.placement_check`` (a JSON object or NULL,
   NULL for every pin before it); it downgrades back to ``0042`` exactly;
+* ``0044_trace_ids`` (EVAL_REPORT 166) gives ``study_events`` and ``llm_calls`` their study's
+  ``org_id``: every row before it is backfilled with its own study's firm (two firms, so one
+  firm for every row is caught), a row written after it gets its firm from the database, a
+  row naming another firm is refused, the timeline stays append-only; ``llm_calls`` gains
+  ``api_request_id`` and ``user_id``, NULL before it; it downgrades back to ``0043`` exactly;
 * upgrading at head is a no-op; offline (``--sql``) rendering works.
 
 Each test that changes the schema gets its own throwaway database in the shared
@@ -153,6 +158,7 @@ from basis.classify.cache import answer_of
 from basis.db.models import (
     APPEND_ONLY_TABLES,
     NO_UPDATE_TABLES,
+    ORG_FROM_STUDY_TABLES,
     PG_ENUMS,
     PUBLISHED_IMMUTABLE_TABLES,
     UPDATED_AT_TABLES,
@@ -165,8 +171,8 @@ pytestmark = pytest.mark.integration
 # 0025_invitation_email lands after 0022 (user activity), 0023 (rate-limit hits) and 0024
 # (review drafts); 0026 (retention and alerts) revises 0025, and 0027_signature_input_versions
 # revises 0026 (it was 0024, then 0026, until the branches before it landed).
-HEAD = "0043"
-HISTORY = [f"{n:04d}" for n in range(43, 0, -1)]  # "0043" .. "0001"
+HEAD = "0044"
+HISTORY = [f"{n:04d}" for n in range(44, 0, -1)]  # "0044" .. "0001"
 EXPECTED_TRIGGERS = (
     {(f"{table}_set_updated_at", table) for table in UPDATED_AT_TABLES}
     | {(f"{table}_append_only", table) for table in APPEND_ONLY_TABLES}
@@ -174,6 +180,8 @@ EXPECTED_TRIGGERS = (
     | {("users_firebase_uid_immutable", "users")}
     | {(f"{table}_published_immutable", table) for table in PUBLISHED_IMMUTABLE_TABLES}
     | {("corpus_versions_published_immutable", "corpus_versions")}
+    # 0044: a timeline or ledger row's firm is its study's.
+    | {(f"{table}_org_id_from_study", table) for table in ORG_FROM_STUDY_TABLES}
     # 0034: the library's search document.
     | {
         ("study_search_study", "studies"),
@@ -196,6 +204,8 @@ EXPECTED_FUNCTIONS = {
     "study_search_from_study",
     "study_search_from_child",
     "study_search_from_user",
+    # 0044
+    "org_id_from_study",
 }
 
 
@@ -2464,5 +2474,127 @@ async def test_0043_pin_placement_check_and_an_exact_downgrade(
             "WHERE table_name = 'property_pins' AND column_name = 'placement_check'"
         )
         assert await connection.fetchval("SELECT count(*) FROM property_pins") == 1
+    finally:
+        await connection.close()
+
+
+async def test_0044_trace_ids_backfill_each_row_with_its_own_firm_and_an_exact_downgrade(
+    empty_database_url: str,
+) -> None:
+    url = empty_database_url
+    await upgrade(url, "0043")
+    connection = await asyncpg.connect(plain_dsn(url))
+    try:
+        user = await connection.fetchval(
+            "INSERT INTO users (firebase_uid, email) VALUES ('u1', 'u1@example.test') RETURNING id"
+        )
+        firms, studies = [], []
+        for name in ("Acme", "Bolt"):
+            org = await connection.fetchval(
+                "INSERT INTO orgs (name) VALUES ($1) RETURNING id", name
+            )
+            study = await connection.fetchval(
+                "INSERT INTO studies (org_id, created_by, property_name) VALUES ($1, $2, 'x') "
+                "RETURNING id",
+                org,
+                user,
+            )
+            firms.append(org)
+            studies.append(study)
+            # Rows written before the migration: two events and a call a study.
+            for event_type in ("study.created", "entity.corrected"):
+                await connection.execute(
+                    "INSERT INTO study_events (study_id, event_type, actor_type) "
+                    "VALUES ($1, $2, 'system')",
+                    study,
+                    event_type,
+                )
+            await connection.execute(
+                "INSERT INTO llm_calls (study_id, provider, model, input_tokens, output_tokens, "
+                "cost_usd) VALUES ($1, 'p', 'm', 1, 1, 0.01)",
+                study,
+            )
+        other_rows = await connection.fetch("SELECT * FROM studies ORDER BY id")
+    finally:
+        await connection.close()
+    at_0043 = await snapshot(url)
+    await upgrade(url, "0044")
+    connection = await asyncpg.connect(plain_dsn(url))
+    try:
+        # Every old row has its own study's firm, and nothing else changed.
+        for table in ("study_events", "llm_calls"):
+            pairs = await connection.fetch(
+                f"SELECT t.org_id, s.org_id AS study_org FROM {table} t "
+                "JOIN studies s ON s.id = t.study_id"
+            )
+            assert len(pairs) == (4 if table == "study_events" else 2)
+            assert all(row["org_id"] == row["study_org"] for row in pairs)
+            assert {row["org_id"] for row in pairs} == set(firms)
+        assert await connection.fetch("SELECT * FROM studies ORDER BY id") == other_rows
+        # The old calls name no request and no user: nothing to fill them from.
+        assert (
+            await connection.fetchval(
+                "SELECT count(*) FROM llm_calls WHERE api_request_id IS NULL AND user_id IS NULL"
+            )
+            == 2
+        )
+        # A row written now gets its study's firm from the database.
+        org = await connection.fetchval(
+            "INSERT INTO study_events (study_id, event_type, actor_type) "
+            "VALUES ($1, 'x.y', 'system') RETURNING org_id",
+            studies[1],
+        )
+        assert org == firms[1]
+        org = await connection.fetchval(
+            "INSERT INTO llm_calls (study_id, provider, model, input_tokens, output_tokens, "
+            "cost_usd, api_request_id, user_id) VALUES ($1, 'p', 'm', 1, 1, 0.01, 'req-1', $2) "
+            "RETURNING org_id",
+            studies[0],
+            user,
+        )
+        assert org == firms[0]
+        # A row that names another firm is refused.
+        for table, columns, values in (
+            ("study_events", "study_id, org_id, event_type, actor_type", "$1, $2, 'x', 'system'"),
+            (
+                "llm_calls",
+                "study_id, org_id, provider, model, input_tokens, output_tokens, cost_usd",
+                "$1, $2, 'p', 'm', 1, 1, 0.01",
+            ),
+        ):
+            with pytest.raises(asyncpg.ForeignKeyViolationError):
+                await connection.execute(
+                    f"INSERT INTO {table} ({columns}) VALUES ({values})", studies[0], firms[1]
+                )
+        # A study cannot move to another firm while it has history.
+        with pytest.raises(asyncpg.ForeignKeyViolationError):
+            await connection.execute(
+                "UPDATE studies SET org_id = $1 WHERE id = $2", firms[1], studies[0]
+            )
+        # The timeline is still append-only after the backfill.
+        with pytest.raises(asyncpg.RestrictViolationError):
+            await connection.execute("UPDATE study_events SET org_id = org_id")
+        # A user that does not exist is refused on a call.
+        with pytest.raises(asyncpg.ForeignKeyViolationError):
+            await connection.execute(
+                "INSERT INTO llm_calls (study_id, provider, model, input_tokens, output_tokens, "
+                "cost_usd, user_id) VALUES ($1, 'p', 'm', 1, 1, 0.01, $2)",
+                studies[0],
+                uuid.uuid4(),
+            )
+        await connection.execute(
+            "ALTER TABLE study_events DISABLE TRIGGER study_events_append_only; "
+            "DELETE FROM study_events WHERE event_type = 'x.y'; "
+            "ALTER TABLE study_events ENABLE TRIGGER study_events_append_only; "
+            "DELETE FROM llm_calls WHERE api_request_id = 'req-1'"
+        )
+    finally:
+        await connection.close()
+    await downgrade(url, "0043")
+    assert await snapshot(url) == at_0043
+    connection = await asyncpg.connect(plain_dsn(url))
+    try:
+        assert await connection.fetchval("SELECT count(*) FROM study_events") == 4
+        assert await connection.fetchval("SELECT count(*) FROM llm_calls") == 2
     finally:
         await connection.close()

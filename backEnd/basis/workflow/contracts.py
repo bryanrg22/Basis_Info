@@ -87,6 +87,12 @@ class StudyWorkflowInput(_Frozen):
     # gate on a copied revision. None (every execution before it) runs the intake; the
     # branch is on the input, so executions without it keep their command sequence.
     resume: ResumeInput | None = None
+    # Patch request-origin-v1 (EVAL_REPORT 166): the API request that started the execution
+    # (its ``X-Request-Id``) and the signed-in user who made it; ``basis.workflow.origin``
+    # carries them to every activity. None: no request started it (the origin is ``system``);
+    # every execution before the patch has neither.
+    request_id: str | None = None
+    requested_by: str | None = None
 
 
 class CorrectionInput(_Frozen):
@@ -106,6 +112,17 @@ class Decision(_Frozen):
     reviewer_id: str
     corrections: tuple[CorrectionInput, ...] = ()
     submitted_at: datetime
+    # The API request that recorded the decision (EVAL_REPORT 166; the outbox payload carries
+    # it). None for a decision queued before it was carried.
+    request_id: str | None = None
+
+
+class RetryRequest(_Frozen):
+    """The ``retry`` update's argument (EVAL_REPORT 166): the API request that asked for the
+    retry and its user. Optional: an update sent without it (before the change) is accepted."""
+
+    request_id: str | None = None
+    user_id: str | None = None
 
 
 # Which correction targets a decision at each review stage may carry. The update

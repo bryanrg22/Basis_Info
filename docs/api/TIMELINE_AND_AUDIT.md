@@ -63,8 +63,13 @@ GET /v1/studies/{id}/timeline?limit=200&cursor=<next_cursor>&event_type=activity
 | `started_at`, `duration_ms` | An attempt's start (the worker's clock) and its duration (measured on the worker, so it never depends on two clocks). |
 | `entity_type`, `entity_id`, `before`, `after` | The row an event is about and what changed. |
 | `code` | The error code of a failure or refusal. |
-| `request_id` | The `X-Request-Id` of the API request that caused it. |
+| `request_id` | The `X-Request-Id` of the API request that caused it: on the API's own events, and since migration `0044` / patch `request-origin-v1` (EVAL_REPORT 166) on the events the workflow writes too: each activity attempt, `run.started`/`run.ended` and the corrections an activity applies carry the request that started the run, the decision that moved it on, the retry or the cancellation. Null on a row written before, and on a run no request started (`detail.origin` `system`). A client may send its own `X-Request-Id` (docs/api/STUDY_TRACE.md section 9). |
 | `detail` | The rest: counts, reasons, the correction ids an applied correction came from, an export's URI. |
+
+Each row also has its study's firm in the table (`study_events.org_id`, migration `0044`: set by
+the database from the study on every insert, the rows before it backfilled, a row naming
+another firm refused). The timeline does not return it (every row of a study's timeline is the
+study's firm); the developer trace does (docs/api/STUDY_TRACE.md).
 
 ### Event vocabulary
 
@@ -74,13 +79,13 @@ GET /v1/studies/{id}/timeline?limit=200&cursor=<next_cursor>&event_type=activity
 | `study.renovations_set` | engineer | `PUT .../renovations` (docs/api/RENOVATIONS.md) | `before`/`after` the renovations documents, `detail` `{version_before, version_after, if_match}`. Not in the audit listing yet (no `renovations` kind) |
 | `document.uploaded` | engineer | an upload confirmed | `entity_id` the document; `detail` kind, filename, bytes, sha256. Once per document: of two confirmations at once only the one that set `uploaded_at` records it (EVAL_REPORT 62) |
 | `study.started` | engineer | `POST .../start` moved the study to `extracting` | `detail.workflow_id` |
-| `run.started`, `run.ended` | system | the Temporal execution | `detail.outcome` on the end |
+| `run.started`, `run.ended` | system | the Temporal execution | `detail.outcome` on the end; since patch `request-origin-v1`: `detail.origin` (`api` or `system`, what started the run or, on the end, the latest request it acted on) and for `api` `detail.requested_by` (the user), with the request in `request_id` |
 | `stage.entered` | engineer or system | the study row moved (a decision moves it first; the workflow's `transition` converges) | `before`/`after` stage and revision |
 | `gate.opened` | system | the workflow opened a review gate (the study is `waiting_review` there) | |
-| `activity.completed`, `activity.failed`, `activity.cancelled` | system | one attempt of an activity ended | `attempt`, `started_at`, `duration_ms`; `code` and `detail.error` on a failure |
+| `activity.completed`, `activity.failed`, `activity.cancelled` | system | one attempt of an activity ended | `attempt`, `started_at`, `duration_ms`; `code` and `detail.error` on a failure; since patch `request-origin-v1` `detail.origin` and `detail.requested_by` as on `run.started`, the request in `request_id` |
 | `review.decided` | engineer | a decision was recorded | `entity_id` the review; `detail` decision, comment, corrections, the stage it moved to |
 | `correction.recorded` | engineer | each correction the decision carried | `entity_type`/`entity_id` the row of the decided revision; `before`/`after`; `detail.correction_id` |
-| `entity.corrected`, `entity.added`, `entity.moved`, `entity.merged` | engineer | `apply_corrections`, `extract_fields` or `process_assets` applied a correction | `entity_id` the **new** row (the merged room's old id for `merged`); `before`/`after`; `detail.carried_from`, `detail.correction_ids`, `detail.reasons`. An added appraisal field (`extraction_field_add`) is an `entity.added` with `entity_type` `extraction_field`, `entity_id` the new field row, `before` null, `after` the correction's `after` (key, value, page, evidence), `detail.key`, `detail.extraction_id` (the extraction it was added to) |
+| `entity.corrected`, `entity.added`, `entity.moved`, `entity.merged` | engineer | `apply_corrections`, `extract_fields` or `process_assets` applied a correction | `entity_id` the **new** row (the merged room's old id for `merged`); `before`/`after`; `detail.carried_from`, `detail.correction_ids`, `detail.reasons`; an asset correction that stands from an earlier revision (EVAL_REPORT 114) names the engineer who made it in `actor_id` and that revision in `detail.standing_from_revision` (EVAL_REPORT 166: before, such an event had no `actor_id`). An added appraisal field (`extraction_field_add`) is an `entity.added` with `entity_type` `extraction_field`, `entity_id` the new field row, `before` null, `after` the correction's `after` (key, value, page, evidence), `detail.key`, `detail.extraction_id` (the extraction it was added to) |
 | `entity.removed` (`component`) | engineer | `apply_corrections` left a component row out of the next revision (a `component_remove` correction) | `entity_id` the **removed** row of the decided revision (it has no successor); `before` its `label`, `material`, `attachment`, `count`, `room_id`, `document_id`; `after` null; `detail.kind` (`room_inventory`, `room_manual`, `per_photo`), `detail.correction_ids`, `detail.reasons`, `detail.from_revision`. Not a photo object: see below |
 | `entity.added`, `entity.deleted` (`photo_object`) | engineer | a manual instance added or soft-deleted on a photo | `after`/`before` the instance |
 | `object.excluded`, `object.restored` (`photo_object`) | engineer | an instance (the model's or an engineer's) marked Not counted, or counted again (`PATCH .../objects/{id}`, docs/api/OVERRIDES.md, EVAL_REPORT 90); a repeat of the current state records nothing | `entity_id` the object; `before`/`after` `{counted, exclusion: {by, at, reason} \| null}` (a new reason on an excluded object keeps the old one in `before`); `detail` `document_id`, `label`, `source`, `reason` |

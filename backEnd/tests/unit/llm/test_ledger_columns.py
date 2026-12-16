@@ -1,6 +1,6 @@
 """``ledger_columns`` is the one mapping from a priced record to the ``llm_calls`` row: the
 production repository and the evaluation ledger both write it, so its key set is the
-table's column set (minus ``created_at``, which the database fills)."""
+table's column set (minus ``created_at`` and ``org_id``, which the database fills)."""
 
 from __future__ import annotations
 
@@ -58,7 +58,7 @@ def _record(**changes: object) -> CallRecord:
 
 def test_the_key_set_is_the_table_without_created_at() -> None:
     columns = {c.name for c in LlmCall.__table__.columns}
-    assert set(ledger_columns(_record(), build_sha="abc")) == columns - {"created_at"}
+    assert set(ledger_columns(_record(), build_sha="abc")) == columns - {"created_at", "org_id"}
 
 
 def test_every_column_carries_the_entry_and_the_pricing() -> None:

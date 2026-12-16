@@ -33,7 +33,15 @@ One clock: ``at`` and ``recorded_at`` are the database's clock. A step attempt's
 ``at`` is its row's time minus its measured duration; the worker's own start is in ``detail``.
 
 The matching rule (:data:`MATCHING_RULE`): a call is nested under a step attempt only when
-that can be proved.
+that can be proved, and a call the API made under the first event of the same request.
+
+What caused each row (EVAL_REPORT 166): the API request id (``X-Request-Id``) and its user on
+every event, step and call written since migration ``0044`` and patch ``request-origin-v1``;
+a step or a run no request caused says so (``origin`` ``system``). ``requests`` lists every
+request id the trace holds and what it reached. A row written before the change still reads
+as missing (``action_without_request_id``, ``step_without_request_id``,
+``call_without_request_id``, ``call_without_user``, ``run_origin_unknown``): the gap closes on
+new rows only.
 
 ``python -m basis.audit.study_trace <study id>`` prints the trace at a terminal
 (:mod:`basis.audit.trace_console`); it reads and never writes.
@@ -199,6 +207,9 @@ ROW_STATUS: Final = {
 STUDY_PROCESSING: Final = "processing"
 RUN_COMPLETED: Final = "completed"
 UNKNOWN_VERSIONS: Final = frozenset({"", "unknown"})
+# What started a run or caused a step (basis.workflow.origin; run.started and step end rows).
+ORIGIN_SYSTEM: Final = "system"
+ORIGINS: Final = frozenset({"api", ORIGIN_SYSTEM})
 
 #: Silence longer than this while the workflow should be working is reported.
 DEFAULT_QUIET_MS: Final = 120_000
@@ -214,6 +225,8 @@ MATCHING_RULE: Final = (
     "(activity_results) is a candidate from its start on, for any attempt number. When "
     "several attempts fit (the same activity running for several photos at once), the one "
     "whose activity id contains the call's entity id is taken, if it is the only one. "
+    "A call the API made (no run) is nested under the first event of the same API request "
+    "(llm_calls.api_request_id equal to study_events.request_id), attached_by request. "
     "Otherwise the call stays at the top level with detail.unattached saying why."
 )
 CLOCK_NOTE: Final = (
@@ -255,6 +268,14 @@ GAPS: Final = {
     "event_without_actor": "An event is attributed to a person and names no user.",
     "action_without_request_id": "An engineer's action carries no request id: the API "
     "request that caused it cannot be found from the row.",
+    "step_without_request_id": "A step attempt names no request and does not say that no "
+    "request caused it (origin system): written before the request id was carried, or its "
+    "request's id was lost on the way.",
+    "call_without_request_id": "A paid call names no request and its step does not say that "
+    "no request caused it: the request that caused it cannot be found from the row.",
+    "call_without_user": "A paid call the API made, or one caused by a request, names no user.",
+    "run_origin_unknown": "A run's start does not say what started it (an API request, or "
+    "the system): written before the origin was recorded.",
     "row_without_event": "A row has no timeline event that stands for it.",
     "event_row_missing": "An event names a row its table does not hold.",
     "gather_open": "A gather of the public records has not finished.",
@@ -305,10 +326,13 @@ NOT_CHECKED: Final = (
     "before it claimed its activity_results row leaves nothing either.",
 )
 KNOWN_LIMITS: Final = (
-    "The firm is read through studies.org_id: study_events and llm_calls have no org_id "
-    "column of their own.",
-    "The API request id is not carried into the workflow: a step or a call cannot be tied "
-    "to the request that started the run.",
+    "A request id is the API's X-Request-Id: the API makes one for each request unless the "
+    "client sends its own (a valid one is kept, so a client that reuses an id joins two "
+    "requests under it).",
+    "A cancellation from Temporal's own UI or command line, and the cancel_study signal, name "
+    "no request: what they cause reads origin system.",
+    "A request's id reaches what it caused; what a request read is not recorded (only what it "
+    "wrote or paid for).",
 )
 
 
@@ -590,6 +614,7 @@ class _Builder:
         status: str | None = None,
         code: str | None = None,
         request_id: str | None = None,
+        org_id: uuid.UUID | None = None,
     ) -> dict[str, Any]:
         return {
             "seq": 0,
@@ -600,7 +625,9 @@ class _Builder:
             "kind": kind,
             "name": name,
             "actor": actor,
-            "org_id": self.org_id,
+            # The row's own firm where it has one (study_events, llm_calls: migration 0044,
+            # which a foreign key holds to the study's), else the study's.
+            "org_id": self.org_id if org_id is None else str(org_id),
             "study_id": self.study_id,
             "stage": stage,
             "revision": revision,
@@ -766,6 +793,7 @@ class _Builder:
                 status=event_status(event),
                 code=event.code,
                 request_id=event.request_id,
+                org_id=event.org_id,
             )
             self.top.append(entry)
             self.event_entries.append((event, entry))
@@ -1313,6 +1341,12 @@ class _Builder:
                     )
                     + (", and there is no run.ended event" if closing is None else ""),
                 )
+            if anchor is not None and anchor["detail"].get("origin") not in ORIGINS:
+                self.gaps.add(
+                    "run_origin_unknown",
+                    anchor,
+                    f"run {run.id}: run.started records no origin",
+                )
             if run.workflow_version in UNKNOWN_VERSIONS:
                 self.gaps.add(
                     "run_version_unknown",
@@ -1334,6 +1368,11 @@ class _Builder:
         by_run_activity: dict[tuple[str | None, str], list[_Attempt]] = {}
         for attempt in self.attempts:
             by_run_activity.setdefault((attempt.run_id, attempt.activity), []).append(attempt)
+        # The first event of each API request, for a call the API made (no run).
+        first_of_request: dict[str, dict[str, Any]] = {}
+        for event, event_entry in self.event_entries:
+            if event.request_id is not None:
+                first_of_request.setdefault(event.request_id, event_entry)
         for call in self.rows.calls:
             self.call_sums.add(call)
             self.calls_by_stage.setdefault(call.stage, _Sums()).add(call)
@@ -1356,7 +1395,10 @@ class _Builder:
                 order=(3, call.created_at, str(call.id)),
                 kind=KIND_MODEL_CALL if call.kind == "chat" else KIND_EXTERNAL_CALL,
                 name=f"{call.kind} {call.requested_model or call.model}",
-                actor=self.actor("system", None),
+                # The engineer whose request caused it (migration 0044), else the system.
+                actor=self.actor("system", None)
+                if call.user_id is None
+                else self.actor("engineer", call.user_id),
                 ids=ids,
                 detail=call_facts(call),
                 stage=call.stage,
@@ -1371,6 +1413,8 @@ class _Builder:
                 },
                 duration_ms=measured,
                 status=STATUS_OK if call.status == "ok" else STATUS_ERROR,
+                request_id=call.api_request_id,
+                org_id=call.org_id,
             )
             refs = []
             if call.request_uri:
@@ -1406,7 +1450,18 @@ class _Builder:
                     f"call {call.id} ({call.activity}): no stored {' or '.join(missing)}",
                 )
             parent, how = self.attach(call, run, by_run_activity)
-            if parent is None:
+            request_event = (
+                first_of_request.get(call.api_request_id)
+                if parent is None and call.run_id is None and call.api_request_id is not None
+                else None
+            )
+            self.call_cause_checks(call, entry, parent)
+            if request_event is not None:
+                entry["detail"]["attached_by"] = "request"
+                request_event["_children"].append(entry)
+            elif parent is None:
+                if call.run_id is None and call.api_request_id is not None:
+                    how += f"; no event of its request {call.api_request_id} is recorded"
                 entry["detail"]["unattached"] = how
                 self.top.append(entry)
                 self.gaps.add("call_unattached", entry, f"call {call.id}: {how}")
@@ -1431,6 +1486,27 @@ class _Builder:
             sums = attempt.sums
             if sums.model_calls or sums.external_calls:
                 attempt.entry["detail"]["calls"] = sums.json()
+
+    def call_cause_checks(
+        self, call: LlmCall, entry: dict[str, Any], parent: _Attempt | None
+    ) -> None:
+        """A call names the request that caused it and its user (migration 0044), unless the
+        step it belongs to says no request caused it (origin ``system``)."""
+        system = parent is not None and parent.entry["detail"].get("origin") == ORIGIN_SYSTEM
+        if call.api_request_id is None and not system:
+            self.gaps.add(
+                "call_without_request_id",
+                entry,
+                f"call {call.id} ({call.activity}) names no request",
+            )
+        if call.user_id is None and (call.run_id is None or call.api_request_id is not None):
+            self.gaps.add(
+                "call_without_user",
+                entry,
+                f"call {call.id} ({call.activity}) "
+                + ("was made by the API" if call.run_id is None else "was caused by a request")
+                + " and names no user",
+            )
 
     def attach(
         self,
@@ -1611,6 +1687,17 @@ class _Builder:
                     entry,
                     f"{event.event_type} (event seq {event.seq}) has no request id",
                 )
+            if (
+                entry["kind"] == KIND_STEP
+                and event.request_id is None
+                and _detail(event.detail).get("origin") != ORIGIN_SYSTEM
+            ):
+                self.gaps.add(
+                    "step_without_request_id",
+                    entry,
+                    f"{event.activity_id or event.activity} attempt {event.attempt} "
+                    f"(event seq {event.seq}) names no request and no system origin",
+                )
             if previous is not None:
                 before, before_entry = previous
                 if event.created_at < before.created_at:
@@ -1638,6 +1725,46 @@ class _Builder:
                 f"{unlisted} more seq values in the study's range belong to no row "
                 f"(only the first {len(holes.values)} are listed one by one)",
             )
+
+    def requests(self, ordered: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Every API request id on the trace and what it reached, in order of its first entry:
+        the users it names, its events, its step attempts, its calls (with their cost), the
+        runs it started and the entry ``seq`` values it spans (EVAL_REPORT 166)."""
+        found: dict[str, dict[str, Any]] = {}
+        for entry in ordered:
+            request_id = entry["request_id"]
+            if request_id is None:
+                continue
+            row = found.get(request_id)
+            if row is None:
+                row = found[request_id] = {
+                    "request_id": request_id,
+                    "user_ids": [],
+                    "first_seq": entry["seq"],
+                    "last_seq": entry["seq"],
+                    "first_at": entry["at"],
+                    "events": 0,
+                    "steps": 0,
+                    "calls": 0,
+                    "cost_usd": Decimal(0),
+                    "runs_started": [],
+                }
+            row["last_seq"] = entry["seq"]
+            for user in (entry["actor"]["user_id"], entry["detail"].get("requested_by")):
+                if isinstance(user, str) and user not in row["user_ids"]:
+                    row["user_ids"].append(user)
+            if entry["kind"] == KIND_STEP:
+                row["steps"] += 1
+            elif entry["kind"] in (KIND_MODEL_CALL, KIND_EXTERNAL_CALL):
+                row["calls"] += 1
+                row["cost_usd"] += Decimal(entry["detail"]["cost_usd"])
+            else:
+                row["events"] += 1
+                if entry["name"] == "run.started" and entry["run"] is not None:
+                    row["runs_started"].append(entry["run"]["id"])
+        for row in found.values():
+            row["cost_usd"] = _money(row["cost_usd"])
+        return list(found.values())
 
     def quiet(self, ordered: list[dict[str, Any]]) -> None:
         """Silence longer than ``quiet_ms`` while the study was in a processing stage, and
@@ -1799,6 +1926,7 @@ class _Builder:
         open_gaps, open_problems = _open_count(gaps), _open_count(problems)
         study = self.study
         creator = self.actor("engineer", study.created_by)
+        requests = self.requests(ordered)
         for entry in ordered:
             for key in ("_at", "_recorded", "_order", "_children", "_parent"):
                 entry.pop(key, None)
@@ -1861,6 +1989,7 @@ class _Builder:
                 "by_stage": by_stage,
                 "by_step": self.by_step(),
             },
+            "requests": requests,
             "problems": problems,
             "gaps": gaps,
             "not_checked": list(NOT_CHECKED),

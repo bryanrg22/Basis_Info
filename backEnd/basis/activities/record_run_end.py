@@ -8,7 +8,7 @@ from temporalio import activity
 from basis.activities._support import activity_key, parse_uuid, run_once_no_output
 from basis.activities.deps import Deps
 from basis.db.repositories.run import RunRepository
-from basis.db.repositories.study_event import StudyEventRepository
+from basis.db.repositories.study_event import StudyEventRepository, origin_detail
 from basis.workflow.contracts import RunEndInput
 
 
@@ -26,7 +26,7 @@ class RecordRunEnd:
                 actor="system",
                 workflow_id=input.workflow_id,
                 run_id=input.run_id,
-                detail={"outcome": input.outcome},
+                detail={"outcome": input.outcome, **origin_detail()},
             )
 
         await run_once_no_output(self._deps, name="record_run_end", key=activity_key(), work=work)

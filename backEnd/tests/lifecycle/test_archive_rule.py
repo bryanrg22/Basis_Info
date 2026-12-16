@@ -16,6 +16,7 @@ should not perform on the owner's behalf.
 
 from __future__ import annotations
 
+import json
 import uuid
 from collections.abc import AsyncIterator
 from typing import Any
@@ -127,7 +128,10 @@ async def test_archive_waits_for_the_execution_to_end_and_a_decision_after_it_is
             for e in history.events
             if e.HasField("workflow_execution_cancel_requested_event_attributes")
         ]
-        assert request.cause == "client withdrew"
+        # The engineer's reason, with the request that sent it (EVAL_REPORT 166).
+        cause = json.loads(request.cause)
+        assert cause["reason"] == "client withdrew"
+        assert cause["request_id"] == cancelled.headers["X-Request-Id"]
         archived = await api.delete(uid, path)
         assert archived.status_code == 200 and archived.json()["status"] == "archived"
         assert (await api.delete(uid, path)).status_code == 200

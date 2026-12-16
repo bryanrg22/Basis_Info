@@ -63,6 +63,7 @@ delivers, so they keep working while Temporal is down.
 from __future__ import annotations
 
 import logging
+import uuid
 from typing import Annotated, Final
 
 from fastapi import Depends, Request, status
@@ -84,7 +85,7 @@ from basis.config import Settings
 from basis.db.enums import DocumentKind, OrgRole, Stage, StudyStatus
 from basis.db.models import Study
 from basis.db.repositories import DocumentRepository, StudyRepository
-from basis.db.repositories.study_event import StudyEventRepository
+from basis.db.repositories.study_event import StudyEventRepository, request_id
 from basis.db.session import session_scope
 from basis.domain.intake import missing_for_start
 from basis.errors.codes import E
@@ -101,7 +102,8 @@ from basis.temporal.service import (
     WorkflowUnavailableError,
     ensure_not_ended_unsuccessfully,
 )
-from basis.workflow.contracts import ResumeInput, StudyWorkflowInput
+from basis.workflow.contracts import ResumeInput, RetryRequest, StudyWorkflowInput
+from basis.workflow.origin import Origin
 
 START_ROLE: Final = OrgRole.ENGINEER
 READ_ROLE: Final = OrgRole.VIEWER
@@ -201,10 +203,15 @@ def ensure_intake_complete(study: Study) -> None:
 
 
 def workflow_input(
-    study: Study, settings: Settings, *, resume: ResumeInput | None = None
+    study: Study,
+    settings: Settings,
+    *,
+    requested_by: uuid.UUID,
+    resume: ResumeInput | None = None,
 ) -> StudyWorkflowInput:
     """The execution's input from the study and the settings; ``resume`` for a reopened or
-    restored study (docs/api/REVISIONS.md)."""
+    restored study (docs/api/REVISIONS.md). The request that starts it (this request's
+    ``X-Request-Id``) and its user ``requested_by`` go with it to every step (EVAL_REPORT 166)."""
     return StudyWorkflowInput(
         study_id=str(study.id),
         org_id=str(study.org_id),
@@ -218,6 +225,8 @@ def workflow_input(
         review_deadline_days=settings.review_deadline_days,
         measure_drafts_interior=settings.measure_drafts_interior,
         resume=resume,
+        request_id=request_id(),
+        requested_by=str(requested_by),
     )
 
 
@@ -259,7 +268,7 @@ async def start_study(
                 study.id, workflow_id, study.revision, actor_id=user.id
             )
         past_first_stage = study.current_stage is not Stage.EXTRACTING
-        started_input = workflow_input(study, settings)
+        started_input = workflow_input(study, settings, requested_by=user.id)
     try:
         if past_first_stage:
             # The workflow has moved the study on, so it was started. Never start it
@@ -344,7 +353,7 @@ async def cancel_study(
         workflow_id = study.workflow_id
     reason = (body or CancelIn()).reason
     try:
-        await workflows.cancel(workflow_id, reason)
+        await workflows.cancel(workflow_id, reason, Origin.of(request_id(), str(user.id)))
     except WorkflowServiceError as exc:
         raise as_problem(exc) from exc
     logger.info(
@@ -383,7 +392,9 @@ async def retry_study(
     # The workflow decides (its validator knows whether a stage failed); the study row may
     # lag the workflow by one activity, so it is not checked here.
     try:
-        accepted = await workflows.retry(workflow_id)
+        accepted = await workflows.retry(
+            workflow_id, RetryRequest(request_id=request_id(), user_id=str(user.id))
+        )
     except WorkflowServiceError as exc:
         raise as_problem(exc) from exc
     logger.info(
@@ -452,7 +463,7 @@ async def restart_study(
         )
     async with session_scope(sessionmaker) as session:
         record = await StudyRepository(session).restart(study_id, actor_id=user.id)
-        started_input = workflow_input(record.study, settings)
+        started_input = workflow_input(record.study, settings, requested_by=user.id)
     try:
         ref = await workflows.restart_study(started_input)
     except WorkflowServiceError as exc:

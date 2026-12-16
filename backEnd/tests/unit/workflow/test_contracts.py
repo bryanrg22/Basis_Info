@@ -43,6 +43,9 @@ def fields(model: type[BaseModel]) -> list[str]:
                 "measure_drafts_interior",  # patch measure-drafts-v1: additive, default False
                 "simulate_photos",
                 "resume",  # docs/api/REVISIONS.md: additive, default None (the intake runs)
+                # patch request-origin-v1 (EVAL_REPORT 166): additive, default None (system)
+                "request_id",
+                "requested_by",
             ],
         ),
         (
@@ -55,6 +58,7 @@ def fields(model: type[BaseModel]) -> list[str]:
                 "reviewer_id",
                 "corrections",
                 "submitted_at",
+                "request_id",  # EVAL_REPORT 166: additive, default None
             ],
         ),
         (c.DecisionAck, ["accepted", "applied_revision", "reason"]),

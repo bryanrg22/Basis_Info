@@ -460,7 +460,9 @@ async def test_follow_prints_each_new_entry_once_and_ends_at_a_gate(committed: S
     lines = printed.splitlines()
     for name in ("study.created", "run.started", "stage.entered extracting", "chat gpt-test"):
         assert sum(name in line for line in lines) == 1, name
-    step_lines = [line for line in lines if "extract_appraisal:r1" in line]
+    # The entry lines (a finding naming the step is not one; EVAL_REPORT 166 added
+    # step_without_request_id, which the later rows, written with no origin, raise).
+    step_lines = [line for line in lines if "  step " in line and "extract_appraisal:r1" in line]
     assert len(step_lines) == 2 and "open" in step_lines[0] and "ok" in step_lines[1]
     assert "stage.entered appraisal_review" in printed
     assert printed.rstrip().splitlines()[-1].startswith("VERDICT  NOT COMPLETE")

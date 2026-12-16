@@ -210,6 +210,7 @@ async def _resume(
         started_input = workflow_input(
             record.study,
             settings,
+            requested_by=user.id,
             resume=ResumeInput(stage=stage, from_revision=record.source_revision, reason=reason),
         )
     try:

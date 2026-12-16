@@ -88,6 +88,12 @@ study leaves `failed`, and the stage's activities run again under fresh activity
 (`:retry<n>`), so their idempotency keys are new while any rows the first attempt committed
 (a published study corpus version, photo outputs) are reused.
 
+The stage's activities, and every step after them, carry the retry's own request id
+(`study_events.request_id`, `llm_calls.api_request_id`) and its user (EVAL_REPORT 166; the
+`retry` update takes `{request_id, user_id}` since patch `request-origin-v1`). A cancellation
+names its request the same way: `POST .../cancel` sends the engineer's reason and the request
+as the cancellation's reason, and `run.ended` carries the request.
+
 A client loop:
 
 ```

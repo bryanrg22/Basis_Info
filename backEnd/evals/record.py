@@ -9,7 +9,8 @@ settings a run exercised. This module gives a run directory the same record a st
 (EVAL_REPORT section 43):
 
 ``llm_calls.jsonl``
-    One line per paid call with every column of the ``llm_calls`` table
+    One line per paid call with every column of the ``llm_calls`` table but ``org_id`` (an
+    evaluation run belongs to no firm; the database fills it from the study)
     (:func:`basis.llm.recorder.ledger_columns`, the dict the production repository writes,
     plus ``created_at``), so a row of the file and a row of the table are the same record.
 ``llm/<call id>.request.json`` / ``.response.json``

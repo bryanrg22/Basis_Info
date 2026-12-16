@@ -153,8 +153,38 @@ MAX_ERROR_CHARS: Final = 2000
 
 
 def request_id() -> str | None:
+    """The API request in the log context: bound by the API's middleware for a request, and in
+    the worker from the activity's origin header (``basis.workflow.origin``, EVAL_REPORT 166)."""
     value = get_context().get("request_id")
     return value if isinstance(value, str) else None
+
+
+def context_user_id() -> uuid.UUID | None:
+    """The signed-in user in the log context (the API binds it on sign-in; the worker binds the
+    user of the request an activity's origin names), else None."""
+    value = get_context().get("user_id")
+    if not isinstance(value, str):
+        return None
+    try:
+        return uuid.UUID(value)
+    except ValueError:
+        return None
+
+
+def origin_detail() -> dict[str, Any]:
+    """What started or moved a workflow execution, from the activity's log context, for the
+    ``run.started`` and ``run.ended`` details: ``origin`` (``api`` or ``system``) and, for a
+    request, ``requested_by``; empty when the activity carries no origin (an execution recorded
+    before patch ``request-origin-v1``)."""
+    context = get_context()
+    kind = context.get("origin")
+    if kind not in ("api", "system"):
+        return {}
+    detail: dict[str, Any] = {"origin": kind}
+    user = context.get("user_id")
+    if kind == "api" and isinstance(user, str):
+        detail["requested_by"] = user
+    return detail
 
 
 @dataclass(frozen=True, slots=True)

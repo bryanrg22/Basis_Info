@@ -33,14 +33,15 @@ import pytest
 import pytest_asyncio
 from dbtest_support import db_settings, truncate_all
 from deadlock_rerun import mark_deadlock_reruns
-from lifecycle_support import Harness
+from lifecycle_support import REVIEWER_ID, Harness
 from lifecycletest_support import make_deps, seed_reference_corpus
 from sqlalchemy.ext.asyncio import AsyncEngine
 from temporalio.contrib.pydantic import pydantic_data_converter
 from temporalio.testing import WorkflowEnvironment
 
 from basis.db.engine import create_engine
-from basis.db.session import create_sessionmaker
+from basis.db.models import User
+from basis.db.session import create_sessionmaker, session_scope
 from basis.storage import LocalStorage
 from basis.worker.search_attributes import ensure_search_attributes
 
@@ -86,6 +87,10 @@ async def make_harness(
 ) -> AsyncIterator[Harness]:
     await truncate_all(engine)
     sessionmaker = create_sessionmaker(engine)
+    async with session_scope(sessionmaker) as session:
+        session.add(
+            User(id=REVIEWER_ID, firebase_uid="harness-reviewer", email="reviewer@example.test")
+        )
     settings = db_settings(database_url)
     store = await seed_reference_corpus(sessionmaker)
     deps = make_deps(sessionmaker, LocalStorage(tmp_path / "storage"), settings, chunk_store=store)

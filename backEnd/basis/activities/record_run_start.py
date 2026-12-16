@@ -13,7 +13,7 @@ from basis.activities._support import activity_key, parse_uuid, run_once_no_outp
 from basis.activities.deps import Deps
 from basis.db.models import Study
 from basis.db.repositories.run import RunRepository
-from basis.db.repositories.study_event import StudyEventRepository
+from basis.db.repositories.study_event import StudyEventRepository, origin_detail
 from basis.db.session import session_scope
 from basis.workflow.contracts import RunStartInput
 
@@ -52,6 +52,8 @@ class RecordRunStart:
                 detail={
                     "workflow_version": input.workflow_version,
                     "components_gate": input.components_gate,
+                    # Who started it (EVAL_REPORT 166): the request id is the row's own.
+                    **origin_detail(),
                 },
             )
 

@@ -106,10 +106,13 @@ def test_unknown_activity_has_no_options() -> None:
 
 ALLOWED_TOP_LEVEL = {"asyncio", "collections", "datetime", "typing", "pydantic", "temporalio"}
 # basis.errors.* are standard-library-only: the codes and the catalogue tables the failure
-# reason is built from (docs/ERROR_CODES.md).
+# reason is built from (docs/ERROR_CODES.md). basis.workflow.origin holds the ContextVar the
+# workflow sets and its outbound interceptor reads (the standard library, pydantic and the SDK
+# only; EVAL_REPORT 166).
 ALLOWED_BASIS = {
     "basis.workflow.activity_options",
     "basis.workflow.contracts",
+    "basis.workflow.origin",
     "basis.errors.codes",
     "basis.errors.catalogue",
 }

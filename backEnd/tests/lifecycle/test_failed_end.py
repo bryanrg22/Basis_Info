@@ -84,7 +84,9 @@ async def test_an_unheld_failure_ends_the_execution_and_marks_the_study_failed(
         ("stage.failed", E.WF_SIMULATED_FAILURE),
         ("run.ended", None),
     ]
-    assert timeline[0][2]["marked"] is True and timeline[1][2] == {"outcome": "failed"}
+    # No request started the harness's run: its end says so (EVAL_REPORT 166).
+    assert timeline[0][2]["marked"] is True
+    assert timeline[1][2] == {"outcome": "failed", "origin": "system"}
     history = await handle.fetch_history()
     replayed = await Replayer(
         workflows=[StudyWorkflow], data_converter=pydantic_data_converter

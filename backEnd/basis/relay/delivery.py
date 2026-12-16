@@ -217,6 +217,8 @@ def decision_from_payload(payload: Mapping[str, Any]) -> tuple[str, Decision]:
             "reviewer_id": payload["reviewer_id"],
             "corrections": payload.get("corrections", ()),
             "submitted_at": payload["submitted_at"],
+            # Absent from a message queued before the request id was carried (EVAL_REPORT 166).
+            "request_id": payload.get("request_id"),
         }
     )
     workflow_id = payload.get("workflow_id") or study_workflow_id(payload["study_id"])
@@ -313,7 +315,14 @@ class Relay:
 
     async def _deliver(self, message: OutboxMessage) -> Result:
         study_id = message.payload.get("study_id")
-        with bound(outbox_id=str(message.id), study_id=study_id, kind=message.kind):
+        # The API request that queued the message, so the relay's lines for it share its id.
+        queued_by = message.payload.get("request_id")
+        with bound(
+            outbox_id=str(message.id),
+            study_id=study_id,
+            kind=message.kind,
+            **({"request_id": queued_by} if isinstance(queued_by, str) else {}),
+        ):
             try:
                 async with asyncio.timeout(self.delivery_timeout):
                     return await self._deliver_by_kind(message)

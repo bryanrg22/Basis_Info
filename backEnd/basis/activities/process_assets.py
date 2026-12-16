@@ -209,6 +209,7 @@ from basis.db.models import (
     ExtractionField,
     Room,
 )
+from basis.db.models import Takeoff as TakeoffRow
 from basis.db.repositories.activity_result import COMPLETED, ActivityResultRepository
 from basis.db.repositories.asset import AssetRepository
 from basis.db.repositories.extraction import ExtractionRepository
@@ -1751,18 +1752,13 @@ async def _record_override(
     session: AsyncSession, study_id: uuid.UUID, asset: Asset, override: Override, revision: int
 ) -> None:
     """The ``entity.corrected`` timeline event of an asset built from an ``asset`` correction
-    (``basis.db.repositories.study_event``)."""
+    (``basis.db.repositories.study_event``). The engineer is the one whose correction it is:
+    the rejection's own, or for a correction that stands from an earlier revision
+    (:mod:`basis.activities.standing_corrections`) the one that made it, found by following the
+    ``asset_correction`` record back to the row the correction was sent for (EVAL_REPORT 166).
+    None only when no correction row is found on the way."""
     old = override.old
-    rows = (
-        await session.scalars(
-            select(Correction).where(
-                Correction.study_id == study_id,
-                Correction.entity_type == "asset",
-                Correction.entity_id == old.id,
-                Correction.revision == old.revision,
-            )
-        )
-    ).all()
+    rows, standing_from = await _corrections_of(session, study_id, old)
     await StudyEventRepository(session).record(
         study_id,
         "entity.corrected",
@@ -1783,8 +1779,60 @@ async def _record_override(
             "correction_ids": [str(row.id) for row in rows],
             "reasons": [row.reason for row in rows if row.reason],
             "from_revision": old.revision,
+            # A correction standing from an earlier revision: the revision it was sent for.
+            **({} if standing_from is None else {"standing_from_revision": standing_from}),
         },
     )
+
+
+# How far the asset_correction record is followed back (one link per revision the correction
+# stood through); a study has far fewer revisions, so the bound only stops a cycle.
+_CORRECTION_CHAIN_LIMIT: Final = 64
+
+
+async def _corrections_of(
+    session: AsyncSession, study_id: uuid.UUID, old: Asset
+) -> tuple[Sequence[Correction], int | None]:
+    """The ``asset`` correction rows behind ``old``: those sent for it, else (a correction that
+    stands) those sent for the row its ``asset_correction`` record names, and so on back. The
+    second value is the revision they were sent for when it is not ``old``'s."""
+    asset: Asset | None = old
+    seen: set[uuid.UUID] = set()
+    while asset is not None and asset.id not in seen and len(seen) < _CORRECTION_CHAIN_LIMIT:
+        seen.add(asset.id)
+        rows = (
+            await session.scalars(
+                select(Correction)
+                .where(
+                    Correction.study_id == study_id,
+                    Correction.entity_type == "asset",
+                    Correction.entity_id == asset.id,
+                    Correction.revision == asset.revision,
+                )
+                .order_by(Correction.created_at, Correction.id)
+            )
+        ).all()
+        if rows:
+            return rows, None if asset.id == old.id else asset.revision
+        inputs = await session.scalar(
+            select(TakeoffRow.inputs).where(
+                TakeoffRow.study_id == study_id, TakeoffRow.asset_id == asset.id
+            )
+        )
+        record = inputs.get(standing_corrections.RECORD) if isinstance(inputs, dict) else None
+        source = record.get("from_asset_id") if isinstance(record, dict) else None
+        try:
+            source_id = uuid.UUID(str(source)) if source is not None else None
+        except ValueError:
+            source_id = None
+        asset = (
+            None
+            if source_id is None
+            else await session.scalar(
+                select(Asset).where(Asset.study_id == study_id, Asset.id == source_id)
+            )
+        )
+    return (), None
 
 
 async def _write_manual(
