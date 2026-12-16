@@ -1,14 +1,14 @@
 """The registry of public geographic sources (``sources.json``; EVAL_REPORT 101 has the live
 re-test of every entry).
 
-One entry per source: its ``kind`` (``imagery``, ``parcels``, or ``address-points`` for the
-placement check's address points, EVAL_REPORT 140), the box it covers
-(``bbox``, lon/lat; for ArcGIS services the service's own full extent, read at the re-test), how
-to ask it (``protocol``, ``url``, ``params``), the imagery's native pixel size, year and
-season, the terms as the provider states them (``terms_class``, a short ``terms_quote`` and
-the ``terms_url`` it was read at) and the ``credit`` line to show and print with it. Sources
-that failed the re-test stay in the file with ``status: unavailable``, the date and the
-reason, and are never asked.
+One entry per source: its ``kind`` (``imagery``, ``parcels``, ``address-points`` for the
+placement check's address points, EVAL_REPORT 140, or ``geocoder`` for its geocoder tier, 177),
+the box it covers (``bbox``, lon/lat; for ArcGIS services the service's own full extent, read at
+the re-test), how to ask it (``protocol``, ``url``, ``params``), the imagery's native pixel
+size, year and season, the terms as the provider states them (``terms_class``, a short
+``terms_quote`` and the ``terms_url`` it was read at) and the ``credit`` line to show and print
+with it. Sources that failed the re-test stay in the file with ``status: unavailable``, the date
+and the reason, and are never asked.
 
 **Which image is the property's current view** (:func:`rank_key`). For measuring a driveway or a
 fence the pixel size decides first (section 5 of the research note: 6-inch pixels or finer put
@@ -44,9 +44,15 @@ SHARP_M: Final = 0.1525
 FAIR_M: Final = 0.35
 LEAF_OFF_YEARS: Final = 4
 
-Kind = Literal["imagery", "parcels", "address-points"]
+Kind = Literal["imagery", "parcels", "address-points", "geocoder"]
 Protocol = Literal[
-    "arcgis-imageserver", "arcgis-mapserver", "wms", "tiles", "arcgis-feature", "unsupported"
+    "arcgis-imageserver",
+    "arcgis-mapserver",
+    "wms",
+    "tiles",
+    "arcgis-feature",
+    "census-geocoder",
+    "unsupported",
 ]
 TermsClass = Literal["public-domain", "open-with-credit", "no-terms-stated", "restricted"]
 
