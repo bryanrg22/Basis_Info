@@ -2,6 +2,8 @@
 (EVAL_REPORT 155). The work-unit lookup, both tile lists, reads of synthetic LAZ 1.4 tiles in a
 UTM zone and in a State Plane zone in feet, a house across two and four tiles, tiles with no
 building class, every refusal, the byte cap and the deadline; and the client's capped read.
+A tile read over several connections (EVAL_REPORT 163): the same points, the tile lists still
+one stream, a server that limits the download, the cap and the deadline.
 Scripted servers only; no network."""
 
 from __future__ import annotations
@@ -20,10 +22,12 @@ from geotest_support import Router
 from scipy.spatial import cKDTree
 
 from basis.errors.codes import E
+from basis.geo import http as geo_http
 from basis.geo import lcc, lidar, shell, tm, usgs_tiles
 from basis.geo.geometry import to_mercator
 from basis.geo.http import PoliteClient, SourceError
 
+from .test_http_parts import Server, body_of
 from .test_parcels_and_lidar import LAT, LON, box_m
 from .test_shell import cloud, points
 from .test_tm import UTM_10_TEXT
@@ -587,6 +591,208 @@ async def test_a_read_past_its_deadline_is_a_timeout() -> None:
             0.2, client, LON, LAT, BOX, max_bytes=10**8, units=[unit()]
         )
     assert err.value.code == E.GEO_SOURCE_TIMEOUT and "0.2 s" in err.value.detail
+
+
+# ------------------------------------------------------------------ a tile in parts
+
+
+def in_ranges(body: bytes, *, refuse_from: int | None = None, status: int = 429) -> Any:
+    """A file served as USGS's server serves a tile: a length, an entity tag, ranges. The
+    range request numbered ``refuse_from`` (1 is the first) and those after get ``status``."""
+    asked = {"ranges": 0}
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        headers = {"etag": '"t1"', "accept-ranges": "bytes"}
+        wanted = request.headers.get("range")
+        if wanted is None:
+            return httpx.Response(200, content=body, headers=headers)
+        asked["ranges"] += 1
+        if refuse_from is not None and asked["ranges"] >= refuse_from:
+            return httpx.Response(status)
+        first, last = (int(v) for v in wanted.removeprefix("bytes=").split("-"))
+        headers["content-range"] = f"bytes {first}-{last}/{len(body)}"
+        return httpx.Response(206, content=body[first : last + 1], headers=headers)
+
+    return answer
+
+
+def tile_requests(router: Router, name: str) -> list[httpx.Request]:
+    return [r for r in router.requests if r.url.path.endswith(name)]
+
+
+async def test_a_tile_over_four_connections_gives_the_points_one_stream_gives(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(geo_http, "MIN_PART_BYTES", 1)  # a synthetic tile is a few KB
+    truth = points(cloud())
+    body = laz_tile(frame_points(truth, ZONE), UTM_15_TEXT)
+    reads = []
+    for connections in (1, 4):
+        router = Router()
+        site = Site(router)
+        url = site.tile("t1", b"")
+        router.routes.insert(0, ("/LAZ/t1.laz", in_ranges(body)))
+        site.tiles[0] = (url, len(body))
+        site.lists()
+        beats: list[int] = []
+        got = await usgs_tiles.read_points(
+            router.client(),
+            LON,
+            LAT,
+            BOX,
+            max_bytes=10**8,
+            progress=beats.append,
+            units=[site.unit],
+            connections=connections,
+        )
+        assert got is not None and got.connections == connections and got.throttled is None
+        assert got.read.bytes == len(body) and beats[-1] == len(body)
+        asked = tile_requests(router, "t1.laz")
+        assert len(asked) == connections and "range" not in asked[0].headers
+        assert all("range" in r.headers for r in asked[1:])
+        # the tile list is asked once, as one stream
+        assert len(router.requests) == connections + 1
+        reads.append(got.read.points)
+    one, four = reads
+    for name in ("x", "y", "z", "cls", "return_number", "number_of_returns"):
+        assert np.array_equal(getattr(one, name), getattr(four, name)), name
+
+
+async def test_with_one_connection_the_client_is_asked_as_it_always_was(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    truth = points(cloud())
+    router = Router()
+    site = Site(router)
+    site.tile("t1", laz_tile(frame_points(truth, ZONE), UTM_15_TEXT))
+    site.lists()
+    client = router.client()
+    asked: list[dict[str, Any]] = []
+    plain = client.get
+
+    async def spy(url: str, params: Any = None, **kw: Any) -> Any:
+        asked.append({"url": url, **kw})
+        return await plain(url, params, **kw)
+
+    monkeypatch.setattr(client, "get", spy)
+    for kw in ({}, {"connections": 1}):
+        asked.clear()
+        got = await usgs_tiles.read_points(
+            client, LON, LAT, BOX, max_bytes=10**8, units=[site.unit], **kw
+        )
+        assert got is not None and got.connections == 1
+        (tile,) = [a for a in asked if a["url"].endswith(".laz")]
+        assert set(tile) == {"url", "max_bytes", "progress"}  # nothing of connections
+
+
+async def test_the_tile_list_of_a_work_unit_is_one_stream_whatever_the_connections(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(geo_http, "MIN_PART_BYTES", 1)
+    truth = points(cloud())
+    body = laz_tile(frame_points(truth, ZONE), UTM_15_TEXT)
+    router = Router()
+    site = Site(router)
+    router.on("tnmaccess", httpx.Response(504))  # the products API fails: the unit's own list
+    site.tile("t1", body)
+    listing = json.dumps(
+        {
+            "type": "FeatureCollection",
+            "features": [
+                {
+                    "type": "Feature",
+                    "bbox": [BOX[0], BOX[1], 100.0, BOX[2], BOX[3], 200.0],
+                    "assets": {"data": {"href": "./LAZ/t1.laz"}},
+                }
+            ],
+        }
+    ).encode()
+    router.on(f"/{site.unit.name}.vpc", in_ranges(listing))
+    got = await usgs_tiles.read_points(
+        router.client(retries=0), LON, LAT, BOX, max_bytes=10**8, units=[site.unit], connections=4
+    )
+    assert got is not None and got.lookup == "vpc"
+    (asked,) = tile_requests(router, ".vpc")
+    assert "range" not in asked.headers
+
+
+@pytest.mark.parametrize("status", [429, 503])
+async def test_a_server_that_refuses_a_connection_is_reported_and_the_tile_is_read(
+    monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    monkeypatch.setattr(geo_http, "MIN_PART_BYTES", 1)
+    truth = points(cloud())
+    body = laz_tile(frame_points(truth, ZONE), UTM_15_TEXT)
+    router = Router()
+    site = Site(router)
+    url = site.tile("t1", b"")
+    router.routes.insert(0, ("/LAZ/t1.laz", in_ranges(body, refuse_from=2, status=status)))
+    site.tiles[0] = (url, len(body))
+    site.lists()
+    got = await usgs_tiles.read_points(
+        router.client(), LON, LAT, BOX, max_bytes=10**8, units=[site.unit], connections=8
+    )
+    assert got is not None and (got.connections, got.throttled) == (2, status)
+    assert got.throttled_url == url
+    assert len(tile_requests(router, "t1.laz")) == 3  # the refused one was the last
+    assert_same_points(got.read.points, truth, within=0.003)
+
+
+async def test_the_cap_holds_over_several_connections(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(geo_http, "MIN_PART_BYTES", 1)
+    truth = points(cloud())
+    body = laz_tile(frame_points(truth, ZONE), UTM_15_TEXT)
+    for listed in (len(body), 10):  # listed over the cap; listed small and over it in truth
+        router = Router()
+        site = Site(router)
+        url = site.tile("t1", b"")
+        router.routes.insert(0, ("/LAZ/t1.laz", in_ranges(body)))
+        site.tiles[0] = (url, listed)
+        site.lists()
+        with pytest.raises(SourceError) as err:
+            await usgs_tiles.read_points(
+                router.client(),
+                LON,
+                LAT,
+                BOX,
+                max_bytes=len(body) - 1,
+                units=[site.unit],
+                connections=4,
+            )
+        assert err.value.code == E.GEO_SOURCE_TOO_LARGE
+        # never a part of a tile that is over the cap
+        assert len(tile_requests(router, "t1.laz")) == (0 if listed == len(body) else 1)
+
+
+async def test_a_read_in_parts_past_its_deadline_is_a_timeout_and_leaves_nothing_running(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Four connections open and every one held by the server: the deadline stops them all."""
+    monkeypatch.setattr(geo_http, "MIN_PART_BYTES", 1)
+    never = asyncio.Event()
+    tile = Server(body_of(40_000))
+    for ordinal in range(4):
+        tile.stream_options[ordinal] = {"hold_after": 2_000, "gate": never}
+
+    class Both(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+            if "tnmaccess" in str(request.url):
+                listed = tnm_doc((f"{LINK}/LAZ/t.laz", 40_000))
+                return httpx.Response(200, json=listed, request=request)
+            return await tile.handle_async_request(request)
+
+    async def at_once(_s: float) -> None:
+        return None
+
+    client = PoliteClient(transport=Both(), host_interval_s=0, sleep=at_once)
+    before = asyncio.all_tasks()
+    with pytest.raises(SourceError) as err:
+        await usgs_tiles.read_points_within(
+            0.2, client, LON, LAT, BOX, max_bytes=10**8, units=[unit()], connections=4
+        )
+    assert err.value.code == E.GEO_SOURCE_TIMEOUT and "0.2 s" in err.value.detail
+    assert len(tile.requests) == 4 and all(s.closed for s in tile.streams)
+    assert asyncio.all_tasks() == before
 
 
 def test_the_summary_is_measured_as_the_federal_one_is_with_the_units_year() -> None:

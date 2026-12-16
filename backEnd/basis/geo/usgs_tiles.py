@@ -40,6 +40,14 @@ them; NAD 83 longitude and latitude are taken as WGS 84 as both other readers do
 
 A tile with no building class is read like any other: the shell classifies the roof itself
 (:func:`basis.geo.shell.own_roof_points`).
+
+A tile over several connections (EVAL_REPORT 163; ``GEO_LIDAR_TILE_CONNECTIONS``). USGS's
+download server sends about 120 KB/s a connection, so with ``connections`` above 1 a tile is
+read in parts (:meth:`basis.geo.http.PoliteClient.get`): the plain request first, then a
+further connection every :data:`~basis.geo.http.CONNECT_INTERVAL_S` for the second half of
+what is left, each only where the server answers that range of the same file. The server
+refusing a further connection (429 or 503) ends the opening of them, and the read says so
+(``TilesRead.throttled``). The tile lists are read as one stream as before.
 """
 
 from __future__ import annotations
@@ -128,6 +136,12 @@ class TilesRead:
     seconds_download: float
     seconds_decode: float
     crs: str = ""  # the tiles' coordinate system, as their text names it
+    #: The most connections one tile was read over (EVAL_REPORT 163); 1: one stream.
+    connections: int = 1
+    #: The status (429 or 503) the server refused a connection with while a tile was read in
+    #: parts, and the tile's address; ``None`` when it refused none.
+    throttled: int | None = None
+    throttled_url: str | None = None
 
 
 # ------------------------------------------------------------------ finding the tiles
@@ -383,6 +397,7 @@ async def read_points(
     max_bytes: int,
     progress: Callable[[int], None] | None = None,
     units: Sequence[WorkUnit] | None = None,
+    connections: int = 1,
 ) -> TilesRead | None:
     """The points in the box from the newest work unit that has any there, in the frame
     :func:`basis.geo.shell.read_points` returns them in. ``None`` when no work unit holds the
@@ -391,7 +406,9 @@ async def read_points(
     :class:`SourceError` when a source fails, and with
     :data:`~basis.errors.codes.E.GEO_SOURCE_TOO_LARGE` when the only units with tiles there
     were passed over for the cap. ``progress`` is called with the bytes received (a
-    heartbeat). ``units`` replaces the index lookup (the tests and the harness)."""
+    heartbeat). ``units`` replaces the index lookup (the tests and the harness).
+    ``connections`` above 1 reads each tile over up to that many connections (the module
+    docstring); 1 is one stream, as before."""
     ranked = await work_units(client, lon, lat) if units is None else rank(units)
     if not ranked:
         return None
@@ -406,6 +423,8 @@ async def read_points(
     skipped: list[str] = []
     too_large: list[str] = []
     received = 0
+    most = 1
+    throttled: tuple[int, str] | None = None
 
     def counted(now: int) -> None:
         if progress is not None:
@@ -446,13 +465,26 @@ async def read_points(
         for tile in tiles:
             started = time.monotonic()
             try:
-                fetched = await client.get(tile.url, max_bytes=max_bytes - spent, progress=counted)
+                if connections > 1:
+                    fetched = await client.get(
+                        tile.url,
+                        max_bytes=max_bytes - spent,
+                        progress=counted,
+                        connections=connections,
+                    )
+                else:
+                    fetched = await client.get(
+                        tile.url, max_bytes=max_bytes - spent, progress=counted
+                    )
             except SourceError as exc:
                 if exc.code != E.GEO_SOURCE_TOO_LARGE:
                     raise
                 refused = "too large"
                 break
             seconds_download += time.monotonic() - started
+            most = max(most, fetched.connections)
+            if fetched.throttled is not None and throttled is None:
+                throttled = (fetched.throttled, tile.url)
             spent += len(fetched.content)
             unit_bytes += len(fetched.content)
             received += len(fetched.content)
@@ -484,6 +516,9 @@ async def read_points(
             seconds_download=round(seconds_download, 2),
             seconds_decode=round(seconds_decode, 2),
             crs=crs,
+            connections=most,
+            throttled=None if throttled is None else throttled[0],
+            throttled_url=None if throttled is None else throttled[1],
         )
     if too_large:
         raise SourceError(
@@ -503,6 +538,7 @@ async def read_points_within(
     max_bytes: int,
     progress: Callable[[int], None] | None = None,
     units: Sequence[WorkUnit] | None = None,
+    connections: int = 1,
 ) -> TilesRead | None:
     """:func:`read_points` stopped at ``deadline_s`` (``GEO_LIDAR_TILE_DEADLINE_S``) with
     :data:`~basis.errors.codes.E.GEO_SOURCE_TIMEOUT`: the whole gather has 30 minutes, and a
@@ -510,7 +546,14 @@ async def read_points_within(
     try:
         async with asyncio.timeout(deadline_s):
             return await read_points(
-                client, lon, lat, box_lonlat, max_bytes=max_bytes, progress=progress, units=units
+                client,
+                lon,
+                lat,
+                box_lonlat,
+                max_bytes=max_bytes,
+                progress=progress,
+                units=units,
+                connections=connections,
             )
     except TimeoutError as exc:
         raise SourceError(

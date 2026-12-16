@@ -27802,6 +27802,9 @@ that could be read, but a read that takes 3 to 16 minutes, and is refused for 3 
 the default deadline, is not a gather step as the gather runs today. What would change that is
 fetching a tile in parallel parts (the server accepts range requests; not built).
 
+*Later the same day: built and measured in section 163 (`GEO_LIDAR_TILE_CONNECTIONS`). The
+default here is still `noaa`; that section says what is missing.*
+
 **Records.** `usgs_tiles_2026-12-15/run2/` (the seven houses, `third_source.json` and `.md`,
 `readings.json`, the pictures and the sheet), with the two lanes as run in `run2a/` and
 `run2b/`.
@@ -28881,3 +28884,344 @@ show a changed stack starting.
 
 **Records.** This section and `backEnd/tests/LEDGER.md`. There is no run file: nothing was
 measured on eval data.
+
+## 163. The third lidar source in parts: a tile over several connections (2026-12-15)
+
+**What this section is.** Section 155 built the reader for USGS work-unit tiles
+(`GEO_LIDAR_FALLBACK=noaa+usgs`) and left it off for one reason: USGS's download server sends a
+tile at about 120 KB/s a connection, so a house cost 3 to 53 minutes and only 4 of the 15 houses
+with a work unit would finish inside the read's 600 s (155.4). It noted that the server accepts
+range requests and that reading a tile in parallel parts was not built. This section builds
+that, behind `GEO_LIDAR_TILE_CONNECTIONS`, measures it on real tiles held in memory only, and
+decides the default of the source from the numbers. In short: the same bytes, nearly twice as
+fast on a 20 MB tile and 3.7 times on an 80 MB one; but the server also limits requests, it
+refused one connection of the nineteen asked for, and so both defaults stay as they were.
+
+### 163.1 The standard
+
+- **Range requests (RFC 9110).** `Range` is defined for GET only, and "a server MAY ignore the
+  Range header field": the answer to a range request is then a `200` with the whole file
+  (section 14.2). `Accept-Ranges: bytes` is advice, not a promise: a client may ask for a
+  range without it, and a server that sent it may still answer with the whole file (14.3). A `206` states what
+  it carries in `Content-Range: bytes first-last/length`, and the length may be `*` when the
+  server does not know it (14.4). `If-Range` makes a range request conditional on the file
+  being the one the client already has part of: it carries a strong entity tag, or the
+  `Last-Modified` date only where the answer had no entity tag and the date is itself a strong
+  validator (13.1.5; 8.8.2.2 makes a date strong when the answer's `Date` is at least a second
+  later, and RFC 7232, which it replaced, a minute); when it does not match, the server ignores
+  the range and sends the whole new file. Partial answers may be joined only if they share the
+  same strong validator (15.3.7.3). A server that has had enough answers `429` (RFC 6585) or
+  `503`, with or without `Retry-After`.
+- **How download managers split a file.** aria2's manual: one connection a server by default
+  (`--max-connection-per-server`, 1), up to five connections a file when it is told to use more
+  (`--split`, 5), and no range under 2 x 20 MB is split (`--min-split-size`, 20M); it retries a
+  `503` only when told to wait between tries. curl's `--parallel` runs separate transfers side
+  by side and does not split one address; its manual says of `--range` that many servers do not
+  serve ranges and curl then receives the whole document, and its `--retry` treats 408, 429,
+  500, 502, 503 and 504 as passing and obeys `Retry-After`. The common shape: probe before splitting, keep parts large, treat a whole-file answer as
+  "ranges not served", back off when refused.
+- **What USGS says.** Its page on direct links names two browsable sources for staged products
+  (the cloud bucket and the download server this reader uses) and, for many files, a download
+  manager (uGet) fed a list of addresses saved from The National Map's download page. uGet
+  opens several connections a file (a third party's description says up to 16; USGS's own
+  instructions page draws itself with a script and its text could not be read from here). No USGS page found states a limit
+  on connections or on requests, and its page on download errors names none. That is "not
+  found", not "there is none": 163.2 found one by asking the server.
+- **What section 155 already established.** A tile has no spatial index and is read whole, so
+  ranges cannot pick the area out; they can only fetch the same bytes over more than one
+  connection. The public bucket holds the metadata and the pictures, not the tiles.
+
+### 163.2 What the server does (asked today, twelve small requests)
+
+One tile's address was asked for its headers or its first 100 bytes, never more, twelve times
+in all.
+
+| What was asked | What came back |
+|---|---|
+| The headers of the file | nginx; `Accept-Ranges: bytes`; `Content-Length`; a strong `ETag`; `Last-Modified` months old |
+| `Range: bytes=0-99` | `206`, `Content-Range: bytes 0-99/<length>`, the same `ETag` |
+| A third request, 1 to 2 s after the second | `429`, no `Retry-After`; a 476-byte page that reloads itself after one second |
+| Three requests 5 s apart (some minutes later) | `206`, `206`, `429` |
+| Six requests 15 s apart | `206` six times |
+
+So the server honours ranges and conditional ranges for a tile, and it limits requests, not
+only speed: a third request within ten seconds of two others is refused, and one every 15 s is
+not. Read as the leaky bucket nginx's request limit is, that is one request above the rate
+allowed at once and a rate between one request in 10 s and one in 19 s; the exact rate was not
+pinned down, because pinning it means being refused on purpose (and 163.6 shows that reading
+is not the whole of it). This decides the design: a
+download manager's way (several ranges asked at once, or many 20 MB pieces one after another)
+would be refused at this server. Parts have to be few, large and opened slowly.
+
+### 163.3 What was built
+
+`GEO_LIDAR_TILE_CONNECTIONS` (1 to 8, default 1; `basis/config.py`,
+`GatherConfig.lidar_tile_connections`, recorded with the other lidar settings of section 161,
+now eighteen). With 1 a tile is the request it always was: the reader calls the client with
+the same arguments as before and the client takes the same path. With more, the polite client
+(`PoliteClient.get(connections=...)`, `basis/geo/http.py`) reads the body like this:
+
+1. **The first request is the plain download**, unchanged, read from byte 0. Nothing is asked
+   of the server before it (no `HEAD`, no probe range: each would be a request against the
+   limit of 163.2).
+2. **Parts are allowed only where that first answer proves they can be checked**: `200`,
+   `Accept-Ranges: bytes`, a `Content-Length`, no content coding, and a strong validator (a
+   strong `ETag`, or with no entity tag a `Last-Modified` at least a minute older than the
+   answer's `Date`). Without all of those, or for a body under two least parts
+   (`MIN_PART_BYTES`, 4 MB, so under 8 MB), the stream is read as the one it is.
+3. **A further connection opens every 20 s** (`CONNECT_INTERVAL_S`, from 163.2: slower than
+   the rate the server refused, and than the 15 s it accepted), one at a time, until the
+   number asked. Each asks for the second half of the largest stretch still unread, to the
+   end of that stretch: `Range: bytes=m-n`, `If-Range: <validator>`, `Accept-Encoding:
+   identity`. One request a connection, so a tile costs at most as many requests as
+   connections, spread over minutes.
+4. **A part is used only when the answer is exactly what was asked**: `206`, `Content-Range`
+   with that first byte, that last byte and the file's length, a `Content-Length` of the part
+   where one is stated, no content coding, and the same `ETag` (or `Last-Modified`). Only then
+   is the stretch cut: the stream that was reading it stops at the cut and is closed there, and
+   the new connection reads the rest. An answer that is not that (a `200` where ranges turn
+   out not to be served, a wrong or lengthless `Content-Range`, another status, a connection
+   that will not open) is dropped unread and no more connections are opened: the download
+   goes on over the ones it has, down to the single stream.
+5. **A file that changed is refused, not stitched.** A part with another `ETag` or date, or a
+   `200` to a conditional range after a `206` was accepted (the server saying the file is no
+   longer that one), fails the read with `BASIS-GEO-007`, which is not retried.
+6. **A refused connection** (`429` or `503`): no more are opened for that body, the read
+   finishes over the ones it has, and the answer says so (`Fetched.throttled`). A first
+   request refused is retried as before, and a retry after any refusal is one stream. The
+   gather records the refusal as an incident (`BASIS-GEO-005` with the status and the tile's
+   address, under the tiles' source id) and a `geo.source_failed` timeline event whose
+   `status` is `throttled`; the read itself stands, `ok` in the gather's `sources`.
+7. **One failed part fails the read.** A connection that breaks, times out or ends before its
+   last byte cancels the others; that is the transport error the client already retries, whole,
+   up to its retries. The parts are checked to cover the file exactly once before it is
+   returned.
+8. **Nothing on disk, nothing heavy on the event loop.** Parts are written into one buffer of
+   the file's length, allocated on a thread, and copied out on a thread. The byte cap
+   (`GEO_LIDAR_TILE_MAX_MB`) is checked against the stated length before the buffer exists,
+   and the buffer is that length, so no more can be kept; the deadline (`GEO_LIDAR_TILE_DEADLINE_S`) cancels every
+   connection; the progress callback (the activity's heartbeat) counts bytes over all of them.
+   The work unit's tile list (`.vpc`) is still one stream.
+9. **One body a host at a time.** The client already holds a host's lock for a whole request,
+   so two gathers on one worker never open connections to the tile server together: the
+   second waits, inside its own deadline, as it did before.
+
+The stored record says how many connections the tiles were read over (`tile_connections`). No
+error code was added: 005 and 007 gained a sentence each in the catalogue.
+
+**Why halves of what is left, and not equal parts planned up front.** Equal parts need every
+part's request sent at the start (refused here) or leave the first connection reading its
+share alone for the minutes the others take to open. Cutting the largest unread stretch each
+time keeps every open connection busy until the end, and a part that is refused costs nothing:
+the stretch it would have taken is still being read by the connection that had it.
+
+### 163.4 Speed, measured
+
+`python -m evals.lidar_third_source speed` (new stage): one tile at a time, through the
+product's own client, held in memory and never written; before each download the free disk is
+checked (stop under 1 GB), there is a 30 s pause, and every answer the server gives is noted
+(status, range asked, range answered). A `429` or `503` stops the run. The sha256 of each
+download is compared with the single-stream download of the same tile (for the 80 MB tile, the
+copy section 155.7 downloaded in one stream in 687 s).
+
+| Tile (house) | MB | Connections asked | Used | Seconds | KB/s | Answers | Same bytes as one stream |
+|---|---|---|---|---|---|---|---|
+| g0781 | 19.8 | 1 | 1 | 161 | 120 | 200 | yes |
+| g0781 | 19.8 | 2 | 2 | 91 | 213 | 200, 206 | yes |
+| g0781 | 19.8 | 4 | 2 | 91 | 212 | 200, 206 | yes |
+| g0781 | 19.8 | 8 | 2 | 91 | 213 | 200, 206 | yes |
+| g0212 | 27.4 | 1 | 1 | 222 | 121 | 200 | yes |
+| g0212 | 27.4 | 2 | 2 | 123 | 218 | 200, 206 | yes |
+| g0212 | 27.4 | 4 | 3 | 122 | 219 | 200, 206 x 2 | yes |
+| g0212 | 27.4 | 8 | 3 | 122 | 220 | 200, 206 x 2 | yes |
+| g0348 | 79.7 | 1 (155.7) | 1 | 687 | 113 | 200 | the copy compared with |
+| g0348 | 79.7 | 4 | 4 | 197 | 394 | 200, 206 x 3 | yes |
+| g0348 | 79.7 | 8 | 6 | 188 | 413 | 200, 206 x 5 | yes |
+
+What the columns mean: *asked* is the setting; *used* is how many connections carried bytes
+(a stretch under 8 MB is not split, and a connection opens only every 20 s, so a small tile is
+done before the later ones would open); *seconds* is the whole download; *KB/s* is bytes over
+seconds, in units of 1,024 bytes.
+
+- **The bytes are the same**, ten downloads of ten, by sha256.
+- **Each connection gets its own 120 KB/s.** Two connections ran at 213 to 218 KB/s over the
+  whole download, the ramp included; on the 80 MB tile six were open together for about half
+  a minute (the sixth opened 85 s before the end) and the whole download ran at 413 KB/s.
+- **No refusal in these ten downloads**: 16 further connections asked, 16 answered `206` with
+  the range asked, 20.4 to 20.9 s apart.
+- **Four and eight differ little at 80 MB** (197 s and 188 s) and not at all below about 60 MB.
+  The gain of eight is at the large tiles, by arithmetic below, and was not measured.
+- **The time is predictable.** A model of the client's own rule (120.5 KB/s a connection, one
+  more every 20 s, the largest unread stretch halved, nothing under 8 MB split) gives the
+  ten times measured here within 1.5 % (`run3/fit_model.py`).
+
+### 163.5 The fifteen houses, by listed size
+
+The tiles the products API lists at the 15 houses of 155.4 (the work unit the reader would take
+first), through that model. Seconds are downloads only; the lookups and the decode added 1 to
+25 s in the reads so far.
+
+| House | Tiles listed | 1 connection | 2 | 4 | 8 | Read so far |
+|---|---|---|---|---|---|---|
+| g0781 | 19.8 MB | 161 | 90 | 90 | 90 | 155.7; here at 1, 2, 4, 8 |
+| g0212 | 27.4 MB | 222 | 121 | 121 | 121 | 155.7; here at 1, 2, 4, 8 |
+| g0415 | 56.5 MB | 458 | 239 | 150 | 150 | 155.7 |
+| g0702 | 70.2 MB | 569 | 295 | 177 | 167 | 155.7 |
+| g0072 | 76.0 MB | **616** | 318 | 189 | 179 | 155.3 |
+| g0348 | 79.7 MB | **646** | 333 | 196 | 186 | 155.7; here at 4, 8 |
+| h044 | 81.2 MB | **658** | 339 | 200 | 190 | no |
+| g0660 | 83.2 MB | **674** | 347 | 204 | 194 | here (163.6) |
+| g0656 | 60.0 + 57.9 MB | **955** | 498 | 309 | 309 | 155.7 |
+| h102 | 146.3 MB | **1,186** | **603** | 331 | 231 | no |
+| g0576 | 197.4 MB | **1,600** | **810** | 435 | 283 | no |
+| g0255 | 131.1 + 136.0 MB | **2,165** | **1,102** | **611** | 436 | no |
+| g0621 | 327.8 MB | **2,657** | **1,338** | **699** | 415 | no |
+| g0096 | 351.0 MB | **2,845** | **1,432** | **746** | 438 | no |
+| g0516 | 385.4 MB | **3,124** | **1,572** | **816** | 473 | no |
+| **Inside 600 s** | | **4 of 15** | **9 of 15** | **11 of 15** | **15 of 15** | |
+
+Bold is past the deadline. At eight connections every house's download would finish inside the
+600 s, the slowest with about two minutes to spare, **if no connection is refused**. Three
+connections give the same nine as two, and five the same eleven as four, because a refused or
+unopened connection leaves the largest stretch to the one connection that has it. Measured of
+this table: the rows marked "here"; everything from 146 MB up is arithmetic, and eight
+connections open together were never observed (six were).
+
+### 163.6 Through the product's reader: one house, and a refusal
+
+`collect` was run with no tile cache (nothing on disk but the points cut to the area), eight
+connections and the product's 600 s deadline, on the three smallest houses not read before
+(h044, g0660, h102), through `usgs_tiles.read_points_within`, the shell and the drafts as in
+155.7. It read one house and stopped itself, as it is written to at the first refusal.
+
+| House | Work unit (flown) | Tiles | Bytes | Connections asked / used | Whole read | Decode and cut | Peak memory | Points per m2 | Rows drafted | Not drafted | Roof / footprint | Overlap |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| g0660 (ID) | ID_SouthernGaps_2_D23 (2023), UTM zone 11N | 1 | 83.2 MB | 8 / 3 | 355 s (download 354 s) | 0.7 s | 437 MB | 27.4 | roof 3,540 SF, gutter 164 LF | siding: the wall height did not hold across the nine reads (7 of 9 agree; section 135) | 1.34 | 0.71 |
+
+The answers of that read, in order: the index service `200`; the products API `200`; the tile
+`200` at 1.2 s; a second connection `206` at 21.7 s; a third `206` at 42.2 s; **a fourth
+`429` at 62.6 s**. The client opened no more, the three connections finished the tile, and the
+reader reported the refusal (`throttled: 429`). The read was inside the deadline: 355 s, where
+one stream would have taken about 674 s and been refused by it. The model's figure for this
+tile over three connections is 347 s.
+
+The roof drafted is the patch section 154's rule keeps: the points gave a 1,595 m2 patch, cut
+to the footprint on record and its margin, 256.5 m2 in plan; the footprint on record is 193.4
+m2, and the ratio in the table is the harness's, as in 155.7. Under section 137's rules alone
+the shell is refused (`BASIS-GEO-022`), the patch being 8.2 times the footprint. No reading of
+the picture is given here: the harness's picture is in the run's folder for the
+reviewer (`run3/read/pictures/g0660.png`), and one house is not a sample.
+
+h044 and h102 were not read: the run's rule was to stop at the first sign of a limit, and no
+request was sent to the server after the refusal.
+
+**What the refusal says about the limit.** The four requests of that read were 20.4 s apart,
+the same spacing at which six in a row had been accepted three to five minutes earlier, and
+nothing had been asked of the server for two minutes before the read began. So the limit is not a fixed rate
+that these requests alone were inside or outside of: either the server's count is kept in more
+than one place, or something else at the same address was asking (no other process on this
+machine had a connection to the server when that was checked seven minutes later, which does
+not show there was none at the time). It was not looked into further, because that means
+asking to be refused. In all: 19 further connections asked at 20 s apart, 18 accepted, 1
+refused; and before that, of twelve 100-byte requests, 2 refused at 1 to 5 s apart and none
+of six at 15 s.
+
+### 163.7 The default
+
+**Both unchanged: `GEO_LIDAR_FALLBACK=noaa`, `GEO_LIDAR_TILE_CONNECTIONS=1`.** The rule set for
+this section was to turn the source on only if the chosen setting showed no limit and a clear
+majority of the 15 would finish. The second holds (15 of 15 at eight, 11 at four, against 4
+today). The first does not: one connection in nineteen was refused, at the setting that would
+have been chosen, on the first read through the product's own path.
+
+What the faster download does today, for a deployment that sets both: a house that took 3 to 53
+minutes takes 1.5 to 8, the bytes are the ones a single stream gives, and a refusal costs
+speed, not the read (the tile is finished over the connections already open and the refusal is
+on the incident list).
+
+What is missing before the default can change, exactly:
+
+1. **The server's limit on requests.** Not published where it was looked for (163.1), and not
+   explained by what was seen (163.6). Either USGS states it (their help desk is the place to
+   ask, and a bulk user is whom they tell to use a download manager), or it is measured on
+   purpose: a slow series at 30, 45 and 60 s apart until a spacing is never refused in, say,
+   fifty connections. That measurement means being refused several times and was outside this
+   run's rule.
+2. **What a refused connection should do.** Today the opening ends for that tile. With the
+   refusal at the fourth connection, as seen, only 9 of the 15 would finish. Trying the
+   refused connection again after a longer wait (as curl's `--retry` and aria2's `--retry-wait`
+   do), and letting a connection that has finished take half of the largest stretch left,
+   would keep most of the speed; neither is built.
+3. **The houses over 83 MB**: h044, h102, g0576, g0255 (two tiles), g0621, g0096, g0516 are
+   arithmetic. None has been read by any path, and more than six connections open together
+   have not been observed.
+4. **Section 155.7's open items**, unchanged: the positions check against a federal read of
+   the same pin, a second reader of the pictures, a tile in feet, the `.vpc` lookup on a real
+   unit.
+
+### 163.8 Tests and planted mistakes
+
+No network: a scripted server (`tests/unit/geo/test_http_parts.py`) that serves ranges as the
+real one does, sends bodies a chunk at a time so that connections really interleave, and can be
+told per request to refuse, answer wrongly, break, stop early or hold; races are made with
+gates the test opens, not with timing.
+
+| Test file | Tests | Covers |
+|---|---|---|
+| `tests/unit/geo/test_http_parts.py` (new) | 81 | ranges honoured: the requests, headers and ranges sent, the same bytes as one stream at sizes 1 to 65,537 (smaller than the connections, odd, not divisible) with 2, 3 and 8 connections, three chunk sizes and five timings; a cut stream closed at its cut; the 20 s wait; the least part; one connection the request and the code path it always was, failing the same way; `200` to a range request; first answers that do not allow parts (no `Accept-Ranges`, weak or malformed tag, no validator, a fresh date, a content coding, no length); a date as the validator; eight wrong `206`s (range, total, `*`, unit, missing, length, coding, no tag); 416, 403, 500; a connection that cannot open; a part overtaken while it opened; a changed tag, a changed date, a `200` after a `206`, a file replaced before any part; a part that breaks (retried, and not), ends early (first stream, a part, the last part), times out; 429 and 503 on a part, at the first request, on a retry, every time; the cap before any part; the deadline with connections held, none left running |
+| `tests/unit/geo/test_usgs_tiles.py` (changed) | 37 (was 30) | four connections give the points one stream gives; one connection calls the client with the arguments it always did; the `.vpc` list is one stream; a refusal is reported with its tile; the cap and the deadline over several connections |
+| `tests/unit/geo/test_lidar_third_source.py` (changed) | 22 | the setting reaches the reader and the record (`tile_connections`), is recorded with the settings, is 1 by default and refused at 0 and 9, and is in `.env.example`; a refused connection is an incident with the status and the tile and a `throttled` timeline event while the read stands |
+| `tests/unit/evals/test_lidar_third_source.py` (changed) | 14 (was 7) | the speed stage (rows, the comparison with one stream, stopping at a refusal or a full disk), `collect` with nothing on disk and its stop at a refusal |
+
+Mistakes planted one at a time in the five files changed, the five test files run (the four
+above and section 161's `test_lidar_trace.py`), each restored (`run3/planted/`). First pass:
+48 planted before the script stopped on a plant that was not valid Python, 43 caught, 5 not:
+a cut stream left open, a small body split, one connection routed through the new code, the
+setting not read from the deployment, and the last check below. Four tests were added or
+tightened for the first four, and the whole list run again with one more plant: **57 planted,
+56 caught.** The list: no `If-Range`; the range, the total, the length, the coding or the tag
+of a part not checked; a part with another tag or date accepted; a `200` after a `206` taken as
+"ranges not served"; opening going on after a 429; the refusal not reported; a retry in parts
+again; a body that ends early joined; a cut stream writing past its end, or left open; the cut
+off by one; the least part ignored; the cap not checked first; no wait between connections; a
+weak tag or a fresh date used; a coded body split; `Accept-Ranges` not required; a part's
+failure not seen; no heartbeat; a part already read used; a range on the first request; one
+connection too many; connections left running; a connection that cannot open failing the
+read; the reader not passing, the list read in parts, the refusal or the count not kept; the
+gather not passing the setting, not recording it, not storing the count, not writing the
+incident or its status, writing it as a failure; 0 or 99 connections allowed; the harness
+going on after a refusal or on a full disk, writing tiles when told not to, the comparison
+inverted. The one not caught is the client's last check that the parts cover the file exactly
+once: with the checks before it in place no answer from a server reaches it, so no test can
+fail without it. It stays as a guard against a later change to the splitting.
+
+### 163.9 Suites, gates, what is and is not verified
+
+**Suites and gates** (provider keys unset; no database, because the local test server was in
+use by other work). `ruff check` clean; `ruff format --check` 1,236 files; plain `mypy` 576
+files clean; the catalogue (417 codes: none added, 005 and 007 each a sentence longer), the
+OpenAPI document and the rule fingerprints up to date; the client-data guard 2,255 files
+clean. Unit suite 8,710 passed, 16 skipped, 17 errors: `tests/api/test_input_records.py` (5)
+and `tests/integration/db/test_linked_accounts.py` (12), the two files in that selection that
+start a database container, which found no Docker. The integration and slow suite was not run.
+
+**Verified.** The bytes over 2 to 6 connections are the bytes of one stream, on three real
+tiles, ten downloads. The speeds of 163.4. One house read through the product's reader, shell
+and drafts at eight connections asked, inside the deadline, with the refusal handled as
+designed. Every case of 163.8 on a scripted server.
+
+**Not verified.** More than six connections open together; any tile over 83 MB; a pin across
+two tiles over several connections; the gather writing the refusal's incident and timeline
+event against a real server or a real database (the reader's report of it is from the live
+read; the gather's part is unit-tested on the in-memory store, and the Postgres store's
+`source_failed` was not run here because the local test database was in use by other work);
+a file changing on the real server mid-download; the cause of the refusal; whether the
+connection speed or the limit differs from a data centre's address. No gather activity was
+run, no study priced. Nobody has read this section's one picture.
+
+**Records.** `$BASIS_EVAL_DATA_DIR/lidar_coverage/usgs_tiles_2026-12-15/run3/`:
+`probe_rate_a.json` and `probe_rate_b.json` (163.2), `speed_small/` and `speed_large/`
+(`speed.json` with every answer, `speed.md`), `listed_tiles.json`, `fit_model.py` and
+`fit_by_listed_size.json` (163.5), `read/` (the house: `requests.json`, `result.json`,
+`third_source.json` and `.md`, the picture), `planted/` (the script, both passes). No tile was
+written to disk. Nothing was paid: the source is free and needs no key.
