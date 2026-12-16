@@ -34,7 +34,8 @@ def test_the_view_is_one_aligned_line_an_entry_with_calls_under_their_step() -> 
     assert step[name_at] != " " and call[name_at : name_at + 2] == "  "
     # Who, the attempt, the duration, tokens in/out, cost, the status.
     assert step.split()[-6:] == ["system", "1", "10.00s", "1000/100", "0.0125", "ok"]
-    assert call.split()[-6:] == ["system", "1", "2.00s", "1000/100", "0.0125", "ok"]
+    # A call names the engineer whose request caused it (EVAL_REPORT 166).
+    assert call.split()[-6:] == ["Ada", "1", "2.00s", "1000/100", "0.0125", "ok"]
     assert "Ada" in rows[0] and rows[0].rstrip().endswith("-")
     assert any("stage.entered extracting r1" in line for line in rows)
 

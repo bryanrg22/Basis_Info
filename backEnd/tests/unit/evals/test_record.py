@@ -76,8 +76,10 @@ async def test_the_ledger_line_has_every_llm_calls_column_and_the_payloads_exist
     rows = record.read_ledger(out)
     assert len(rows) == 1
     row = rows[0]
-    columns = {c.name for c in LlmCall.__table__.columns}
+    # Every column but org_id: an evaluation run belongs to no firm (migration 0044).
+    columns = {c.name for c in LlmCall.__table__.columns} - {"org_id"}
     assert set(row) == columns, set(row) ^ columns
+    assert row["api_request_id"] is None and row["user_id"] is None  # no request caused it
     assert row["prompt_version"] == prompt.version_id
     assert row["prompt_name"] == prompt.name
     assert row["prompt_sha256"] == prompt.sha256

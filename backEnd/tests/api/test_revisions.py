@@ -152,6 +152,10 @@ async def test_reopen_moves_the_study_to_the_gate_and_resumes_the_workflow(
         "reopen",
     )
     assert resumed.input_revision == 2
+    # The new run names the request that reopened it and its user (EVAL_REPORT 166).
+    alice = await seed.user("alice")
+    assert resumed.request_id == response.headers["X-Request-Id"]
+    assert resumed.requested_by == str(alice.id)
     assert workflows.history[f"study-{sid}"][0].run_id == first_run  # the completed one kept
     reopened = await events(sessionmaker, sid, "study.reopened")
     assert len(reopened) == 1
@@ -416,6 +420,7 @@ async def test_restore_copies_the_revision_and_opens_its_last_gate(
         1,
         "restore",
     )
+    assert resumed.request_id == response.headers["X-Request-Id"]
     (restored,) = await events(sessionmaker, sid, "revision.restored")
     assert (restored.revision, restored.detail["from_revision"]) == (4, 1)
     assert restored.before == {"stage": "completed", "revision": 3}

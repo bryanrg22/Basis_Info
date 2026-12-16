@@ -62,10 +62,12 @@ from basis.temporal.service import (
 from basis.workflow.contracts import (
     Decision,
     DecisionAck,
+    RetryRequest,
     StageName,
     StudyStatusView,
     StudyWorkflowInput,
 )
+from basis.workflow.origin import Origin
 
 TEMPORAL_CLI = shutil.which("temporal")
 
@@ -269,6 +271,9 @@ class FakeExecution:
     view: StudyStatusView | None = None
     cancel_reasons: list[str] = field(default_factory=list)
     retries: int = 0
+    # What each cancel and retry named as its request (EVAL_REPORT 166).
+    cancel_origins: list[Origin | None] = field(default_factory=list)
+    retry_requests: list[RetryRequest | None] = field(default_factory=list)
 
 
 class FakeWorkflowService:
@@ -377,7 +382,7 @@ class FakeWorkflowService:
             stage="extracting", revision=execution.workflow_input.input_revision
         )
 
-    async def cancel(self, workflow_id: str, reason: str) -> None:
+    async def cancel(self, workflow_id: str, reason: str, origin: Origin | None = None) -> None:
         self._check()
         execution = self._get(workflow_id)
         if execution.status != "RUNNING":
@@ -385,8 +390,9 @@ class FakeWorkflowService:
                 f"Workflow {workflow_id} is {execution.status.lower()}, not running."
             )
         execution.cancel_reasons.append(reason)
+        execution.cancel_origins.append(origin)
 
-    async def retry(self, workflow_id: str) -> RetryAccepted:
+    async def retry(self, workflow_id: str, request: RetryRequest | None = None) -> RetryAccepted:
         """As the workflow's ``retry`` validator: accepted only while ``view`` names a
         failed stage; the second request before the stage restarts is ``already``."""
         self._check()
@@ -399,6 +405,7 @@ class FakeWorkflowService:
         if view is None or view.failed_stage is None:
             raise RetryRefusedError("The study cannot be retried: no stage has failed.")
         execution.retries += 1
+        execution.retry_requests.append(request)
         return RetryAccepted(
             stage=view.failed_stage,
             revision=view.revision,

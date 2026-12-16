@@ -12,7 +12,10 @@ because a later rejection rebuilt every row from the start. The measured house o
 * ``{"reset": true}`` gives the row back to Basis's own values, alone and true only;
 * a row removed from the study leaves nothing standing; a correction of one row never moves to
   another;
-* ``CORRECTIONS_STAND`` off: the correction applies to one revision, as before.
+* ``CORRECTIONS_STAND`` off: the correction applies to one revision, as before;
+* the timeline names the engineer whose correction stands, in every later revision
+  (``entity.corrected`` ``actor_id`` and ``detail.standing_from_revision``; EVAL_REPORT 166:
+  56 such events on a live study had no user).
 """
 
 from __future__ import annotations
@@ -30,7 +33,7 @@ from basis.activities.carry_revision import CarryRevision
 from basis.activities.corrections import check_asset
 from basis.activities.process_assets import ProcessAssets
 from basis.db.enums import Bucket, ClassificationMethod
-from basis.db.models import Asset, Takeoff
+from basis.db.models import Asset, Correction, StudyEvent, Takeoff
 from basis.db.session import session_scope
 from basis.domain import measure_drafts as md
 from basis.domain import traced
@@ -503,3 +506,48 @@ async def test_a_restore_of_a_revision_with_no_assets_reaches_the_one_before_it(
     rows = await restore(study, 3)  # revision 6 from revision 3, which descends from 2
     assert study.revision == 6
     assert rows["gutter"][0][1].quantity == D("120.00")  # revision 2's, not revision 5's 96
+
+
+async def test_a_standing_correction_names_the_engineer_who_made_it_in_every_revision(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,  # noqa: F811
+) -> None:
+    """The correction rows are the API's (``POST .../decisions``): one for the gutter's class in
+    revision 1, by the owner. Revisions 3 and 4 rebuild the row from it with no correction of
+    their own; their ``entity.corrected`` events name the owner and the revision it was sent
+    for, and the event of revision 2 (the rejection's own) has no ``standing_from_revision``."""
+    study = Study(deps, analyzed, activity_env)
+    rows = await study.first()
+    ((gutter, _),) = rows["gutter"]
+    after = {"bucket": "y15", "recovery_period": "15", "irs_section": "1250"}
+    async with session_scope(deps.sessionmaker) as session:
+        session.add(
+            Correction(
+                study_id=analyzed.study_id,
+                entity_type="asset",
+                entity_id=gutter.id,
+                revision=1,
+                after=after,
+                reason="gutters are land improvements here",
+                reviewer_id=analyzed.owner_id,
+            )
+        )
+    await study.reject(correct(gutter, after))
+    await study.reject()
+    await study.reject()
+    async with session_scope(deps.sessionmaker) as session:
+        events = (
+            await session.scalars(
+                select(StudyEvent)
+                .where(
+                    StudyEvent.study_id == analyzed.study_id,
+                    StudyEvent.event_type == "entity.corrected",
+                )
+                .order_by(StudyEvent.seq)
+            )
+        ).all()
+    assert [e.revision for e in events] == [2, 3, 4]
+    assert all(e.actor_type == "engineer" and e.actor_id == analyzed.owner_id for e in events)
+    assert [e.detail.get("standing_from_revision") for e in events] == [None, 1, 1]
+    assert all(e.detail["reasons"] == ["gutters are land improvements here"] for e in events)

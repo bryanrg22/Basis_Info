@@ -52,6 +52,10 @@ from basis.workflow.contracts import (
 from basis.workflow.study_workflow import STAGE_ATTR, StudyWorkflow, workflow_id_for
 
 POLL_INTERVAL_S: Final = 0.05
+#: The reviewer of every decision the harness sends: a real ``users`` row (``make_harness``
+#: inserts it), as the review route's reviewer always is. The workflow carries it to the steps a
+#: decision causes, and a paid call names it (``llm_calls.user_id``, EVAL_REPORT 166).
+REVIEWER_ID: Final = uuid.UUID("5e1ec7ed-0000-4000-8000-00000000a11c")
 WAIT_TIMEOUT_S: Final = 30.0
 
 
@@ -306,7 +310,7 @@ class Harness:
             stage=stage,
             revision=revision,
             decision=decision,  # type: ignore[arg-type]
-            reviewer_id=str(uuid.uuid4()),
+            reviewer_id=str(REVIEWER_ID),
             corrections=tuple(corrections),
             submitted_at=datetime.now(UTC),
         )

@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from lifecycle_support import Harness
+from lifecycle_support import REVIEWER_ID, Harness
 from lifecycletest_support import SeededStudy
 from sqlalchemy import select
 from temporalio.api.enums.v1 import EventType
@@ -126,7 +126,13 @@ async def test_the_timeline_has_every_step_with_its_duration(harness: Harness) -
     assert types[-2:] == ["run.ended", "activity.completed"]
     assert events[-1].activity == "record_run_end"
     assert types.count("export.written") == 1
-    assert events[-2].detail == {"outcome": "completed"}
+    # The run's end is the last decision's (EVAL_REPORT 166): the harness's reviewer, and no
+    # request id (the harness sends its decisions without one).
+    assert events[-2].detail == {
+        "outcome": "completed",
+        "origin": "api",
+        "requested_by": str(REVIEWER_ID),
+    }
     assert all(e.workflow_id == handle.id for e in events if e.event_type.startswith("activity."))
 
     # Every activity the workflow scheduled is a step that completed, and no other.

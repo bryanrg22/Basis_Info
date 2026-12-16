@@ -34598,6 +34598,14 @@
             "$ref": "#/components/schemas/TraceTotalsOut",
             "description": "Of the whole trace, not of the page."
           },
+          "requests": {
+            "items": {
+              "$ref": "#/components/schemas/TraceRequestOut"
+            },
+            "type": "array",
+            "title": "Requests",
+            "description": "Every API request id on the whole trace, in order of its first entry."
+          },
           "problems": {
             "items": {
               "$ref": "#/components/schemas/TraceFindingOut"
@@ -34662,6 +34670,7 @@
           "verdict",
           "entries",
           "totals",
+          "requests",
           "problems",
           "gaps",
           "not_checked",
@@ -35075,12 +35084,12 @@
               }
             ],
             "title": "Parent Seq",
-            "description": "The step attempt a call is nested under; null at the top level."
+            "description": "The step attempt a call is nested under, or the first event of the API request that made it; null at the top level."
           },
           "depth": {
             "type": "integer",
             "title": "Depth",
-            "description": "0 at the top level, 1 under a step attempt."
+            "description": "0 at the top level, 1 under a step attempt or a request."
           },
           "at": {
             "type": "string",
@@ -35128,7 +35137,7 @@
             "type": "string",
             "format": "uuid",
             "title": "Org Id",
-            "description": "The study's firm (read through `studies.org_id`)."
+            "description": "The row's firm: its own `org_id` for an event and a call (migration 0044, held to the study's by a foreign key), the study's for any other row."
           },
           "study_id": {
             "type": "string",
@@ -35232,7 +35241,7 @@
               }
             ],
             "title": "Request Id",
-            "description": "The API request that wrote the row (never a provider's request id)."
+            "description": "The API request (its `X-Request-Id`) that wrote the row or caused it: for a step and a call in a run, the request that started the run or moved it on (EVAL_REPORT 166). Never a provider's request id (`detail.provider_request_id`)."
           },
           "ids": {
             "additionalProperties": true,
@@ -35448,6 +35457,82 @@
           "max_bytes_total"
         ],
         "title": "TracePayloadsOut"
+      },
+      "TraceRequestOut": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "title": "Request Id"
+          },
+          "user_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "User Ids",
+            "description": "The users its entries name (an engineer's action, a call, a run's `requested_by`)."
+          },
+          "first_seq": {
+            "type": "integer",
+            "title": "First Seq",
+            "description": "Its first entry's `seq`."
+          },
+          "last_seq": {
+            "type": "integer",
+            "title": "Last Seq",
+            "description": "Its last entry's `seq`."
+          },
+          "first_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "First At"
+          },
+          "events": {
+            "type": "integer",
+            "title": "Events",
+            "description": "Its entries other than step attempts and calls."
+          },
+          "steps": {
+            "type": "integer",
+            "title": "Steps",
+            "description": "The step attempts it caused."
+          },
+          "calls": {
+            "type": "integer",
+            "title": "Calls",
+            "description": "The paid calls it caused."
+          },
+          "cost_usd": {
+            "type": "string",
+            "title": "Cost Usd",
+            "description": "What those calls cost: dollars, as a decimal string."
+          },
+          "runs_started": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Runs Started",
+            "description": "The runs (`runs.id`) it started."
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_id",
+          "user_ids",
+          "first_seq",
+          "last_seq",
+          "first_at",
+          "events",
+          "steps",
+          "calls",
+          "cost_usd",
+          "runs_started"
+        ],
+        "title": "TraceRequestOut",
+        "description": "One API request id on the trace and what it reached (EVAL_REPORT 166)."
       },
       "TraceRunOut": {
         "properties": {

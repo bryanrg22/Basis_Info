@@ -159,6 +159,8 @@ async def test_each_transition(
     assert signal.delivered_at is None
     payload = dict(signal.payload)
     assert datetime.fromisoformat(payload.pop("submitted_at")) == row.created_at
+    # The request that recorded it, which the workflow carries on (EVAL_REPORT 166).
+    assert payload.pop("request_id") == response.headers["X-Request-Id"]
     assert payload == {
         "study_id": sid,
         "workflow_id": None,

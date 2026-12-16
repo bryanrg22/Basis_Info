@@ -74,7 +74,7 @@ from basis.db.repositories.idempotency import scoped_key
 from basis.db.repositories.outbox import WORKFLOW_SIGNAL, OutboxRepository
 from basis.db.repositories.review_draft import ReviewDraftRepository
 from basis.db.repositories.study import StudyRepository
-from basis.db.repositories.study_event import StudyEventRepository
+from basis.db.repositories.study_event import StudyEventRepository, request_id
 
 DECISION_TRANSITIONS: Final[dict[tuple[Stage, Decision], Stage]] = {
     (Stage.APPRAISAL_REVIEW, Decision.APPROVE): Stage.ROOMS_REVIEW,
@@ -351,6 +351,9 @@ class ReviewRepository:
                 # update from the message alone (S2_SPEC section 6).
                 "reviewer_id": str(reviewer_id),
                 "submitted_at": review.created_at.isoformat(),
+                # The API request that recorded it, which the workflow carries to every step
+                # the decision causes (EVAL_REPORT 166); null outside a request.
+                "request_id": request_id(),
                 "corrections": [
                     {
                         "entity_type": row.entity_type,

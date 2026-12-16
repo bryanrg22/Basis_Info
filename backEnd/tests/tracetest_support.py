@@ -3,6 +3,11 @@
 :class:`TraceSeed` builds transient ORM rows (nothing touches a database) with the clock in
 the test's hands: ``at(seconds)`` is a moment after :data:`T0`, events take the next ``seq``.
 The names, firm and files are invented; no client data.
+
+Rows are written as the code writes them since EVAL_REPORT 166: a run names the request that
+started it (``run.started`` ``request_id`` and ``detail.origin``), its steps and calls carry that
+request and its user. ``TraceSeed(legacy=True)`` writes them as before (no request on a step,
+a call or a run's start), which the trace must still report as missing.
 """
 
 from __future__ import annotations
@@ -67,11 +72,16 @@ class TraceSeed:
         user_id: uuid.UUID | None = None,
         uid: str = "ada",
         t0: datetime = T0,
+        legacy: bool = False,
     ) -> None:
         """``study_id``, ``org_id``, ``user_id``: rows that already exist in a database (the
         API tests graft the seed onto a study the API created; :func:`persist` then leaves
         those three rows alone)."""
         self.existing = study_id is not None
+        #: True: rows as written before EVAL_REPORT 166 (no request on steps, calls, runs).
+        self.legacy = legacy
+        #: The request each run was started for (``Run.run_id`` to the request id).
+        self.run_requests: dict[str, str] = {}
         #: Offset 0. The database tests pass a moment in the real past, so that rows the
         #: API writes during the test come after the seed's.
         self.t0 = t0
@@ -147,6 +157,7 @@ class TraceSeed:
         outcome: str | None = "completed",
         events: bool = True,
         version: str = "v1",
+        request_id: str = "req-start",
     ) -> Run:
         run = Run(
             id=uuid.uuid4(),
@@ -161,17 +172,35 @@ class TraceSeed:
             created_at=self.at(offset),
         )
         self.runs.append(run)
+        cause: dict[str, Any] = {}
+        if not self.legacy:
+            self.run_requests[run.run_id] = request_id
+            cause = {"request_id": request_id}
         if events:
-            self.event("run.started", offset, workflow_id=run.workflow_id, run_id=run.run_id)
+            self.event(
+                "run.started",
+                offset,
+                workflow_id=run.workflow_id,
+                run_id=run.run_id,
+                detail=self.origin(),
+                **cause,
+            )
             if ended is not None:
                 self.event(
                     "run.ended",
                     ended,
                     workflow_id=run.workflow_id,
                     run_id=run.run_id,
-                    detail={"outcome": outcome},
+                    detail={"outcome": outcome, **(self.origin() or {})},
+                    **cause,
                 )
         return run
+
+    def origin(self) -> dict[str, Any] | None:
+        """``detail`` members a run's start and a step's end carry since EVAL_REPORT 166."""
+        if self.legacy:
+            return None
+        return {"origin": "api", "requested_by": str(self.user.id)}
 
     def stage(self, stage: Stage, offset: float, *, revision: int = 1) -> StudyEvent:
         return self.event("stage.entered", offset, stage=stage, revision=revision)
@@ -191,6 +220,7 @@ class TraceSeed:
     ) -> StudyEvent:
         """One attempt of a step: its end row as the worker's interceptor writes it, and
         (first attempt) the ``activity_results`` row ``run_once`` claims."""
+        detail = {**({"error": error} if error else {}), **(self.origin() or {})}
         event = self.event(
             f"activity.{outcome}",
             start + seconds,
@@ -202,7 +232,8 @@ class TraceSeed:
             started_at=self.at(start),
             duration_ms=int(seconds * 1000),
             code=code,
-            detail={"error": error} if error else None,
+            detail=detail or None,
+            request_id=self.run_requests.get(run.run_id),
         )
         if result:
             # run_once records a failure, and a cancellation leaves the claim as it was.
@@ -244,11 +275,18 @@ class TraceSeed:
         tokens: tuple[int, int] = (1000, 100),
         payloads: tuple[bytes | None, bytes | None] | None = None,
         stage: str | None = "extracting",
+        request_id: str | None = None,
+        user: bool | None = None,
     ) -> LlmCall:
         """A paid call whose ledger row is written at ``offset`` (when the call returned).
         ``payloads``: the stored request and response bytes (None: the default ones; a None
-        member: that one was never stored)."""
+        member: that one was never stored). ``request_id``: the API request that caused it
+        (default: its run's; none for a call with no run); ``user``: whether it names the
+        seed's user (default: when it has a request). A legacy seed names neither."""
         call_id = uuid.uuid4()
+        if request_id is None and run is not None and not self.legacy:
+            request_id = self.run_requests.get(run.run_id)
+        names_user = (request_id is not None) if user is None else user
         request, response = payloads or (
             json.dumps({"messages": [{"role": "user", "content": "count the doors"}]}).encode(),
             json.dumps({"output": "3 doors"}).encode(),
@@ -284,6 +322,8 @@ class TraceSeed:
             request_sha256=None if request is None else sha(request),
             response_uri=None if response is None else self.uri(f"llm/{call_id}.response.json"),
             response_sha256=None if response is None else sha(response),
+            api_request_id=request_id,
+            user_id=self.user.id if names_user else None,
         )
         row.created_at = self.at(offset)
         self.calls.append(row)
@@ -581,7 +621,7 @@ def clean_study(uid: str = "ada", *, t0: datetime = T0) -> TraceSeed:
     seed = TraceSeed(uid=uid, t0=t0)
     seed.action("study.created", 0)
     photo = seed.document(0.5)
-    seed.action("study.started", 0.8)
+    seed.action("study.started", 0.8, request_id="req-start")
     run = seed.run(1, ended=200)
     seed.stage(Stage.EXTRACTING, 2)
     seed.step(run, f"analyze_photo:{photo.id}:r1", 3, 10)

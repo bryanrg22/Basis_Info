@@ -29842,3 +29842,257 @@ answer and its timing, `result.json`, `points`; `third_source.json` and `.md`; t
 `readings.json`), `probe_h102.py` and `probe_h102.txt`, `picture_local.py`, `inside.py` and
 `inside.txt`, `planted/` (the script, both passes). No tile was written to disk. Nothing was
 paid: the source is free and needs no key.
+
+## 166. One request id from the API call to every step, call and log line; the firm and the user on every row (2026-12-15)
+
+Bryan asked that every action in a study be traceable: which firm, which user, and one id that
+ties a user's request through the workflow to every step and every model call. The trace of
+section 164, read on the local copy of a real study, showed what was missing: 258 engineer
+actions with no request id, 56 `entity.corrected` rows with no user, runs whose
+`workflow_version` was `unknown`, no `org_id` on `study_events` or `llm_calls`, and the paid
+calls the API makes (a site item's draft) with no user and no step. For developers and
+operators only; nothing a firm sees changes.
+
+### 166.1 What the established work does, and what was taken
+
+* **W3C Trace Context** (`traceparent`: version, a 16-byte trace id, an 8-byte parent id,
+  flags). An id that does not parse is ignored and a new trace started; the recommendation
+  warns against trusting ids from public callers (restart the trace at the edge) and against
+  personal data in the header. **Taken:** the shape of the idea (one id from the edge,
+  propagated, never minted again downstream) and the caution: the id a client sends is a
+  correlation id, not evidence (166.7). **Not taken:** a second id. Basis already makes or
+  accepts an `X-Request-Id` for every request (`RequestIdMiddleware`), and it is on every API
+  log line, every problem response and every event the API writes. A W3C trace id beside it
+  would be a second id for the same thing, which two tables could disagree about; with no
+  exporter and no tracing backend (section 164.1 decided against one) nothing would read it.
+  If an exporter is added, the request id maps onto a span attribute and the study onto the
+  trace (STUDY_TRACE.md 4.4); nothing in the schema stands in the way.
+* **OpenTelemetry trace and span ids.** A span's parent is carried, never recomputed.
+  **Taken:** the parent relation, in the trace document (`parent_seq`, and a call the API made
+  nested under the first event of its request).
+* **Temporal's context propagation** (the Python SDK's `context_propagation` sample, and its
+  OpenTelemetry `TracingInterceptor`, which carries `_tracer-data` the same way, temporalio
+  1.36.1 here). One interceptor for client and worker: a header on each scheduled activity,
+  written by a workflow outbound interceptor from a `ContextVar`, read by the activity inbound
+  interceptor and set into the activity's context; the module is passed through the workflow
+  sandbox. **Taken as is**, with one difference: the value enters the workflow as data the
+  workflow branches on (the start's input, a decision, the retry update's argument, the
+  cancellation's reason), not from the client's header, so a replay sees exactly what the
+  original run saw and the change is a Temporal patch like any other.
+
+**Decision:** carry the API's request id, and only it. Header `basis-origin`, value
+`{kind: api|system, request_id, user_id}`; patch `request-origin-v1`.
+
+### 166.2 What was built
+
+| Piece | Where |
+|---|---|
+| The origin, its header and the cancellation reason | `basis/workflow/origin.py` |
+| The start, restart, reopen and restore name the request and the user | `basis/api/routes/workflow.py`, `basis/api/routes/revisions.py` (`StudyWorkflowInput.request_id`, `requested_by`) |
+| A decision names its request (outbox payload, relay, `Decision.request_id`) | `basis/db/repositories/review.py`, `basis/relay/delivery.py` |
+| A retry and a cancel name theirs (`RetryRequest`; the reason JSON) | `basis/temporal/service.py`, `basis/workflow/contracts.py` |
+| The workflow enters each origin (patch `request-origin-v1`); the run's end gets the latest | `basis/workflow/study_workflow.py` |
+| The worker reads the header and binds `request_id`, `user_id`, `origin` into the log context | `basis/worker/interceptors.py` |
+| `detail.origin`, `detail.requested_by` on `run.started`, `run.ended` and every step's end row | `record_run_start.py`, `record_run_end.py`, the interceptor |
+| `llm_calls.api_request_id`, `llm_calls.user_id` from the log context (API or activity) | `basis/llm/recorder.py` |
+| `org_id` on `study_events` and `llm_calls` (migration `0044_trace_ids`) | `basis/db/models.py`, `basis/db/alembic/versions/0044_trace_ids.py` |
+| The user of a standing correction | `basis/activities/process_assets.py` (`_corrections_of`) |
+| `GIT_SHA` read from the checkout in `dev` | `basis/config.py` (`sha_of`, `checkout_sha`) |
+| The trace reads it all: four new gaps, `requests`, the REQUESTS table | `basis/audit/study_trace.py`, `trace_console.py`, `schemas/study_trace.py` |
+
+**Why the photos keep the start's request.** The origin is a `ContextVar`, and an asyncio task
+copies the context it is created in. A photo still being analysed in the background when the
+engineer approves the appraisal keeps the start's request; the next stage, started in the
+lifecycle task after the approval, carries the approval's. Measured in 166.4: every
+`analyze_photo` attempt and call of the end-to-end run carries the start's id.
+
+**Why the run's end needs its own step.** The outer task that records `run.ended` waits for the
+lifecycle task, which has its own copy of the context: the outer task never sees the decisions'
+origins. The first end-to-end run showed it (`run.ended` said `system` on a run every gate of
+which was approved through the API). The workflow keeps the latest origin it entered and gives
+it to the outer task before the end is recorded.
+
+**Why a patch, though no command changes.** The header is not part of what replay compares,
+and the events carry it as data. The patch guards truthfulness: an execution that was already
+running when the code is deployed was started by a request whose id it never received; without
+the patch, its remaining steps would say `origin: system`, which is false. With it they carry no
+origin and read as missing. Checked by replaying every recorded history with an interceptor
+that watches the headers (166.5).
+
+### 166.3 The firm on every row, and why each table
+
+`study_events.org_id` and `llm_calls.org_id`, NOT NULL, migration `0044_trace_ids`:
+
+* **Why these two.** They are the two tables the trace and the spend views read by the
+  thousand, and the two that a firm-level question (all of a firm's model spend this month,
+  every action at one firm) would otherwise answer with a join through `studies` for every
+  row. Both are keyed by study, and a study's firm never changes. The other study-scoped tables
+  (rooms, components, assets, reviews) are reached through the study they belong to and are not
+  read across studies; they were not changed.
+* **How it stays right.** A `BEFORE INSERT` trigger (`org_id_from_study()`) fills the column
+  from the study when the writer leaves it out, which every writer does: no code path can forget
+  it. A composite foreign key `(study_id, org_id) -> studies(id, org_id)` (with the new
+  `uq_studies_id_org_id`) refuses a row that names another firm, and refuses moving a study
+  with history to another firm.
+* **The backfill.** Plain SQL, one `UPDATE ... FROM studies WHERE org_id IS NULL` a table; the
+  timeline's append-only trigger is disabled for that one statement and enabled again in the
+  same transaction (checked: an UPDATE after the migration is still refused).
+
+The user: `llm_calls.user_id` (foreign key to `users`) and `api_request_id` from the log
+context. For a standing correction (section 114), the `entity.corrected` event of a revision
+that rebuilt the row from an earlier correction now follows the row's `asset_correction` record
+back to the revision the correction was sent for, and names that engineer
+(`detail.standing_from_revision`). This is why the 56 events had no user: the lookup only read
+corrections of the rejection's own revision.
+
+### 166.4 `workflow_version` `unknown`
+
+`runs.workflow_version` is `settings.git_sha`, which is `GIT_SHA` from the environment; only
+CI's image build passes it. The local stack runs from a checkout and had none. In `dev`, with
+no value given, the settings now read the checkout once per process: `git rev-parse HEAD`, and
+`-dirty` when the package directory has a change not committed (staged, unstaged or a new file
+not ignored), so a version never claims a clean commit it is not. Where git cannot say it stays
+`unknown`. A given value always wins; `test`, `staging` and `prod` take only the environment.
+This also changes the worker's build id in `dev` (`temporal_build_id` defaults to the sha);
+worker versioning is off by default, so nothing routes on it.
+
+Old runs keep `unknown`: there is nothing to fill them from.
+
+### 166.5 Tests, and the mistakes planted to prove they bite
+
+One test for each path (rows in `backEnd/tests/LEDGER.md`):
+
+| Path | Test |
+|---|---|
+| The API request id reaches the workflow, each activity, each event, each call and each log line | `tests/lifecycle/test_request_origin.py` (the run end to end), `tests/api/test_request_origin_api.py` (the API side) |
+| A signal (each decision) carries its own request id; a retry and a cancel theirs | the same two files |
+| A run no request started says so (`origin` `system`), and is no gap | `tests/lifecycle/test_request_origin.py` |
+| The firm and the user set on write | the same, `tests/api/test_site_drafts_api.py` (an API-made call), the 0044 migration test (the trigger and the composite key) |
+| The backfill fills old rows, each with its own study's firm, and only those | `tests/integration/db/test_migrations.py` (two firms; the old calls' request and user stay null) |
+| The trace reports a missing id on an old-style row and none on a new one | `tests/unit/audit/test_study_trace_requests.py` |
+| Replay of every recorded history; an execution recorded before the patch gets no origin | `tests/lifecycle/test_versioning.py` (a new `request_origin` history, the replayer with the worker's interceptor and a header watcher) |
+| The user of a standing correction | `tests/unit/activities/test_standing_corrections.py` |
+| `workflow_version` | `tests/unit/config/test_git_sha.py` (real temporary git repositories) |
+
+**Planted mistakes.** The runner (`$BASIS_EVAL_DATA_DIR/verification/trace_ids/v1/mutate.py`,
+the approach of section 162's) writes one mistake into the code, runs the tests above with
+`-x`, and restores the file. 40 mistakes in five groups:
+
+| Group | Planted | Caught |
+|---|---|---|
+| The id dropped at each hop: the start's input (id, user), the cancel's origin, the retry's request, the outbox payload, the relay, the workflow's entry of the start, a decision, a retry and a cancel, the run's end, a decision without its user, the header written, the header read, the log context, the call's request and user defaults, `run.started` and `run.ended` details, the header's parse error | 20 | 20 |
+| The patch: always on, never on | 2 | 2 |
+| The firm: the trigger writes another study's firm, the backfill gives every event or every call one firm, the append-only trigger left off, no composite key | 5 | 5 |
+| The standing correction's chain not followed | 1 | 1 |
+| The trace: each of the four new gaps never raised, a step with no origin excused, every call excused as `system`, a call's request not read, a call's own firm not read, an API call not nested; and the three `GIT_SHA` mistakes | 12 | 11, then 12 |
+
+**39 of 40 caught on the first run.** The survivor: the trace reading the study's firm instead
+of the call row's own. The test set the rows' firm to the study's, so it could not tell the two
+apart; it now sets another firm on the rows (the database forbids it, the trace must still show
+what the row says), and the mistake is caught (`mutate_run2_survivor.txt`). **40 of 40.**
+
+Not planted, because it cannot be told apart: dropping `AND org_id IS NULL` from the backfill.
+The column is added by the same migration, so every row is null at that moment and the two
+statements do the same thing.
+
+### 166.6 End to end, and on a copy of a real database
+
+**End to end** (the lifecycle harness: Temporal test server, scripted models, nothing paid).
+One study started with request `req-start-0001` and approved through four gates, each decision
+with its own id, then the trace command (`python -m basis.audit.study_trace`) on the test
+database. The trace's `requests`:
+
+| Request | Steps | Calls | Runs started | User |
+|---|---|---|---|---|
+| `req-start-0001` | 13 | 4 ($0.10, scripted) | 1 | the owner |
+| `req-appraisal_review` | 1 | 0 | 0 | the reviewer |
+| `req-rooms_review` | 3 | 0 | 0 | the reviewer |
+| `req-components_review` | 3 | 0 | 0 | the reviewer |
+| `req-assets_review` | 5 (and `run.ended`) | 0 | 0 | the reviewer |
+
+53 entries; the 8 without a request id are 4 `documents` rows and 4 `study_input` records the
+harness writes directly (no request made them). **Zero `action_without_request_id`, zero
+`event_without_actor`, zero `step_without_request_id`, `call_without_request_id`,
+`call_without_user`, `run_origin_unknown`.** The remaining gaps are the harness's
+(`row_without_event` for those 8 rows, `files_not_checked` without `--verify`). Kept in
+`$BASIS_EVAL_DATA_DIR/verification/trace_ids/v1/e2e/`.
+
+**The database copy** (`basis_trace_ids_check`, a copy of `basis_live8`, client studies: counts
+only). Before the migration: 3,408 events, 6,208 calls, 17 runs, 24 studies; 1,123 engineer
+events with no request id, 56 `entity.corrected` with no user, 973 step rows with no request
+id, 9 runs `unknown`. After `alembic upgrade head` (0042 to 0044) on the copy alone:
+
+| | Count |
+|---|---|
+| Events, calls (unchanged) | 3,408, 6,208 |
+| Events or calls with no firm | 0, 0 |
+| Events or calls whose firm is not their study's | 0, 0 |
+| Firms on the events (= firms of the studies with events) | 2 (2) |
+| Calls with a request id or a user filled in | 0, 0 (nothing to fill them from) |
+| Triggers enabled after: append-only, both firm triggers | yes |
+
+The trace of all 24 studies on the migrated copy: 10,630 entries, 0 with another firm. The old
+rows still read as missing: `action_without_request_id` 1,123, `event_without_actor` 56,
+`step_without_request_id` 973, `call_without_request_id` 6,208, `call_without_user` 3 (the API's
+site-draft calls), `run_origin_unknown` 10 (the other 7 runs have no `run.started` row at all, counted on
+`basis_live8` read-only; why was not looked into), `run_version_unknown` 9.
+
+`basis_live8` itself, before and after: migration 0042, 3,408 events, 6,208 calls, 17 runs, 24
+studies, last `seq` 3412, no new column. The copy and the scratch database were dropped.
+
+### 166.7 Deploying, and what a reader should know
+
+* **Deploy the worker before the API.** The contracts refuse unknown fields
+  (`extra="forbid"`): an old worker given a start with `request_id`, or a decision with it, fails
+  validation. The workflow task and the relay retry, so it heals once the worker is new, but the
+  order avoids it. An old API with a new worker is fine (the new fields are optional). Seen by
+  accident in this work: `tests/failure/test_worker_kill.py` starts its worker as a script,
+  which imported the main checkout's code (the shared environment's editable install), and that
+  older worker refused the new start ("Failed decoding arguments") until the test ran with this
+  branch's code (166.9).
+* The reason Temporal's history shows for a cancellation from the API is now JSON
+  (`{"reason": ..., "request_id": ..., "user_id": ...}`), the engineer's words in `reason`.
+* A request id is the API's `X-Request-Id`, which a client may send itself; a client that reuses
+  one joins two requests under it. It is a correlation id, not proof of who acted: the user is
+  the signed-in one, recorded beside it.
+* A cancellation from Temporal's own UI or CLI and the `cancel_study` signal name no request:
+  `system`.
+
+### 166.8 What is not verified
+
+* No deployed stack: the API, relay and worker were exercised in process and on the Temporal
+  test server, not as separate processes with a real sign-in, and not on staging.
+* The deploy order (166.7) is reasoned from the contracts; the only old worker seen was the
+  accidental one of 166.7, not a planned trial of both orders.
+* A worker killed mid-run: the origin is rebuilt on replay from the history (the start's input,
+  the decisions, the retry's argument, the cancel's reason), which the replay tests cover; a
+  real worker restart in the middle of a run was not done.
+* `GIT_SHA` from the checkout was read in tests and on this checkout; the local stack
+  (`basis.sh`) was not restarted to see a run record it.
+* The old rows are not filled (request, user, origin): nothing records them. The 56
+  `entity.corrected` rows on the copy stay without a user; new ones name the engineer.
+* The firm is on two tables only (166.3); the other study tables reach it through the study.
+
+### 166.9 The gates
+
+`ruff check`, `ruff format --check`, `mypy` (584 files), the error catalogue, the OpenAPI
+document (regenerated for `requests` and `TraceRequestOut`) and the frozen rule fingerprints:
+clean. The client-data guard: no problems.
+
+* Unit suite (`not integration and not slow`): 8,842 passed, 16 skipped, 17 errors. The 17 are
+  two files that need PostgreSQL and carry no `integration` marker
+  (`tests/api/test_input_records.py`, `tests/integration/db/test_linked_accounts.py`): with
+  Docker down they cannot start a database; run on the local PostgreSQL, 17 passed. Unchanged
+  by this work.
+* Integration, slow and lifecycle (`(integration or slow) and not eval_data`, 31 minutes): 2,478
+  passed, 9 skipped, 5 failed. Two were tests this change had to update: the archive test read
+  the cancellation's reason as plain text (now JSON, 166.7), and the `--follow` test counted a
+  new gap line as a step line. Three were `test_worker_kill.py`, whose worker subprocess ran the
+  main checkout's code (166.7). Rerun with this branch's code in the subprocess (a throwaway
+  environment whose path puts this checkout first): the three files, 22 passed.
+
+**Records.** This section; `docs/api/STUDY_TRACE.md` (sections 3, 4, 6, 7, 9 and 10),
+`docs/api/TIMELINE_AND_AUDIT.md`, `docs/api/SPEND.md`, `docs/api/WORKFLOW.md`,
+`docs/api/openapi.json`; `backEnd/tests/LEDGER.md`; and the run files under
+`$BASIS_EVAL_DATA_DIR/verification/trace_ids/v1/` (the runner and its two outputs, the
+end-to-end trace, the copy's counts).

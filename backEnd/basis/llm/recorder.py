@@ -40,6 +40,8 @@ from typing import Any, Protocol
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from basis.db.repositories.llm_call import LlmCallRepository
+from basis.db.repositories.study_event import context_user_id
+from basis.db.repositories.study_event import request_id as context_request_id
 from basis.db.session import session_scope
 from basis.llm.cost import COST_QUANTUM, PRICING_VERSION, cost_decimal, priced_as
 from basis.llm.errors import redact_api_keys
@@ -103,6 +105,11 @@ class LedgerEntry:
     elapsed_ms: int | None = None
     request_payload: dict[str, Any] | None = None
     response_payload: dict[str, Any] | None = None
+    # What caused the call (EVAL_REPORT 166): the API request and its user in the log context
+    # where the entry is built (the API's request, or in the worker the request the activity's
+    # origin names); None outside one.
+    api_request_id: str | None = field(default_factory=context_request_id)
+    user_id: uuid.UUID | None = field(default_factory=context_user_id)
 
 
 @dataclass(frozen=True, slots=True)
@@ -204,11 +211,12 @@ def _float(value: object) -> float | None:
 
 
 def ledger_columns(record: CallRecord, *, build_sha: str | None = None) -> dict[str, Any]:
-    """Every ``llm_calls`` column of a priced record except ``created_at`` (the database
-    fills it), keyed by column name: what :meth:`LlmCallRepository.add_record` writes and
-    what the evaluation ledger (:mod:`evals.record`) writes as one JSONL line, so the two
-    are the same record by construction (``tests/unit/llm/test_ledger_columns.py`` holds
-    the key set equal to the table's columns)."""
+    """Every ``llm_calls`` column of a priced record except ``created_at`` and ``org_id`` (the
+    database fills both: ``org_id`` is the study's firm, migration 0044), keyed by column
+    name: what :meth:`LlmCallRepository.add_record` writes and what the evaluation ledger
+    (:mod:`evals.record`) writes as one JSONL line, so the two are the same record by
+    construction (``tests/unit/llm/test_ledger_columns.py`` holds the key set equal to the
+    table's columns but those two)."""
     e = record.entry
     return {
         "id": record.id,
@@ -259,6 +267,8 @@ def ledger_columns(record: CallRecord, *, build_sha: str | None = None) -> dict[
         "request_sha256": record.request_sha256,
         "response_uri": record.response_uri,
         "response_sha256": record.response_sha256,
+        "api_request_id": e.api_request_id,
+        "user_id": e.user_id,
     }
 
 

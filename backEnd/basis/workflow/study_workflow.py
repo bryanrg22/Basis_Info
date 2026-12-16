@@ -141,6 +141,16 @@ Patches in this file:
   assets are built on today's formulas: no draft, no number in its place. With the input
   unset nothing is scheduled, so executions without it, and every one recorded before the
   patch, keep their command sequence.
+* ``request-origin-v1`` (EVAL_REPORT 166; ``basis.workflow.origin``): the execution knows what
+  made it do what it does next, the API request (its ``X-Request-Id``) and its user, or the
+  system. The start's input names the request that started it (none: ``system``); a decision
+  names the request that recorded it, from the moment the lifecycle takes it; the ``retry``
+  update names its own, from the moment the held stage resumes; a cancellation names its
+  request in its reason. Each scheduled activity carries the origin current in the task that
+  schedules it as a header (``basis-origin``), so a photo analysed in the background for the
+  start keeps the start's request after an approval moves the lifecycle on. The headers and the
+  log context change; no command does. Executions recorded before the patch set no origin and
+  schedule their activities without the header.
 """
 
 from __future__ import annotations
@@ -201,6 +211,7 @@ with workflow.unsafe.imports_passed_through():
         ReportPdf,
         ResumeInput,
         RetryAck,
+        RetryRequest,
         ReviewStage,
         RoomDraftOut,
         RunEndInput,
@@ -212,6 +223,7 @@ with workflow.unsafe.imports_passed_through():
         TransitionInput,
         correction_types,
     )
+    from basis.workflow.origin import CURRENT, Origin, from_cancel_reason
 
 WORKFLOW_NAME: Final = "StudyWorkflow"
 DECIDE_UPDATE: Final = "decide"
@@ -241,6 +253,8 @@ CONVENTIONS_PATCH: Final = "firm-conventions-v1"
 FAILED_END_PATCH: Final = "failed-end-records-failure-v1"
 # Rooms' measurements drafted from their photos before the assets (EVAL_REPORT 110).
 MEASURE_DRAFTS_PATCH: Final = "measure-drafts-v1"
+# What made the execution do what it does next, carried to every activity (EVAL_REPORT 166).
+ORIGIN_PATCH: Final = "request-origin-v1"
 MAX_FAILURE_CHARS: Final = 1000
 
 _Out = TypeVar("_Out", bound=BaseModel)
@@ -329,6 +343,11 @@ class StudyWorkflow:
         self._report_pdf: ReportPdf | None = None
         # Patch measure-drafts-v1: the rooms' drafts, once measure_rooms ran in this execution.
         self._room_drafts: tuple[RoomDraftOut, ...] | None = None
+        # Patch request-origin-v1: whether the execution carries its origin, and the request
+        # of the latest retry (taken by the stage the retry resumes).
+        self._origins = False
+        self._retry_origin: Origin | None = None
+        self._latest_origin: Origin | None = None
 
     # ------------------------------------------------------------------ handlers
 
@@ -352,18 +371,26 @@ class StudyWorkflow:
         )
 
     @workflow.update(name=RETRY_UPDATE)
-    def retry(self) -> RetryAck:
+    def retry(self, request: RetryRequest | None = None) -> RetryAck:
         """Run the failed stage again (``POST /v1/studies/{id}/retry``). Idempotent: a
-        second request before the stage restarts answers ``already_requested``."""
+        second request before the stage restarts answers ``already_requested``. ``request``
+        names the API request (patch ``request-origin-v1``); an update without it (sent before
+        the change) is a request whose id is unknown."""
         assert self._failed_stage is not None  # the validator
         already = self._retry_requested
         self._retry_requested = True
+        if not already:
+            self._retry_origin = Origin(
+                kind="api",
+                request_id=None if request is None else request.request_id,
+                user_id=None if request is None else request.user_id,
+            )
         return RetryAck(
             stage=self._failed_stage, revision=self._revision, already_requested=already
         )
 
     @retry.validator
-    def validate_retry(self) -> None:
+    def validate_retry(self, request: RetryRequest | None = None) -> None:
         if self._cancel_reason is not None:
             raise ApplicationError(
                 "the study was cancelled", type=INVALID_RETRY, non_retryable=True
@@ -441,6 +468,10 @@ class StudyWorkflow:
                 STAGE_ATTR.value_set(self._stage),
             ]
         )
+        # Patch request-origin-v1: the request that started the execution, or the system.
+        self._origins = workflow.patched(ORIGIN_PATCH)
+        if self._origins:
+            self._enter(Origin.of(input.request_id, input.requested_by))
         # Decided before anything is recorded, so record_run_start stores it on the study.
         self._components_gate = input.components_gate and workflow.patched(COMPONENTS_GATE_PATCH)
         await self._activity(
@@ -466,10 +497,14 @@ class StudyWorkflow:
             # work stops (in-memory state only: no command changes, replay is unaffected).
             if self._cancel_reason is None:
                 self._cancel_reason = "cancelled"
+            if self._origins:  # the request that asked for the cancellation (its reason)
+                self._enter(from_cancel_reason(workflow.cancellation_reason()))
             await self._stop(body)
             await self._record_end("cancelled")
             raise
         if not body.done():
+            if self._origins:  # the cancel_study signal names no request
+                self._enter(Origin.of(None))
             await self._stop(body)
             await self._record_end("cancelled")
             workflow.logger.info(
@@ -481,10 +516,12 @@ class StudyWorkflow:
         try:
             result = body.result()
         except BaseException as error:
+            self._end_origin()
             if workflow.patched(FAILED_END_PATCH):
                 await self._record_failed(error)
             await self._record_end("failed")
             raise
+        self._end_origin()
         await self._record_end("completed")
         return result
 
@@ -772,8 +809,10 @@ class StudyWorkflow:
         )
         # Exposed (status query, retry validator) once the study row says failed.
         self._failed_stage, self._failure, self._failure_code = stage, reason, code
-        self._retry_requested = False
+        self._retry_requested, self._retry_origin = False, None
         await workflow.wait_condition(lambda: self._retry_requested)
+        if self._origins and self._retry_origin is not None:
+            self._enter(self._retry_origin)  # the stage runs again for the retry's request
         if drain is not None:
             await drain
         await self._activity(
@@ -1220,6 +1259,10 @@ class StudyWorkflow:
         self._awaiting = None
         self._waiting_since = None
         self._stalled = False
+        if self._origins:  # what follows is the decision's (patch request-origin-v1)
+            self._enter(
+                Origin(kind="api", request_id=decision.request_id, user_id=decision.reviewer_id)
+            )
         return decision
 
     # ------------------------------------------------------------------ helpers
@@ -1349,6 +1392,20 @@ class StudyWorkflow:
                 recording.cause or recording,
                 extra={"error_code": code},
             )
+
+    def _enter(self, origin: Origin) -> None:
+        """Make ``origin`` the current task's (patch ``request-origin-v1``): the activities it
+        schedules from now carry it (``basis.workflow.origin``). A task spawned earlier keeps
+        the origin it was created with. The latest one entered in any task is kept for the
+        run's end, which the outer task records after the lifecycle task returns."""
+        CURRENT.set(origin)
+        self._latest_origin = origin
+
+    def _end_origin(self) -> None:
+        """The run's end is the latest request's (the outer task did not see the lifecycle
+        task's own entries: each task has its own copy of the context)."""
+        if self._origins and self._latest_origin is not None:
+            CURRENT.set(self._latest_origin)
 
     async def _record_end(self, outcome: Literal["completed", "cancelled", "failed"]) -> None:
         info = workflow.info()

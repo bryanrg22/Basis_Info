@@ -38,6 +38,13 @@ From migration ``0003_chunks_hnsw``:
   version is published, and ``forbid_published_version_update()`` on ``corpus_versions``
   once ``published_at`` is set. A published corpus version is immutable, so a stored
   citation (a chunk id) always means the same text.
+
+From migration ``0044_trace_ids`` (EVAL_REPORT 166):
+
+* ``org_id_from_study()``: ``BEFORE INSERT`` row trigger on ``study_events`` and
+  ``llm_calls`` (:data:`ORG_FROM_STUDY_TABLES`) that sets ``org_id`` to the study's firm when
+  the insert leaves it NULL. A row that names a firm must name its study's: the composite
+  foreign key ``(study_id, org_id) -> studies (id, org_id)`` refuses any other.
 """
 
 from __future__ import annotations
@@ -57,6 +64,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     Double,
+    FetchedValue,
     ForeignKey,
     ForeignKeyConstraint,
     Identity,
@@ -138,6 +146,8 @@ NO_UPDATE_TABLES: Final = (
     "geo_parcels",
     "saved_street_views",
 )
+# Tables whose ``org_id`` the org_id_from_study() trigger fills from the study (migration 0044).
+ORG_FROM_STUDY_TABLES: Final = ("study_events", "llm_calls")
 # Tables whose rows cannot be inserted or updated once their corpus version is published.
 PUBLISHED_IMMUTABLE_TABLES: Final = ("chunks", "evidence_tables")
 
@@ -427,6 +437,9 @@ class Study(Base):
         ),
         CheckConstraint("renovations_version >= 0", name="renovations_version_not_negative"),
         Index("ix_studies_org_id_created_at", "org_id", text("created_at DESC")),
+        # The target of the (study_id, org_id) foreign keys of study_events and llm_calls
+        # (migration 0044): a row's firm is its study's.
+        UniqueConstraint("id", "org_id"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -1144,12 +1157,17 @@ class StudyEvent(Base):
         UniqueConstraint("seq"),
         Index(None, "study_id", "seq"),
         Index(None, "study_id", "entity_id"),
+        # Migration 0044: the firm is the study's (org_id_from_study() fills it on insert).
+        ForeignKeyConstraint(["study_id", "org_id"], ["studies.id", "studies.org_id"]),
         # ``GET /v1/me/activity`` (migration ``0022``): one user's own actions, newest first.
         Index("ix_study_events_actor_id_seq", "actor_id", text("seq DESC")),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     study_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studies.id"))
+    # The study's firm (migration 0044, EVAL_REPORT 166): set on insert by the database from
+    # the study (a writer need not name it), backfilled for the rows written before.
+    org_id: Mapped[uuid.UUID] = mapped_column(server_default=FetchedValue())
     seq: Mapped[int] = mapped_column(BigInteger, Identity(always=True), nullable=False)
     event_type: Mapped[str]
     stage: Mapped[Stage | None] = mapped_column(STAGE_ENUM, nullable=True)
@@ -1340,10 +1358,14 @@ class LlmCall(Base):
         ),
         CheckConstraint("status IN ('ok', 'error')", name="status_valid"),
         Index(None, "study_id", "created_at", "id"),
+        # Migration 0044: the firm is the study's (org_id_from_study() fills it on insert).
+        ForeignKeyConstraint(["study_id", "org_id"], ["studies.id", "studies.org_id"]),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     study_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("studies.id"), index=True)
+    # The study's firm (migration 0044, EVAL_REPORT 166), as on study_events.
+    org_id: Mapped[uuid.UUID] = mapped_column(server_default=FetchedValue())
     run_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("runs.id"))
     activity: Mapped[str | None]
     provider: Mapped[str]
@@ -1403,6 +1425,12 @@ class LlmCall(Base):
     request_sha256: Mapped[str | None] = mapped_column(CHAR(64))
     response_uri: Mapped[str | None]
     response_sha256: Mapped[str | None] = mapped_column(CHAR(64))
+    # What caused the call (migration 0044, EVAL_REPORT 166): the API request (its
+    # ``X-Request-Id``; ``request_id`` above is the provider's) and the signed-in user who made
+    # it, directly for a call the API made and through the workflow for an activity's. NULL
+    # for a call no request caused (a system-started run) and for every row written before.
+    api_request_id: Mapped[str | None]
+    user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
 
 
 class ClassificationCacheEntry(Base):

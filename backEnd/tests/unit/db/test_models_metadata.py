@@ -102,7 +102,9 @@ SPEC_TABLES = {
     "image_count image_bytes request_params cache_read_input_tokens "
     "cache_creation_input_tokens reasoning_output_tokens quantity unit unit_price_usd "
     "price_row pricing_version elapsed_ms request_uri request_sha256 response_uri "
-    "response_sha256",
+    "response_sha256 "
+    # What caused the call and the study's firm (migration 0044_trace_ids, EVAL_REPORT 166).
+    "org_id api_request_id user_id",
     # Firm conventions (migration 0014_firm_conventions): scoped by org_id, with the approval
     # that seeded the row and its agreement with the rules table.
     "classification_cache": "org_id key result hits source rules_version study_id reviewer_id "
@@ -132,7 +134,9 @@ SPEC_TABLES = {
     # The per-study timeline and audit trail (migration 0013_study_events).
     "study_events": "id study_id seq event_type stage revision actor_type actor_id workflow_id "
     "run_id activity activity_id attempt started_at duration_ms entity_type entity_id code "
-    "request_id before after detail",
+    "request_id before after detail "
+    # The study's firm (migration 0044_trace_ids, EVAL_REPORT 166).
+    "org_id",
     # The cost index store and its ledger (migration 0016_cost_indices).
     "cost_indices": "id source series year region value as_of citation url derived version "
     "obtained_at obtained_by obtained_by_name document_sha256 run_id detail",
@@ -287,6 +291,7 @@ SPEC_SIMPLE_FKS = {
     ("activity_results", "run_id", "runs"),
     ("llm_calls", "study_id", "studies"),
     ("llm_calls", "run_id", "runs"),
+    ("llm_calls", "user_id", "users"),
     ("idempotency_keys", "user_id", "users"),
     ("eval_results", "eval_run_id", "eval_runs"),
     ("photo_objects", "created_by", "users"),

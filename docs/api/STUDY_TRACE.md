@@ -86,6 +86,7 @@ ran it is not recorded (section 9).
 | `verdict` | `complete`, `healthy`, `open_gaps`, `open_problems`, `files_checked`, `summary` (section 6) |
 | `entries` | the one time-ordered list (section 4) |
 | `totals` | `study` (entries, events, event types, first and last time, span, runs, files named, and the sums below), `by_kind`, `by_event`, `by_stage`, `by_step` (section 5) |
+| `requests` | every API request id on the trace and what it reached (section 10) |
 | `problems`, `gaps` | findings (section 6) |
 | `not_checked`, `known_limits` | what a trace with no gap still does not prove (section 9) |
 | `matching`, `clock` | the rule that nests a call under a step, and how times are read (sections 4.2, 4.3) |
@@ -99,20 +100,20 @@ Every entry has the same envelope, whatever it is:
 | Field | |
 |---|---|
 | `seq` | position in the trace, from 1 |
-| `parent_seq`, `depth` | the step attempt a call is nested under and 1; null and 0 at the top level |
+| `parent_seq`, `depth` | the step attempt a call is nested under (or, for a call the API made, the first event of its request) and 1; null and 0 at the top level |
 | `at` | when it began (section 4.3) |
 | `recorded_at` | when its row was written |
 | `kind` | one of the kinds below |
 | `name` | an event's type (`review.decided`); a step's activity id (`analyze_photo:<document id>:r1`); a call's operation and requested model (`chat <model>`); `<table>.row` for a row no event stands for |
-| `actor` | `{type, user_id, display}`: `engineer`, `operator`, `model` or `system`; the person's display name (else email) when one acted |
-| `org_id`, `study_id` | the firm and the study, on every entry |
+| `actor` | `{type, user_id, display}`: `engineer`, `operator`, `model` or `system`; the person's display name (else email) when one acted. A call is the `engineer`'s whose request caused it (`llm_calls.user_id`), else `system` |
+| `org_id`, `study_id` | the firm and the study, on every entry: an event's and a call's own `org_id` (migration `0044`, held to the study's firm by a foreign key), the study's for any other row |
 | `stage`, `revision` | as the row carries them |
 | `run` | `{id, run_id}`: the `runs` row and Temporal's run id, where the row names an execution |
 | `step` | `{activity, activity_id, attempt}` on a step attempt and on a call |
 | `duration_ms` | a step attempt's duration, a call's elapsed time, a stage visit's length, a gather's or capture's started-to-finished time |
 | `status` | `ok`, `error`, `cancelled`, `open` (started, no end recorded), or null when the row says nothing about an outcome |
 | `code` | the row's `BASIS-<AREA>-<nnn>` code |
-| `request_id` | the API request that wrote the row (never a provider's request id, which is `detail.provider_request_id`) |
+| `request_id` | the API request (`X-Request-Id`) that wrote the row or caused it: on a step, a run's start and end and a call, the request that started the run or moved it on (section 10). Never a provider's request id, which is `detail.provider_request_id` |
 | `ids` | `source` (the table) and `id` (the row), and what it links to: `event_seq`, `entity_type`, `entity_id`, `document_id`, `review_id`, `correction_id`, `signature_id`, `client_error_id`, `gather_id`, `capture_id`, `call_id`, `parent_id`, `idempotency_key` |
 | `detail` | the row's own facts (below) |
 
@@ -124,9 +125,9 @@ one (`<table>.row`) and is a gap.
 
 | `kind` | From | `detail` |
 |---|---|---|
-| `run` | `run.started`, `run.ended` | `outcome` on the end |
+| `run` | `run.started`, `run.ended` | `outcome` on the end; `origin` (`api` or `system`) and `requested_by` since EVAL_REPORT 166 |
 | `stage` | `stage.entered`, `stage.failed`, `gate.opened` | on `stage.entered`: `visit` `{left_at, gate_opened_at, decided_at, decision, review_wait_ms, step_attempts}` |
-| `step` | `activity.completed`, `activity.failed`, `activity.cancelled` (one entry an attempt); an `activity_results` row with no end row (`status` `open`) | `event`, `error`, `worker_started_at`, `calls` (the attempt's calls summed); for an open one `result_status`, `age_ms` |
+| `step` | `activity.completed`, `activity.failed`, `activity.cancelled` (one entry an attempt); an `activity_results` row with no end row (`status` `open`) | `event`, `error`, `worker_started_at`, `calls` (the attempt's calls summed), `origin` and `requested_by` (since EVAL_REPORT 166); for an open one `result_status`, `age_ms` |
 | `model_call` | an `llm_calls` row of kind `chat` | the ledger's columns (section 4.4), `files`, `attached_by` or `unattached` |
 | `external_call` | an `llm_calls` row of another kind (document analysis, localization) | as a model call, with `quantity`, `unit`, `unit_price_usd` |
 | `user_action` | an event an engineer caused (`study.created`, `review.decided`, `correction.recorded`, `entity.corrected`, ...) | the event's `detail`, `before`, `after` |
@@ -152,9 +153,11 @@ number, and the call's row written inside the attempt's window (from the end row
 its duration, to the end row's time). A step that started and has no end row is a candidate
 from its start on. When several attempts fit (the same activity running for several photos at
 once), the one whose activity id contains the call's entity id is taken, if it is the only one.
-`detail.attached_by` says which (`window` or `entity`). Otherwise the call stays at the top
-level, `detail.unattached` says why, and it is a `call_unattached` gap. A call is never
-attached by a guess.
+`detail.attached_by` says which (`window` or `entity`). A call the API made (no run: a site
+item's draft, an object prompt) is nested under the first event of the same API request
+(`llm_calls.api_request_id` equal to `study_events.request_id`), `attached_by` `request`.
+Otherwise the call stays at the top level, `detail.unattached` says why, and it is a
+`call_unattached` gap. A call is never attached by a guess.
 
 ### 4.3 Time and order
 
@@ -254,6 +257,10 @@ checked and, last, the verdict.
 | `event_out_of_order` | `seq` and the recorded time disagree about which of two events came first |
 | `event_without_actor` | an event is attributed to a person and names no user |
 | `action_without_request_id` | an engineer's action carries no request id |
+| `step_without_request_id` | a step attempt names no request and does not say that no request caused it (`detail.origin` `system`): written before EVAL_REPORT 166, or its request's id was lost on the way |
+| `call_without_request_id` | a paid call names no request and the step it belongs to does not say that no request caused it |
+| `call_without_user` | a paid call the API made, or one a request caused, names no user |
+| `run_origin_unknown` | a run's `run.started` does not say what started it (written before EVAL_REPORT 166) |
 | `row_without_event` | a row (document, review, correction, signature, gather, capture, browser error) has no timeline event that stands for it |
 | `event_row_missing` | an event names a row its table does not hold |
 | `gather_open`, `capture_open` | a gather or capture has not finished |
@@ -275,54 +282,81 @@ checked and, last, the verdict.
 
 ## 7. An example (test data)
 
-The console view of the test suite's small study with five things broken on purpose: a step
-whose first attempt failed and whose retry worked, a step that started and never ended, a paid
-call made outside any step, a stored answer deleted from storage, and a gather that failed.
+The console view of the test suite's small study (`tests/tracetest_support.py`,
+`clean_study`) with five things broken on purpose: a step whose first attempt failed and whose
+retry worked, a step that started and never ended, a paid call made by the API with no request
+id and no user (a row written before migration `0044`), a stored answer deleted from storage,
+and a gather that failed. The rest of the study names its request: the call under
+`analyze_photo` is the engineer's (`Ada`), because the request `req-start` that started the
+run is hers.
 
 ```text
-study     c0768cff-f714-43ff-ad7d-344f74ae82da  Harbor House
-firm      0c677a50-7c24-4bcc-919e-15861ed44310  Acme Engineering
-created   2026-12-01T12:00:00+00:00 by Ada (128cd355-9d68-406b-987d-07d9b40253f1)
+study     bd30fb7c-e0a6-4084-a3ba-a4ab4cd50820  Harbor House
+firm      279581d1-3a8e-4095-9cce-56ee4c1dc36b  Acme Engineering
+created   2026-12-01T12:00:00+00:00 by Ada (eee9a0f4-d473-4bbf-b7d8-26465017a7b7)
 state     completed at completed, revision 1
-run       4159ab84-e82f-4c42-ab92-8d5cfc118e30  temporal temporal-1  2026-12-01T12:00:01+00:00 to 2026-12-01T12:03:20+00:00  completed  version v1
+workflow  study-wf
+run       4c9b1094-7d18-4c80-9327-34e5cb6c14a5  temporal temporal-1  2026-12-01T12:00:01+00:00 to 2026-12-01T12:03:20+00:00  completed  version v1
 
-TIME (UTC)                    +ELAPSED  KIND            NAME                                           WHO     ATT  DURATION  TOKENS IN/OUT  COST USD  STATUS
-2026-12-01 12:00:00.000  +00:00:00.000  user_action     study.created                                  Ada       -         -              -         -  -
-2026-12-01 12:00:00.500  +00:00:00.500  input           document.uploaded                              Ada       -         -              -         -  -
-2026-12-01 12:00:01.000  +00:00:01.000  run             run.started                                    system    -         -              -         -  -
-2026-12-01 12:00:02.000  +00:00:02.000  stage           stage.entered extracting r1                    system    -    18.00s              -         -  -
-2026-12-01 12:00:03.000  +00:00:03.000  step            analyze_photo:a22e1b21:r1                      system    1    10.00s       1000/100    0.0125  ok
-2026-12-01 12:00:07.000  +00:00:07.000  model_call        chat gpt-test photo_countables/v3            system    1     2.00s       1000/100    0.0125  ok
-2026-12-01 12:01:00.000  +00:01:00.000  user_action     review.decided                                 Ada       -         -              -         -  -
-2026-12-01 12:01:02.500  +00:01:02.500  external_call   [unattached] localization gpt-test             system    1     2.00s              -    0.0007  ok
-2026-12-01 12:01:03.000  +00:01:03.000  step            measure_rooms:r1                               system    1     1.00s              -         -  error BASIS-PROVIDER-007
-2026-12-01 12:01:05.000  +00:01:05.000  step            measure_rooms:r1                               system    2     2.00s              -         -  ok
-2026-12-01 12:01:08.000  +00:01:08.000  step            price_assets:r1                                system    -         -              -         -  open
-2026-12-01 12:02:31.000  +00:02:31.000  gather          geo.failed                                     system    -    20.00s              -         -  error BASIS-GEO-009
+TIME (UTC)                    +ELAPSED  KIND            NAME                                           WHO                ATT  DURATION    TOKENS IN/OUT  COST USD  STATUS
+2026-12-01 12:00:00.000  +00:00:00.000  user_action     study.created                                  Ada                  -         -                -         -  -
+2026-12-01 12:00:00.500  +00:00:00.500  input           document.uploaded                              Ada                  -         -                -         -  -
+2026-12-01 12:00:00.800  +00:00:00.800  user_action     study.started                                  Ada                  -         -                -         -  -
+2026-12-01 12:00:01.000  +00:00:01.000  run             run.started                                    system               -         -                -         -  -
+2026-12-01 12:00:02.000  +00:00:02.000  stage           stage.entered extracting r1                    system               -    18.00s                -         -  -
+2026-12-01 12:00:03.000  +00:00:03.000  step            analyze_photo:9f9663a4:r1                      system               1    10.00s         1000/100    0.0125  ok
+2026-12-01 12:00:07.000  +00:00:07.000  model_call        chat gpt-test photo_countables/v3            Ada                  1     2.00s         1000/100    0.0125  ok
+2026-12-01 12:00:20.000  +00:00:20.000  stage           stage.entered appraisal_review r1              system               -    41.00s                -         -  -
+2026-12-01 12:00:21.000  +00:00:21.000  stage           gate.opened appraisal_review r1                system               -         -                -         -  -
+2026-12-01 12:01:00.000  +00:01:00.000  user_action     review.decided                                 Ada                  -         -                -         -  -
+2026-12-01 12:01:01.000  +00:01:01.000  stage           stage.entered exporting r1                     system               -     9.00s                -         -  -
+2026-12-01 12:01:02.000  +00:01:02.000  step            export_report:r1                               system               1     4.00s                -         -  ok
+2026-12-01 12:01:02.500  +00:01:02.500  external_call   [unattached] localization gpt-test photo_cou.. system               1     2.00s                -    0.0007  ok
+2026-12-01 12:01:03.000  +00:01:03.000  step            measure_rooms:r1                               system               1     1.00s                -         -  error BASIS-PROVIDER-007
+2026-12-01 12:01:05.000  +00:01:05.000  output          export.written                                 system               -         -                -         -  -
+2026-12-01 12:01:05.000  +00:01:05.000  step            measure_rooms:r1                               system               2     2.00s                -         -  ok
+2026-12-01 12:01:08.000  +00:01:08.000  step            price_assets:r1                                system               -         -                -         -  open
+2026-12-01 12:01:10.000  +00:01:10.000  stage           stage.entered completed r1                     system               -         -                -         -  -
+2026-12-01 12:02:00.000  +00:02:00.000  signature       report.signed                                  Ada                  -         -                -         -  -
+2026-12-01 12:02:11.000  +00:02:11.000  gather          geo.requested                                  Ada                  -         -                -         -  -
+2026-12-01 12:02:12.000  +00:02:12.000  gather          geo.started                                    system               -         -                -         -  -
+2026-12-01 12:02:32.000  +00:02:32.000  gather          geo.failed                                     system               -    20.00s                -         -  error BASIS-GEO-009
+2026-12-01 12:03:20.000  +00:03:20.000  run             run.ended                                      system               -         -                -         -  ok
 ...
+
+REQUESTS (API request ids on the trace): 6
+  request id  entries  events  steps  calls    cost  runs     users
+  req-1         #1-#1       1      0      0  0.0000     0  eee9a0f4
+  req-2         #2-#2       1      0      0  0.0000     0  eee9a0f4
+  req-start    #3-#23       3      4      1  0.0125     1  eee9a0f4
+  req-10      #10-#10       1      0      0  0.0000     0  eee9a0f4
+  req-15      #19-#19       1      0      0  0.0000     0  eee9a0f4
 
 PROBLEMS (what the rows say went wrong): 2 (1 open)
   step_failed: 1 (0 open). A step attempt failed.
        #14  resolved  measure_rooms:r1 attempt 1 failed with BASIS-PROVIDER-007 (ProviderUnavailable: [BASIS-PROVIDER-007] 503); attempt 2 completed
   gather_failed: 1 (1 open). A gather of the public records failed.
-       #23  open      gather 32219b24 failed with BASIS-GEO-009: the parcel layer did not answer
+       #22  open      gather 562e23be failed with BASIS-GEO-009: the parcel layer did not answer
 
-GAPS (what this trace cannot show, or what does not add up): 5 (5 open)
+GAPS (what this trace cannot show, or what does not add up): 6 (6 open)
   step_open: 1 (1 open). A step was started and no end is recorded for it: it is running now, or the worker stopped mid-attempt.
        #17  open      price_assets:r1 was started at 2026-12-01T12:01:08+00:00 and has no end row 3532000 ms later
   call_unattached: 1 (1 open). A paid call belongs to no recorded step attempt.
-       #13  open      call cd28b8dd: the call names no run: it was made outside a workflow step (site_draft)
+       #13  open      call be92fb4c: the call names no run: it was made outside a workflow step (site_draft)
   file_missing: 1 (1 open). A stored file the trace names is not in storage.
-        #7  open      response gs://basis-test/studies/c0768cff/llm/95cb5c55.response.json is not in storage
-  worker_steps_not_recorded: 2 (2 open). A gather or capture is recorded as requested, started and finished only: ...
-       #23  open      gather 32219b24: no step events between its start and its end
-       #25  open      capture 97209f60: no step events between its start and its end
+        #7  open      response gs://basis-test/studies/bd30fb7c/llm/92462738.response.json is not in storage
+  call_without_request_id: 1 (1 open). A paid call names no request and its step does not say that no request caused it: the request that caused it cannot be found from the row.
+       #13  open      call be92fb4c (site_draft) names no request
+  call_without_user: 1 (1 open). A paid call the API made, or one caused by a request, names no user.
+       #13  open      call be92fb4c (site_draft) was made by the API and names no user
+  worker_steps_not_recorded: 1 (1 open). A gather or capture is recorded as requested, started and finished only: its worker writes no step events, so what it did in between and how long each part took is not on the trace.
+       #22  open      gather 562e23be: no step events between its start and its end
 
 NOT CHECKED (no gap above does not mean these are fine)
   - Whether any recorded value is right: the trace shows what was recorded, not whether a model's answer, a quantity or a dollar figure is correct.
   ...
 
-VERDICT  NOT COMPLETE: 5 open gaps. NOT HEALTHY: 1 open problem.
+VERDICT  NOT COMPLETE: 6 open gaps. NOT HEALTHY: 1 open problem.
 ```
 
 The call on line 7 of that list, as the document holds it (shortened):
@@ -331,18 +365,18 @@ The call on line 7 of that list, as the document holds it (shortened):
 {"seq": 7, "parent_seq": 6, "depth": 1,
  "at": "2026-12-01T12:00:07+00:00", "recorded_at": "2026-12-01T12:00:09+00:00",
  "kind": "model_call", "name": "chat gpt-test",
- "actor": {"type": "system", "user_id": null, "display": null},
- "org_id": "0c677a50-...", "study_id": "c0768cff-...", "stage": "extracting", "revision": 1,
- "run": {"id": "4159ab84-...", "run_id": "temporal-1"},
- "step": {"activity": "analyze_photo", "activity_id": "analyze_photo:a22e1b21-...:r1", "attempt": 1},
- "duration_ms": 2000, "status": "ok", "code": null, "request_id": null,
- "ids": {"source": "llm_calls", "id": "95cb5c55-...", "call_id": "95cb5c55-...",
-         "entity_type": "photo", "entity_id": "a22e1b21-...", "parent_id": "507fa9ea-..."},
+ "actor": {"type": "engineer", "user_id": "eee9a0f4-...", "display": "Ada"},
+ "org_id": "279581d1-...", "study_id": "bd30fb7c-...", "stage": "extracting", "revision": 1,
+ "run": {"id": "4c9b1094-...", "run_id": "temporal-1"},
+ "step": {"activity": "analyze_photo", "activity_id": "analyze_photo:9f9663a4-...:r1", "attempt": 1},
+ "duration_ms": 2000, "status": "ok", "code": null, "request_id": "req-start",
+ "ids": {"source": "llm_calls", "id": "92462738-...", "call_id": "92462738-...",
+         "entity_type": "photo", "entity_id": "9f9663a4-...", "parent_id": "cc4662c0-..."},
  "detail": {"kind": "chat", "provider": "openai", "requested_model": "gpt-test",
             "model": "gpt-test-2026", "prompt_version": "photo_countables/v3",
             "input_tokens": 1000, "output_tokens": 100, "cost_usd": "0.012500",
             "latency_ms": 2000, "finish_reason": "stop", "attached_by": "window",
-            "request_uri": "gs://basis-test/studies/c0768cff-.../llm/95cb5c55-....request.json",
+            "request_uri": "gs://basis-test/studies/bd30fb7c-.../llm/92462738-....request.json",
             "request_sha256": "4953b884...",
             "files": [{"role": "request", "uri": "gs://...request.json", "sha256": "4953b884...",
                        "bytes": 62, "check": "ok"},
@@ -387,11 +421,70 @@ No gap does not mean everything is fine. The document carries these statements i
   does not reset it, so a worker killed in attempt 2 or later leaves no row of its own (the
   earlier failed or cancelled attempt stays an open problem). A step killed before it claimed
   its row leaves nothing either.
-* The firm is read through `studies.org_id`: `study_events` and `llm_calls` have no `org_id`
-  column of their own.
-* The API request id is not carried into the workflow: a step or a call cannot be tied to the
-  request that started the run.
+* A request id is the API's `X-Request-Id`: the API makes one for each request unless the
+  client sends its own (a valid one is kept, so a client that reuses an id joins two requests
+  under it).
+* A cancellation from Temporal's own UI or command line, and the `cancel_study` signal, name no
+  request: what they cause reads origin `system`.
+* A request's id reaches what it caused; what a request read is not recorded (only what it
+  wrote or paid for).
 
 A `seq` hole cannot tell a rolled-back write from a deleted row; the events table refuses
 updates and deletes (`forbid_mutation()`), which is what makes a deletion unlikely, not this
 trace.
+
+## 10. What caused each row: the request id end to end (EVAL_REPORT 166)
+
+One id ties an engineer's request to everything it caused: the API's request id
+(`X-Request-Id`, which `RequestIdMiddleware` makes or accepts and which every API log line,
+problem response and API-written event already carried). Since migration `0044_trace_ids` and
+the workflow patch `request-origin-v1` it is carried on:
+
+| Where | How |
+|---|---|
+| a run's start | `POST .../start`, `.../restart`, `.../reopen`, `.../revisions/{n}/restore` put the request id and the signed-in user in the workflow's input (`request_id`, `requested_by`); `run.started` carries the id and `detail.origin` `api`, `detail.requested_by` |
+| a decision | the review route writes the request id into the outbox message; the relay puts it on the decision (`Decision.request_id`); from the moment the workflow takes the decision, what it schedules carries that request and the reviewer |
+| a retry | `POST .../retry` sends the request in the `retry` update's argument; the stage that runs again carries it |
+| a cancel | `POST .../cancel` sends the request in the cancellation's reason (JSON `{reason, request_id, user_id}`); the run's end carries it |
+| every step | the workflow writes the current origin into a header of each activity it schedules (`basis-origin`, Temporal's context-propagation pattern); the worker's interceptor binds `request_id`, `user_id` and `origin` into the log context for the attempt, so its log lines, the events it writes (`request_id`) and its end row (`detail.origin`, `detail.requested_by`) carry them |
+| every call | `llm_calls.api_request_id` and `llm_calls.user_id`: from the log context where the call is made, in an activity or in an API request (a site item's draft, an object prompt) |
+| every event and call | `org_id`: the study's firm, set by the database on insert (`org_id_from_study()`), backfilled for the rows written before |
+
+A photo still being analysed in the background for the start keeps the start's request after an
+approval moves the study on: the origin is a context variable, which each task copies when it is
+created. The run's end (`run.ended`) carries the latest request the run acted on: the last
+decision, a retry or the cancellation. A run no request started (a test, a script) says so:
+`origin` `system`, no id, and no gap. A cancellation from Temporal's own tools and the
+`cancel_study` signal are `system`.
+
+Who an entry names: a step stays `system` (the worker ran it) with the request in `request_id`
+and the user in `detail.requested_by`; a paid call that names a user reads as that engineer's
+(the money was spent on their request), and the trace nests a call the API made under the first
+event of its request (`attached_by` `request`).
+
+An execution that was already running when the patch was deployed carries no origin to the
+end: its new rows read as missing, not as `system`, which would be a false claim
+(`tests/lifecycle/test_versioning.py` replays every recorded history and checks that no
+activity of an execution recorded before the patch gets the header).
+
+`requests` lists each request id on the trace, in order of its first entry:
+
+| Member | |
+|---|---|
+| `request_id` | the id |
+| `user_ids` | the users its entries name (an engineer's action, a call, a run's `requested_by`) |
+| `first_seq`, `last_seq`, `first_at` | its first and last entry, and when it began |
+| `events`, `steps`, `calls`, `cost_usd` | what it reached: its other entries, the step attempts and paid calls it caused, and what they cost |
+| `runs_started` | the runs (`runs.id`) it started |
+
+A row written before the change is not filled in: there is nothing to fill it from. It still
+reads as missing (`action_without_request_id`, `step_without_request_id`,
+`call_without_request_id`, `call_without_user`, `run_origin_unknown`, and `event_without_actor`
+for an applied correction that named no engineer), so the gaps close on new rows only. The firm
+is the exception: `org_id` is the study's, which every old row has, so the migration filled it.
+
+The run's version (`runs.workflow_version`, `run_version_unknown`) is the `GIT_SHA` the build was
+given. A local stack started from a checkout without `GIT_SHA` now reads it from the checkout
+(`<sha>`, or `<sha>-dirty` when `basis/` has uncommitted changes); a run recorded before still
+reads `unknown`.
+

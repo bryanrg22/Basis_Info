@@ -323,6 +323,12 @@ async def test_a_box_is_drafted_recorded_and_answered_as_a_measurement(
     assert float(row.cost_usd) == pytest.approx(0.00195) and row.run_id is None
     [event] = await drafted_events(sessionmaker, sid)
     assert (event.actor_type, str(event.entity_id), event.code) == ("engineer", asset, None)
+    # The call names the request and the engineer that made it, and the study's firm, as the
+    # event of the same request does (EVAL_REPORT 166).
+    request = response.headers["X-Request-Id"]
+    assert (row.api_request_id, event.request_id) == (request, request)
+    assert row.user_id == event.actor_id and row.user_id is not None
+    assert row.org_id == event.org_id and row.org_id is not None
     assert event.detail["status"] == "drafted" and event.detail["quantity"] == got["quantity"]
 
 

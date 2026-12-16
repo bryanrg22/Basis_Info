@@ -98,6 +98,7 @@ async def test_decision_commits_review_transition_and_signal_together(
             "to_stage": "rooms_review",
             "new_revision": 1,
             "reviewer_id": str(study.created_by),
+            "request_id": None,  # recorded outside an API request (EVAL_REPORT 166)
             "corrections": [
                 {
                     "entity_type": "extraction_field",

@@ -48,6 +48,15 @@ The column names follow the OpenTelemetry GenAI semantic conventions where one e
 Rows written before the ledger (migration `0012_call_ledger`) have `kind: chat`, `status: ok`
 and null in every other new column: the information was not recorded then.
 
+Three columns in the table that the routes on this page do not return (EVAL_REPORT 166,
+migration `0044`): `org_id`, the study's firm, set by the database from the study on every
+insert (the rows before it backfilled; a row naming another firm is refused);
+`api_request_id`, the Basis API request that caused the call (the `X-Request-Id`; not the
+provider's `request_id` above), and `user_id`, its signed-in user, both from the log context
+where the call was made: an API route (a site item's draft) or an activity, whose origin names
+the request that started or moved the run. Null on a row written before, and on a call of a run
+no request started. The developer trace reads them (docs/api/STUDY_TRACE.md section 10).
+
 ## Examples
 
 ```http

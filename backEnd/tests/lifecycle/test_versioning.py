@@ -17,7 +17,10 @@ and must not be re-recorded while such an execution may be open (``-k record`` w
 re-record them with the current code); ``components_gate`` (v0.12) is the new flow,
 recorded alone with ``-k "record_histories and components_gate"``; ``measure_drafts``
 (patch ``measure-drafts-v1``, EVAL_REPORT 110) alone with
-``-k "record_histories and measure_drafts"``.
+``-k "record_histories and measure_drafts"``; ``request_origin`` (patch ``request-origin-v1``,
+EVAL_REPORT 166: a start, each decision and a cancellation that name their API request)
+alone with ``-k "record_histories and request_origin"``. The replayer has the worker's
+interceptor, as the worker does (each scheduled activity gets the origin header).
 
 Histories hold synthetic data only (random ids, ``kitchen_1.jpg``-style file names).
 """
@@ -34,17 +37,28 @@ import pytest
 from lifecycle_support import Harness, Started
 from reordered_workflow import ReorderedStudyWorkflow
 from sqlalchemy import select
-from temporalio.client import WorkflowHistory
+from temporalio.client import WorkflowFailureError, WorkflowHistory
 from temporalio.contrib.pydantic import pydantic_data_converter
-from temporalio.worker import Replayer
+from temporalio.worker import (
+    Interceptor,
+    Replayer,
+    StartActivityInput,
+    WorkflowInboundInterceptor,
+    WorkflowInterceptorClassInput,
+    WorkflowOutboundInterceptor,
+)
 from temporalio.workflow import NondeterminismError
 
 from basis.db.models import Component, Room
 from basis.db.session import session_scope
+from basis.temporal.service import TemporalWorkflowService
+from basis.worker.interceptors import LoggingInterceptor
 from basis.workflow.contracts import CorrectionInput
+from basis.workflow.origin import HEADER, Origin
 from basis.workflow.study_workflow import (
     COMPONENTS_GATE_PATCH,
     MEASURE_DRAFTS_PATCH,
+    ORIGIN_PATCH,
     StudyWorkflow,
 )
 
@@ -56,7 +70,9 @@ RECORD_ENV = "BASIS_RECORD_HISTORIES"
 
 def replayer(*workflows: type[Any]) -> Replayer:
     return Replayer(
-        workflows=list(workflows or [StudyWorkflow]), data_converter=pydantic_data_converter
+        workflows=list(workflows or [StudyWorkflow]),
+        data_converter=pydantic_data_converter,
+        interceptors=[LoggingInterceptor()],
     )
 
 
@@ -180,6 +196,31 @@ async def measure_drafts_path(harness: Harness) -> Started:
     return started
 
 
+async def request_origin_path(harness: Harness) -> Started:
+    """Patch request-origin-v1 (EVAL_REPORT 166): the start, each decision and the
+    cancellation name their API request; the activities carry it in a header."""
+    study = await harness.seed()
+    owner = str(study.owner_id)
+    started = await harness.start(study, request_id="req-start", requested_by=owner)
+    handle = started.handle
+    for stage in ("appraisal_review", "rooms_review"):
+        await harness.wait_awaiting(handle, stage, 1)  # type: ignore[arg-type]
+        decision = harness.decision(stage, 1).model_copy(  # type: ignore[arg-type]
+            update={"request_id": f"req-{stage}"}
+        )
+        await harness.decide(handle, decision)
+    await harness.wait_for(
+        handle,
+        lambda s: s.awaiting in ("components_review", "assets_review"),
+        "the gate after the rooms review",
+    )
+    service = TemporalWorkflowService(harness.client, task_queue=harness.task_queue)
+    await service.cancel(handle.id, "withdrawn", Origin.of("req-cancel", owner))
+    with pytest.raises(WorkflowFailureError):
+        await harness.result(handle)
+    return started
+
+
 SCENARIOS: dict[str, Callable[[Harness], Awaitable[Started]]] = {
     "happy_path": happy_path,
     "appraisal_reject": appraisal_reject_path,
@@ -187,6 +228,7 @@ SCENARIOS: dict[str, Callable[[Harness], Awaitable[Started]]] = {
     "single_rooms_gate": single_rooms_gate_path,
     "components_gate": components_gate_path,
     "measure_drafts": measure_drafts_path,
+    "request_origin": request_origin_path,
 }
 
 
@@ -250,6 +292,59 @@ async def test_the_recorded_histories_span_both_flows() -> None:
         assert MEASURE_DRAFTS_PATCH not in patch_markers(load(HISTORIES / f"{name}.json"))
     assert MEASURE_DRAFTS_PATCH not in patch_markers(load(HISTORIES / "components_gate.json"))
     assert MEASURE_DRAFTS_PATCH in patch_markers(load(HISTORIES / "measure_drafts.json"))
+    # Patch request-origin-v1: every history recorded before it replays without the origin
+    # (no marker, no header); the one recorded with it has both.
+    for name in sorted(set(SCENARIOS) - {"request_origin"}):
+        assert ORIGIN_PATCH not in patch_markers(load(HISTORIES / f"{name}.json")), name
+    origin = load(HISTORIES / "request_origin.json")
+    assert ORIGIN_PATCH in patch_markers(origin)
+    scheduled = [
+        e.activity_task_scheduled_event_attributes
+        for e in origin.events
+        if e.HasField("activity_task_scheduled_event_attributes")
+    ]
+    assert scheduled and all("basis-origin" in a.header.fields for a in scheduled)
+
+
+# What each replayed execution schedules: (activity, whether it carries the origin header).
+_SCHEDULED: list[tuple[str, bool]] = []
+
+
+class _HeaderSeen(WorkflowOutboundInterceptor):
+    def start_activity(self, input: StartActivityInput) -> Any:
+        _SCHEDULED.append((input.activity, HEADER in input.headers))
+        return super().start_activity(input)
+
+
+class _SeeHeaders(WorkflowInboundInterceptor):
+    def init(self, outbound: WorkflowOutboundInterceptor) -> None:
+        super().init(_HeaderSeen(outbound))
+
+
+class _HeaderWatch(Interceptor):
+    def workflow_interceptor_class(
+        self, input: WorkflowInterceptorClassInput
+    ) -> type[WorkflowInboundInterceptor]:
+        return _SeeHeaders
+
+
+@pytest.mark.parametrize("name", sorted(SCENARIOS))
+async def test_an_execution_recorded_before_the_patch_claims_no_origin(name: str) -> None:
+    """Patch request-origin-v1 guards what the activities are told, not the commands: an
+    execution open when the patch is deployed carries no origin (its rows read as missing,
+    not as ``system``, which would be a false claim), one recorded with it carries one on
+    every activity."""
+    _SCHEDULED.clear()
+    watching = Replayer(
+        workflows=[StudyWorkflow],
+        data_converter=pydantic_data_converter,
+        interceptors=[_HeaderWatch(), LoggingInterceptor()],
+    )
+    result = await watching.replay_workflow(load(HISTORIES / f"{name}.json"))
+    assert result.replay_failure is None
+    assert _SCHEDULED, name
+    carried = {seen for _, seen in _SCHEDULED}
+    assert carried == ({True} if name == "request_origin" else {False}), _SCHEDULED
 
 
 async def test_replay_detects_an_unguarded_change() -> None:

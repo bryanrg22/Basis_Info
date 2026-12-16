@@ -12,12 +12,21 @@ Rules (BUILD_PLAN C1):
 * Secret values are ``SecretStr`` and connection strings are excluded from ``repr``, so
   printing or logging the settings object does not leak them. Validation errors hide
   their input for the same reason.
+* ``GIT_SHA`` is the commit the code was built from: CI passes it to the image, and every
+  run records it as its ``workflow_version`` (``runs.workflow_version``), every paid call as
+  its ``build_sha``. Unset (or empty) with ``BASIS_ENV=dev``, it is read from the checkout
+  the code runs from (:func:`checkout_sha`: ``git rev-parse HEAD``, with ``-dirty`` when
+  ``basis/`` has a change that is not committed), so a local stack no longer records
+  ``unknown`` (EVAL_REPORT 166); where git cannot say (no checkout, no git) it stays
+  ``unknown``. In ``test``, ``staging`` and ``prod`` the value is only what the environment
+  gives.
 """
 
 from __future__ import annotations
 
 import os
 import re
+import subprocess
 from decimal import Decimal
 from email.utils import parseaddr
 from functools import lru_cache
@@ -42,6 +51,47 @@ from basis.llm.families import (
 )
 
 Env = Literal["dev", "test", "staging", "prod"]
+#: What the build records when nobody said which commit it is.
+UNKNOWN_SHA: Final = "unknown"
+#: The checkout the running code comes from (``backEnd/``) and its package.
+_PACKAGE_DIR: Final = Path(__file__).resolve().parent
+
+
+@lru_cache(maxsize=1)
+def checkout_sha() -> str | None:
+    """:func:`sha_of` the ``basis`` package, once per process (a git call at start-up, never
+    per request)."""
+    return sha_of(_PACKAGE_DIR)
+
+
+def sha_of(directory: Path) -> str | None:
+    """The commit of the checkout ``directory`` is in, ``<sha>-dirty`` when ``directory`` has an
+    uncommitted change (staged, unstaged or a new file not ignored), so a version never claims
+    a clean commit it is not; None when git cannot say (no git, not a checkout)."""
+
+    def git(*args: str) -> str | None:
+        try:
+            done = subprocess.run(
+                ["git", *args],
+                cwd=directory,
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=10,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return done.stdout.strip()
+
+    sha = git("rev-parse", "HEAD")
+    if not sha or not re.fullmatch("[0-9a-f]{40}([0-9a-f]{24})?", sha):
+        return None
+    status = git("status", "--porcelain", "--untracked-files=normal", "--", ".")
+    if status is None:
+        return None
+    return f"{sha}-dirty" if status else sha
+
+
 # A reasoning effort: OpenAI's ``reasoning_effort`` on a reasoning model ("none" and
 # "minimal" are OpenAI only), Claude's ``output_config.effort`` on a ``claude-*`` model.
 Effort = Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"]
@@ -115,7 +165,8 @@ class Settings(BaseSettings):
     )
 
     env: Env = Field(validation_alias=ENV_VAR)
-    git_sha: str = "unknown"
+    # The build (module doc): read from the checkout in dev when unset.
+    git_sha: str = UNKNOWN_SHA
     log_level: LogLevel = "INFO"
     database_url: str | None = Field(default=None, repr=False)
     # Connections held per process (SQLAlchemy pool_size; max_overflow is always 0).
@@ -1275,6 +1326,13 @@ class Settings(BaseSettings):
         if is_reasoning_model(self.text_model) or self.extraction_fallback_scope == "missing":
             return EXTRACTION_MAX_TOKENS_REASONING
         return EXTRACTION_MAX_TOKENS_DEFAULT
+
+    @field_validator("git_sha", mode="after")
+    @classmethod
+    def _git_sha_from_checkout(cls, value: str, info: ValidationInfo) -> str:
+        if value.strip() not in ("", UNKNOWN_SHA) or info.data.get("env") != "dev":
+            return value
+        return checkout_sha() or UNKNOWN_SHA
 
     @field_validator("log_level", mode="before")
     @classmethod

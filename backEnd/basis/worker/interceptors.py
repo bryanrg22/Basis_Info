@@ -20,6 +20,15 @@ never inside the activity's; a write that fails is logged and never fails the ac
 
 The study is the ``study_id`` of the activity's input (every activity input carries one);
 an activity without it (none today) is timed in the log only.
+
+What caused the attempt (EVAL_REPORT 166, ``basis.workflow.origin``): the workflow writes the
+origin current in the task that scheduled the activity into its ``basis-origin`` header
+(:class:`~basis.workflow.origin.OriginWorkflowInbound`, installed here as the worker's workflow
+interceptor), and this interceptor binds it into the log context for the attempt: ``origin``
+(``api`` or ``system``), ``request_id`` and ``user_id``. Everything the attempt writes reads it
+from there: its log lines, the ``study_events`` rows (``request_id``), the ``llm_calls`` rows
+(``api_request_id``, ``user_id``) and its own end row. An activity scheduled by an execution
+recorded before patch ``request-origin-v1`` has no header and binds none of them.
 """
 
 from __future__ import annotations
@@ -37,12 +46,19 @@ from temporalio.worker import (
     ActivityInboundInterceptor,
     ExecuteActivityInput,
     Interceptor,
+    WorkflowInboundInterceptor,
+    WorkflowInterceptorClassInput,
 )
 
-from basis.db.repositories.study_event import MAX_ERROR_CHARS, StudyEventRepository
+from basis.db.repositories.study_event import (
+    MAX_ERROR_CHARS,
+    StudyEventRepository,
+    origin_detail,
+)
 from basis.db.session import session_scope
 from basis.errors.codes import E, code_in
 from basis.obs.logging import bound
+from basis.workflow.origin import OriginWorkflowInbound, from_headers
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +71,12 @@ class LoggingInterceptor(Interceptor):
 
     def intercept_activity(self, next: ActivityInboundInterceptor) -> ActivityInboundInterceptor:
         return _ActivityLogging(next, self._sessionmaker)
+
+    def workflow_interceptor_class(
+        self, input: WorkflowInterceptorClassInput
+    ) -> type[WorkflowInboundInterceptor] | None:
+        """The workflow side: each scheduled activity carries the origin in a header."""
+        return OriginWorkflowInbound
 
 
 def study_id_of(input: ExecuteActivityInput) -> uuid.UUID | None:
@@ -81,6 +103,8 @@ class _ActivityLogging(ActivityInboundInterceptor):
     async def execute_activity(self, input: ExecuteActivityInput) -> Any:
         info = activity.info()
         study_id = study_id_of(input)
+        headers = getattr(input, "headers", None)
+        origin = None if not headers else from_headers(headers, activity.payload_converter())
         with bound(
             workflow_id=info.workflow_id,
             run_id=info.workflow_run_id,
@@ -88,6 +112,7 @@ class _ActivityLogging(ActivityInboundInterceptor):
             activity_id=info.activity_id,
             attempt=info.attempt,
             **({} if study_id is None else {"study_id": str(study_id)}),
+            **({} if origin is None else origin.log_fields()),
         ):
             started_at = datetime.now(UTC)
             clock = time.monotonic()
@@ -151,7 +176,13 @@ class _ActivityLogging(ActivityInboundInterceptor):
                     started_at=started_at,
                     duration_ms=duration_ms,
                     code=code,
-                    detail={"error": error} if error else None,
+                    # The attempt's origin (``api`` or ``system``, EVAL_REPORT 166): the trace
+                    # tells a step no request caused from one whose request was not carried.
+                    detail={
+                        **({"error": error} if error else {}),
+                        **origin_detail(),
+                    }
+                    or None,
                 )
         except Exception:  # the activity's outcome matters more than the bookkeeping
             logger.warning("could not record the activity event", exc_info=True)

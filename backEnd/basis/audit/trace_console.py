@@ -323,10 +323,39 @@ def finding_lines(title: str, findings: list[dict[str, Any]], shown: int | None)
     return lines
 
 
+def request_lines(document: dict[str, Any], shown: int | None) -> list[str]:
+    """The API requests on the trace (EVAL_REPORT 166): each id with its users and what it
+    reached (the first ``shown``, None for all)."""
+    requests = document.get("requests", [])
+    lines = ["", f"REQUESTS (API request ids on the trace): {len(requests)}"]
+    if not requests:
+        return lines
+    rows = [["request id", "entries", "events", "steps", "calls", "cost", "runs", "users"]]
+    chosen = requests if shown is None else requests[:shown]
+    for row in chosen:
+        rows.append(
+            [
+                row["request_id"],
+                f"#{row['first_seq']}-#{row['last_seq']}",
+                str(row["events"]),
+                str(row["steps"]),
+                str(row["calls"]),
+                f"{float(row['cost_usd']):.4f}",
+                str(len(row["runs_started"])),
+                ", ".join(u[:8] for u in row["user_ids"]) or "-",
+            ]
+        )
+    lines += _table(rows)
+    if len(chosen) < len(requests):
+        lines.append(f"  ... and {len(requests) - len(chosen)} more (--out writes them)")
+    return lines
+
+
 def tail_lines(document: dict[str, Any], *, shown: int | None = ITEMS_SHOWN) -> list[str]:
-    """Everything after the entries: totals, problems, gaps, what is not checked, the verdict
-    (last, so it is what is left on the screen)."""
+    """Everything after the entries: totals, requests, problems, gaps, what is not checked,
+    the verdict (last, so it is what is left on the screen)."""
     lines = totals_lines(document)
+    lines += request_lines(document, shown)
     lines += finding_lines("PROBLEMS (what the rows say went wrong)", document["problems"], shown)
     lines += finding_lines(
         "GAPS (what this trace cannot show, or what does not add up)", document["gaps"], shown
