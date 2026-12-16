@@ -44,10 +44,12 @@ SETTING: Final = "MEASURE_DRAFTS_EARTH"
 # The method's measured mean absolute error per drafted row, in percent, with the section that
 # measured it: EVAL_REPORT 176, the surface read on the typed-address houses against their
 # lidar drafts (no house there has both drawings and a surface read; see the section).
+# EVAL_REPORT 176.10: the larger of the mean absolute error on every drafted house with a
+# reference (drawings, else the lidar) and on the houses held out from the method's development.
 EARTH_ERROR_PCT: Final[dict[str, tuple[Decimal, str]]] = {
-    "siding": (Decimal("0"), "EVAL_REPORT 176: wall face, 0 houses"),
-    "roof": (Decimal("0"), "EVAL_REPORT 176: roof surface, 0 houses"),
-    "gutter": (Decimal("0"), "EVAL_REPORT 176: gutter, 0 houses"),
+    "siding": (Decimal("18.1"), "EVAL_REPORT 176.10: wall face, two held-out houses (six: 14.5)"),
+    "roof": (Decimal("17.4"), "EVAL_REPORT 176.10: roof surface, two held-out houses (five: 8.8)"),
+    "gutter": (Decimal("11.3"), "EVAL_REPORT 176.10: gutter, two held-out houses (five: 8.5)"),
 }
 
 EARTH: Final = md.DraftMethod(
