@@ -732,8 +732,9 @@ class Gatherer:
         whole, capped in bytes and seconds, each over ``GEO_LIDAR_TILE_CONNECTIONS``
         connections (EVAL_REPORT 163). A failure is recorded as any source's is, and the
         gather goes on with no lidar. A read the server limited (it refused a connection with
-        429 or 503, and the tile was read over fewer) is recorded as an incident too, with
-        that status, though the read succeeded."""
+        429 or 503, waited out and asked again up to a few times a tile, EVAL_REPORT 165) is
+        recorded as an incident too, with that status and the count, though the read
+        succeeded."""
         self._beat("lidar third source")
         more: dict[str, Any] = {}
         if self._config.lidar_tile_connections > 1:  # 1: the call it always was
@@ -769,10 +770,12 @@ class Gatherer:
     async def _throttled(self, row: GatherRow, got: usgs_tiles.TilesRead, started: float) -> None:
         """The incident of a tile download the server limited (EVAL_REPORT 163): the code and
         the status a failed request has, and a ``geo.source_failed`` event whose ``status`` is
-        ``throttled``. It is not one of the gather's ``sources``: the read went on, over
-        fewer connections, and its own outcome there is ``ok``."""
+        ``throttled`` and whose ``refusals`` is how many times the server refused (EVAL_REPORT
+        165). It is not one of the gather's ``sources``: the read went on, and its own outcome
+        there is ``ok``."""
         detail = (
-            f"HTTP {got.throttled} to a further connection for a lidar tile: read over "
+            f"HTTP {got.throttled} to a further connection for a lidar tile, "
+            f"{got.refusals} refusal{'' if got.refusals == 1 else 's'} in all: read over "
             f"{got.connections} of {self._config.lidar_tile_connections} connections"
         )
         logger.warning(
@@ -792,6 +795,7 @@ class Gatherer:
                 "status": "throttled",
                 "code": E.GEO_SOURCE_HTTP,
                 "detail": detail,
+                "refusals": got.refusals,
                 "seconds": round(time.monotonic() - started, 2),
             },
             Incident(

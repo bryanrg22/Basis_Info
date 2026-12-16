@@ -121,9 +121,10 @@ Event vocabulary (``event_type``; the actor in brackets):
   public source failed and the others went on (``code`` the ``BASIS-GEO-<nnn>``; ``detail``:
   ``source``, ``kind``, ``status``, ``detail``, ``seconds``; ``status`` ``throttled`` is the
   lidar tile server refusing a further connection while the tiles were read all the same,
-  EVAL_REPORT 163); ``geo.site_area_checked`` [system]: the
-  parcel checked against the appraisal's site area (``code`` a flag or an adjacent-parcels
-  match, none when they agree; ``detail`` the check); ``geo.failed`` [system]: the gather
+  EVAL_REPORT 163, with ``refusals`` the count, EVAL_REPORT 165); ``geo.site_area_checked``
+  [system]: the parcel checked against the appraisal's site area (``code`` a flag or an
+  adjacent-parcels match, none when they agree; ``detail`` the check); ``geo.failed``
+  [system]: the gather
   failed (``code``, ``detail.reason``) (migration ``0038``, docs/api/PUBLIC_GEO.md).
 
 Durations: an ``activity.*`` end row carries ``started_at`` (the attempt's start on the

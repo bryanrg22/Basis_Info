@@ -14,7 +14,7 @@ from geotest_support import Router
 from basis.activities.draft_inputs import shell_source
 from basis.config import Settings
 from basis.errors.codes import E
-from basis.geo import lidar, noaa, shell
+from basis.geo import lidar, noaa, shell, usgs_tiles
 from basis.geo.gather import GatherConfig
 from basis.geo.http import SourceError
 from evals import lidar_coverage as lc
@@ -50,9 +50,15 @@ def stub(monkeypatch: pytest.MonkeyPatch, federal: str = "points", second: str =
             else shell.PointsRead(shell_points(lon, lat), NAME, "u", 3, 1234, ())
         )
 
+    async def third(*_a: Any, **_kw: Any) -> None:
+        # the USGS tiles (GEO_LIDAR_FALLBACK=noaa+usgs, the default since EVAL_REPORT 165): none
+        # here, so a house NOAA has no survey for stays a house with no lidar
+        return None
+
     monkeypatch.setattr(lidar, "summarize", summary)
     monkeypatch.setattr(shell, "read_points", read)
     monkeypatch.setattr(noaa, "read_points", other)
+    monkeypatch.setattr(usgs_tiles, "read_points_within", third)
 
 
 async def gathered(ring: Any = HOUSE, config: GatherConfig = CONFIG) -> dict[str, Any]:
@@ -76,7 +82,7 @@ def test_the_gather_is_the_products_settings_with_the_shell_and_footprint_on() -
     assert config == replace(
         GatherConfig.of(SETTINGS), history=False, lidar=True, shell=True, structure=True
     )
-    assert (config.lidar_area, config.lidar_fallback) == ("footprint", "noaa")
+    assert (config.lidar_area, config.lidar_fallback) == ("footprint", "noaa+usgs")  # 165
     assert (config.shell_pieces, config.shell_old_classes) == ("one", "read")
     assert (config.shell_height_reads, config.lidar_datum) == (9, "nad83")
     assert DRAFTING == {"cut_roof": "refuse", "size_check": "refuse", "wall_height": "reread"}
@@ -347,7 +353,7 @@ async def test_the_score_stage_writes_the_table_the_rows_and_a_run_record(
     )
     assert doc["summary"]["moved_houses"] == {"drafted -> no_lidar": ["h002"]}
     assert doc["summary"]["roofs_by_reading"]["fits"] == ["h001"]
-    assert doc["summary"]["settings"]["lidar_fallback"] == "noaa"
+    assert doc["summary"]["settings"]["lidar_fallback"] == "noaa+usgs"
     assert doc["summary"]["settings"]["size_check"] == "refuse"
     assert "| Siding, roof and gutter drafted | 2 | 1 |" in (out / "gathers.md").read_text()
     manifest = json.loads((out / "manifest.json").read_text())

@@ -191,8 +191,8 @@ is asked and the part of the lot round the building is read, the 80 m square at 
 to the footprint and cut to the lot's own area; `area` is then `lot_part`, with an `area_note`.
 `fixed` is the gather as before. This route does not return `area` or `area_note` yet.
 
-**Where the federal index has no lidar** (`GEO_LIDAR_FALLBACK`, default `noaa`, with
-`GEO_SHELL`; EVAL_REPORT 137): the federal index lists no project for about 7 % of people, most
+**Where the federal index has no lidar** (`GEO_LIDAR_FALLBACK`, default `noaa+usgs` since
+EVAL_REPORT 165, `noaa` before; with `GEO_SHELL`; EVAL_REPORT 137): the federal index lists no project for about 7 % of people, most
 of them in Oregon, Washington, North Carolina and Maryland. There the gather reads the same
 area from NOAA's Digital Coast surveys (public, credit requested, no key), once, for the
 summary and the shell. `lidar` is then that survey: `project` is its name ("NOAA 6209: 2015
@@ -204,12 +204,13 @@ record from the federal source has neither. `sources` lists the federal source w
 (`BASIS-GEO-010`) and then the second one. Many of these surveys class ground and nothing
 else, so `building` in the summary is often null (`BASIS-GEO-016`) while the shell, which
 classifies the roof itself, is drafted. A survey flown before 2012 is usually too thin and the
-shell refuses it. Where NOAA has no survey either (about a third of those addresses) there is
-no lidar, as before. A survey is found in an index bundled with the code
+shell refuses it. Where NOAA has no survey either (about a third of those addresses) the next paragraph's
+source is read (with `noaa` there is no lidar, as before). A survey is found in an index bundled with the code
 (`basis/geo/noaa_ept.json`; `python -m basis.geo.noaa --write` rewrites it from NOAA's
 catalogue). `off` is the gather as before.
 
-**Where NOAA has no survey either** (`GEO_LIDAR_FALLBACK=noaa+usgs`; EVAL_REPORT 155): USGS's
+**Where NOAA has no survey either** (`GEO_LIDAR_FALLBACK=noaa+usgs`, the default since
+EVAL_REPORT 165; EVAL_REPORT 155): USGS's
 newest work units are published as plain tiles before they reach the federal index. With
 `noaa+usgs` the gather reads them after NOAA: the work units at the pin from the 3DEP index
 service, the tiles over the area from The National Map (or the work unit's own tile list where
@@ -220,21 +221,31 @@ that fails), each tile downloaded whole (tens to hundreds of MB), decoded and cu
 `sources` lists the federal source, NOAA, then the tiles. Tiles over `GEO_LIDAR_TILE_MAX_MB`
 an address are not downloaded (`BASIS-GEO-032`), and a read past `GEO_LIDAR_TILE_DEADLINE_S`
 stops (`BASIS-GEO-006`); either is an incident and the gather goes on with no lidar. A
-download heartbeats as it goes.
+download heartbeats as it goes. A tile that states its coordinate system only in GeoTIFF keys
+(no WKT record; one 2013 work unit of the 15 measured) is passed over, as a system that is not
+read, after it is downloaded (EVAL_REPORT 165).
 
-**A tile over several connections** (`GEO_LIDAR_TILE_CONNECTIONS`, 1 to 8, default 1;
-EVAL_REPORT 163): USGS's download server sends a tile at about 120 KB/s a connection, so a tile
-can be read in parts over up to that many connections (1: one stream, as before, and the
-default: the server refused one connection in nineteen when this was measured, and its limit
-on requests is not known). The first request is the plain download; a further connection is
+**A tile over several connections** (`GEO_LIDAR_TILE_CONNECTIONS`, 1 to 8, default 8 since
+EVAL_REPORT 165; EVAL_REPORT 163): USGS's download server sends a tile at about 120 KB/s a
+connection, so a tile is read in parts over up to that many connections at once (1: one
+stream, the request before 163 and the default before 165). Over eight, 11 of the 15 houses
+measured were read inside the 600 s deadline, the largest tile (385 MB) in 485 s, where one
+stream finishes 4 of them. The first request is the plain download; a further connection is
 opened every 20 s for the second half of the largest part still unread, on condition the file
 is unchanged (`Range` with `If-Range`), and is used only where the server answers exactly that
 range of the same file (`206`, `Content-Range`, the same `ETag`); otherwise the download goes
-on over the connections it has. The parts are joined in memory, never on disk.
-The stored record says how many connections the tiles were read over (`tile_connections`). If
-the server refuses a further connection (`429` or `503`), no more are opened for that tile and
-the refusal is recorded as an incident (`BASIS-GEO-005` with the status, source
-`us-usgs-3dep-lidar-tiles`) and a `geo.source_failed` event whose `status` is `throttled`,
+on over the connections it has. At most that many read at once: a connection that has read its
+part frees its place, and another may open (20 s or more after the last) for the second half
+of the largest part left (EVAL_REPORT 165). The parts are joined in memory, never on disk:
+the reading process peaked at 0.94 GB on the largest tile measured (385 MB).
+The stored record says the most connections a tile was read over at once
+(`tile_connections`). If the server refuses a further connection (`429` or `503`), it is asked
+for again after the `Retry-After` the server sent (at least 20 s; one over 120 s ends the
+opening for that tile instead), or with none after 40 to 60 s and then 80 to 120 s; after three
+refusals no more are opened for that tile, and the download goes on over the connections it
+has (EVAL_REPORT 165). A refusal never fails the read: it is recorded as an incident
+(`BASIS-GEO-005` with the status and the count, source `us-usgs-3dep-lidar-tiles`) and a
+`geo.source_failed` event whose `status` is `throttled` and whose `refusals` is the count,
 while the read itself succeeds and stays `ok` in `sources`. A file that changes while it is
 read is refused (`BASIS-GEO-007`), never joined from two versions.
 

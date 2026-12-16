@@ -45,9 +45,11 @@ A tile over several connections (EVAL_REPORT 163; ``GEO_LIDAR_TILE_CONNECTIONS``
 download server sends about 120 KB/s a connection, so with ``connections`` above 1 a tile is
 read in parts (:meth:`basis.geo.http.PoliteClient.get`): the plain request first, then a
 further connection every :data:`~basis.geo.http.CONNECT_INTERVAL_S` for the second half of
-what is left, each only where the server answers that range of the same file. The server
-refusing a further connection (429 or 503) ends the opening of them, and the read says so
-(``TilesRead.throttled``). The tile lists are read as one stream as before.
+what is left, each only where the server answers that range of the same file, and another in
+the place of one that has finished. The server refusing a further connection (429 or 503) is
+waited out and the connection asked for again, up to a few times a tile (EVAL_REPORT 165), and
+the read says so (``TilesRead.throttled``, ``TilesRead.refusals``). The tile lists are read as
+one stream as before.
 """
 
 from __future__ import annotations
@@ -136,12 +138,16 @@ class TilesRead:
     seconds_download: float
     seconds_decode: float
     crs: str = ""  # the tiles' coordinate system, as their text names it
-    #: The most connections one tile was read over (EVAL_REPORT 163); 1: one stream.
+    #: The most connections one tile was read over at one time (EVAL_REPORT 163); 1: one
+    #: stream.
     connections: int = 1
-    #: The status (429 or 503) the server refused a connection with while a tile was read in
-    #: parts, and the tile's address; ``None`` when it refused none.
+    #: The status (429 or 503) the server first refused a connection with while a tile was
+    #: read in parts, and the tile's address; ``None`` when it refused none.
     throttled: int | None = None
     throttled_url: str | None = None
+    #: How many times the server refused a connection over every tile read (EVAL_REPORT 165:
+    #: each was asked for again after a wait, up to a few a tile).
+    refusals: int = 0
 
 
 # ------------------------------------------------------------------ finding the tiles
@@ -425,6 +431,7 @@ async def read_points(
     received = 0
     most = 1
     throttled: tuple[int, str] | None = None
+    refusals = 0
 
     def counted(now: int) -> None:
         if progress is not None:
@@ -483,6 +490,7 @@ async def read_points(
                 break
             seconds_download += time.monotonic() - started
             most = max(most, fetched.connections)
+            refusals += fetched.refusals
             if fetched.throttled is not None and throttled is None:
                 throttled = (fetched.throttled, tile.url)
             spent += len(fetched.content)
@@ -519,6 +527,7 @@ async def read_points(
             connections=most,
             throttled=None if throttled is None else throttled[0],
             throttled_url=None if throttled is None else throttled[1],
+            refusals=refusals,
         )
     if too_large:
         raise SourceError(

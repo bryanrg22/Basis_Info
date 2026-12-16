@@ -296,8 +296,10 @@ async def test_a_limited_download_and_a_failed_one_are_rows_not_errors(
     limited = Server(body)
     limited.answers[2] = lambda request, _s: httpx.Response(429, request=request)
     row = await once(limited, 8)
-    assert row["limited"] and row["throttled"] == 429 and row["served"] == 2
-    assert row["statuses"] == {"200": 1, "206": 1, "429": 1}
+    # refused once, asked again and used (EVAL_REPORT 165): the row says so and counts it
+    assert row["limited"] and row["throttled"] == 429 and row["refusals"] == 1
+    assert row["statuses"]["429"] == 1 and row["statuses"]["200"] == 1
+    assert row["opened"] >= row["served"] >= 2
     assert row["sha256"] == hashlib.sha256(body).hexdigest()  # read whole all the same
     gone = Server(body)
     gone.answers[0] = lambda request, _s: httpx.Response(404, request=request)
@@ -384,7 +386,8 @@ async def test_without_a_tile_cache_nothing_of_a_tile_is_written_to_disk(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """``collect`` with no ``--tiles``: the read the gather makes (the connections, the
-    deadline), every request noted, and a stop after a house the server limited."""
+    deadline), every request noted; a house the server limited is not a stop (EVAL_REPORT
+    165: the client waits refusals out), and the houses are read with a pause between."""
     second = tmp_path / "second"
     for name in ("g1", "g2", "g3"):
         cache(second, name, None, {"outcome": "no_survey", "state": "MT"})
@@ -410,6 +413,7 @@ async def test_without_a_tile_cache_nothing_of_a_tile_is_written_to_disk(
             "NAD83(2011) / Montana",
             connections=4,
             throttled=429 if len(asked) == 2 else None,
+            refusals=2 if len(asked) == 2 else 0,
         )
 
     router = Router()
@@ -418,21 +422,30 @@ async def test_without_a_tile_cache_nothing_of_a_tile_is_written_to_disk(
     monkeypatch.setattr(httpx, "AsyncHTTPTransport", lambda: httpx.MockTransport(router))
     monkeypatch.setattr(usgs_tiles, "work_units", units)
     monkeypatch.setattr(usgs_tiles, "read_points_within", read)
+    paused: list[float] = []
+
+    async def pause(seconds: float) -> None:
+        paused.append(seconds)
+
+    monkeypatch.setattr(l3, "pause_between", pause)
     out = tmp_path / "run"
-    argv = ["collect", "--out", str(out), "--second", str(second)]
+    argv = ["collect", "--out", str(out), "--second", str(second), "--pause-s", "90"]
     args = l3.parse_args([*argv, "--connections", "4", "--deadline-s", "600", "--interval-s", "0"])
-    assert args.tiles is None
+    assert args.tiles is None and args.max_refusals == 10
     assert await l3.run_collect(args) == 0
     got = {p.parent.name: json.loads(p.read_text()) for p in (out / "houses").glob("*/result.json")}
-    assert sorted(got) == ["g1", "g2"]  # stopped after the house the server limited
-    assert [a["connections"] for a in asked] == [4, 4] and asked[0]["deadline_s"] == 600.0
+    assert sorted(got) == ["g1", "g2", "g3"]  # the house the server limited is not a stop
+    assert [a["connections"] for a in asked] == [4, 4, 4] and asked[0]["deadline_s"] == 600.0
     assert got["g1"]["connections"] == 4 and got["g1"]["throttled"] is None
     assert got["g1"]["download_seconds"] == 150.0  # this read's own: there is no cache log
-    assert got["g2"]["throttled"] == 429
-    for name in ("g1", "g2"):  # each house's own requests, and only its own
+    assert got["g2"]["throttled"] == 429 and got["g1"]["deadline_s"] == 600.0
+    assert (got["g1"]["refusals"], got["g2"]["refusals"]) == (0, 2)
+    assert paused.count(90.0) == 2  # between the houses, not before the first
+    for name in ("g1", "g2", "g3"):  # each house's own requests, and only its own
         (noted,) = json.loads((out / "houses" / name / "requests.json").read_text())
         assert (noted["status"], noted["file"], noted["range"]) == (200, "USGS_LPC_MT_1.laz", None)
-    assert len(router.requests) == 2
+        assert noted["retry_after"] is None
+    assert len(router.requests) == 3 and not (out / "stopped.json").exists()
     # nothing of a tile on disk: no cache folder, no download log
     assert not (out / "downloads.jsonl").exists()
     assert not [p for p in tmp_path.rglob("*") if p.suffix in (".laz", ".part", ".vpc")]
@@ -453,3 +466,128 @@ async def test_collect_stops_before_a_house_when_the_disk_is_nearly_full(
     args = l3.parse_args(["collect", "--out", str(out), "--second", str(second)])
     assert await l3.run_collect(args) == 0
     assert not list((out / "houses").glob("*/result.json"))
+
+
+# ------------------------------------------------------------------ the run's stop rule (165)
+
+
+def answers(*statuses: int, retry_after: str | None = None) -> Any:
+    queue = list(statuses)
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        headers = {} if retry_after is None else {"retry-after": retry_after}
+        return httpx.Response(queue.pop(0), headers=headers, content=b"x", request=request)
+
+    return answer
+
+
+async def ask(transport: l3.WatchingTransport, url: str, ranged: bool = False) -> int:
+    headers = {"range": "bytes=10-20"} if ranged else {}
+    request = httpx.Request("GET", url, headers=headers)
+    return (await transport.handle_async_request(request)).status_code
+
+
+TILE_AT = f"https://{l3.TILE_HOST}/x/LAZ/t.laz"
+
+
+async def test_the_run_stops_when_a_plain_first_request_is_refused_twice_in_a_row() -> None:
+    watching = l3.WatchingTransport(
+        httpx.MockTransport(answers(429, 200, 429, 429)), guard_host=l3.TILE_HOST
+    )
+    assert await ask(watching, TILE_AT) == 429 and watching.stop is None
+    assert await ask(watching, TILE_AT) == 200 and watching.stop is None  # not in a row
+    assert await ask(watching, TILE_AT) == 429 and watching.stop is None
+    assert await ask(watching, TILE_AT) == 429
+    assert watching.stop is not None and "twice in a row" in watching.stop
+    with pytest.raises(l3.RunStopped):  # nothing more is sent to the tile server
+        await ask(watching, TILE_AT)
+    assert len(watching.seen) == 4 and watching.refusals == 3
+    assert not issubclass(l3.RunStopped, httpx.HTTPError)  # the client never retries it
+
+
+async def test_refused_further_connections_are_counted_to_the_runs_limit() -> None:
+    watching = l3.WatchingTransport(
+        httpx.MockTransport(answers(503, 503, 429, retry_after="30")),
+        guard_host=l3.TILE_HOST,
+        max_refusals=10,
+        prior=7,  # from the houses read before, in their requests.json
+    )
+    assert await ask(watching, TILE_AT, ranged=True) == 503
+    assert await ask(watching, TILE_AT, ranged=True) == 503 and watching.stop is None
+    assert await ask(watching, TILE_AT, ranged=True) == 429
+    assert watching.stop is not None and "10 refusals" in watching.stop
+    assert watching.seen[0]["retry_after"] == "30" and watching.plain_refused == 0
+    with pytest.raises(l3.RunStopped):
+        await ask(watching, TILE_AT)
+
+
+@pytest.mark.parametrize("status", [401, 403, 451])
+async def test_an_answer_that_may_be_a_block_stops_the_run_at_once(status: int) -> None:
+    watching = l3.WatchingTransport(
+        httpx.MockTransport(answers(status, 200)), guard_host=l3.TILE_HOST
+    )
+    assert await ask(watching, TILE_AT, ranged=True) == status
+    assert watching.stop is not None and "blocking" in watching.stop
+    with pytest.raises(l3.RunStopped):
+        await ask(watching, TILE_AT)
+
+
+async def test_other_hosts_are_not_watched_and_no_guard_is_no_stop() -> None:
+    other = l3.WatchingTransport(
+        httpx.MockTransport(answers(429, 429, 403, 200)), guard_host=l3.TILE_HOST
+    )
+    for _ in range(3):
+        await ask(other, "https://index.example.test/query")
+    assert other.stop is None and other.refusals == 0
+    assert await ask(other, TILE_AT) == 200
+    unguarded = l3.WatchingTransport(httpx.MockTransport(answers(429, 429, 429)))
+    for _ in range(3):
+        assert await ask(unguarded, TILE_AT) == 429
+    assert unguarded.stop is None
+
+
+def test_the_refusals_so_far_are_read_from_the_houses_of_the_run(tmp_path: Path) -> None:
+    for name, rows in (
+        ("a", [{"host": l3.TILE_HOST, "status": 429}, {"host": l3.TILE_HOST, "status": 206}]),
+        ("b", [{"host": l3.TILE_HOST, "status": 503}, {"host": "other.test", "status": 429}]),
+    ):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "requests.json").write_text(json.dumps(rows))
+    assert l3.refusals_so_far(tmp_path) == 2
+
+
+async def test_a_stopped_run_writes_why_and_the_next_run_does_not_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    second = tmp_path / "second"
+    for name in ("g1", "g2"):
+        cache(second, name, None, {"outcome": "no_survey", "state": "MT"})
+
+    async def units(_c: Any, lon: float, lat: float) -> list[usgs_tiles.WorkUnit]:
+        return [UNIT]
+
+    async def read(
+        client: Any, lon: float, lat: float, box: Any, **kw: Any
+    ) -> usgs_tiles.TilesRead | None:
+        await client.get(TILE_AT)
+        raise AssertionError("never reached: the tile server refused the first request")
+
+    async def no_sleep(_s: float) -> None:
+        return None
+
+    router = Router()
+    router.on("/LAZ/", httpx.Response(429))
+    monkeypatch.setattr(httpx, "AsyncHTTPTransport", lambda: httpx.MockTransport(router))
+    monkeypatch.setattr(usgs_tiles, "work_units", units)
+    monkeypatch.setattr(usgs_tiles, "read_points", read)  # one connection, no deadline
+    monkeypatch.setattr(l3, "PoliteClient", lambda **kw: PoliteClient(sleep=no_sleep, **kw))
+    out = tmp_path / "run"
+    args = l3.parse_args(["collect", "--out", str(out), "--second", str(second)])
+    assert await l3.run_collect(args) == 0
+    stopped = json.loads((out / "stopped.json").read_text())
+    assert stopped["after"] == "g1" and "twice in a row" in stopped["why"]
+    (result,) = [json.loads(p.read_text()) for p in (out / "houses").glob("*/result.json")]
+    assert result["outcome"] == "stopped"
+    assert len(router.requests) == 2  # the third try was never sent
+    assert await l3.run_collect(args) == 0  # a later run does not start
+    assert len(router.requests) == 2

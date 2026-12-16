@@ -29555,6 +29555,294 @@ in every document; none is fixed in this change.
 `web/FRONTEND_BACKLOG.md` section 38, and the private run files under
 `$BASIS_EVAL_DATA_DIR/verification/study_trace/v1/`.
 
+## 165. The third lidar source: refusals waited out, freed connections reused, and the large houses read (2026-12-15)
+
+**What this section is.** Section 163 left the third source (`GEO_LIDAR_FALLBACK=noaa+usgs`) off
+and named what was missing (163.7): what a refused connection should do, a finished connection
+taking over part of what is left, and the seven houses over 83 MB, which no path had read. This
+section builds the first two behind the existing setting (`GEO_LIDAR_TILE_CONNECTIONS`; one
+connection is the request it always was), reads the seven houses through the product's reader
+on the real server, and decides the defaults by a rule written down before the reads.
+
+### 165.1 The standard
+
+- **What a refusal asks of the client.** RFC 6585 section 4: a `429` means "too many requests
+  in a given amount of time", and the answer "MAY include a Retry-After header indicating how
+  long to wait before making a new request"; the RFC does not define how a server counts
+  requests or identifies the client (per resource, per server, or across a set of servers).
+  RFC 9110 section 10.2.3: `Retry-After` is either an HTTP date or a number of seconds, and
+  says how long the client "ought to wait before making a follow-up request"; with a `503` it
+  is how long the service is expected to be unavailable (15.6.4).
+- **What download tools do.** curl's `--retry` treats 408, 429, 500, 502, 503, 504 (and 522,
+  524) as transient; it waits one second, then doubles the wait for each retry up to ten
+  minutes, and it obeys `Retry-After` when the server sends one. aria2 retries a `503` only
+  when `--retry-wait` is above 0 (default 0), with that fixed wait, up to `--max-tries` (5);
+  its manual does not describe how an idle connection takes over part of a download, and says
+  nothing of `429`.
+- **What the server probably runs.** The refusals come from nginx (163.2). Its request limit
+  (`limit_req`) is a leaky bucket keyed, in the documented example, by the client's address;
+  requests over the rate plus the burst are refused, with `503` by default (`limit_req_status`;
+  this server answers `429`). A leaky bucket empties at its rate, so a wait longer than the
+  spacing the server accepts is what lets a refused request through.
+- **What follows for this client.** Honour `Retry-After` exactly where it is sent; where it is
+  not, wait and double, longer than the 20 s spacing 163 measured (a doubling from one second,
+  curl's, would be refused again at this server: 163.2 saw a request 1 to 2 s after another
+  refused); stop after a few refusals; add a random part to the wait so that two clients
+  refused together do not ask again together (the common practice for backoff).
+
+### 165.2 What was built
+
+In `PoliteClient.get(connections=n)` (`basis/geo/http.py`), only where `n` is above 1:
+
+1. **A refused further connection is asked for again** (`refusal_wait`). After a `429` or `503`
+   to a further connection, the client waits the `Retry-After` the server sent (never less than
+   the 20 s spacing), or with none `20 s x 2^k x (1 to 1.5)` for the k-th refusal (40 to 60 s,
+   then 80 to 120 s), and asks again for the second half of the largest stretch then unread.
+   A `Retry-After` over 120 s (`MAX_RETRY_AFTER_S`) ends the opening rather than being cut
+   short: asking sooner than the server said would disregard it. After three refusals of one
+   body (`MAX_PART_REFUSALS`) no more connections are opened for it; the read finishes over
+   the ones it has. A refused connection never fails the read.
+2. **A finished connection frees its place.** At most `n` connections read at once (counted as
+   connections reading, not ever opened, which is what 163's loop counted); when one has read
+   its stretch (or been closed at its cut), another may open, still 20 s or more after the
+   one before, for the second half of the largest stretch left, still only on an exact `206`
+   of the same file. A body sends at most `2n` further requests whatever the speeds
+   (`MAX_PART_REQUESTS_PER_CONNECTION`).
+3. **Every refusal is counted and reported.** `Fetched.refusals` (and `Fetched.opened`, the
+   connections that carried bytes in all; `Fetched.connections` is now the most reading at
+   once), `TilesRead.refusals` summed over the tiles, the gather's incident detail ("... 2
+   refusals in all: read over 3 of 8 connections"), and the `geo.source_failed` timeline event
+   with `status` `throttled` gains `refusals`. `Fetched.throttled` is the first refusal's
+   status, as before.
+4. **Unchanged.** One connection: the same request, the same retries (a test sends a refused
+   first request with `connections=1` and none, and compares). A retry of the whole request
+   after any refusal is still one stream (163.3 point 6). The first request is still the plain
+   download, nothing is asked before it, and the spacing is still 20 s.
+
+The harness (`evals.lidar_third_source collect`) no longer stops at the first refusal, which
+the client now handles. Its stop rule is in its transport, so it holds whatever the client
+does: once the plain first request of a tile is refused twice in a row, the run's refusals
+reach ten (counted across the houses already read), or the server answers 401, 403 or 451,
+nothing more is sent to the tile server and the run writes why (`stopped.json`). Every answer
+is noted with its time, `Retry-After`, and when and how its body ended.
+
+### 165.3 The rule, written before the reads
+
+Connections: **8**, the setting's maximum. By 163.5's model, at 4 the three largest of the seven
+houses still to read (g0621, g0096, g0516) and g0255 would pass 600 s; at 8 every one finishes
+with a minute or more to spare if no connection is refused, and the freed place changes nothing
+at 8 by the model (it matters below 8: at 6 it turns 12 of 15 inside into 14). At 8 a refused
+connection now costs 40 to 120 s of one connection's share, not the rest of the read: by the
+model with one refusal at the third further connection, 15 of 15 still finish (worst 493 s), against 9 of 15 when
+a refusal ends the opening (`run4/model_reuse.py`).
+
+`GEO_LIDAR_FALLBACK` becomes `noaa+usgs` and `GEO_LIDAR_TILE_CONNECTIONS` 8 **only if all four
+hold**:
+
+- **(a)** a clear majority of the 15 houses with a work unit finish inside the 600 s deadline
+  in actual reads through the product's reader (155.7, 163.6 and these): at least 10 of 15,
+  where a house read only at one connection before counts by its time at one connection unless
+  re-read here;
+- **(b)** no house read is judged wrong on its picture;
+- **(c)** refusals cost speed and never a read (no read fails or misses the deadline because
+  of a refusal), and nothing suggests the address is being blocked (no 401/403/451, no run
+  stop);
+- **(d)** the process's peak memory over the largest tile read leaves the staging worker
+  (2 GiB, `infra/staging/run.tf`) room for the rest of what it runs.
+
+Otherwise both defaults stay, and this section says exactly what is missing.
+
+### 165.4 The seven houses, read
+
+`collect` was run with no tile cache (nothing on disk but the points cut to the area), eight
+connections, the product's 600 s deadline and 1 s between requests to a host, one house a
+process (`run4/drive.sh`, under `/usr/bin/time -l` for the peak memory), two minutes between
+houses, nothing else on this machine talking to the server, and the stop rule of 165.2. The
+seven houses 163 had not read (h102 and h044 first, then by listed size), on 2026-12-15 from
+04:24 to 05:17 UTC, each through `usgs_tiles.read_points_within`, the shell and the drafts with
+today's settings as in 155.7. The run was not stopped: every house was read.
+
+| House | Work unit (flown) | System the tile states | Tiles | Bytes | Tile requests (200 / 206 / 429) | Most reading at once | Whole read | Decode and cut | Peak memory | Points per m2 | Rows drafted | Not drafted | Roof / footprint | Overlap | Reading |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| h044 (ME) | ME_WesternMtns_1_B24 (2024) | UTM zone 19N | 1 | 81.2 MB | 6 (1 / 4 / 1) | 5 | 209 s | 0.5 s | 459 MB | 7.4 | siding, roof, gutter | | 0.87 | 0.28 | fits: the footprint on record sits about 6 m west of the one raised rectangle there |
+| h102 (UT) | UT_WastachFault_L1_L2_2013 (2013) | none read: GeoTIFF keys only | 1 | 45.2 MB | 4 (1 / 3 / 0) | 4 | 133 s | | 221 MB | | none | the tile was passed over (below) | | | |
+| g0576 (CO) | CO_CONMGaps_2_D24 (2024) | UTM zone 13N | 1 | 197.4 MB | 8 (1 / 7 / 0) | 8 | 288 s | 1.6 s | 651 MB | 43.0 | siding, roof, gutter | | 1.41 | 0.37 | unclear: a tree crown over the west of the footprint; the outline runs about 7 m east of it |
+| g0255 (WA) | WA_Western_North_2016 (2016) | Washington State Plane South, US survey feet | 2 | 267.1 MB | 16 (2 / 14 / 0) | 8 | 459 s | 1.6 s | 657 MB | 18.1 | siding, roof, gutter | | 1.02 | 0.76 | fits |
+| g0621 (TN) | GA_HurricaneHelene_2_D25 (2025) | UTM zone 16N | 1 | 327.8 MB | 8 (1 / 7 / 0) | 8 | 429 s | 1.4 s | 834 MB | 18.1 | none | the shell refused the patch (`BASIS-GEO-022`, 2.37 times the footprint) | | | refusal sound: the footprint lies under tree crowns |
+| g0096 (AL) | AL_19Co_3_B24 (2025) | UTM zone 16N | 1 | 351.0 MB | 8 (1 / 7 / 0) | 8 | 451 s | 1.5 s | 882 MB | 85.9 | roof, gutter | siding: the wall height did not hold (6 of 9 reads agree; section 135) | 1.19 | 0.58 | fits, loosely: ragged where crowns touch it |
+| g0516 (HI) | HI_FEMAR9Kauai_Topo_D19 (2019) | UTM zone 4N | 1 | 385.4 MB | 8 (1 / 7 / 0) | 8 | 485 s | 2.4 s | 936 MB | 34.8 | roof, gutter | siding: as g0096 (6 of 9) | 1.17 | 0.47 | unclear: a low roof on sloping ground, the outline irregular and about 5 m south |
+
+Whole read is the lookups, the downloads and the decode, as the deadline counts them; the
+downloads alone were 205, 286, 457, 427, 449 and 482 s on the six that were decoded, against
+163.5's model at eight connections of 190, 283, 436, 415, 438 and 473 s (h044's 15 s over is
+the refusal, 165.5). Every tile's bytes are the bytes the server stated for the file, joined
+from the parts; no tile was compared with one stream here (163.4 did that on three tiles).
+
+What the seven add.
+
+- **Eight connections reading at once**, never seen before (163 saw six), on five houses with
+  no refusal: in every tile of 131 MB or more the eighth connection opened about 145 s after
+  the tile's first request and all eight read to the end. **The freed place was not used on the
+  real server**: no connection finished its stretch before the last one opened (it is tested
+  on the scripted server only).
+- **A tile over 83 MB**, up to 385 MB, the largest of the 15, inside the deadline with about
+  two minutes to spare, as the model said.
+- **A pin across two tiles over several connections** (g0255), and **a tile in feet**
+  (Washington State Plane South, US survey feet; 155.7 had read only metres): both read and
+  placed, the drafted roof on the footprint on record to within about 2 m.
+- **h102 has no points, and not for want of a read.** Its tile was downloaded in parts (45.2
+  MB; the products API lists 146.3 MB for it) and passed over by the reader: one request for
+  its first 64 KiB afterwards (`run4/probe_h102.py`, `probe_h102.txt`) shows a LAS 1.2 tile
+  whose coordinate system is stated only in GeoTIFF keys (record 34735), with no well-known
+  text record (2112), which `frame_of` requires ("the tile states its coordinate system in no
+  text record"). The house's pin is inside the tile's extent read as UTM zone 12N metres, so
+  the tile is the right one. Reading GeoTIFF keys is not built; nor is reading a tile's header
+  before the whole of it, which would have spent 64 KiB here rather than 45 MB.
+- **g0621 shows the shell refusing where it should**: the footprint on record lies inside
+  tree crowns (92 % of the points in it over 2 m above the nearest ground, a tenth over 12 m),
+  and the patch the points gave is 2.37 times the footprint.
+- **A class not in the ASPRS standard** (46) in g0516's tile, about 4,000 points of the roof
+  area; the shell classifies the roof itself and read through it.
+
+### 165.5 Refusals
+
+One refusal in the run. Of 58 requests to the tile server, the 8 plain first requests of the
+8 tiles were all accepted, and of the 50 further connections asked for, 49 were accepted and 1
+was refused: h044's fifth tile request, at 86.7 s, with four connections reading, a `429` with
+no `Retry-After`. The client waited (asked again at 136.6 s, 50 s later, inside its 40 to 60 s)
+and the server accepted the connection (`206`), which read its 4.3 MB stretch. The read
+finished in 209 s, about 15 s over the model's 190 s without a refusal (arithmetic). No `503`,
+no `401`, `403` or `451`, no run stop.
+
+With 163's run: 69 further connections asked of the server from this address, 2 refused, each
+when three or four connections were reading, while five reads in this run had eight reading
+with none refused. So the limit is not a fixed number of connections at once; what it is stays
+unknown, and was not probed (that means asking to be refused).
+
+### 165.6 The pictures
+
+One reader (the builder of this section), one pass, on the harness's pictures
+(`run4/read/pictures/<house>.png`) and a second picture made for this section, the height of
+each point above the nearest ground points (`<house>_local.png`, `run4/picture_local.py`), so a
+roof on a slope or under crowns can be told from the hillside; the heights inside each outline
+are in `run4/inside.txt`. Readings in `run4/read/readings.json`; in the table of 165.4.
+g0660, read in 163.6 and not given a reading there, is read here: **fits, loosely** (the
+drafted roof is the footprint's rectangle, about 1 m ragged where trees touch it; 1.34, 0.71).
+
+Of the six roofs drafted in this run and g0660's: 4 fit (2 loosely), 2 unclear, **0 wrong**;
+with 155.7's seven, 13 houses drafted, 8 fit, 5 unclear, 0 wrong, on one reader's pictures.
+
+**A second reader, on four of them (the reviewer, before merging).** g0255, g0516, g0576 and
+h044, both pictures each. On a first look the reviewer read g0576 as wrong and h044 as unclear,
+having taken the yellow outline for the drafted roof. The picture code draws the drafted roof in
+blue and the footprint on record in yellow (`picture_local.py`, `poly(..., (60, 140, 255))` for
+the roof), and `inside.txt` agrees: the drafted outline lies 7.2 m east and 3.5 m north of the
+footprint at g0576 and 5.4 m east at h044, and at h044 84 % of the points inside the drafted
+outline stand over 2 m (median 4.4 m) against 42 % inside the footprint (median 0.03 m). Read
+with the colours right, the reviewer's readings are the builder's: g0255 fits, h044 fits (the
+footprint on record is on the ground beside the raised rectangle the roof is drafted on), g0576
+unclear leaning fits (the drafted outline is the house's dark rectangle; it is the footprint on
+record that runs onto the crown to the west), g0516 unclear (a low roof on a slope). So none
+wrong on two readers for these four; the other three drafted here (g0096, g0660 and the refused
+g0621) have one reader. The pictures carry no legend for the two outlines; that is how the
+first look went wrong, and a legend is the fix for the next run.
+
+### 165.7 Memory
+
+The peak resident memory of each house's process is in the table. Over the five one-tile reads
+it is about 330 MB plus 1.57 times the tile (a straight line through h044 and g0516 that the
+other three lie within 12 MB of; h102's 221 MB is a 45 MB tile that was not decoded). The
+staging worker container is 1 CPU and 2 GiB (`infra/staging/run.tf`, `python -m basis.worker`);
+`docker-compose.yml` sets no limit. The geo worker (`python -m basis.geo`) has no container in
+either yet, and runs two gathers at once (`MAX_CONCURRENT_GATHERS`).
+
+- **One gather at the largest tile: 0.94 GB, measured**, 44 % of 2 GiB.
+- **Two at once, both at the 400 MB cap: about 1.6 GB, arithmetic** (330 MB + 2 x 1.57 x 400
+  MB), 74 % of 2 GiB, about 0.56 GB left. Not measured.
+- So a 385 MB tile is safe in a 2 GiB process by measurement for one gather and by arithmetic
+  for two; the geo worker's container, when it is deployed, should be given at least that.
+
+### 165.8 The rule applied, and the defaults
+
+- **(a) holds: 11 of 15 inside the 600 s** in actual reads through the product's reader:
+  g0781 (160 s), g0212 (225 s), g0415 (459 s), g0702 (577 s) at one connection (155.7); g0660
+  (355 s, 163.6); h044, g0576, g0255, g0621, g0096 and g0516 (209 to 485 s, here). Outside:
+  g0072 (622 s), g0348 (687 s) and g0656 (985 s), read at one connection only and counted by
+  that, as the rule says (163.5's model puts them at 179 to 309 s over eight; not counted).
+  h102 finished in 133 s but its tile was passed over, so it is not counted inside.
+- **(b) holds: none wrong** (165.6).
+- **(c) holds**: the one refusal cost about 15 s and no read; no sign of a block.
+- **(d) holds**: 0.94 GB at the largest tile (165.7).
+
+**The defaults change**: `GEO_LIDAR_FALLBACK` from `noaa` to `noaa+usgs`, and
+`GEO_LIDAR_TILE_CONNECTIONS` from 1 to 8 (`config.py`, `.env.example` and its pin in
+`tooling/client_data_exceptions.txt`, `docs/api/PUBLIC_GEO.md`, the tests that pinned the old
+values). `PUBLIC_GEO` is still off by default, so nothing gathers unless a deployment turns it
+on and runs the geo worker; `GEO_LIDAR_FALLBACK=noaa` and `GEO_LIDAR_TILE_CONNECTIONS=1` give
+the gather before. Against it, for the reviewer: two refusals in 69 is a small sample from one
+address; a deployment that runs several gathers at once from one address asks the server for
+more connections than any run here (two gathers a process, eight each); and the three houses
+counted outside were never read over eight.
+
+### 165.9 Tests and planted mistakes
+
+| Test file | Tests | Covers |
+|---|---|---|
+| `tests/unit/geo/test_http_parts.py` (changed) | 97 (was 81) | 429 and 503 to a further connection waited out and the connection used; the wait (twice the spacing, doubling, the random part); refused up to the cap of three, and nothing after it; refusals between accepted connections; `Retry-After` in seconds and as a date, never under the spacing, and one over 120 s ending the opening; the first refusal's status kept; a retry after a refused connection one stream; a freed place taken for the second half of what is left (the exact ranges asked), never more reading at once than asked, each after the spacing; no place while all read; one connection refused retried exactly as before, nothing counted; a refused first request counted; every case the bytes of one stream |
+| `tests/unit/geo/test_usgs_tiles.py` (changed) | 39 (was 37) | a tile refused to the cap, and refused once then used, the count reported and the points those of one stream |
+| `tests/unit/geo/test_lidar_third_source.py` (changed) | 22 | the incident's count and the event's `refusals`; the new defaults (`noaa+usgs`, 8) |
+| `tests/unit/evals/test_lidar_third_source.py` (changed) | 22 (was 14) | the run's stop rule: plain request refused twice in a row (not with a success between), ten refusals across houses, 401/403/451 at once, nothing sent after a stop, other hosts not watched, `stopped.json` and a later run refused; a limited house no longer stops the run; the pause between houses; the refusals in each house's result |
+| `tests/unit/geo/test_lidar_second_source.py`, `tests/unit/evals/test_lidar_gathers.py` (changed) | 9, 13 | the new default (and `noaa` still accepted); the gathers harness stubs the third source, now asked by default |
+
+Mistakes planted one at a time in the changed files, the test files above and section 161's
+`test_lidar_trace.py` run, each restored (`run4/planted/plant.py`, a copy of run3's with 165's
+plants added, run on a scratch copy of the backend). First pass: 87 of 90 applied caught; the
+two that showed a gap (the first refusal's status replaced by a later one; the harness not
+keeping a house's refusals) got tests. Second pass: **106 plants, 97 applied, 96 caught**: 42
+new for 165 (all caught: a refusal ending the opening as in 163, the wait skipped, not
+growing, starting at the spacing, with no random part; `Retry-After` ignored, not read, cut
+short, or obeyed under the spacing; no cap, the cap one late; a refusal not counted or its
+status not kept; a finished connection never freeing its place, the freed place not
+signalled or taken without the spacing; more reading at once than asked; the most at once
+reported as every one opened; no bound on further requests; the refusals of a failed attempt
+forgotten; the reader, the incident and the event without the count; thirteen in the
+harness's stop rule), 7 of 163's retargeted where 165 rewrote their text (all caught), and 48
+of 163's as they were (47 caught). Not applied: 9, the 7 retargeted and 2 that are now the
+intended behaviour (opening going on after a `429`; `collect` going on after a limited house).
+The one missed is 163.8's: the last check that the parts cover the file, which no server's
+answer reaches.
+
+### 165.10 Suites, gates, what is and is not verified
+
+**Suites and gates** (provider keys unset; no database, because the local test server was in
+use by other work). `ruff check` clean; `ruff format --check` 1,236 files; plain `mypy` 576
+files clean; the catalogue (417 codes, none added; 005 a sentence changed), the OpenAPI
+document and the rule fingerprints up to date; the client-data guard 2,255 files clean.
+Unit suite 8,736 passed, 16 skipped, 17 errors: `tests/api/test_input_records.py` (5) and
+`tests/integration/db/test_linked_accounts.py` (12), which start a database container and found
+no Docker, as in 163.9. The integration and slow suite was not run.
+
+**Verified.** Every number in 165.4 and 165.5 (a real server, the product's reader, the
+product's deadline); eight connections reading at once; a refused connection waited out and
+used on the real server; a 385 MB tile and a two-tile pin inside the deadline; a tile in US
+survey feet placed; the peak memory of one gather; h102's cause, by a 64 KiB request; every
+case of 165.9 on a scripted server.
+
+**Not verified.** A `Retry-After` from this server (it sent none), a `503`, a second or third
+refusal of one tile, or the cap; a freed place taken on the real server; the read inside a gather activity, the incident and the
+timeline event against a real server or database (unit-tested on the in-memory store); two
+gathers at once, and the memory then (arithmetic only); the three houses outside at eight
+connections; reading from a data centre's address; the cause or the size of the server's
+limit; the positions check of 155.3; a second reader of the pictures. No study was priced.
+
+**Records.** `$BASIS_EVAL_DATA_DIR/lidar_coverage/usgs_tiles_2026-12-15/run4/`:
+`model_reuse.py` and `model_reuse.json` (165.3's arithmetic), `drive.sh` and `drive.log` (the
+run, peak memory and disk after each house), `read/` (each house's `requests.json` with every
+answer and its timing, `result.json`, `points`; `third_source.json` and `.md`; the pictures;
+`readings.json`), `probe_h102.py` and `probe_h102.txt`, `picture_local.py`, `inside.py` and
+`inside.txt`, `planted/` (the script, both passes). No tile was written to disk. Nothing was
+paid: the source is free and needs no key.
+
 ## 166. One request id from the API call to every step, call and log line; the firm and the user on every row (2026-12-15)
 
 Bryan asked that every action in a study be traceable: which firm, which user, and one id that
