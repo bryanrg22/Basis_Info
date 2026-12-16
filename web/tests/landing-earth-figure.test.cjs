@@ -1,7 +1,7 @@
 // The demo page's overhead figure (site/landing/src/earth.js, src/data/earth.json written by
 // tools/earth_measure.py from the product's own lidar shell): the dots are the survey's points on
 // the picture, the roof dots are inside the drafted outline, the side view's heights are the
-// shell's, the steps play in the order the founder asked for, and the card shows no numbers.
+// shell's, the steps play in the order the founder asked for, and every number shown is the engine's.
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const landing=path.join(__dirname,'../site/landing');
 const raw=fs.readFileSync(path.join(landing,'src/data/earth.json'),'utf8');
@@ -128,6 +128,30 @@ test('the dots are drawn in the engine pictures\' colours: grey ground, red to y
  assert.match(script,/if \(kind === GROUND \|\| h < 1\) return 'rgb\(95,95,100\)';/);
  assert.match(script,/Math\.round\(200 \+ 55 \* t\)\},\$\{Math\.round\(60 \+ 180 \* t\)\},\$\{Math\.round\(40 \+ 20 \* t\)\}/);
  assert.match(script,/ROOF_COLOUR = 'rgb\(255,150,40\)', OTHER_COLOUR = 'rgb\(45,45,52\)'/);
+});
+
+test('the numbers on the card are the engine\'s: the readings and the side view\'s heights come from the record, none is written by hand',()=>{
+ const r=data.readings;
+ assert.deepEqual(Object.keys(r),['roof_surface_m2','gutters_m','wall_height_m','wall_perimeter_m','siding_m2']);
+ for(const v of Object.values(r))assert(typeof v==='number'&&v>0);
+ assert.equal(r.wall_height_m,data.side.eave_m,'the wall height shown is the side view\'s wall top');
+ // a wall face is the perimeter times the wall height (EVAL_REPORT 152)
+ assert(Math.abs(r.siding_m2/(r.wall_perimeter_m*r.wall_height_m)-1)<0.02);
+ // the script reads every reading and height from the record, and converts with the standard factors
+ for(const k of Object.keys(r))assert(script.includes(`r.${k}`),k);
+ assert.match(script,/feet\(side\.ridge_m\)/);assert.match(script,/feet\(side\.eave_m\)/);
+ assert.match(script,/const FT = 3\.28084, SQFT = 10\.7639;/);
+ // shown only at the end (and the heights only in the side view)
+ const body=script.slice(script.indexOf('async function play('));
+ assert(body.indexOf("read.classList.add('is-on')")>body.indexOf("tween({ gone: 1"));
+ assert(body.indexOf("heights.classList.add('is-on')")>body.indexOf("trace(profile"));
+ assert(body.indexOf("heights.classList.remove('is-on')")<body.indexOf("tween({ tilt: 0"));
+});
+
+test('the bar shows the basis mark beside the word',()=>{
+ assert.match(script,/assets\/basis-mark\.png/);
+ assert.match(script,/brand\.append\(logo, el\('span', 'wm', 'basis'\)\)/);
+ assert(fs.existsSync(path.join(__dirname,'../assets/basis-mark.png')));
 });
 
 test('reduced motion shows the finished picture and starts nothing',()=>{

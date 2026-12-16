@@ -184,6 +184,8 @@ html[data-device=phone] .entry-form [data-signin],html[data-device=phone] .entry
 .msr{container-type:inline-size;margin-top:12px;border-radius:14px;background:var(--surface);box-shadow:0 0 0 1px #c9d6c8,0 30px 60px -40px #13261c66;color:var(--ink);overflow:hidden}
 .msr-bar{display:flex;align-items:center;gap:14px;height:48px;padding:0 16px 0 20px;border-bottom:1px solid var(--line);font-size:14px;white-space:nowrap}
 .msr-bar .wm{font-size:17px}
+.msr-brand{display:flex;align-items:center;gap:7px;flex:none}
+.msr-logo{display:block;width:22px;height:22px}
 .msr-addr{flex:1;min-width:0;display:flex;align-items:center;gap:8px;height:32px;padding:0 12px;border:1px solid #cdc8ba;border-radius:8px;background:#fff;color:var(--ink);transition:border-color .2s,box-shadow .2s}
 .msr-addr svg{flex:none;width:14px;height:14px;fill:none;stroke:var(--muted);stroke-width:1.4;stroke-linejoin:round}
 .msr-typed{min-width:0;overflow:hidden;text-overflow:ellipsis}
@@ -271,4 +273,24 @@ html[data-device=phone] .entry-form [data-signin],html[data-device=phone] .entry
   .msr-steps li:first-child{padding-left:14px}.msr-steps li:last-child{padding-right:14px}
   .msr-steps span{display:none}
   .msr-say{display:block;padding-top:9px}
+}
+
+/* the side view's heights and the finished readings (the engine's numbers, in feet) */
+.msr-heights{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .5s}
+.msr-heights.is-on{opacity:1}
+.msr-h{position:absolute;left:0;right:0;height:0;border-top:1.5px dashed}
+.msr-h b{position:absolute;left:12px;bottom:4px;font:500 12px/1 var(--mono);white-space:nowrap}
+.msr-h.is-ridge{border-color:#ffdc50}.msr-h.is-ridge b{color:#ffdc50}
+.msr-h.is-wall{border-color:#50aaff}.msr-h.is-wall b{color:#50aaff}
+.msr-h.is-ground{border-color:#c8c8c8}.msr-h.is-ground b{color:#c8c8c8}
+.msr-read{position:absolute;right:10px;top:10px;margin:0;display:grid;row-gap:2px;padding:9px 12px 10px;border-radius:6px;background:#0f0f12e6;color:#bdbdc4;font-size:11px;line-height:1.25;opacity:0;transition:opacity .5s;pointer-events:none}
+.msr-read.is-on{opacity:1}
+.msr-read dt{margin:4px 0 0}
+.msr-read dt:first-child{margin-top:0}
+.msr-read dd{margin:0;color:#fff;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+@container (max-width:470px){
+  .msr-read{right:6px;top:6px;row-gap:0;padding:5px 7px 6px;font-size:8.5px}
+  .msr-read dt{margin-top:2px}
+  .msr-read dd{font-size:10.5px}
+  .msr-h b{font-size:10px;left:auto;right:8px}
 }

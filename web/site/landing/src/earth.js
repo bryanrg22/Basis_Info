@@ -4,10 +4,13 @@
 // dark the way the engine's own pictures show them; everything that is not roof turns grey and the
 // roof's dots turn orange; the roof's edge (blue) and the walls (white) draw themselves around
 // them; the scan tips onto its side to show the wall and roof heights; and the photo comes back
-// with the outline on it. Each loop starts empty again and types the address again. Every dot, line and height is the product's own (src/data/earth.json, written by
+// with the outline on it and the readings the engine drafted from it (roof, gutters, wall height,
+// wall perimeter, siding). In the side view the ground, the top of the walls and the ridge are
+// drawn across the house with their heights. Each loop starts empty again and types the address
+// again. Every dot, line and height is the product's own (src/data/earth.json, written by
 // tools/earth_measure.py, which runs basis.geo.shell on the house's public USGS points under the
 // product's settings and places the result on the picture the way the app does). Nothing here is
-// drawn by hand, and the card shows no numbers.
+// drawn by hand: the numbers shown are the engine's (d.readings, d.side), converted to feet.
 // It plays when the card comes into view and loops while it stays there (resting on the finished
 // picture while a form field has focus). Transform, opacity, stroke and one canvas, in a card whose
 // height is set by its width, so nothing moves the page. Reduced motion: the finished picture,
@@ -61,7 +64,7 @@ const DOT_M = 0.24; // a dot's width on the ground (m), as the engine's pictures
 async function mount(box) {
   const d = await (await fetch(new URL('data/earth.json', import.meta.url))).json();
   const W = d.photo.width, H = d.photo.height, side = d.side, MPP = side.metres_per_px;
-  box.setAttribute('aria-label', 'An address typed into basis; the aerial photo of the house from above; the public laser scan of it as dots coloured by height; the ground and the trees greyed out, leaving the roof; the roof edge and the walls drawn around it; a side view of the walls and the roof; and the picture with the outline on it.');
+  box.setAttribute('aria-label', 'An address typed into basis; the aerial photo of the house from above; the public laser scan of it as dots coloured by height; the ground and the trees greyed out, leaving the roof; the roof edge and the walls drawn around it; a side view of the walls and the roof with the heights of the walls and the ridge; and the picture with the outline on it and the measurements basis drafted.');
 
   const bar = el('div', 'msr-bar');
   const addr = el('span', 'msr-addr');
@@ -69,7 +72,11 @@ async function mount(box) {
   addr.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14.5s4.5-4.1 4.5-7.7a4.5 4.5 0 0 0-9 0c0 3.6 4.5 7.7 4.5 7.7z"/><circle cx="8" cy="6.7" r="1.6"/></svg>';
   addr.append(typed, el('i', 'msr-caret'));
   const state = el('span', 'msr-state');
-  bar.append(el('span', 'wm', 'basis'), addr, state);
+  const logo = el('img', 'msr-logo');
+  logo.src = new URL('../../assets/basis-mark.png', document.baseURI).href; logo.alt = ''; logo.width = 22; logo.height = 22;
+  const brand = el('span', 'msr-brand');
+  brand.append(logo, el('span', 'wm', 'basis'));
+  bar.append(brand, addr, state);
 
   const stage = el('div', 'msr-stage');
   stage.style.aspectRatio = `${W} / ${H}`;
@@ -88,7 +95,24 @@ async function mount(box) {
   pin.style.left = `${(d.pin[0] / W) * 100}%`; pin.style.top = `${(d.pin[1] / H) * 100}%`;
   const src = el('span', 'msr-src', STEPS[0].label);
   const credit = el('span', 'msr-credit', `Photo: ${d.photo.credit_short} ${String.fromCharCode(0xb7)} Lidar: USGS`);
-  stage.append(photo, shade, canvas, svg, pin, src, credit);
+  // the side view's heights: the ground, the top of the walls and the ridge, across the house
+  const FT = 3.28084, SQFT = 10.7639;
+  const feet = (m) => `${(m * FT).toFixed(1)} ft`;
+  const heights = el('div', 'msr-heights');
+  heights.setAttribute('aria-hidden', 'true');
+  const hline = (cls, text) => { const h = el('span', `msr-h ${cls}`); h.append(el('b', null, text)); heights.append(h); return h; };
+  const hRidge = hline('is-ridge', `Ridge ${feet(side.ridge_m)}`), hWall = hline('is-wall', `Wall top ${feet(side.eave_m)}`), hGround = hline('is-ground', 'Ground');
+  // what basis drafted, shown on the finished picture
+  const r = d.readings;
+  const read = el('dl', 'msr-read');
+  for (const [k, v] of [
+    ['Roof (sloped surface)', `${Math.round(r.roof_surface_m2 * SQFT).toLocaleString('en-US')} sq ft`],
+    ['Gutters', `${Math.round(r.gutters_m * FT).toLocaleString('en-US')} ft`],
+    ['Wall height', feet(r.wall_height_m)],
+    ['Wall perimeter', `${Math.round(r.wall_perimeter_m * FT).toLocaleString('en-US')} ft`],
+    ['Siding (before windows)', `${Math.round(r.siding_m2 * SQFT).toLocaleString('en-US')} sq ft`],
+  ]) { read.append(el('dt', null, k), el('dd', null, v)); }
+  stage.append(photo, shade, canvas, svg, pin, heights, read, src, credit);
 
   const steps = el('ol', 'msr-steps');
   steps.setAttribute('aria-hidden', 'true');
@@ -139,6 +163,12 @@ async function mount(box) {
     profile.paths.forEach((p) => p.setAttribute('d', dpath));
   }
 
+  function placeHeights() { // at the full tilt: each height's line across the stage, by fraction
+    const y = (h) => `${(project(C[0], C[1], h)[1] / H) * 100}%`;
+    const keep = v.tilt; v.tilt = 1;
+    hRidge.style.top = y(side.ridge_m); hWall.style.top = y(side.eave_m); hGround.style.top = y(0);
+    v.tilt = keep;
+  }
   const ctx = canvas.getContext('2d');
   let scale = 1, dpr = 1;
   function size() {
@@ -198,6 +228,7 @@ async function mount(box) {
     show(outline, !start); show(walls, !start); show(prism, false); show(profile, false);
     pin.style.visibility = 'hidden';
     note.classList.toggle('is-on', !start);
+    read.classList.toggle('is-on', !start); heights.classList.remove('is-on');
     step(start ? null : 'all');
     if (!start) cells.forEach((li) => li.classList.add('is-done'));
     status(start ? 'wait' : 'done');
@@ -233,6 +264,7 @@ async function mount(box) {
       if (!first) {
         // the loop: the finished photo and its outline fade to the empty card, which starts again
         box.classList.add('is-hold');
+        read.classList.remove('is-on');
         await Promise.all([photo, credit, src, ...outline.paths, ...walls.paths].map((n) => anim(n, [{ opacity: 1 }, { opacity: 0 }], { duration: 600, fill: 'forwards' })));
         live.splice(0).forEach((a) => a.cancel());
         setState(true);
@@ -275,7 +307,9 @@ async function mount(box) {
       show(prism, true);
       await tween({ tilt: 1 }, 1400, token);
       await trace(profile, 900);
-      await wait(1500, token);
+      placeHeights(); heights.classList.add('is-on');
+      await wait(2600, token);
+      heights.classList.remove('is-on');
       anim(profile.g, [{ opacity: 1 }, { opacity: 0 }], { duration: 400 });
       await tween({ tilt: 0, side: 0 }, 1200, token);
       show(profile, false); show(prism, false);
@@ -286,7 +320,8 @@ async function mount(box) {
       await tween({ gone: 1, shade: 0 }, 900, token);
       status('done');
       note.classList.add('is-on');
-      await wait(4200, token);
+      read.classList.add('is-on');
+      await wait(5200, token);
       next(token);
     } catch { /* replaced by a newer run */ }
   }

@@ -265,9 +265,19 @@ def main() -> int:
         "roof": ring_on_picture(s.roof_outline_lonlat),
         "walls": ring_on_picture(s.wall_outline_lonlat),
         "side": side,
+        # What the engineer is shown at the end, straight from the shell (metres; the page shows feet):
+        # the sloped roof surface, the gutters (the eaves' length), the main wall height, the wall
+        # perimeter and the wall face before windows and doors are taken out.
+        "readings": {
+            "roof_surface_m2": round(float(s.roof_area_m2), 2),
+            "gutters_m": round(float(s.gutter_m), 2),
+            "wall_height_m": round(float(s.eave_main_m), 2),
+            "wall_perimeter_m": round(float(s.perimeter_m), 2),
+            "siding_m2": round(float(s.wall_face_m2), 2),
+        },
         "dots": {"fields": ["x", "y", "height_m", "kind"], "kinds": KINDS, "rows": rows},
         "check": check,
-        "note": "The public laser survey of the house, and the roof outline basis drafts from it.",
+        "note": "The public laser survey of the house, and the outline and measurements basis drafts from it.",
     }
     text = json.dumps(out, separators=(",", ":"), ensure_ascii=False)
     DATA.write_text(text + "\n", encoding="utf-8")
