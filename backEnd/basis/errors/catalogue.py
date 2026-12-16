@@ -5190,8 +5190,10 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         "refused that part (EVAL_REPORT 110), with `MEASURE_DRAFTS_CUT_ROOF=refuse` its "
         "roof reaches the edge of the area read (EVAL_REPORT 131), or, with "
         "`MEASURE_DRAFTS_SIZE_CHECK=refuse`, its roof is under half or over twice the "
-        "building footprint on record at the pin (EVAL_REPORT 133). The row keeps today's "
-        "formula. A cause the catalogue has its own code for is written with that code "
+        "building footprint on record at the pin (EVAL_REPORT 133). The row waits for the "
+        "engineer, unpriced (`input:roof_area`, `input:siding_area`, `input:gutter_length`; "
+        "EVAL_REPORT 169); with `MEASURE_FORMULA_FALLBACK=true` it keeps the formula from "
+        "the appraisal. A cause the catalogue has its own code for is written with that code "
         "instead (EVAL_REPORT 161): no lidar at the address (`BASIS-GEO-010`), a lidar read "
         "or a shell that failed (`BASIS-GEO-005`, `-006`, `-011`), a gather that failed "
         "(`BASIS-GEO-004`, `-015`).",

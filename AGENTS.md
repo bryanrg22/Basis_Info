@@ -111,6 +111,9 @@ client-data guard on every commit.
   (`cost:MATERIAL_ROW_MISSING`, `COST_MATERIALS`, EVAL_REPORT 117), and a new cost row says which
   materials its line is for. (A material that was not identified is priced on the label's row
   and flagged, `cost:MATERIAL_ASSUMED`: section 117.6 says why, and the question is open.)
+  Nor is a formula a measurement: a roof, siding, gutter or landscaping row that no lidar draft
+  or engineer measured waits for the engineer (`input:roof_area` ..., `MEASURE_FORMULA_FALLBACK`,
+  EVAL_REPORT 169) instead of being estimated from the appraisal's area and stories.
 - **No CPU work on the event loop.** Async activities share the worker's loop with Temporal's
   workflow activations, which the SDK times at 2 s (`TMPRL1101`); decode, resize, crop, render
   or parse on a thread (`asyncio.to_thread`, `prepare_image_in_thread`).

@@ -63,7 +63,7 @@ itself where no fallback is defined).
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Final, NamedTuple
 
 import numpy as np
@@ -1112,3 +1112,348 @@ def fitted_outline(
         free_min=free_min,
         why=why,
     )
+
+
+# ------------------------------------------------------------------ the squared outline
+
+#: The fewest roof points a squared outline is drawn from (EVAL_REPORT 172): under this the
+#: caller keeps the cells' outline.
+SQUARED_MIN_POINTS: Final = 30
+#: How far outward each squared line is moved from the outermost roof points, in point
+#: spacings: the last return sits on average half a spacing inside the roof's edge on a scan
+#: in rows (EVAL_REPORT 172).
+SQUARED_OUT: Final = 0.5
+#: The shortest edge a squared outline keeps, in metres and in point spacings (the larger
+#: holds): a step shallower than about two and a half spacings is not resolved by the scan.
+SQUARED_MIN_EDGE_M: Final = 1.0
+SQUARED_MIN_EDGE_SPACINGS: Final = 2.5
+#: The cells the roof points are binned on along the building: the shell's 0.5 m, or this many
+#: point spacings where the scan is sparser (so a cell still holds a point or two).
+SQUARED_CELL_SPACINGS: Final = 1.25
+#: The most the squared ring may differ from the building's own cells, as the area between
+#: them over the ring's perimeter (a mean width, metres): over it the ring is not the cells'
+#: building (EVAL_REPORT 172) and the caller keeps the cells' outline.
+SQUARED_MAX_MISFIT_M: Final = 1.0
+#: A second piece of the cells laid along the building larger than this share of the first
+#: means two buildings the squared outline will not join: it is refused.
+SQUARED_SECOND_PIECE: Final = 0.05
+#: Roof points this far inside a line, and not past its ends, place it.
+SQUARED_REACH_M: Final = 1.0
+#: A staircase: this many short edges in a row whose corners turn left and right in turn
+#: (a wall off the building's two directions drawn in steps): refused, the caller keeps the
+#: cells' outline. On 168 coverage houses the run is 4 or under on 159 and 8 or over on
+#: two (a block of buildings and one on a lean); a 45-degree wing at 6 points a square metre
+#: gives 8 to 9 (EVAL_REPORT 172).
+SQUARED_STAIR_EDGES: Final = 8
+#: An edge under this is short enough to be a step of a stair.
+SQUARED_STAIR_M: Final = 4.0
+
+
+def stair_run(ring: Sequence[tuple[float, float]], short: float = SQUARED_STAIR_M) -> int:
+    """The most edges under ``short`` in a row whose corners between them turn left and right
+    in turn (a run of one short edge is 1; the ring's own corners count once round)."""
+    m = len(ring)
+    if m < 4:
+        return 0
+    p = np.asarray(ring, dtype=np.float64)
+    d = np.roll(p, -1, axis=0) - p  # edge k runs from corner k to corner k + 1
+    is_short = np.hypot(d[:, 0], d[:, 1]) < short
+    turn = np.sign(np.roll(d, 1, axis=0)[:, 0] * d[:, 1] - np.roll(d, 1, axis=0)[:, 1] * d[:, 0])
+    if is_short.all():
+        return m
+    best = run = 0
+    start = int(np.argmin(is_short))  # a long edge: no run is cut by where the loop starts
+    for k in range(1, m + 1):
+        e = (start + k) % m
+        if not is_short[e]:
+            run = 0
+        elif run and turn[e] != -turn[(e - 1) % m]:
+            run = 1
+        else:
+            run += 1
+        best = max(best, run)
+    return best
+
+
+def _pieces(q: Array, size: float) -> list[tuple[NDArray[np.bool_], float, float]]:
+    """The points binned on ``size`` cells (as :func:`cell_mask`: closed once with a 3 x 3
+    square, hole-filled), each connected piece larger than :data:`SQUARED_SECOND_PIECE` of
+    the largest, largest first, with the west and south edges of the first cell."""
+    from scipy import ndimage
+
+    if len(q) == 0:
+        return []
+    west = float(np.floor(q[:, 0].min() / size) * size - 2 * size)
+    south = float(np.floor(q[:, 1].min() / size) * size - 2 * size)
+    i = ((q[:, 0] - west) / size).astype(np.int64)
+    j = ((q[:, 1] - south) / size).astype(np.int64)
+    grid = np.zeros((int(i.max()) + 3, int(j.max()) + 3), dtype=bool)
+    grid[i, j] = True
+    grid = ndimage.binary_closing(grid, structure=np.ones((3, 3)), border_value=0)
+    grid = ndimage.binary_fill_holes(grid)
+    labels, count = ndimage.label(grid)
+    if count == 0:
+        return []
+    sizes = np.asarray(ndimage.sum(grid, labels, range(1, count + 1)), dtype=np.float64)
+    order = np.argsort(-sizes, kind="stable")
+    keep = [int(k) for k in order if sizes[k] >= SQUARED_SECOND_PIECE * sizes[order[0]]]
+    return [(labels == (k + 1), west, south) for k in keep]
+
+
+class _Side(NamedTuple):
+    """One edge of :func:`squared_outline` in the building's own frame: ``way`` 0 to 3 is the
+    direction it runs (+x, +y, -x, -y; counter-clockwise, the roof on its left) and ``at``
+    the coordinate across it (y for ways 0 and 2, x for 1 and 3)."""
+
+    way: int
+    at: float
+
+
+_ALONG: Final = (
+    np.array([1.0, 0.0]),
+    np.array([0.0, 1.0]),
+    np.array([-1.0, 0.0]),
+    np.array([0.0, -1.0]),
+)
+
+
+def _out_of(way: int) -> Array:
+    """The outward normal of a side running ``way`` (the roof on the left)."""
+    t = _ALONG[way]
+    return np.array([t[1], -t[0]])
+
+
+def _side_corners(sides: Sequence[_Side]) -> Array:
+    """Corner k is where side k-1 meets side k (consecutive sides are perpendicular)."""
+    out = np.zeros((len(sides), 2))
+    for k, b in enumerate(sides):
+        a = sides[k - 1]
+        out[k] = (b.at, a.at) if a.way % 2 == 0 else (a.at, b.at)
+    return out
+
+
+def _signed_lengths(sides: Sequence[_Side], c: Array) -> Array:
+    """Each side's length measured the way it runs (negative: it was turned round)."""
+    m = len(sides)
+    return np.array([float((c[(k + 1) % m] - c[k]) @ _ALONG[s.way]) for k, s in enumerate(sides)])
+
+
+def _place(
+    q: Array, side: _Side, start: Array, end: Array, *, out: float, reach: float, bin_m: float
+) -> float | None:
+    """Where the roof's edge is across one side: the roof points beside it (within ``reach``
+    inside the line, and between its ends less a quarter of its length up to half a metre),
+    cut into ``bin_m`` bins along it, the outermost point of each bin, their median, moved
+    ``out`` metres outward. ``None`` where fewer than two bins hold a point."""
+    t, n = _ALONG[side.way], _out_of(side.way)
+    lo, hi = float(start @ t), float(end @ t)
+    if hi - lo < 1.0:
+        return None
+    margin = min(0.5, (hi - lo) / 4)
+    along, across = q @ t, q @ n
+    line = float(start @ n)
+    mine = (along > lo + margin) & (along < hi - margin)
+    mine &= (across > line - reach) & (across < line + reach)
+    if int(mine.sum()) < 3:
+        return None
+    bins = np.floor((along[mine] - lo) / bin_m).astype(np.int64)
+    a = across[mine]
+    order = np.lexsort((-a, bins))
+    first = np.concatenate([[True], np.diff(bins[order]) != 0])
+    outer = a[order][first]
+    if len(outer) < 2:
+        return None
+    edge = float(np.median(outer)) + out
+    # Back from "outward" to the side's own coordinate.
+    return edge * float(n[1] if side.way % 2 == 0 else n[0])
+
+
+def _replace_at(sides: list[_Side], drop: Sequence[int], put: _Side | None, at: int) -> list[_Side]:
+    """``sides`` without the indexes ``drop`` (taken modulo the length), with ``put`` where
+    the first of them was."""
+    m = len(sides)
+    gone = {d % m for d in drop}
+    out: list[_Side] = []
+    for k in range(m):
+        if k == at % m and put is not None:
+            out.append(put)
+        if k not in gone:
+            out.append(sides[k])
+    return out
+
+
+def _settle(
+    sides: list[_Side], min_edge: float, refit: Callable[[list[_Side]], list[_Side]]
+) -> list[_Side] | None:
+    """The sides with every edge under ``min_edge`` taken out, shortest first (a side turned
+    round counts as shortest): a step between two sides running the same way joins them (the
+    joined line placed again on the points); the cap of a finger or a notch goes with the
+    finger's shorter side. ``None`` where the sides do not settle."""
+    for _ in range(4 * len(sides) + 4):
+        if len(sides) <= 4:
+            return sides
+        c = _side_corners(sides)
+        length = _signed_lengths(sides, c)
+        k = int(np.argmin(length))
+        if length[k] >= min_edge:
+            return sides
+        m = len(sides)
+        a, b = sides[(k - 1) % m], sides[(k + 1) % m]
+        if a.way == b.way:
+            # A step: the two sides become one, at the length-weighted mean until it is placed.
+            la, lb = max(length[(k - 1) % m], 0.0), max(length[(k + 1) % m], 0.0)
+            w = la + lb
+            at = (a.at * la + b.at * lb) / w if w > 0 else (a.at + b.at) / 2
+            sides = _replace_at(sides, [k - 1, k, k + 1], _Side(a.way, at), (k - 1) % m)
+        else:
+            # A finger or a notch: its cap and its shorter side go.
+            short = (k - 1) if length[(k - 1) % m] <= length[(k + 1) % m] else (k + 1)
+            sides = _replace_at(sides, [short, k], None, 0)
+        sides = refit(sides)
+    return None
+
+
+def squared_outline(
+    mask: NDArray[np.bool_],
+    roof: Array,
+    *,
+    west: float,
+    south: float,
+    cell: float,
+    out: float = SQUARED_OUT,
+    min_edge: float = SQUARED_MIN_EDGE_M,
+    min_edge_spacings: float = SQUARED_MIN_EDGE_SPACINGS,
+    cell_spacings: float = SQUARED_CELL_SPACINGS,
+    reach: float = SQUARED_REACH_M,
+    bin_m: float = 1.0,
+    max_misfit: float = SQUARED_MAX_MISFIT_M,
+    min_points: int = SQUARED_MIN_POINTS,
+    stairs: int = SQUARED_STAIR_EDGES,
+    theta: float | None = None,
+    why: list[str] | None = None,
+) -> Ring:
+    """The squared roof outline (EVAL_REPORT 172): straight edges on the building's two
+    directions, only the corners the roof's points hold, each edge on the roof's edge.
+
+    1. **The building's direction** is the fitted outline's (EVAL_REPORT 139.4): chords 3 m
+       long along the cells' boundary (Zhang, Yan and Chen 2006's search), turned up to 5
+       degrees to where the outermost roof points lie straightest.
+    2. **The roof points are binned on cells laid along that direction** (the shell's 0.5 m,
+       or ``cell_spacings`` point spacings on a sparser scan; closed and hole-filled as
+       :func:`cell_mask`), so a turned wall is one straight run of cells rather than a
+       staircase (Esri's raster-then-regularize practice, on a raster turned to the
+       building). The cells' boundary is then all right angles. Cells in two pieces are two
+       buildings: refused.
+    3. **The steps and notches of the scan go first, on the cells**: every edge of one cell
+       (under one and a half cells) is taken out, shortest first: a step joins the two sides
+       it separates; a finger or notch one cell wide loses its cap and its shorter side. What
+       is left are the
+       rectangles the roof is made of, as the recursive minimum bounding rectangle reads them
+       (Kwak and Habib 2014), without its assumption that only rectangles are subtracted.
+    4. **Each edge is placed on the points** (:func:`_place`): the median of the outermost
+       roof point of every metre beside it, moved ``out`` point spacings outward (the last
+       return of a scan sits up to a spacing inside the roof's edge: Sampath and Shan 2007
+       give one spacing as the largest offset; the fitted outline left this out and read the
+       roof about a quarter of a metre small all round, EVAL_REPORT 139.5).
+    5. **Then every edge under ``min_edge`` metres or ``min_edge_spacings`` point spacings
+       (the larger) is taken out** the same way on the placed sides, the joined side placed
+       again, until none is left or four remain.
+    6. **It is checked**: a simple counter-clockwise ring that lies on the building's own
+       cells (the area between them over the ring's perimeter at most ``max_misfit``), with
+       no staircase of ``stairs`` short edges turning left and right in turn (a wall at an
+       angle to the building's directions, which a squared outline can only draw in steps).
+       Otherwise (and with fewer than ``min_points`` roof points) nothing is drawn and
+       ``why`` is told why: the caller keeps the cells' outline.
+
+    Pure and deterministic; the ring in the cells' metres (east, north), counter-clockwise."""
+    from basis.geo.shell import points_in_ring, ring_perimeter
+
+    def no(reason: str) -> Ring:
+        if why is not None:
+            why.append(reason)
+        return []
+
+    xy = np.asarray(roof, dtype=np.float64).reshape(-1, 2)
+    if len(xy) < min_points:
+        return no(f"fewer than {min_points} roof points")
+    if int(mask.sum()) == 0:
+        return no("no building cells")
+    plan = float(mask.sum()) * cell * cell
+    spacing = mean_spacing(len(xy), plan)
+
+    # 1. The building's direction.
+    if theta is None:
+        corners = lidar.trace_outline(mask)
+        if len(corners) < 4:
+            return no("fewer than four boundary points")
+        loop = np.asarray(densify([(west + i * cell, south + j * cell) for i, j in corners], 0.25))
+        theta = boundary_direction(loop)
+        runs = _runs(loop, lidar.OUTLINE_TOLERANCE_M)
+        if runs:
+            edge = _Edge(loop, xy, reach=2 * cell, bin_m=1.0, out=0.0)
+            theta = _squarest(edge, runs, theta, math.radians(SNAP_DEG))
+    theta = float(np.mod(theta, math.pi / 2))
+
+    # 2. The cells laid along the building, sized to the scan.
+    origin = xy.mean(axis=0)
+    q = rotate(xy - origin, -theta)
+    size = max(cell, cell_spacings * spacing)
+    shortest = max(min_edge, min_edge_spacings * spacing)
+    pieces = _pieces(q, size)
+    if not pieces:
+        return no("no cells")
+    cells, w0, s0 = pieces[0]
+    if len(pieces) > 1:
+        return no("the cells along the building are two buildings")
+    traced = lidar.trace_outline(cells)
+    if len(traced) < 4:
+        return no("fewer than four boundary points")
+    ring = ccw([(w0 + i * size, s0 + j * size) for i, j in traced])
+    sides: list[_Side] = []
+    for k in range(len(ring)):
+        (x0, y0), (x1, y1) = ring[k], ring[(k + 1) % len(ring)]
+        if y0 == y1:
+            sides.append(_Side(0 if x1 > x0 else 2, y0))
+        else:
+            sides.append(_Side(1 if y1 > y0 else 3, x0))
+
+    # 3. The steps and notches of one cell, on the cells.
+    def same(s: list[_Side]) -> list[_Side]:
+        return s
+
+    settled = _settle(sides, 1.5 * size, same)
+    if settled is None:
+        return no("the cells' steps did not settle")
+
+    # 4 and 5. Placed on the points, the short edges out.
+    def placed(s: list[_Side]) -> list[_Side]:
+        c = _side_corners(s)
+        m = len(s)
+        new: list[_Side] = []
+        for k, side in enumerate(s):
+            at = _place(q, side, c[k], c[(k + 1) % m], out=out * spacing, reach=reach, bin_m=bin_m)
+            new.append(side if at is None else side._replace(at=at))
+        return new
+
+    final = _settle(placed(settled), shortest, placed)
+    if final is None or len(final) < 4:
+        return no("the placed sides did not settle")
+    if float(_signed_lengths(final, _side_corners(final)).min()) <= 0:
+        return no("a side turned round")
+
+    # 6. Back to the cells' metres, and checked.
+    turned = rotate(_side_corners(final), theta) + origin
+    result = [(float(x), float(y)) for x, y in turned]
+    if not is_simple_ccw(result):
+        return no("the squared ring crosses itself")
+    if stair_run(result) >= stairs:
+        return no(f"a staircase of {stair_run(result)} short edges (a wall off the two directions)")
+    ii, jj = np.meshgrid(np.arange(mask.shape[0]), np.arange(mask.shape[1]), indexing="ij")
+    centres = np.column_stack([west + (ii.ravel() + 0.5) * cell, south + (jj.ravel() + 0.5) * cell])
+    inside = points_in_ring(centres, np.asarray(result)).reshape(mask.shape)
+    misfit = float((inside ^ mask).sum()) * cell * cell / max(ring_perimeter(result), 1e-9)
+    if misfit > max_misfit:
+        return no(
+            f"the squared ring is {misfit:.2f} m from the cells on average, over {max_misfit:g}"
+        )
+    return result

@@ -54,6 +54,10 @@ def fields(gla: str = "2100") -> list[Row]:
 
 
 def settings(**kw: Any) -> Settings:
+    """The sketch's roof is today's formula on the sketch's areas: these tests read it with the
+    formulas on (MEASURE_FORMULA_FALLBACK, EVAL_REPORT 169); off, the roof waits for the
+    engineer (``test_with_the_formulas_off_the_sketch_sizes_no_roof``)."""
+    kw.setdefault("measure_formula_fallback", True)
     return Settings(_env_file=None, basis_env="test", **kw)  # type: ignore[call-arg]
 
 
@@ -137,6 +141,21 @@ def test_on_a_refused_sketch_leaves_todays_roof_with_the_reason_beside_it() -> N
     # The patio of a refused sketch is not used either.
     patio = take("patio", yard, on_plan)
     assert patio.inputs["needs_measurement"] == NEEDS_MEASUREMENT["patio"]
+
+
+def test_with_the_formulas_off_the_sketch_sizes_no_roof() -> None:
+    """EVAL_REPORT 169: the sketch's ground floor is a drawing's area, but the roof on it is
+    still today's formula (an overhang and a pitch assumed): with MEASURE_FORMULA_FALLBACK off
+    the roof waits for the engineer. The patio and the garage room the sketch dimensions are
+    the drawing's own areas and stay."""
+    yard, garage = room("exterior"), room("garage")
+    plan = plan_for(fields(), [yard, garage], takeoff_sketch="on", measure_formula_fallback=False)
+    roof = take("roof", yard, plan)
+    assert roof.inputs[MISSING_INPUT] == "roof_area" and roof.quantity == D("0.00")
+    assert "footprint_source" not in roof.inputs and "sketch_check" not in roof.inputs
+    patio = take("patio", yard, plan)
+    assert (patio.quantity, patio.unit) == (D("120.00"), "SF")
+    assert plan.room_areas[garage.id].area_sf == D("484.00")
 
 
 def test_the_tolerance_setting_admits_it() -> None:

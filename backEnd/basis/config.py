@@ -851,6 +851,19 @@ class Settings(BaseSettings):
     measure_interior_reasoning_effort: Effort = "low"
     measure_interior_max_tokens: int = Field(default=1200, ge=256, le=8000)
     measure_draft_verify_usd: float = Field(default=250.0, ge=0, le=1_000_000)
+    # MEASURE_FORMULA_FALLBACK (false; EVAL_REPORT 169, Bryan 2026-12-16): what the roof,
+    # siding, gutter and landscaping rows get when no measurement exists (no lidar draft: no
+    # lidar at the address, no gather, or the draft refused; nothing measures the lawn).
+    # false: nothing. The row is written unpriced and waits for the engineer (`input:roof_area`,
+    # `input:siding_area`, `input:gutter_length`, `input:landscaping_area`, one row per
+    # quantity, the others of the label measured with it), the result's `blockers` name it and
+    # the report is withheld until the engineer traces or types it at the assets review; each
+    # of these rows says where its quantity came from (`measure_source`, `measure_source_text`).
+    # The formulas from the appraisal's living area and stories measured 17 to 32 % low on the
+    # wall height (section 145.5), 32.5 % on the wall face and 49 % on the gutters (105, 151.1).
+    # true: the formulas fill the gap and price the row, as before (kept for comparison). A row
+    # a measurement exists for (a lidar draft, the engineer's) is the same either way.
+    measure_formula_fallback: bool = False
     # CORRECTIONS_STAND (EVAL_REPORT 114): an engineer's asset correction (a class, a typed or
     # traced quantity, a verified draft) applies to every later revision of the row until the
     # engineer changes or resets it. Off: it applies to the one revision its rejection builds,
@@ -1096,6 +1109,13 @@ class Settings(BaseSettings):
     # because the walls' gain is inside its interval on six houses and because of section
     # 139.7: a jog of 1 to 1.5 m is drawn in one read and not in another, so 21 of 145 houses
     # move over 5 % between reads against the grid's 10 (over 10 %: 4 against 1).
+    # squared (EVAL_REPORT 172) draws the roof as rectangles on cells laid along the
+    # building's direction, every edge on the outermost roof points beside it moved out half
+    # a point spacing (basis.geo.outline.squared_outline): straight edges, right angles only,
+    # the jogs of one cell taken out; refused (the cells' outline kept) under 30 roof points,
+    # in two pieces, off the building's cells by over 1 m on average, or where a wall at an
+    # angle would be drawn as a staircase. Off: section 172 gives the measurements and the
+    # recommendation; Bryan decides.
     public_geo: bool = False
     geo_task_queue: str = "basis-geo"
     geo_extent_m: float = Field(default=160.0, ge=20, le=1000)
@@ -1122,7 +1142,7 @@ class Settings(BaseSettings):
     # source MEASURE_DRAFTS_SIZE_CHECK compares the drafted roof with. Never drafted or
     # priced from (section 105: it loses to the lidar as an outline). A source that fails
     # is an incident and the shell is stored all the same.
-    geo_lidar_outline: Literal["grid", "alpha", "fitted"] = "grid"
+    geo_lidar_outline: Literal["grid", "alpha", "fitted", "squared"] = "grid"
     geo_shell: bool = True
     geo_shell_pieces: Literal["all", "one"] = "one"
     # GEO_SHELL_OLD_CLASSES (read; EVAL_REPORT 134.1): read lets the shell's own classification

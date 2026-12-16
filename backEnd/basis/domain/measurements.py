@@ -15,7 +15,11 @@ this module turns those fields into:
   garage from its area or car count (TAKEOFF_RESEARCH section 3.1);
 * property-level quantities (:func:`property_quantities`): roof, siding and gutters from
   the footprint and perimeter, landscaping from the site area (sections 3.2-3.7), and the
-  measurement a reviewer must supply for the rest (3.8, :data:`NEEDS_MEASUREMENT`);
+  measurement a reviewer must supply for the rest (3.8, :data:`NEEDS_MEASUREMENT`). Since
+  EVAL_REPORT 169 the takeoff prices the roof, siding, gutter and landscaping formulas only
+  with ``MEASURE_FORMULA_FALLBACK=true``: off (the default) a row no measurement sizes waits
+  for the engineer (:mod:`basis.domain.unmeasured`), and the formulas stay for comparison and
+  on a lidar draft's record as what it replaced;
 * the cost index (:func:`resolve_cost_index`): the year of the intake's placed-in-service
   date and the factor of the intake's state, else the appraisal's effective-date year and
   the appraisal's state, else the settings (3.9).
