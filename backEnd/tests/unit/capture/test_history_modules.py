@@ -30,11 +30,13 @@ from PIL import Image, ImageDraw, ImageFont
 from basis.capture import history, leaf, street
 from basis.capture.frame import Layout, crop_view, ground_offset_m, lonlat_at
 from basis.capture.imagery_date import (
+    NO_DATE_SHOWN,
     DateReading,
     address_date,
     agreed,
     parse_status_text,
     read_status_date,
+    shows_text,
     tesseract_path,
 )
 from basis.capture.signals import PageRecord, Response
@@ -136,7 +138,7 @@ def test_the_address_date_and_its_check() -> None:
 
 
 def test_without_or_with_a_broken_text_reader_the_reason_is_kept() -> None:
-    strip = png(Image.new("RGB", (330, 28), (241, 243, 244)))
+    strip = _strip("8/4/2026")
     assert read_status_date(strip, None, latest_year=2027) == DateReading(
         None, None, "no text reader (tesseract) is installed"
     )
@@ -152,6 +154,27 @@ def _strip(text: str) -> bytes:
         (12, 7), text, fill=(60, 64, 67), font=ImageFont.load_default(size=13)
     )
     return png(image)
+
+
+def test_an_empty_date_slot_is_said_to_show_no_date_and_is_not_read() -> None:
+    """EVAL_REPORT 178.5: every unread strip of section 174's captures was a view where the
+    viewer showed no imagery date; the strip is the page's grey with no text in it."""
+    blank = png(Image.new("RGB", (330, 28), (241, 243, 244)))
+    assert shows_text(blank) is False
+    for tess in (None, "/nonexistent/tesseract"):  # no reader is run, none is needed
+        assert read_status_date(blank, tess, latest_year=2027) == DateReading(
+            None, None, NO_DATE_SHOWN
+        )
+    # the lightest grey the page draws beside the slot (220 and up) is still blank
+    faint = Image.new("RGB", (330, 28), (241, 243, 244))
+    ImageDraw.Draw(faint).line((0, 27, 329, 27), fill=(218, 220, 224))
+    assert shows_text(png(faint)) is False
+    assert shows_text(_strip("8/4/2026")) is True
+    assert shows_text(b"not a picture") is None
+    # a strip that cannot be opened is not called blank: the reader is asked and fails
+    assert read_status_date(b"not a picture", None, latest_year=2027).note == (
+        "no text reader (tesseract) is installed"
+    )
 
 
 @pytest.mark.skipif(shutil.which("tesseract") is None, reason="tesseract is not installed")

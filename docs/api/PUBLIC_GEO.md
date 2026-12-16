@@ -263,6 +263,28 @@ failed read, `GEO_LIDAR` off) writes the same settings on its `geo.completed` ti
 (`detail.lidar.settings`, docs/api/TIMELINE_AND_AUDIT.md), which also says in a few words what
 the gather found (`detail.lidar.outcome`). A gather made before section 161 has neither.
 
+**When each source was captured** (`GEO_SOURCE_DATES`, default true; EVAL_REPORT 178). Every
+date is one object, `captured`: `source`, `what` (`lidar survey`, `overhead picture`,
+`footprint on record`, `Google Earth imagery`, `parcel record`), `start` and `end` (ISO days;
+a single day has both the same, a year runs 1 January to 31 December, null when unknown),
+`precision` (`day`, `range`, `year`, `unknown`), `how` (`data`: read from the source's own data,
+the lidar points' GPS time; `published`: the source's published metadata; `name`: the year in
+its name; `unknown`) and `note` (where the date came from, or why it is unknown). Nothing is
+guessed: a date that cannot be known is `unknown` with the reason.
+
+| Member | Meaning |
+|---|---|
+| `lidar.captured` | The survey's most direct date: the days its points over the building were flown (from the points' adjusted standard GPS time, the local solar day at the house; points of another day under 1 % are left out as strays), else its published collection window, else the year in its name. Null for a gather made without it. |
+| `lidar.dates` | Each of those side by side: `points`, `published` (the 3DEP work unit's `collect_start` to `collect_end` from USGS's WESM index, matched by the survey's name, else by being the one work unit at the point whose window holds the days flown; NOAA's catalogue dates, packaged in `basis/geo/noaa_dates.json`; the USGS work unit read), `name`, `work_unit`, and `disagrees`: words where the points fall outside the published window or the name's year is not the year flown (a staging name such as `..._2015_LAS_2017` ends in the year the points were delivered). |
+| `current.taken`, `history[].taken` | The picture's acquisition date: the image service's catalogue date at the point (`acquisition_date`, `date`, `SrcImgDate`, or NAIP's file name, which holds the day flown), kept to the view's year; else the registry's year or range with the reason. (`captured_at` is when Basis fetched the picture, not when it was taken.) The current view only is asked (one request); history views carry the registry's year. Null for a gather made without it. |
+| `source_dates` | Null until a gather succeeded. `sources`: every date the records hold, in one list (the lidar's, the current picture's, the footprint on record's picture date, the parcel under the pin, which has no date Basis reads, and the newest succeeded Google Earth capture's imagery date, the range of the days its views show, or why none was read); `spread`: words where they were captured in different years (`captured 6 years apart (lidar survey 2018-04-09, footprint on record 2023-07-02): a building changed between them would make them disagree`), else null. |
+
+A source that cannot be asked is a date `unknown` with the reason, never a failed gather. The
+footprint's date is stored on `lidar.structure.captured`; each outcome in `gather.sources` that
+stored a picture carries its `captured`. Each drafted exterior row carries them too
+(docs/api/MEASURE_DRAFTS.md). Street View panoramas, parcels and the Census geocoder carry no
+date yet (web/FRONTEND_BACKLOG.md). With it off no request is made and the records are as before.
+
 ## 3. Failures (operators)
 
 Each source is asked on its own: one failing never stops the others. A failure is the source's
@@ -343,4 +365,6 @@ The worker needs Postgres, Temporal and storage like the study worker, and outbo
 sources in `basis/geo/sources.json`, raw.githubusercontent.com (the lidar index),
 s3-us-west-2.amazonaws.com (the lidar tiles) and, with `GEO_LIDAR_FALLBACK=noaa`,
 noaa-nos-coastal-lidar-pds.s3.amazonaws.com (the second source's tiles); with `noaa+usgs` also
-index.nationalmap.gov, tnmaccess.nationalmap.gov and rockyweb.usgs.gov (the third source).
+index.nationalmap.gov, tnmaccess.nationalmap.gov and rockyweb.usgs.gov (the third source);
+with `GEO_SOURCE_DATES` index.nationalmap.gov (the 3DEP index's work units) and the current
+picture's image service (its catalogue).

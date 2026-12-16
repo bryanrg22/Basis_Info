@@ -295,3 +295,32 @@ def test_a_building_kept_to_the_footprint_says_so_in_the_surfaces_words() -> Non
     assert md.kept_text({"kept_to_footprint": lidar_note}, None).startswith(  # type: ignore[union-attr]
         "the roof the lidar first gave was 2.00 times"
     )
+
+
+def test_every_surface_row_says_when_its_imagery_was_taken() -> None:
+    """EVAL_REPORT 178 on the surface's rows: the imagery date the capture's views show (and
+    the footprint on record's, where dated) is written on every drafted row as on a lidar
+    row, and nothing else changes; a source without dates gives rows as before."""
+    from datetime import date
+
+    from basis.geo import source_dates as sd
+
+    shown = sd.earth_captured(
+        "google-earth-web", [(date(2023, 5, 2), None), (date(2023, 5, 2), None)]
+    )
+    footprint = sd.structure_captured("us-usa-structures", "2019-08-14")
+    plain = earth_source()
+    dated = ed.EarthSource(
+        plain.capture_id, plain.captured_on, plain.shell, None, (shown, footprint)
+    )
+    before, _, _ = ed.earth_drafts(plain, {}, MISSING, mode="no_lidar")
+    drafts, skipped, _ = ed.earth_drafts(dated, {}, MISSING, mode="no_lidar")
+    assert set(drafts) == {"roof", "siding", "gutter"} and skipped == {}
+    for label, d in drafts.items():
+        text = d.inputs["source_dates"]
+        assert isinstance(text, str) and text.startswith("Google Earth imagery 2023-05-02")
+        assert "footprint on record 2019-08-14" in text and "captured 4 years apart" in text.lower()
+        assert [c["start"] for c in d.record["source_dates"]] == ["2023-05-02", "2019-08-14"]
+        assert {k: v for k, v in d.inputs.items() if k != "source_dates"} == before[label].inputs
+        assert "source_dates" not in before[label].inputs
+        assert "source_dates" not in before[label].record

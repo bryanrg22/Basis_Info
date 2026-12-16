@@ -21,7 +21,7 @@ from __future__ import annotations
 import math
 import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -34,16 +34,19 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from basis.db.enums import OrgRole
 from basis.db.models import (
+    CaptureView,
     Extraction,
     ExtractionField,
     GeoGather,
     GeoIncident,
     GeoParcel,
     GeoView,
+    PropertyCapture,
     StudyEvent,
 )
 from basis.db.session import session_scope
 from basis.errors.codes import E
+from basis.geo import source_dates
 from basis.geo.geometry import M2_PER_ACRE, view_box
 from basis.geo.starter import GeoStartError, with_geo
 from basis.storage import LocalStorage
@@ -277,6 +280,7 @@ async def test_gathers_are_refused_while_off_and_without_a_point(
         "parcels": [],
         "site_check": None,
         "lidar": None,
+        "source_dates": None,
     }
 
 
@@ -394,6 +398,120 @@ async def test_the_records_the_site_check_the_image_and_staleness(
     assert moved["gather"]["stale"] and moved["current"]["stale"]
     # The move asks for a new gather; going back to the first point reuses the first one.
     assert (await on.post("alice", path, {})).status_code == 202
+
+
+async def test_each_source_says_when_it_was_captured_and_an_old_gather_still_reads(
+    on: Api, seed: Seed, storage: LocalStorage, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    """EVAL_REPORT 178: the lidar, the footprint, the current view and the Google Earth capture
+    each carry their capture date with how it is known; a gather stored before has none and
+    reads as before; a malformed stored date is left out, never shown."""
+    sid = (await on.create_study("alice"))["id"]
+    await put_pin(on, "alice", sid, {"lat": LAT, "lon": LON})
+    gid = (await on.post("alice", f"/v1/studies/{sid}/property/public", {})).json()["id"]
+    await finish_with_records(sessionmaker, storage, sid, gid)
+    path = f"/v1/studies/{sid}/property/public"
+    old = (await on.get("alice", path)).json()
+    assert old["lidar"]["captured"] is None and old["lidar"]["dates"] is None
+    assert old["current"]["taken"] is None
+    # only the parcel, whose layer gives no date Basis reads, is listed: unknown with the reason
+    (parcel,) = old["source_dates"]["sources"]
+    assert (parcel["what"], parcel["precision"], parcel["how"]) == (
+        "parcel record",
+        "unknown",
+        "unknown",
+    )
+    assert "no date Basis reads" in parcel["note"] and old["source_dates"]["spread"] is None
+
+    flown = source_dates.day("us-3dep-lidar", "lidar survey", date(2018, 4, 9), "data", "pts")
+    window = source_dates.span(
+        "us-3dep-lidar", "lidar survey", date(2018, 3, 1), date(2018, 5, 1), "published", "wesm"
+    )
+    async with session_scope(sessionmaker) as session:
+        row = await session.get(GeoGather, uuid.UUID(gid))
+        assert row is not None
+        row.lidar = {
+            **row.lidar,
+            "captured": flown.record(),
+            "dates": {
+                "points": flown.record(),
+                "published": window.record(),
+                "name": {"start": "garbled"},
+                "work_unit": "XX_Example_2018",
+                "disagrees": None,
+            },
+            "structure": {
+                "captured": source_dates.day(
+                    "us-usa-structures", "footprint on record", date(2023, 7, 2), "published", "n"
+                ).record()
+            },
+        }
+        row.sources = [
+            {
+                "source": "wi-2020",  # the current view's source id in these records
+                "kind": "current",
+                "status": "ok",
+                "year": 2020,
+                "captured": source_dates.day(
+                    "wi-leafoff-latest", "overhead picture", date(2020, 4, 2), "published", "c"
+                ).record(),
+            }
+        ]
+    user = await seed.user("alice")
+    async with session_scope(sessionmaker) as session:
+        capture = PropertyCapture(
+            study_id=uuid.UUID(sid), requested_by=user.id, status="succeeded", pin_version=1
+        )
+        session.add(capture)
+        await session.flush()
+        for label, on_day, note in (
+            ("aerial-close", date(2024, 6, 2), "status-bar"),
+            ("aerial-wide", None, "the viewer showed no imagery date on this view"),
+        ):
+            session.add(
+                CaptureView(
+                    study_id=uuid.UUID(sid),
+                    capture_id=capture.id,
+                    pin_version=1,
+                    kind="aerial",
+                    label=label,
+                    lat=LAT,
+                    lon=LON,
+                    ground_alt_m=100,
+                    range_m=150,
+                    fov_deg=35,
+                    heading_deg=0,
+                    tilt_deg=0,
+                    pixel_size_m=0.1,
+                    width=10,
+                    height=10,
+                    uri=f"gs://test-bucket/studies/{sid}/captures/{capture.id}/{label}.png",
+                    sha256="c" * 64,
+                    bytes=1,
+                    source="Google Earth",
+                    captured_at=datetime.now(UTC),
+                    imagery_on=on_day,
+                    imagery_date_note=note,
+                )
+            )
+    body = (await on.get("alice", path)).json()
+    assert body["lidar"]["captured"]["start"] == "2018-04-09"
+    assert body["lidar"]["captured"]["how"] == "data"
+    dates = body["lidar"]["dates"]
+    assert dates["published"]["end"] == "2018-05-01" and dates["name"] is None  # garbled
+    assert dates["work_unit"] == "XX_Example_2018"
+    assert body["current"]["taken"]["start"] == "2020-04-02"
+    assert body["history"][1]["taken"] is None  # its year's outcome stored no date
+    got = [(d["what"], d["start"], d["how"]) for d in body["source_dates"]["sources"]]
+    assert got == [
+        ("lidar survey", "2018-04-09", "data"),
+        ("overhead picture", "2020-04-02", "published"),
+        ("footprint on record", "2023-07-02", "published"),
+        ("parcel record", None, "unknown"),
+        ("Google Earth imagery", "2024-06-02", "published"),
+    ]
+    assert "1 of 2 views" in body["source_dates"]["sources"][-1]["note"]
+    assert body["source_dates"]["spread"].startswith("captured 6 years apart")
 
 
 async def test_the_shells_sides_carry_their_own_wall_height_when_the_ground_was_read(

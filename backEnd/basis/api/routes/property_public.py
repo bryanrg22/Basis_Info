@@ -23,6 +23,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Final
 
 from fastapi import Depends, Header, Path, Request, Response, status
+from sqlalchemy import select
 
 from basis.activities.draft_inputs import exterior_source
 from basis.api.errors import Conflict, NotFound, ServiceUnavailable, Unprocessable
@@ -39,6 +40,7 @@ from basis.api.schemas.public_geo import (
     PublicPropertyOut,
     PublicViewOut,
     SiteCheckOut,
+    SourceDatesOut,
 )
 from basis.api.users import (
     CurrentUserDep,
@@ -49,7 +51,7 @@ from basis.api.users import (
 )
 from basis.config import Settings
 from basis.db.enums import OrgRole
-from basis.db.models import GeoGather, GeoParcel, GeoView, PropertyPin
+from basis.db.models import CaptureView, GeoGather, GeoParcel, GeoView, PropertyCapture, PropertyPin
 from basis.db.repositories import VisibleStudy
 from basis.db.repositories.public_geo import GeoActiveError, PublicGeoRepository
 from basis.db.session import SessionDep, session_scope
@@ -57,7 +59,7 @@ from basis.domain import measure_drafts as md
 from basis.domain import traced
 from basis.errors.catalogue import BY_CODE
 from basis.errors.codes import E
-from basis.geo import facade
+from basis.geo import facade, source_dates
 from basis.geo.geometry import M2_PER_ACRE, SQFT_PER_M2, from_mercator
 from basis.geo.site_check import check
 from basis.geo.starter import GeoStarter, GeoStartError
@@ -111,16 +113,75 @@ def gather_is_stale(row: GeoGather, pin: PropertyPin | None) -> bool:
     return not same_point(row.lat, row.lon, pin.lat, pin.lon)
 
 
-def _view_out(view: GeoView, stale: bool) -> PublicViewOut:
+def _view_out(view: GeoView, stale: bool, outcomes: object = None) -> PublicViewOut:
     west, south = from_mercator(view.bbox[0], view.bbox[1])
     east, north = from_mercator(view.bbox[2], view.bbox[3])
+    taken = _view_taken(view, outcomes)
     return PublicViewOut.model_validate(
         {
             **{n: getattr(view, n) for n in PublicViewOut.model_fields if hasattr(view, n)},
             "bbox": list(view.bbox),
             "bbox_lonlat": [west, south, east, north],
             "stale": stale,
+            "taken": None if taken is None else taken.record(),
         }
+    )
+
+
+def _view_taken(view: GeoView, outcomes: object) -> source_dates.Captured | None:
+    """The view's date as its gather's outcome stored it (``GEO_SOURCE_DATES``, EVAL_REPORT
+    178): the outcome of the same source, kind and year that stored a picture."""
+    if not isinstance(outcomes, list):
+        return None
+    for outcome in outcomes:
+        if (
+            isinstance(outcome, dict)
+            and outcome.get("source") == view.source_id
+            and outcome.get("kind") == view.kind
+            and outcome.get("year") == view.year
+            and outcome.get("status") == "ok"
+        ):
+            found = source_dates.from_record(outcome.get("captured"))
+            if found is not None:
+                return found
+    return None
+
+
+async def _source_dates(
+    session: SessionDep, row: GeoGather, parcels: list[GeoParcel]
+) -> SourceDatesOut | None:
+    """When each source was captured, side by side (EVAL_REPORT 178): the gather's dates, a
+    parcel under the pin (no date Basis reads), and the newest succeeded Google Earth
+    capture's imagery date. None without a succeeded gather."""
+    if row.status != "succeeded":
+        return None
+    dates = source_dates.gather_sources(row.lidar, row.sources)
+    under = next((p for p in parcels if p.under_pin), None)
+    if under is not None:
+        dates.append(source_dates.parcel_captured(under.source_id))
+    capture = await session.scalar(
+        select(PropertyCapture)
+        .where(PropertyCapture.study_id == row.study_id, PropertyCapture.status == "succeeded")
+        .order_by(PropertyCapture.created_at.desc(), PropertyCapture.id)
+        .limit(1)
+    )
+    if capture is not None:
+        views = list(
+            await session.scalars(
+                select(CaptureView)
+                .where(CaptureView.capture_id == capture.id, CaptureView.kind != "street")
+                .order_by(CaptureView.label)
+            )
+        )
+        if views:
+            dates.append(
+                source_dates.earth_captured(
+                    views[0].source, [(v.imagery_on, v.imagery_date_note) for v in views]
+                )
+            )
+    return SourceDatesOut(
+        sources=[d.record() for d in dates],  # type: ignore[misc]
+        spread=source_dates.spread(dates),
     )
 
 
@@ -193,7 +254,35 @@ def _lidar_out(
     shell = _shell_out(summary.get("shell"))
     if shell is not None and walls is not None:
         shell["building_walls"] = {**walls.body(), "gross_sf": float(walls.gross_sf)}
-    return LidarOut.model_validate({**summary, "building": building, "shell": shell})
+    return LidarOut.model_validate(
+        {
+            **summary,
+            "building": building,
+            "shell": shell,
+            "captured": _date_of(summary.get("captured")),
+            "dates": _lidar_dates(summary.get("dates")),
+        }
+    )
+
+
+def _date_of(value: object) -> dict[str, object] | None:
+    """A stored date as the API shows it; None for none or a malformed one."""
+    found = source_dates.from_record(value)
+    return None if found is None else found.record()
+
+
+def _lidar_dates(value: object) -> dict[str, object] | None:
+    """The lidar record's ``dates`` (``GEO_SOURCE_DATES``), each part read as a date."""
+    if not isinstance(value, dict):
+        return None
+    unit, disagrees = value.get("work_unit"), value.get("disagrees")
+    return {
+        "points": _date_of(value.get("points")),
+        "published": _date_of(value.get("published")),
+        "name": _date_of(value.get("name")),
+        "work_unit": unit if isinstance(unit, str) else None,
+        "disagrees": disagrees if isinstance(disagrees, str) else None,
+    }
 
 
 async def _building_walls(
@@ -266,13 +355,14 @@ async def get_public(
     return PublicPropertyOut(
         enabled=settings.public_geo,
         gather=_gather_out(row, pin),
-        current=None if current is None else _view_out(current, stale),
-        history=[_view_out(v, stale) for v in history],
+        current=None if current is None else _view_out(current, stale, row.sources),
+        history=[_view_out(v, stale, row.sources) for v in history],
         parcels=[_parcel_out(p) for p in parcels],
         site_check=site,
         lidar=_lidar_out(
             row.lidar, await _building_walls(session, access.study.id, row.id, settings)
         ),
+        source_dates=await _source_dates(session, row, list(parcels)),
     )
 
 

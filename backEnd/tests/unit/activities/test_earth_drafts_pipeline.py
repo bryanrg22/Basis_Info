@@ -18,7 +18,7 @@ from __future__ import annotations
 import math
 import re
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -27,7 +27,15 @@ from lifecycletest_support import SeededStudy
 from sqlalchemy import delete
 
 from basis.activities import Deps
-from basis.db.models import Asset, Citation, CostEstimate, GeoGather, PropertyCapture, PropertyPin
+from basis.db.models import (
+    Asset,
+    CaptureView,
+    Citation,
+    CostEstimate,
+    GeoGather,
+    PropertyCapture,
+    PropertyPin,
+)
 from basis.db.models import Takeoff as TakeoffRow
 from basis.db.session import session_scope
 from basis.domain import earth_drafts as ed
@@ -163,10 +171,56 @@ async def test_no_lidar_the_rows_are_the_surfaces_drafts(
     await seed_extraction(deps, analyzed, MEASURED_FIELDS)
     await add_exterior(deps, analyzed)
     capture_id = await seed_no_lidar(deps, analyzed, surface=surface_record())
+    # The capture's views and the imagery date the viewer showed on one (EVAL_REPORT 178).
+    async with session_scope(deps.sessionmaker) as session:
+        for label, on_day, note in (
+            ("aerial-close", date(2023, 5, 2), "status-bar"),
+            ("aerial-wide", None, "the viewer showed no imagery date on this view"),
+            ("street-front", date(2019, 1, 1), "status-bar"),
+        ):
+            session.add(
+                CaptureView(
+                    study_id=analyzed.study_id,
+                    capture_id=capture_id,
+                    pin_version=1,
+                    kind="street" if label.startswith("street") else "aerial",
+                    label=label,
+                    lat=LAT,
+                    lon=LON,
+                    ground_alt_m=100,
+                    range_m=150,
+                    fov_deg=35,
+                    heading_deg=0,
+                    tilt_deg=0,
+                    pixel_size_m=0.1,
+                    width=10,
+                    height=10,
+                    uri=f"gs://test-bucket/{label}.png",
+                    sha256="c" * 64,
+                    bytes=1,
+                    source="Google Earth",
+                    captured_at=datetime.now(UTC),
+                    imagery_on=on_day,
+                    imagery_date_note=note,
+                )
+            )
     rows = await run(deps, analyzed, activity_env, **ON)
     for label in LABELS:
         asset, takeoff = carrier(rows, label)
         record = takeoff.inputs[md.DRAFT]
+        # When the imagery under the surface was taken, from the aerial views only.
+        assert record["source_dates"] == [
+            {
+                "source": "Google Earth",
+                "what": "Google Earth imagery",
+                "start": "2023-05-02",
+                "end": "2023-05-02",
+                "precision": "day",
+                "how": "published",
+                "note": "the imagery date Google Earth shows in its status bar, on 1 of 2 views",
+            }
+        ]
+        assert takeoff.inputs["source_dates"] == "Google Earth imagery 2023-05-02 (published)"
         assert record["drawn_by"] == ed.DRAWN_BY and record["verified"] is False
         assert record["settings"]["MEASURE_DRAFTS_EARTH"] == "no_lidar"
         assert takeoff.inputs["capture_id"] == str(capture_id)

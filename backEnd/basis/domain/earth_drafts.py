@@ -31,6 +31,7 @@ from typing import Any, Final, Literal
 
 from basis.domain import measure_drafts as md
 from basis.domain.measurements import Derived
+from basis.geo import source_dates
 from basis.geo.earth_surface import EarthShell
 
 DRAWN_BY: Final = "model:earth-surface@v1"
@@ -84,6 +85,10 @@ class EarthSource:
     #: The building footprint on record at the pin (the newest gather's ``structure``), for
     #: the size and shape checks; None when there is none.
     structure: Mapping[str, Any] | None = None
+    #: When the sources the drafts stand on were captured (EVAL_REPORT 178): the Google Earth
+    #: imagery the views show, and the footprint on record's picture where it is dated;
+    #: written on every drafted row as a lidar draft's are.
+    dates: tuple[source_dates.Captured, ...] = ()
 
     @property
     def text(self) -> str:
@@ -111,6 +116,7 @@ def as_shell_source(source: EarthSource) -> md.ShellSource:
         year=None,
         shell=shell_record(source.shell),
         structure=source.structure,
+        dates=source.dates,
         described=source.text,
     )
 

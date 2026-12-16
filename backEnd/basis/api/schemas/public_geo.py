@@ -3,13 +3,74 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal
 
 from pydantic import Field
 
 from basis.api.schemas.common import RequestModel, ResponseModel
 from basis.errors.codes import E
+
+
+class CapturedOut(ResponseModel):
+    """When one outside source was captured (`GEO_SOURCE_DATES`, EVAL_REPORT 178): as precisely
+    as the source allows, and how it was known. Never guessed: what cannot be known is
+    `unknown` with the reason in `note`."""
+
+    source: str = Field(description="The source's id (`us-3dep-lidar`, a registry entry, ...).")
+    what: str = Field(
+        description="What was captured, in words: `lidar survey`, `overhead picture`, "
+        "`footprint on record`, `Google Earth imagery`, `parcel record`."
+    )
+    start: date | None = Field(description="The first day; null when unknown.")
+    end: date | None = Field(description="The last day (`start` for one day); null when unknown.")
+    precision: Literal["day", "range", "year", "unknown"] = Field(
+        description="`day`: one day. `range`: from `start` to `end` (a survey flown over weeks, "
+        "the days the points over the house were flown). `year`: only the year is known "
+        "(`start` January 1, `end` December 31). `unknown`."
+    )
+    how: Literal["data", "published", "name", "unknown"] = Field(
+        description="How it was known: `data`, read from the data itself (the GPS time of the "
+        "lidar points over the building); `published`, the source's own metadata for the place "
+        "(the 3DEP work unit's collection dates, NOAA's catalogue, the image catalogue's "
+        "acquisition date, the footprint layer's picture date, the viewer's status bar); "
+        "`name`, a year in the survey's name; `unknown`."
+    )
+    note: str = Field(description="How it was known, or why it is not, in words.")
+
+
+class LidarDatesOut(ResponseModel):
+    """Every way the lidar survey's date was known, beside the one `captured` shows."""
+
+    points: CapturedOut | None = Field(
+        description="The days the points over the building (else the area read) were flown, "
+        "from their GPS time."
+    )
+    published: CapturedOut | None = Field(
+        description="The survey's published collection window: the federal index's 3DEP work "
+        "unit (WESM `collect_start` to `collect_end`), NOAA's catalogue or the USGS work unit "
+        "read. Null where the source publishes none Basis reads."
+    )
+    name: CapturedOut | None = Field(description="The year in the survey's name.")
+    work_unit: str | None = Field(description="The 3DEP work unit matched, where one was.")
+    disagrees: str | None = Field(
+        description="Where these disagree, in words (the days flown outside the published "
+        "window, the name's year not the year flown); null when they agree."
+    )
+
+
+class SourceDatesOut(ResponseModel):
+    """When each source the property's outside measurements stand on was captured, side by
+    side (EVAL_REPORT 178): the lidar, the current overhead picture, the footprint on record,
+    the parcel and the newest Google Earth capture."""
+
+    sources: list[CapturedOut]
+    spread: str | None = Field(
+        description="Where the known dates fall in different years, in words (`captured 6 years "
+        "apart (lidar survey 2017, footprint on record 2023)...`): a building changed between "
+        "them would make the sources disagree. Null when they share a year or fewer than two "
+        "are known."
+    )
 
 
 class PublicViewOut(ResponseModel):
@@ -49,6 +110,12 @@ class PublicViewOut(ResponseModel):
     stale: bool = Field(
         description="Taken around another point than the pin's current one (more than 1 m away); "
         "confirming the pin or editing its address does not make a view stale."
+    )
+    taken: CapturedOut | None = Field(
+        default=None,
+        description="When the picture was taken (`GEO_SOURCE_DATES`): the current view's from "
+        "its image catalogue where the source has one, else the year the source gives; a "
+        "history view's year. Null for a gather made without it.",
     )
 
 
@@ -212,6 +279,15 @@ class LidarOut(ResponseModel):
     credit: str
     terms_class: str
     terms_url: str
+    captured: CapturedOut | None = Field(
+        default=None,
+        description="When the survey was flown, the most direct way known (`GEO_SOURCE_DATES`, "
+        "EVAL_REPORT 178): the days its points over the building were flown, else its published "
+        "collection window, else the year in its name. Null for a gather made without it.",
+    )
+    dates: LidarDatesOut | None = Field(
+        default=None, description="Every way the survey's date was known, and where they disagree."
+    )
     shell: ShellOut | None = Field(
         default=None,
         description="With `GEO_SHELL`: the building shell from the same lidar (null when not "
@@ -247,6 +323,11 @@ class PublicPropertyOut(ResponseModel):
     parcels: list[ParcelOut]
     site_check: SiteCheckOut | None
     lidar: LidarOut | None
+    source_dates: SourceDatesOut | None = Field(
+        default=None,
+        description="When each source was captured, side by side, and whether they are years "
+        "apart (EVAL_REPORT 178). Null without a succeeded gather.",
+    )
 
 
 class GatherIn(RequestModel):

@@ -25,12 +25,17 @@ reads a new one: nothing here needs a key an older gather did not store.
 ``unread`` (the points could not be read for it: ``shell_code`` says why) or ``off``
 (``GEO_SHELL`` off: no shell beside the summary). ``footprint_on_record``: whether the building
 footprint on record was found at the pin (``GEO_STRUCTURE``), null when it was not asked.
+``captured`` (only with ``used``, and only where the record stores one): when the survey was
+flown (``GEO_SOURCE_DATES``, :mod:`basis.geo.source_dates`, EVAL_REPORT 178); absent for a record
+made without it, so its outcome and timeline event are what they were.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from typing import Any, Final, Literal
+
+from basis.geo import source_dates
 
 #: The federal lidar index's id in a gather's outcomes (and the default ``source`` of a lidar
 #: record, which names its source only when it is another one).
@@ -78,6 +83,13 @@ def footprint_on_record(lidar: Mapping[str, Any]) -> bool | None:
     return isinstance(structure.get("outline"), list)
 
 
+def captured(record: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The stored ``captured`` of a lidar record, as stored where it reads as a date
+    (:func:`basis.geo.source_dates.from_record`); None for a record without one."""
+    found = source_dates.from_record(record.get("captured"))
+    return None if found is None else found.record()
+
+
 def lidar_trace(
     sources: Any, lidar: Any, *, settings: Mapping[str, Any] | None = None
 ) -> dict[str, Any]:
@@ -106,6 +118,8 @@ def lidar_trace(
             shell_code=shell_code,
             footprint_on_record=footprint_on_record(lidar),
         )
+        if (dated := captured(lidar)) is not None:
+            out["captured"] = dated
         return out
     asked = lidar_outcomes(sources)
     if asked:
@@ -127,6 +141,7 @@ __all__ = [
     "FEDERAL_LIDAR_SOURCE",
     "LIDAR_KIND",
     "SETTINGS",
+    "captured",
     "footprint_on_record",
     "lidar_outcomes",
     "lidar_trace",

@@ -63,7 +63,7 @@ from basis.domain import traced
 from basis.domain.measurements import WALL_OPENINGS_SHARE, Derived
 from basis.domain.takeoffs import QUANTITY_ESTIMATES, Takeoff
 from basis.geo import outline as ol
-from basis.geo import polygons
+from basis.geo import polygons, source_dates
 
 DRAFT: Final = "draft"  # the takeoff input holding the draft's record
 # The review reason on every row priced on a draft not yet verified
@@ -312,9 +312,23 @@ class ShellSource:
     #: (:func:`basis.geo.overhead.outline_at`, ``MEASURE_DRAFTS_OVERHEAD_CHECK``), or the reason
     #: there is none, or None: no gather made one.
     overhead: Mapping[str, Any] | None = None
+    #: When each source the drafts stand on was captured (``GEO_SOURCE_DATES``, EVAL_REPORT
+    #: 178): written on every drafted row; empty for a gather made without them.
+    dates: tuple[source_dates.Captured, ...] = ()
     #: The whole source line where the shell is not the lidar's (the aerial 3D surface,
     #: EVAL_REPORT 176: :func:`earth_source`); None for a lidar shell.
     described: str | None = None
+
+    @property
+    def dated(self) -> dict[str, Any]:
+        """The record's and the row's dates (``source_dates``, ``source_dates_text``); nothing
+        for a gather made without them, so its rows are as before."""
+        if not self.dates:
+            return {}
+        return {
+            "source_dates": [c.record() for c in self.dates],
+            "source_dates_text": source_dates.draft_text(self.dates),
+        }
 
     @property
     def text(self) -> str:
@@ -567,7 +581,7 @@ def exterior_drafts(
             missing=None if old is not None else missing.get(label),
             factor=factor,
             factor_reason=reason,
-            extra={SETTINGS: dict(in_force)},
+            extra={SETTINGS: dict(in_force), **source.dated},
         )
         tail = f" x {factor} ({reason})" if factor != 1 else ""
         formula = (
@@ -595,6 +609,8 @@ def exterior_drafts(
             )
         if kept is not None:
             inputs["kept_to_footprint"] = kept
+        if source.dates:
+            inputs["source_dates"] = source.dated["source_dates_text"]
         if extra:
             inputs.update(extra)
         if old is not None:

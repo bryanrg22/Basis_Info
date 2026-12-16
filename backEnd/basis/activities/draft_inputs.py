@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from basis.db.models import (
     Asset,
+    CaptureView,
     Component,
     GeoGather,
     PropertyCapture,
@@ -44,7 +45,7 @@ from basis.domain import earth_drafts as ed
 from basis.domain import measure_drafts as md
 from basis.domain.rooms import normalize_room_type
 from basis.errors.codes import E
-from basis.geo import trace
+from basis.geo import source_dates, trace
 from basis.workflow.contracts import RoomDraftOut
 
 SAME_POINT_M: Final = 1.0  # as the property routes decide a view or gather is the pin's
@@ -254,7 +255,38 @@ async def earth_choice(session: AsyncSession, study_id: uuid.UUID) -> EarthChoic
         found = gather.lidar.get("structure")
         structure = found if isinstance(found, dict) else None
     on = capture.finished_at.date().isoformat() if capture.finished_at else None
-    return EarthChoice(ed.EarthSource(str(capture.id), on, shell, structure))
+    return EarthChoice(
+        ed.EarthSource(
+            str(capture.id), on, shell, structure, await earth_dates(session, capture, structure)
+        )
+    )
+
+
+async def earth_dates(
+    session: AsyncSession, capture: PropertyCapture, structure: Mapping[str, Any] | None
+) -> tuple[source_dates.Captured, ...]:
+    """When the sources an aerial surface draft stands on were captured (EVAL_REPORT 178, as
+    the property's ``source_dates`` gives them): the imagery date the capture's views show
+    (the surface is Google's mesh of that imagery), and the footprint on record's picture
+    date where the gather stored one (the size and shape checks stand on it)."""
+    views = list(
+        await session.scalars(
+            select(CaptureView)
+            .where(CaptureView.capture_id == capture.id, CaptureView.kind != "street")
+            .order_by(CaptureView.label)
+        )
+    )
+    out: list[source_dates.Captured] = []
+    if views:
+        out.append(
+            source_dates.earth_captured(
+                views[0].source, [(v.imagery_on, v.imagery_date_note) for v in views]
+            )
+        )
+    found = source_dates.from_record(structure.get("captured")) if structure else None
+    if found is not None:
+        out.append(found)
+    return tuple(out)
 
 
 def shell_source(
@@ -274,6 +306,7 @@ def shell_source(
         structure if isinstance(structure, dict) else None,
         named if isinstance(named, str) and named else None,
         overhead if isinstance(overhead, dict) else None,
+        tuple(source_dates.draft_sources(lidar)),
     )
 
 

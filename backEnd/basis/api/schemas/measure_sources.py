@@ -10,6 +10,7 @@ from typing import Any, Literal
 from pydantic import Field
 
 from basis.api.schemas.common import ResponseModel
+from basis.api.schemas.public_geo import CapturedOut
 from basis.db.enums import StudyStatus
 
 
@@ -59,6 +60,11 @@ class MeasureLidarOut(ResponseModel):
     footprint_on_record: bool | None = Field(
         description="Whether the building footprint on record was found at the pin "
         "(`GEO_STRUCTURE`); null when the gather did not ask."
+    )
+    captured: CapturedOut | None = Field(
+        default=None,
+        description="With `used`, when the survey was flown, as the gather stored it "
+        "(`GEO_SOURCE_DATES`, EVAL_REPORT 178); null for a gather made without it.",
     )
     settings: dict[str, Any] | None = Field(
         description="The lidar settings the gather ran under, by setting name, as stored with "
