@@ -264,7 +264,7 @@ taken before the line is closed); a failed capture's page is indexed. One `step_
 each; a ruler the viewer did not give is a `missing` row. About 2.6 MB per full screenshot
 (PNG, 1440 x 1240 with the margin), so about 16 MB more for a six-view capture; nothing more is
 asked of the viewer (no extra load, no extra move). Operators see them on the study's trace
-(`docs/api/STUDY_TRACE.md` section 11).
+(`docs/api/STUDY_TRACE.md` section 12).
 
 ## 8. Looking around: saved street-level views (EVAL_REPORT 126, 127)
 

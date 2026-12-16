@@ -337,7 +337,7 @@ with the raw dots read
 (`points.npz`, `STEP_PICTURES_LIDAR_POINTS`) beside them, and one `step_pictures` row each. A
 picture that cannot be drawn or stored is a `missing` row with its code; the gather goes on.
 About 1.2 to 1.5 MB of pictures and 0.4 to 1.3 MB of points a gather (four houses, EVAL_REPORT
-170). Operators see them on the study's trace (`docs/api/STUDY_TRACE.md` section 11).
+170). Operators see them on the study's trace (`docs/api/STUDY_TRACE.md` section 12).
 
 The worker needs Postgres, Temporal and storage like the study worker, and outbound HTTPS to the
 sources in `basis/geo/sources.json`, raw.githubusercontent.com (the lidar index),

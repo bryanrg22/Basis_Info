@@ -364,13 +364,24 @@ class TraceSeed:
         stage: str | None = "extracting",
         request_id: str | None = None,
         user: bool | None = None,
+        logical: uuid.UUID | None = None,
+        call_attempt: int | None = 1,
+        followed_by: str | None = None,
+        error_kind: str | None = None,
+        http_status: int | None = None,
     ) -> LlmCall:
         """A paid call whose ledger row is written at ``offset`` (when the call returned).
         ``payloads``: the stored request and response bytes (None: the default ones; a None
         member: that one was never stored). ``request_id``: the API request that caused it
         (default: its run's; none for a call with no run); ``user``: whether it names the
-        seed's user (default: when it has a request). A legacy seed names neither."""
+        seed's user (default: when it has a request). A legacy seed names neither.
+        ``logical``, ``call_attempt``, ``followed_by``: which attempt of which call the row is
+        (EVAL_REPORT 168; a new call of its own, attempt 1, by default for a chat call);
+        ``call_attempt=None`` or a legacy seed: a row recorded as the whole call, as before.
+        A failed attempt with no tokens is developer-only at cost 0."""
         call_id = uuid.uuid4()
+        attempt_row = kind == "chat" and call_attempt is not None and not self.legacy
+        developer_only = status != "ok" and tokens == (0, 0)
         if request_id is None and run is not None and not self.legacy:
             request_id = self.run_requests.get(run.run_id)
         names_user = (request_id is not None) if user is None else user
@@ -393,12 +404,12 @@ class TraceSeed:
             cache_read_input_tokens=0,
             cache_creation_input_tokens=0,
             reasoning_output_tokens=0,
-            cost_usd=Decimal(cost),
+            cost_usd=Decimal(0) if status != "ok" and tokens == (0, 0) else Decimal(cost),
             latency_ms=elapsed_ms,
             elapsed_ms=elapsed_ms,
             kind=kind,
             status=status,
-            error="ProviderUnavailable: 503" if status == "error" else None,
+            error=None if status == "ok" else "ProviderUnavailable: 503",
             stage=stage,
             revision=1,
             activity_attempt=attempt,
@@ -411,6 +422,12 @@ class TraceSeed:
             response_sha256=None if response is None else sha(response),
             api_request_id=request_id,
             user_id=self.user.id if names_user else None,
+            logical_call_id=(logical or uuid.uuid4()) if attempt_row else None,
+            call_attempt=call_attempt if attempt_row else None,
+            followed_by=followed_by if attempt_row else None,
+            error_kind=error_kind if status != "ok" else None,
+            http_status=http_status,
+            developer_only=developer_only,
         )
         row.created_at = self.at(offset)
         self.calls.append(row)

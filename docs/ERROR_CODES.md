@@ -581,7 +581,7 @@ stale).
 | `BASIS-MEASURE-011` | refusal | `POST .../property/site-drafts`; `basis.api.routes.site_drafts` | No segmentation model is configured on this deployment (`LOCALIZER_URL` or `REPLICATE_API_TOKEN` unset), so nothing can be drafted. | 503 `service-unavailable` with `Retry-After`; the engineer reads that drafting is unavailable (no provider is named). (type `service-unavailable`) | An operator configures the localizer; meanwhile trace by hand. | after fix |
 | `BASIS-MEASURE-012` | refusal | `POST .../property/site-drafts`; `basis.api.routes.site_drafts` | More than `SITE_DRAFTS_PER_MIN` drafts by one person in a minute (each is a paid call), besides the mutation limit every write has. | 429 with `Retry-After`; nothing is called or spent. (type `rate-limited`) | Wait the seconds `Retry-After` gives, then draft again. | yes |
 
-## PICTURE: Step pictures: a picture of every measuring step kept with the study (basis.pictures, EVAL_REPORT 170; docs/api/STUDY_TRACE.md section 11)
+## PICTURE: Step pictures: a picture of every measuring step kept with the study (basis.pictures, EVAL_REPORT 170; docs/api/STUDY_TRACE.md section 12)
 
 | Code | Kind | Where (step; component) | What happened | What you see | How to fix | Retry |
 |---|---|---|---|---|---|---|

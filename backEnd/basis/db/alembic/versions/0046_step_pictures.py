@@ -1,8 +1,8 @@
 """``step_pictures``: a picture of every measuring step, kept with the study (EVAL_REPORT 170,
 ``basis.pictures``, docs/api/STUDY_TRACE.md "Pictures").
 
-Revision ID: 0045
-Revises: 0044
+Revision ID: 0046
+Revises: 0045
 Create Date: 2026-12-16
 
 Hand-written to match ``basis.db.models`` (``alembic check`` proves it).
@@ -24,8 +24,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision: str = "0045"
-down_revision: str | Sequence[str] | None = "0044"
+revision: str = "0046"
+down_revision: str | Sequence[str] | None = "0045"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

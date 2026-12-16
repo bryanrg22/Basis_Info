@@ -43,6 +43,14 @@ as missing (``action_without_request_id``, ``step_without_request_id``,
 ``call_without_request_id``, ``call_without_user``, ``run_origin_unknown``): the gap closes on
 new rows only.
 
+Every attempt of a model call (EVAL_REPORT 168): each attempt is its own ``llm_calls`` row and
+entry, linked to its logical call (``detail.logical_call_id``, ``call_attempt``,
+``followed_by``); a call whose attempts do not run 1 to n with one final row is a gap
+(``call_attempt_missing``, ``call_final_missing``, ``call_attempts_inconsistent``), and a call
+recorded before (one row per call, no ``logical_call_id``) is a gap of its own
+(``call_attempts_not_recorded``): its failed attempts may have written no row, so the trace
+never reads it as complete.
+
 ``python -m basis.audit.study_trace <study id>`` prints the trace at a terminal
 (:mod:`basis.audit.trace_console`); it reads and never writes.
 """
@@ -275,6 +283,17 @@ GAPS: Final = {
     "stage_without_steps": "The study entered a processing stage and no step attempt began "
     "while it was there.",
     "call_unattached": "A paid call belongs to no recorded step attempt.",
+    "call_attempts_not_recorded": "A model call was recorded as one row for the whole call "
+    "(before EVAL_REPORT 168, or with LLM_LEDGER_ATTEMPTS off): an attempt of it that was "
+    "retried, sent to the other host, or failed without the provider reporting usage wrote "
+    "no row, so whether it had any cannot be seen.",
+    "call_attempt_missing": "A model call's attempts are numbered from 1 and one number has "
+    "no row: that attempt's write failed or its worker stopped while writing it.",
+    "call_final_missing": "A model call has attempts that were followed by another and no "
+    "row for how it ended: it is in flight now, or its worker stopped, or the last row's "
+    "write failed.",
+    "call_attempts_inconsistent": "A model call's rows do not add up: two rows with the same "
+    "attempt number, more than one final row, or an attempt numbered after the final one.",
     "call_payload_not_stored": "A paid call's row has no stored request or no stored "
     "response: what was sent or received cannot be read.",
     "files_not_checked": "The stored files the trace names were not opened: whether they "
@@ -334,8 +353,16 @@ PROBLEMS: Final = {
 NOT_CHECKED: Final = (
     "Whether any recorded value is right: the trace shows what was recorded, not whether a "
     "model's answer, a quantity or a dollar figure is correct.",
-    "Provider calls that failed before a ledger row was written: a call with no llm_calls "
-    "row leaves nothing to count, so its absence cannot be seen.",
+    "A model call none of whose rows could be written (the database refused every write "
+    "while it ran, or its worker stopped before the first attempt's row): with no "
+    "llm_calls row it leaves nothing to count. Since EVAL_REPORT 168 every attempt of a "
+    "model call writes its row as it ends, and a call whose rows do not run 1 to n with one "
+    "final row is listed under gaps; a call recorded before is listed there too "
+    "(call_attempts_not_recorded).",
+    "The attempts inside an external paid step (a document analysis, a localization): the "
+    "document analysis client's own retries and the localizer's polling and retries are one "
+    "row for the step, and a document analysis that failed with a 429, a 5xx or a timeout "
+    "writes no row.",
     "What the firm's users read: opening a screen or downloading a file is not recorded "
     "(an operator opening a firm's file or this trace is).",
     "The API's request log, the workers' log lines and Temporal's own history (timeouts, "
@@ -453,6 +480,9 @@ class _Sums:
     model_calls: int = 0
     external_calls: int = 0
     call_errors: int = 0
+    retried_attempts: int = 0
+    cancelled_calls: int = 0
+    developer_only_calls: int = 0
     input_tokens: int = 0
     output_tokens: int = 0
     cache_read_input_tokens: int = 0
@@ -468,6 +498,12 @@ class _Sums:
             self.external_calls += 1
         if call.status == "error":
             self.call_errors += 1
+        if call.status == "cancelled":
+            self.cancelled_calls += 1
+        if call.followed_by is not None:
+            self.retried_attempts += 1
+        if call.developer_only:
+            self.developer_only_calls += 1
         self.input_tokens += call.input_tokens or 0
         self.output_tokens += call.output_tokens or 0
         self.cache_read_input_tokens += call.cache_read_input_tokens or 0
@@ -481,6 +517,9 @@ class _Sums:
             "model_calls": self.model_calls,
             "external_calls": self.external_calls,
             "call_errors": self.call_errors,
+            "retried_attempts": self.retried_attempts,
+            "cancelled_calls": self.cancelled_calls,
+            "developer_only_calls": self.developer_only_calls,
             "input_tokens": self.input_tokens,
             "output_tokens": self.output_tokens,
             "cache_read_input_tokens": self.cache_read_input_tokens,
@@ -1664,6 +1703,18 @@ class _Builder:
         for event, event_entry in self.event_entries:
             if event.request_id is not None:
                 first_of_request.setdefault(event.request_id, event_entry)
+        # The attempts of each logical call (EVAL_REPORT 168), and the ones that answered.
+        by_call: dict[uuid.UUID, list[LlmCall]] = {}
+        for call in self.rows.calls:
+            if call.logical_call_id is not None:
+                by_call.setdefault(call.logical_call_id, []).append(call)
+        answered = {
+            key: final.call_attempt
+            for key, rows in by_call.items()
+            for final in rows
+            if final.followed_by is None and final.status == "ok"
+        }
+        entries: dict[uuid.UUID, dict[str, Any]] = {}
         for call in self.rows.calls:
             self.call_sums.add(call)
             self.calls_by_stage.setdefault(call.stage, _Sums()).add(call)
@@ -1680,12 +1731,15 @@ class _Builder:
                 ids["entity_type"] = call.entity_type
             if call.entity_id is not None:
                 ids["entity_id"] = str(call.entity_id)
+            if call.logical_call_id is not None:
+                ids["logical_call_id"] = str(call.logical_call_id)
             entry = self.entry(
                 at=at,
                 recorded_at=call.created_at,
                 order=(3, call.created_at, str(call.id)),
                 kind=KIND_MODEL_CALL if call.kind == "chat" else KIND_EXTERNAL_CALL,
-                name=f"{call.kind} {call.requested_model or call.model}",
+                name=f"{call.kind} {call.requested_model or call.model}"
+                + (f" attempt {call.call_attempt}" if (call.call_attempt or 1) > 1 else ""),
                 # The engineer whose request caused it (migration 0044), else the system.
                 actor=self.actor("system", None)
                 if call.user_id is None
@@ -1703,10 +1757,11 @@ class _Builder:
                     "attempt": call.activity_attempt,
                 },
                 duration_ms=measured,
-                status=STATUS_OK if call.status == "ok" else STATUS_ERROR,
+                status=CALL_STATUS.get(call.status, STATUS_ERROR),
                 request_id=call.api_request_id,
                 org_id=call.org_id,
             )
+            entries[call.id] = entry
             refs = []
             if call.request_uri:
                 refs.append(
@@ -1764,19 +1819,84 @@ class _Builder:
                 parent.sums.add(call)
                 parent.entry["_children"].append(entry)
             if call.status == "error":
-                resolved = parent is not None and parent.entry["status"] == STATUS_OK
+                step_ok = parent is not None and parent.entry["status"] == STATUS_OK
+                later = (
+                    answered.get(call.logical_call_id)
+                    if call.logical_call_id is not None and call.followed_by is not None
+                    else None
+                )
+                resolved = step_ok or later is not None
                 self.problems.add(
                     "call_failed",
                     entry,
                     f"call {call.id} ({call.activity}, {call.requested_model or call.model}) "
-                    f"failed: {call.error or 'no error text recorded'}"
-                    + ("; its step attempt completed" if resolved else ""),
+                    + (f"attempt {call.call_attempt} " if call.call_attempt else "")
+                    + f"failed: {call.error or 'no error text recorded'}"
+                    + (f"; then {call.followed_by}" if call.followed_by else "")
+                    + (f"; attempt {later} of the call answered" if later is not None else "")
+                    + ("; its step attempt completed" if step_ok and later is None else ""),
                     open=not resolved,
                 )
         for attempt in self.attempts:
             sums = attempt.sums
             if sums.model_calls or sums.external_calls:
                 attempt.entry["detail"]["calls"] = sums.json()
+        self.attempt_checks(by_call, entries)
+
+    def attempt_checks(
+        self, by_call: dict[uuid.UUID, list[LlmCall]], entries: dict[uuid.UUID, dict[str, Any]]
+    ) -> None:
+        """Every attempt of a model call is on the ledger (EVAL_REPORT 168): the attempts of
+        each logical call run 1 to n with one final row; a model call recorded as one row
+        (before 168, or with LLM_LEDGER_ATTEMPTS off) cannot show its failed attempts."""
+        for call in self.rows.calls:
+            if call.kind == "chat" and call.logical_call_id is None:
+                self.gaps.add(
+                    "call_attempts_not_recorded",
+                    entries[call.id],
+                    f"call {call.id} ({call.activity}) was recorded as one row for the whole "
+                    "call: its retried, fallen-back or failed attempts, if any, wrote no row",
+                )
+        for key, rows in by_call.items():
+            rows = sorted(rows, key=lambda r: (r.call_attempt or 0, r.created_at, str(r.id)))
+            first = entries[rows[0].id]
+            numbers = [r.call_attempt or 0 for r in rows]
+            finals = [r for r in rows if r.followed_by is None]
+            what = f"call {key} ({rows[0].activity})"
+            missing = sorted(set(range(1, max(numbers) + 1)) - set(numbers))
+            for number in missing:
+                self.gaps.add(
+                    "call_attempt_missing",
+                    first,
+                    f"{what}: attempt {number} of {max(numbers)} has no row",
+                )
+            duplicated = sorted({n for n in numbers if numbers.count(n) > 1})
+            if duplicated:
+                self.gaps.add(
+                    "call_attempts_inconsistent",
+                    first,
+                    f"{what}: attempt {', '.join(map(str, duplicated))} has more than one row",
+                )
+            if not finals:
+                self.gaps.add(
+                    "call_final_missing",
+                    entries[rows[-1].id],
+                    f"{what}: attempt {max(numbers)} was followed by a "
+                    f"{rows[-1].followed_by} and no row says how the call ended",
+                )
+            elif len(finals) > 1:
+                self.gaps.add(
+                    "call_attempts_inconsistent",
+                    first,
+                    f"{what}: {len(finals)} rows each say they ended the call",
+                )
+            elif (finals[0].call_attempt or 0) != max(numbers):
+                self.gaps.add(
+                    "call_attempts_inconsistent",
+                    entries[finals[0].id],
+                    f"{what}: attempt {max(numbers)} comes after the attempt that ended the "
+                    f"call ({finals[0].call_attempt})",
+                )
 
     def call_cause_checks(
         self, call: LlmCall, entry: dict[str, Any], parent: _Attempt | None
@@ -2327,6 +2447,10 @@ def verdict_summary(open_gaps: int, open_problems: int) -> str:
     return f"{complete}. {healthy}."
 
 
+#: A call row's status as an entry's (``cancelled``: EVAL_REPORT 168).
+CALL_STATUS: Final = {"ok": STATUS_OK, "error": STATUS_ERROR, "cancelled": STATUS_CANCELLED}
+
+
 def call_facts(call: LlmCall) -> dict[str, Any]:
     """A paid call's own facts, under the ``llm_calls`` column names (as ``GET .../calls``
     names them; docs/api/STUDY_TRACE.md section 8 maps them to ``gen_ai.*``)."""
@@ -2368,6 +2492,16 @@ def call_facts(call: LlmCall) -> dict[str, Any]:
         "request_sha256": call.request_sha256,
         "response_uri": call.response_uri,
         "response_sha256": call.response_sha256,
+        # The attempt (EVAL_REPORT 168): null on a row recorded as the whole call.
+        "logical_call_id": _str(call.logical_call_id),
+        "call_attempt": call.call_attempt,
+        "followed_by": call.followed_by,
+        "error_kind": call.error_kind,
+        "http_status": call.http_status,
+        "developer_only": bool(call.developer_only),
+        # Whether the cost stands on usage the provider reported; a failed attempt with none
+        # is priced at 0, which is what is known, not a proof that nothing was billed.
+        "usage_reported": not call.developer_only,
     }
 
 

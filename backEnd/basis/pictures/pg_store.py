@@ -1,4 +1,4 @@
-"""The ``step_pictures`` rows in Postgres (migration ``0045``, EVAL_REPORT 170): the sink
+"""The ``step_pictures`` rows in Postgres (migration ``0046``, EVAL_REPORT 170): the sink
 :class:`~basis.pictures.record.Pictures` writes through, one short transaction a row."""
 
 from __future__ import annotations

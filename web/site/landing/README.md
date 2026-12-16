@@ -25,12 +25,12 @@ src/
   paper.css      the landing page's styles, and the base the entry pages build on
   entry.css      the sign-in and demo pages
   paper.js       the landing page's entry module (imports the figures below)
-  entry.js       the entry pages' forms (imports terminal.js and overview.js)
+  entry.js       the entry pages' forms (imports terminal.js, earth.js and street.js)
   phone.js       the phone check: sets html[data-device=phone]; the app's entry script uses it too
   record.js, rooms.js, kitchen.js, trust.js, sign.js, reveal.js, connect.js, scroll.js
                  one module per figure or behaviour; each file's header says what it shows
-  terminal.js, overview.js
-                 the sign-in terminal and the demo page's study overview
+  terminal.js, street.js, earth.js
+                 the sign-in terminal and the demo page's two figures (street level, and from above)
   harbor.js      the Harbor House sample's room photos and inventories
   data/          what the figures draw, written by the tools below (never typed by hand)
 tools/           the scripts that write src/data/, and the static build
@@ -64,14 +64,25 @@ python3 web/serve.py --port 3100
 Then open `http://127.0.0.1:3100/site/landing/`. The figures that show room photos need the five
 sample photos and their thumbnails in `web/assets/` (`kitchen.webp`, `kitchen-detail.webp`,
 `living.webp`, `bedroom.webp`, `exterior.webp`, and `thumbs/`). They are not in git (listing-style
-images of unknown licence); `web/README.md` says where to copy them from.
+images of unknown licence); `web/README.md` says where to copy them from. The earlier street-level
+figure (`demo.html?figure=street`) needs `web/assets/street-house.webp`, a street-level capture of a house on public ground, also not
+in git (the picture is the map service's; `tools/street_measure.py` says how it is taken and
+writes it). Without it the demo page hides the figure.
+The demo page's figure, the overhead card (the address typed into an empty card, the aerial photo, the laser dots, the roof dots, the
+outline and a side view, in a loop), needs `web/assets/aerial-house.webp` the same way; without it the card is hidden: the public
+county's 2023 aerial photo of the house the step-by-step laser walk used (a private Fairfax County
+home: the card names only its county, and its address and coordinates are never written), turned
+so the ridge runs up the card and cropped by `tools/earth_measure.py`. `CARD_HOUSE=mo1222` builds
+the earlier card from the public HABS house instead.
 
 ## Regenerating the figures' data
 
 | Data | Command | Source |
 | --- | --- | --- |
-| `terminal.json`, `overview.json` | `node web/site/landing/tools/terminal_data.cjs` | the sample engine's priced schedule and result |
+| `terminal.json` | `node web/site/landing/tools/terminal_data.cjs` | the sample engine's priced schedule |
 | `kitchen.json`, `living.json`, `bedroom.json`, `exterior.json` | `tools/localize_photos.py` (header has the command) | the product's photo localizer; a paid call per photo |
+| `street.json`, `web/assets/street-house.webp` | `python3 web/site/landing/tools/street_measure.py <close.png> <framing.png>` (header says how the two captures are taken) | one street-level picture; the scale from its brick coursing, checked against the house's published measured drawings |
+| `earth.json`, `web/assets/aerial-house.webp` | `cd backEnd && BASIS_ENV=test PYTHONPATH=$PWD BASIS_EVAL_DATA_DIR=~/basis-eval-data uv run --offline python ../web/site/landing/tools/earth_measure.py`, from a checkout of the newest main | the product's lidar shell for the house (`basis.geo.shell.derive_kept` under today's settings) on its cached public lidar points: every dot inside the picture, the roof and wall outlines and the side view's heights, placed on the gather's aerial photo by its own map box |
 | `room-masks.json` | `python3 web/site/landing/tools/room_masks.py` | the localizer output above |
 
 `tools/crop_check.py` checks that the kitchen figure's labels sit on empty wall or floor.

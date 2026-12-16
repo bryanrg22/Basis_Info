@@ -181,9 +181,21 @@ class TraceSumsOut(ResponseModel):
     step_failures: int = Field(description="Attempts that failed or were cancelled.")
     step_ms: int
     step_ms_max: int
-    model_calls: int
+    model_calls: int = Field(
+        description="Model call rows: one an attempt since EVAL_REPORT 168 (minus "
+        "`retried_attempts`, the logical calls)."
+    )
     external_calls: int = Field(description="Paid calls that are not model calls.")
     call_errors: int
+    retried_attempts: int = Field(
+        description="Attempts followed by a retry on the same host or a fallback to the other "
+        "(EVAL_REPORT 168)."
+    )
+    cancelled_calls: int = Field(description="Call attempts the caller cancelled.")
+    developer_only_calls: int = Field(
+        description="Failed attempts the provider reported no usage for: cost 0, shown to "
+        "Basis developers only."
+    )
     input_tokens: int
     output_tokens: int
     cache_read_input_tokens: int

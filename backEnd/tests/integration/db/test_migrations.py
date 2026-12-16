@@ -127,10 +127,15 @@
   firm for every row is caught), a row written after it gets its firm from the database, a
   row naming another firm is refused, the timeline stays append-only; ``llm_calls`` gains
   ``api_request_id`` and ``user_id``, NULL before it; it downgrades back to ``0043`` exactly;
-* ``0045_step_pictures`` (EVAL_REPORT 170) adds ``step_pictures``: a saved row names its file
-  with its sha256 and size and a missing row has a code and no file (either half alone is
-  refused), the source and status are from their lists, a row is never updated, and it
-  downgrades back to ``0044`` exactly;
+* ``0045_llm_call_attempts`` (EVAL_REPORT 168) gives ``llm_calls`` one row an attempt: the
+  attempt columns are NULL and ``developer_only`` false on every row before it (nothing else
+  changes); a developer-only row that costs anything or reads ``ok``, an attempt numbered 0,
+  an attempt with no call, an unknown ``followed_by`` are refused; ``cancelled`` is a status;
+  it downgrades back to ``0044`` exactly, a cancelled row reading ``error``;
+* ``0046_step_pictures`` (EVAL_REPORT 170, numbered after 0045 llm call attempts) adds
+  ``step_pictures``: a saved row names its file with its sha256 and size and a missing row has a
+  code and no file (either half alone is refused), the source and status are from their lists,
+  a row is never updated, and it downgrades back to ``0045`` exactly;
 * upgrading at head is a no-op; offline (``--sql``) rendering works.
 
 Each test that changes the schema gets its own throwaway database in the shared
@@ -146,6 +151,7 @@ import json
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -175,8 +181,8 @@ pytestmark = pytest.mark.integration
 # 0025_invitation_email lands after 0022 (user activity), 0023 (rate-limit hits) and 0024
 # (review drafts); 0026 (retention and alerts) revises 0025, and 0027_signature_input_versions
 # revises 0026 (it was 0024, then 0026, until the branches before it landed).
-HEAD = "0045"
-HISTORY = [f"{n:04d}" for n in range(45, 0, -1)]  # "0045" .. "0001"
+HEAD = "0046"
+HISTORY = [f"{n:04d}" for n in range(46, 0, -1)]  # "0046" .. "0001"
 EXPECTED_TRIGGERS = (
     {(f"{table}_set_updated_at", table) for table in UPDATED_AT_TABLES}
     | {(f"{table}_append_only", table) for table in APPEND_ONLY_TABLES}
@@ -2604,13 +2610,92 @@ async def test_0044_trace_ids_backfill_each_row_with_its_own_firm_and_an_exact_d
         await connection.close()
 
 
-async def test_0045_step_pictures_keeps_what_each_row_says_and_downgrades_exactly(
+async def test_0045_llm_call_attempts_leaves_old_rows_alone_holds_the_rules_and_downgrades(
     empty_database_url: str,
 ) -> None:
     url = empty_database_url
     await upgrade(url, "0044")
+    connection = await asyncpg.connect(plain_dsn(url))
+    try:
+        user = await connection.fetchval(
+            "INSERT INTO users (firebase_uid, email) VALUES ('u1', 'u1@example.test') RETURNING id"
+        )
+        org = await connection.fetchval("INSERT INTO orgs (name) VALUES ('Acme') RETURNING id")
+        study = await connection.fetchval(
+            "INSERT INTO studies (org_id, created_by, property_name) VALUES ($1, $2, 'x') "
+            "RETURNING id",
+            org,
+            user,
+        )
+        for status, cost in (("ok", "0.01"), ("error", "0.002")):
+            await connection.execute(
+                "INSERT INTO llm_calls (study_id, provider, model, input_tokens, output_tokens, "
+                "cost_usd, status) VALUES ($1, 'p', 'm', 1, 1, $2::numeric, $3)",
+                study,
+                cost,
+                status,
+            )
+        before = await connection.fetch("SELECT * FROM llm_calls ORDER BY id")
+    finally:
+        await connection.close()
     at_0044 = await snapshot(url)
     await upgrade(url, "0045")
+    connection = await asyncpg.connect(plain_dsn(url))
+    try:
+        after = await connection.fetch("SELECT * FROM llm_calls ORDER BY id")
+        new = ("logical_call_id", "call_attempt", "followed_by", "error_kind", "http_status")
+        for old_row, row in zip(before, after, strict=True):
+            assert {k: row[k] for k in old_row.keys()} == dict(old_row)  # nothing else moved
+            assert all(row[k] is None for k in new) and row["developer_only"] is False
+        insert = (
+            "INSERT INTO llm_calls (study_id, provider, model, input_tokens, output_tokens, "
+            "cost_usd, status, logical_call_id, call_attempt, followed_by, error_kind, "
+            "http_status, developer_only) VALUES ($1, 'p', 'm', 0, 0, $2::numeric, $3, $4, $5, "
+            "$6, $7, $8, $9)"
+        )
+        call = uuid.uuid4()
+        # One retried attempt, a cancelled one and the answer: accepted.
+        await connection.execute(
+            insert, study, "0", "error", call, 1, "retry", "rate_limited", 429, True
+        )
+        await connection.execute(
+            insert, study, "0", "cancelled", call, 2, None, "cancelled", None, True
+        )
+        await connection.execute(
+            insert, study, "0.01", "ok", uuid.uuid4(), 1, None, None, None, False
+        )
+        refused = (
+            ("0.01", "error", call, 3, None, "timeout", None, True),  # a developer row with a cost
+            ("0", "ok", call, 3, None, None, None, True),  # a developer row that answered
+            ("0", "error", call, 0, None, "timeout", None, True),  # attempt 0
+            ("0", "error", None, 1, None, "timeout", None, True),  # an attempt with no call
+            ("0", "error", call, None, None, "timeout", None, True),  # a call with no attempt
+            ("0", "error", call, 3, "again", "timeout", None, True),  # an unknown followed_by
+            ("0", "unknown", call, 3, None, "timeout", None, True),  # an unknown status
+        )
+        for values in refused:
+            with pytest.raises(asyncpg.CheckViolationError):
+                await connection.execute(insert, study, *values)
+    finally:
+        await connection.close()
+    await downgrade(url, "0044")
+    assert await snapshot(url) == at_0044
+    connection = await asyncpg.connect(plain_dsn(url))
+    try:
+        statuses = await connection.fetch("SELECT status, count(*) FROM llm_calls GROUP BY status")
+        assert dict((r["status"], r["count"]) for r in statuses) == {"ok": 2, "error": 3}
+        assert await connection.fetchval("SELECT sum(cost_usd) FROM llm_calls") == Decimal("0.022")
+    finally:
+        await connection.close()
+
+
+async def test_0046_step_pictures_keeps_what_each_row_says_and_downgrades_exactly(
+    empty_database_url: str,
+) -> None:
+    url = empty_database_url
+    await upgrade(url, "0045")
+    at_0045 = await snapshot(url)
+    await upgrade(url, "0046")
     connection = await asyncpg.connect(plain_dsn(url))
     try:
         user = await connection.fetchval(
@@ -2654,5 +2739,5 @@ async def test_0045_step_pictures_keeps_what_each_row_says_and_downgrades_exactl
         assert await connection.fetchval("SELECT count(*) FROM step_pictures") == 2
     finally:
         await connection.close()
-    await downgrade(url, "0044")
-    assert await snapshot(url) == at_0044
+    await downgrade(url, "0045")
+    assert await snapshot(url) == at_0045

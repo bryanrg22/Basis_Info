@@ -215,6 +215,7 @@ async def record_call(
         storage=request.app.state.storage,
         bucket=request.app.state.storage_bucket,
         build_sha=settings.git_sha,
+        attempts=settings.llm_ledger_attempts,
     )
     ctx = CallContext(
         study_id=study_id,

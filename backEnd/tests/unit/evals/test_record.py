@@ -110,6 +110,45 @@ async def test_the_ledger_line_has_every_llm_calls_column_and_the_payloads_exist
     assert record.sha256_file(request_file) == row["request_sha256"]
 
 
+async def test_a_failed_attempt_is_a_ledger_line_and_the_counts_are_the_calls_as_before(
+    tmp_path: Path,
+) -> None:
+    """EVAL_REPORT 168: a call that failed with no usage reported is a line of the run's ledger
+    (developer-only, cost 0), as in production; the runners' ``records`` and the manifest's
+    ``count``, ``errors``, cost and prompts are the calls that reached a model, as before."""
+    out = tmp_path / "run"
+    run = record.EvalRun.begin(out, harness="evals.record", log=False)
+    prompt = prompts.latest("photo_countables")
+    await _one_call(run, prompt)
+    ctx = CallContext(
+        study_id=uuid.uuid4(),
+        run_id=None,
+        activity="evals.test",
+        budget=Budget(remaining_usd=5.0),
+        recorder=run.recorder,
+    )
+    down = ScriptedProvider(
+        [ScriptedTurn(raise_error=ProviderUnavailable("503", provider="openai", status=503))]
+    )
+    with pytest.raises(ProviderUnavailable):
+        await call_model(down, _request(prompt, ctx.study_id), ctx)
+    manifest = run.finish({"photos": 1})
+    lines = record.read_ledger(out)
+    assert [(r["status"], r["developer_only"], r["cost_usd"]) for r in lines][1] == (
+        "error",
+        True,
+        "0.000000",
+    )
+    assert len(run.recorder.records) == 1 and len(run.recorder.attempts) == 1
+    calls = manifest["calls"]
+    assert (calls["count"], calls["errors"], calls["attempts_without_usage"]) == (1, 0, 1)
+    assert calls["cost_usd"] == round(float(run.recorder.spent()), 6) > 0
+    assert "this_run" not in calls
+    assert [(p["name"], p["calls"]) for p in manifest["components"]["prompts"]] == [
+        ("photo_countables", 1)
+    ]
+
+
 async def test_api_keys_are_redacted_in_the_ledger_the_payloads_and_the_log(
     tmp_path: Path,
 ) -> None:

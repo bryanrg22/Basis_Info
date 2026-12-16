@@ -351,6 +351,15 @@ class Settings(BaseSettings):
     )
     # Concurrent model calls per worker process (the provider pool's semaphore).
     llm_concurrency: int = Field(default=4, ge=1, le=64)
+    # LLM_LEDGER_ATTEMPTS (true; EVAL_REPORT 168): one llm_calls row for every attempt of a
+    # model call, linked by logical_call_id and numbered by call_attempt: an attempt the
+    # provider retried or the pool sent to the other host, a failure that reported no usage
+    # (a 429, a 5xx, a timeout, a refused request: developer_only, cost 0, shown to Basis
+    # developers only) and a call cancelled in flight. Off: one row per call as before 168
+    # (an answer, or a failure that reported usage), and the study trace lists each such
+    # call's attempts as not recorded. Cost totals are the same either way (section 168.5);
+    # what changes is the developers' row count.
+    llm_ledger_attempts: bool = True
     # Output budget of each per-photo call. Unset: VISION_MAX_TOKENS_REASONING for an OpenAI
     # reasoning model (it spends the budget on reasoning before the answer; 12.1 ran sol
     # at 6000), else VISION_MAX_TOKENS_DEFAULT (the budget every non-reasoning run used).

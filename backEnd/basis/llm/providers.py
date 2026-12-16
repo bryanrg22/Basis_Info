@@ -13,7 +13,8 @@ What every call does (S3_SPEC sections 0 and 2):
 * Retries: the SDK's own retries are off (``max_retries=0``). The provider retries once on
   HTTP 429 and 5xx after a jittered delay (``Retry-After`` honoured up to a cap); timeouts
   and connection errors are not retried here (a second 60 s wait would eat the activity's
-  budget; Temporal retries the activity instead). Every failure is mapped to
+  budget; Temporal retries the activity instead). The retried attempt's ``llm_calls`` row is
+  written before the wait (:mod:`basis.llm.attempts`, EVAL_REPORT 168). Every failure is mapped to
   :mod:`basis.llm.errors` so no caller imports the SDK. Account failures (401/402/403, and
   a 429 whose code says the credit or quota is gone) are :class:`ProviderAccountError`
   and are not retried (:func:`account_error`). Any other 4xx refused the request, not the
@@ -52,6 +53,7 @@ import openai
 from pydantic import BaseModel, ValidationError
 
 from basis.config import ConfigError, Settings
+from basis.llm import attempts
 from basis.llm.anthropic_provider import AnthropicProvider, is_anthropic_model
 from basis.llm.errors import (
     ProviderAccountError,
@@ -327,9 +329,9 @@ def parse_completion(
         "latency_ms": latency_ms,
     }
 
-    def bad(message: str) -> ProviderBadResponse:
+    def bad(message: str, cause: str | None = None) -> ProviderBadResponse:
         return ProviderBadResponse(
-            message, provider=provider, usage=usage, model=model, raw=raw, **ledger
+            message, provider=provider, usage=usage, model=model, raw=raw, cause=cause, **ledger
         )
 
     if not choices:
@@ -338,7 +340,7 @@ def parse_completion(
     message = choice.message
     refusal = getattr(message, "refusal", None)
     if refusal:
-        raise bad(f"model refused: {refusal}")
+        raise bad(f"model refused: {refusal}", "refusal")
     tool_calls = _tool_calls(message)
     text = message.content or ""
     parsed: BaseModel | None = None
@@ -429,9 +431,11 @@ def map_error(exc: Exception, provider: str) -> ProviderError:
             return ProviderUnavailable(str(exc), provider=provider, status=exc.status_code)
         return rejection(exc, provider)
     if isinstance(exc, openai.APITimeoutError | asyncio.TimeoutError):
-        return ProviderUnavailable(f"timed out: {exc}", provider=provider)
+        return ProviderUnavailable(f"timed out: {exc}", provider=provider, cause="timeout")
     if isinstance(exc, openai.APIConnectionError):
-        return ProviderUnavailable(f"connection failed: {exc}", provider=provider)
+        return ProviderUnavailable(
+            f"connection failed: {exc}", provider=provider, cause="connection"
+        )
     return ProviderUnavailable(f"{type(exc).__name__}: {exc}", provider=provider)
 
 
@@ -482,19 +486,27 @@ class OpenAICompatibleProvider:
         body = build_request_body(request, model=target)
         params = {**sent_params(request, body), "target_model": target}
         for attempt in (1, 2):
+            attempts.sending(self.name)
             started = self._clock()
             try:
                 completion = await self._client.chat.completions.create(
                     **body, timeout=self._timeout_s
                 )
             except Exception as exc:  # mapped below; nothing is swallowed
-                error = map_error(exc, self.name)
+                error = attempts.stamp(
+                    map_error(exc, self.name),
+                    latency_ms=max(0, int((self._clock() - started) * 1000)),
+                    endpoint=self.endpoint,
+                    params=params,
+                )
                 if attempt == 1 and is_retryable_status(error):
                     delay = _retry_after(exc) if isinstance(exc, openai.APIStatusError) else None
                     wait = self._jitter() if delay is None else delay
                     logger.warning(
                         "%s returned %s; retrying once in %.2fs", self.name, error.status, wait
                     )
+                    # This attempt's row (EVAL_REPORT 168): the retry swallows its error.
+                    await attempts.superseded(error, then=attempts.RETRY, provider=self.name)
                     await self._sleep(wait)
                     continue
                 raise error from exc

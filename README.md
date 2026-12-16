@@ -285,7 +285,7 @@ docker compose up --build
 docker compose exec api alembic upgrade head
 ```
 
-The API is on `localhost:8000` and the Temporal UI on `localhost:8233`. The compose file runs the outbox relay too; without it, decisions are recorded but never reach the workflow. The geo and capture workers start with the rest and wait: the API starts a gather only with `PUBLIC_GEO=on` and a capture only with `PROPERTY_CAPTURE=on` in `backEnd/.env`. The capture worker's sign of life is the `property_capture` member of `GET /v1/ops/health`; the geo worker has none yet (its gathers show on the study's trace). Both keep a picture of every measuring step with the study (`STEP_PICTURES`, [STUDY_TRACE.md section 11](docs/api/STUDY_TRACE.md)).
+The API is on `localhost:8000` and the Temporal UI on `localhost:8233`. The compose file runs the outbox relay too; without it, decisions are recorded but never reach the workflow. The geo and capture workers start with the rest and wait: the API starts a gather only with `PUBLIC_GEO=on` and a capture only with `PROPERTY_CAPTURE=on` in `backEnd/.env`. The capture worker's sign of life is the `property_capture` member of `GET /v1/ops/health`; the geo worker has none yet (its gathers show on the study's trace). Both keep a picture of every measuring step with the study (`STEP_PICTURES`, [STUDY_TRACE.md section 12](docs/api/STUDY_TRACE.md)).
 
 **Option 2: uv, the Temporal CLI and Postgres**, one terminal per process ([S2_RUNBOOK.md](docs/review_2026-10-15/S2_RUNBOOK.md) walks through a full study):
 

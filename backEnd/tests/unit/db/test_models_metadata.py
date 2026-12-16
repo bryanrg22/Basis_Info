@@ -104,7 +104,9 @@ SPEC_TABLES = {
     "price_row pricing_version elapsed_ms request_uri request_sha256 response_uri "
     "response_sha256 "
     # What caused the call and the study's firm (migration 0044_trace_ids, EVAL_REPORT 166).
-    "org_id api_request_id user_id",
+    "org_id api_request_id user_id "
+    # One row an attempt of a model call (migration 0045_llm_call_attempts, EVAL_REPORT 168).
+    "logical_call_id call_attempt followed_by error_kind http_status developer_only",
     # Firm conventions (migration 0014_firm_conventions): scoped by org_id, with the approval
     # that seeded the row and its agreement with the rules table.
     "classification_cache": "org_id key result hits source rules_version study_id reviewer_id "
@@ -197,7 +199,7 @@ SPEC_TABLES = {
     "geometry attributes credit terms_class",
     "geo_incidents": "code source_id occurrences first_seen_at last_seen_at last_study_id "
     "last_gather_id last_url last_http_status last_detail updated_at",
-    # A picture of every measuring step (0045_step_pictures, EVAL_REPORT 170).
+    # A picture of every measuring step (0046_step_pictures, EVAL_REPORT 170).
     "step_pictures": "id study_id source work_id step label position revision status uri "
     "sha256 bytes content_type width height code detail created_at",
 }
@@ -405,7 +407,7 @@ SPEC_CHECKS = {
     "ck_capture_state_single_row",
     "ck_capture_navigations_kind_valid",
     "ck_capture_incidents_occurrences_positive",
-    # Step pictures (0045).
+    # Step pictures (0046).
     "ck_step_pictures_source_valid",
     "ck_step_pictures_status_valid",
     "ck_step_pictures_saved_has_file",
@@ -792,7 +794,7 @@ def test_jsonb_columns_store_none_as_sql_null() -> None:
     # signer details (0032): report_signatures.letterhead; capture notes (0037):
     # property_captures.notes; public geographic sources (0038): geo_gathers.sources / lidar,
     # geo_views.bbox, geo_parcels.geometry / attributes; the placement check (0043):
-    # property_pins.placement_check; step pictures (0045): step_pictures.detail
+    # property_pins.placement_check; step pictures (0046): step_pictures.detail
     assert len(jsonb) == 47
     for name, column in jsonb:
         assert table(name).c[column].type.none_as_null, f"{name}.{column}"

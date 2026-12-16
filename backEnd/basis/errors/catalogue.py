@@ -80,7 +80,7 @@ AREA_TITLES: Final[dict[str, str]] = {
     "photos, the verify rule; EVAL_REPORT 110) and the measure tool's routes (`POST "
     "/v1/studies/{id}/property/site-drafts`; EVAL_REPORT 111); docs/api/MEASURE_DRAFTS.md",
     "PICTURE": "Step pictures: a picture of every measuring step kept with the study "
-    "(basis.pictures, EVAL_REPORT 170; docs/api/STUDY_TRACE.md section 11)",
+    "(basis.pictures, EVAL_REPORT 170; docs/api/STUDY_TRACE.md section 12)",
 }
 
 
