@@ -32198,3 +32198,224 @@ under `$BASIS_EVAL_DATA_DIR/verification/typed_address_runs/v1/run_2026-12-16/`
 `scored.json`, `judged.json`, `parcel.json`, `parcel_candidates.json`, `parcel_typed.json`,
 `report.json`, `report.md`, `report/` (the run record), `pictures/`), with the stack script
 `stack.sh` beside it.
+
+## 177. A second source for a refused pin: the Census Geocoder, and the parcel tier live (2026-12-16)
+
+Section 174 ran 30 typed addresses through the product: the placement check never put a pin on
+the wrong building, but it refused 7, and the harness then confirmed those refused pins blind,
+which measured another building 3 times. This section asks whether a second, free, independent
+point for the typed address can settle some of those refusals without ever guessing a building;
+runs section 174's parcel tier inside the real capture worker; and makes the harness record a
+refused pin as refused (the engineer places it), not drafted.
+
+### 177.1 The standard
+
+* **Match levels.** Geocoders say how they placed a point (section 140.2): an address point on
+  the building or lot (Esri `PointAddress`, Google `ROOFTOP`), a parcel, a number interpolated
+  along a street's address range (Esri `StreetAddress`, Google `RANGE_INTERPOLATED`), then
+  street and place centroids. A pipeline takes the best level it can get and says which.
+* **The US Census Geocoder** (geocoding.geo.census.gov, one-line endpoint, benchmark
+  `Public_AR_Current`) is free and keyless; its FAQ says each point is an "interpolated
+  latitude and longitude" along a TIGER address range, and it is limited to 10,000 addresses a
+  batch. No rate limit or terms of use for the service were found published; it is federal
+  work. It is therefore the lowest match level: section 140 measured its points a median 32 m
+  from the house's outline, and published comparisons put street interpolation at a median of
+  38 to 59 m and a 95th percentile near 140 m (Cayo and Talbot 2003; Zandbergen 2007, Int. J.
+  Health Geographics 6:12; Zimmerman and Li 2010).
+* **Using two sources.** The published practice reads the agreement of two independent
+  geocoders as a quality signal and sends disagreements to a person; it does not let the lower
+  match level overrule a higher one.
+
+So the design: the Census point never places the pin and never ties a building. It only says
+where else to read the records the check already trusts (the address points and the
+footprints' recorded addresses). If those records, read round the second point, tie one
+building, that building is the answer, by its record. Two places that disagree are refused.
+
+### 177.2 What was built (`CAPTURE_PIN_GEOCODER`, off; `basis/geo/pin_geocode.py`)
+
+1. Asked only where the check refused for want of a record (028 or 030), never where a record
+   named a building, never where two address points or two footprints carry the typed address
+   (records that disagree), never for a line without a house number. The test
+   (`pin_check.wants_record`) is the one the parcel tier now shares.
+2. One request: the typed line only (nothing else about the study or the user), with a 15 s
+   budget. Down, slow, HTML or a broken answer is recorded in `sources` with its code
+   (`GEO_SOURCE_HTTP`, `_TIMEOUT`, `_BAD_RESPONSE`) and the capture goes on with the refusal.
+3. A match in another state, or another ZIP where both carry one, is not used (the state is
+   read from the typed line only after its first comma: "Rd" or "NE" in a street is no state).
+4. The footprints round the Census point are read; if it is farther than 100 m from the
+   search's pin, the address points are asked again round it, and the footprints round any
+   address point found there.
+5. The check's own `decide` runs on the merged records with `use_pin` off, so only a record
+   ties. An address point round the second point that is not the one round the first is two
+   places that disagree: refused (029).
+6. With the parcel tier on too, the lots round the Census point are asked when those round
+   the search's pin tie nothing.
+7. The answer is stored as `placement_check.geocoder` (`asked`, `source`, `found`, `point`,
+   `to_search_m`, `matched`, `tied`, `why`); `by` is unchanged (the record that tied).
+
+**The parcel tier's address match.** The layer probe (177.5) found three public lots that
+carried the address in another spelling. A lot now matches in order: `exact`; then
+`direction_dropped` (the same number and street with the direction left out, only where one of
+the two names none: "52 MARKET ST" for "52 N Market St", never "52 S"); then `number_range` (a
+range or pair "351-353", "2350/2352", span at most 20, the typed number one of the two or
+between them on the same side; a Queens hyphenated number is not a range). How it matched is
+stored as `parcel.match`. Two lots at any order still tie nothing.
+
+**The refusal's reason.** At fl1 (177.4) the check refused with "nothing on record ties the
+typed address" while three footprints on record carried it. The reason now says "3 buildings
+on record carry the typed address and nothing says which" there; the code (028 or 030) is
+unchanged.
+
+**The harness.** `evals.typed_address_runs run` no longer confirms or gathers a refused pin: it
+is recorded `refused_pin`, the engineer's to place (`--confirm-refused` gives section 174's
+run). `evals.pin_geocoder` is the side-by-side harness: cases, geocode, checks (five
+configurations through the product's own `check_pin`, recorded answers replayed), layers,
+pictures, report.
+
+### 177.3 Side by side, through the product's check
+
+**The cases.** Section 174's 30 typed addresses, first pin the live capture's Earth search;
+and section 140's 242 labelled houses, first pins the Census point (228), Nominatim's (171)
+and the first run's Earth search where it was within 2 km of the house (59): 458 checks. Truth
+is the labelled footprint (private houses) or the measured point (HABS); for a typed address
+whose check decided exactly as section 174's live capture did, the judgment made from that
+capture's pictures. Configurations: alone (main), + geocoder, + parcel, + both, and Nominatim
+as the second source. Every configuration runs on every refusal for want of a record; one in
+four checks that did not refuse is run with both tiers on (the regression).
+
+| First pin | Checks | Alone: house / another / refused | + geocoder | + parcel | + both |
+|---|---|---|---|---|---|
+| Typed address, Earth search (174) | 30 | 23 / 0 / 7 | 24 / 0 / 6 | 23 / 0 / 7 | 24 / 0 / 6 |
+| Section 140, Earth search | 29 | 26 / 1 / 2 | 27 / 1 / 1 | 26 / 1 / 2 | 27 / 1 / 1 |
+| Section 140, Census point | 228 | 190 / 15 / 23 | 190 / 15 / 23 | 193 / 15 / 20 | 193 / 15 / 20 |
+| Section 140, Nominatim point | 171 | 144 / 11 / 16 | 146 / 11 / 14 | 144 / 11 / 16 | 146 / 11 / 14 |
+| **All** | **458** | **383 / 27 / 48** | **387 / 27 / 44** | **386 / 27 / 45** | **390 / 27 / 41** |
+
+"Another" is the same 27 in every column: no tier changed a check that named a building, and
+no tier named another building. Nominatim as the second source tied none of 37 (it matched 18
+of the 30 typed lines, and where it matched it was the street or a building already near).
+
+| Fixed | First pin | By | Pin moved | Second source from the search |
+|---|---|---|---|---|
+| h005 (typed) | Earth, a townhouse row | address point round the Census point | 3,122 m | 3,089 m |
+| h198 | Earth | address point round the Census point | 1,239 m | 1,306 m |
+| h009 | Nominatim, a wrong match | address point round the Census point | 83.9 km | 83.9 km |
+| h063 | Nominatim, a wrong match | address point round the Census point | 22.7 km | 22.7 km |
+| h006, h269, h345 | Census | the one building on the one lot (`exact`) | 143, 167, 232 m | (same point) |
+
+Every fix was judged by its picture after the table was printed
+(`$BASIS_EVAL_DATA_DIR/verification/pin_geocoder/v1/run_2026-12-16/pictures/`): the tied
+outline is the house each time; h063's is an attached city building, the labelled footprint
+itself. The parcel fixes are section 174's three Florida refusals; the new address match added
+none on this set.
+
+**Where the geocoder tier did not help (48 refusals).** Not asked 27: 25 where two or more
+footprints carry the typed address (records that disagree) and 2 lines without a house number.
+Asked 21: tied 4; Census had a point but nothing on record round it tied a building 17 times
+(no footprint near it 4, no record round it carrying the address 3, the point off every building 10).
+On section 140's Census-pin cases the tier only re-asks the same point (0 m from the search),
+so it cannot help there by construction.
+
+**The regression.** 146 checks that named a building were run with both tiers on: 146 decided
+identically (status, record, code, point, outline) and neither tier was asked. A unit test runs
+the check with the setting off and on over the same records and requires the identical output.
+
+**Seconds.** Census answered 252 lines in a median 1.0 s (at most 1.26 s, no failures). The
+check alone took a median 1.1 to 1.8 s by group; the tiers add the Census request and one to
+three record reads (median 2.1 s with both tiers against 1.6 s alone on the Census group,
+measured with the Census answers replayed, so add about 1 s for the live request). Most: 34.7 s
+(alone, the records' servers slow), within the capture.
+
+### 177.4 Live, inside the capture worker
+
+A separate local stack at this branch (database `basis_pin_geocoder` at 0046, Temporal, API,
+geo and capture workers on their own ports), `PUBLIC_GEO`, `PROPERTY_CAPTURE`,
+`CAPTURE_PIN_GEOCODER` and `CAPTURE_PIN_PARCEL` on in its environment only; signed-out Earth
+under the capture's own governor. Six addresses, one page load each: h005 (the one typed
+address the side-by-side changed) and five public house museums in parcel-tier states. A
+refused pin is left refused (177.2).
+
+| Address | Check | Gather | By the pictures |
+|---|---|---|---|
+| h005 | moved 3,122.4 m, by the address point round the Census point (`geocoder.tied`) | drafted | the pin on the house, the lidar roof the house |
+| fl1, Hemingway Home | refused 028: three footprints carry the address, so no tier is asked | none (refused) | the search was on the house; a safe refusal |
+| fl2, Edison estate | refused 030: Census asked, nothing tied round it; the lot matched by `number_range`, 5 buildings on it | none (refused) | the search landed in the estate's visitor courtyard; right to refuse |
+| nc1, Thomas Wolfe house | moved 28.8 m by address point | drafted | the house |
+| md1, Clara Barton house | on the building, by address point | shell refused (the drafted roof 0.29 of the footprint: the survey's edge) | the house |
+| ct1, Mark Twain house | on the building, by address point | drafted | the house |
+
+The geocoder and parcel tiers ran inside the worker, wrote their records and read back through
+`GET .../property`; the one outcome the new work changed live is h005, as offline. The founder
+walk is `.../run_2026-12-16/founder/h005/01.jpg` to `08.jpg`: the typed line, the two maps 3 km
+apart, the records near the search (none), the same records read round the Census point, the
+capture's check, the lidar walk, the Earth views and the drafts.
+
+### 177.5 Every parcel layer asked (public houses)
+
+| House | Layer | Lots within 200 m | Carrying the address | Buildings on it | Tier |
+|---|---|---|---|---|---|
+| fl1 | fl-parcels | 324 | 1 (`exact`) | 3 | not tied |
+| fl2 | fl-parcels | 29 | 1 (`number_range`, was 0) | 5 | not tied |
+| ma1 | ma-parcels | 128 | 1 (`exact`) | 2 | not tied |
+| nc1 | nc-parcels | 233 | 1 (`direction_dropped`, was 0) | 1 | **tied** |
+| wi1 | wi-parcels | 89 | 1 (`exact`) | 4 | not tied |
+| ct1 | ct-parcels (and ma-parcels: no lot) | 716 | 1 (`number_range`, was 0) | 3 | not tied |
+| nj1 | nj-parcels | 92 | 1 (`exact`) | 2 | not tied |
+| md1 | md-parcels | 61 | 1 (`exact`) | 1 | **tied** |
+| in1 | in-parcels | 337 | 0 (the address field empty on every lot) | | not tied |
+
+Every registry layer with a site-address field answered. Public house museums are the hard case
+for the tier (an estate: a house, a carriage house, a visitor centre on one lot), so "several
+buildings" here is expected; the address check itself tied each of these houses by its address
+point (fl1 and fl2 excepted, above). TX, MN and OH registry layers have no address field.
+
+### 177.6 What this says
+
+* The geocoder tier is safe and small: 4 of 48 refusals settled (8 %), each the house; 0 wrong
+  buildings; 146 of 146 named-building checks unchanged. Its worth is the far misses: the four
+  it fixed were 1.2 to 84 km off, which no tier reading round the first pin can reach.
+* The parcel tier is unchanged in effect on the labelled set (3 of 48); the spelling fix makes
+  the layers answer where they could not (3 public lots), but those lots hold several buildings.
+* Both tiers together: 7 of 48 (15 %), 0 wrong.
+* **Recommendation: both stay off by default.** Turning the geocoder tier on is low-risk (one
+  free request on a refusal only) and could be the first of the two; it is left to Bryan with
+  this number. The larger lever is the 25 refusals where several footprints carry the address:
+  a rule saying which one is the dwelling (`OCC_CLS`, size against the lot) would reach half the
+  refusals, and was not built.
+
+### 177.7 Tests
+
+`tests/unit/geo/test_pin_geocode.py` (new, 43), `tests/unit/geo/test_pin_parcel.py` (40, was
+25), `tests/unit/geo/test_pin_check.py` (81, was 80), `tests/unit/evals/test_pin_geocoder.py`
+(new, 12); network faked throughout. Planted faults, 24, each fail a test: the point tying by
+position, another state used, two places not disagreeing, asked on any refusal, asked over a
+named building, no time budget, a broken geocoder raising, the address points not asked round a
+far point, asked round a near one, the worker ignoring the setting, the response dropping the
+record, the lots round the point not asked, a state read without a comma, a refused second look
+replacing the address point, the tier's footprints dropped; the other half's direction matched,
+either looser order dropped, range parity ignored, any span a range, a lettered number matched,
+exact skipped, `match` dropped from the record; and the several-footprints reason dropped.
+
+### 177.8 Not verified
+
+* Seconds per configuration are measured with the Census answers replayed and the records'
+  answers remembered between configurations of one case; the live request adds about 1 s.
+* The Census service's rate limit and terms of use were not found published; the harness and
+  the product send one request a second at most, and only the address line.
+* Six live captures are not a load test; only h005 changed live.
+* h063's tied outline is an attached city building: right by the labelled footprint, not a
+  detached house.
+* The 25 refusals where several footprints carry the address are untouched; no rule was built.
+* One person judged the pictures, after the tables.
+
+Files: `backEnd/basis/geo/pin_geocode.py` (new), `basis/geo/pin_check.py`,
+`basis/geo/pin_parcel.py`, `basis/geo/registry.py`, `basis/geo/retest.py`,
+`basis/geo/sources.json`, `basis/capture/worker.py`, `basis/api/schemas/property.py`,
+`basis/config.py`, `.env.example`, `docs/api/PROPERTY_CAPTURE.md`, `docs/api/openapi.json`,
+`web/FRONTEND_BACKLOG.md`, `backEnd/evals/pin_geocoder.py` (new),
+`backEnd/evals/typed_address_runs.py`, the four test files, `backEnd/tests/LEDGER.md`,
+`tooling/client_data_exceptions.txt` (the example file re-pinned); private run files under
+`$BASIS_EVAL_DATA_DIR/verification/pin_geocoder/v1/run_2026-12-16/` (`cases.json`,
+`census.json`, `nominatim.json`, `checks.json`, `layers.json`, `pin_geocoder.json`,
+`pin_geocoder.md`, `report/` (the run record), `pictures/`, `live/` (runs, collected, scored,
+pictures), `founder/h005/`), with `stack.sh` beside it.

@@ -52,6 +52,7 @@ placed it, the check is `off`, or the pin predates migration `0043`):
 | `disagreement` | Set when the search's point is on one building and the records tie the address to another. |
 | `why`, `code` | The reason for a refusal: `BASIS-GEO-028` no address point, `-029` two places or two buildings, `-030` no building near, `-031` unchecked. |
 | `parcel` | Present only with `CAPTURE_PIN_PARCEL` on and only when the parcel tier was asked (below): `tied`, `source` (the registry's parcel layer), `parcel_id`, `lots` (lots near carrying the typed address), `buildings` (buildings on record standing on the lot) and `why` when nothing was tied. |
+| `geocoder` | Present only with `CAPTURE_PIN_GEOCODER` on and only when the geocoder tier was asked (below): `asked`, `source` (`us-census-geocoder`), `found` (it matched the typed line), `point` (its point, `[lon, lat]`, on the street), `to_search_m` (from the search's point), `matched` (the address as it spells it), `tied` (the records read round its point tied the building; `by` says which) and `why` when nothing was tied. |
 
 Two spellings of one address are compared after USPS Publication 28's abbreviations (suffixes,
 directions, ordinals, route names); a unit is dropped; a post office box or a rural route box has
@@ -76,6 +77,22 @@ with the tier's reason in `parcel.why`. It never runs over a building a record n
 two address points or two footprints carry the typed address, nor for a line without a house
 number. One more request per parcel layer covering the point (two when the lot reaches past the
 footprints already read); a layer that fails is recorded in `sources` and the check goes on.
+
+**The geocoder tier (`CAPTURE_PIN_GEOCODER`, off; EVAL_REPORT 177).** On the same refusals
+(`-028`, `-030`; never over a building a record named, never where the records disagree, never
+for a line without a house number), the check asks a second, independent source where the
+typed address is: the US Census Geocoder (`sources.json` `us-census-geocoder`; only the typed
+line is sent). Its point is interpolated along a street's address range, so it is never the
+pin: the footprints round it, and the address points when it is more than 100 m from the
+search's point, are read, and the same records decide by the same rules (`by` stays
+`address_point` or `recorded_address`; `geocoder.tied` says the building was found round the
+geocoder's point). A match in another state or ZIP is not used. An address point near the search
+and another near the geocoder's point, or two near the geocoder's point, are sources that
+disagree: refused, `-029`. With `CAPTURE_PIN_PARCEL` on too, the lots round the geocoder's point
+are asked when those round the search's point tie nothing. A geocoder that fails, matches
+nothing or takes more than 15 s is recorded in `sources` and the refusal stands. A refusal costs
+one request to the geocoder and one to three to the records (the footprints round its point; the
+address points when it is far from the search's; the footprints round a far address point).
 
 What the page should show (`web/FRONTEND_BACKLOG.md` section 35): the building's outline under
 the pin, and in words when the pin is not on it (`moved` and not `applied`, `refused`,

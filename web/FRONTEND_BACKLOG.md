@@ -1251,7 +1251,18 @@ check that ties the address to a building puts the pin on it before the views ar
     through the lot carrying the typed address, not by a record of the building itself. Say
     "The lot recorded for this address has one building: the pin is on it". A refusal with
     `parcel.why` set ("2 buildings stand on the lot carrying the typed address") is worth
-    showing: it tells the engineer which lot to look at.
+    showing: it tells the engineer which lot to look at. `parcel.match` other than `exact`
+    (EVAL_REPORT 177): "The county roll writes this address without its direction" or "...
+    as a range of numbers (351-353)": the engineer checks the street.
+  * `geocoder.tied` (only with `CAPTURE_PIN_GEOCODER` on, EVAL_REPORT 177): the search put the
+    pin far from the house and the building was found by reading the records round a second
+    map's point for the address. Say it first and with the distance: "The search put this
+    address 3.1 km away; the address records place it here" (`moved_m`), and draw the
+    searched point (`searched`) on a wider map, since it is often off the close picture.
+  * `refused` with `geocoder` set and not tied: show `geocoder.point` faintly beside the
+    searched point when the two are far apart (`geocoder.to_search_m`): "Another map puts the
+    address 236 m from the search's point; neither is tied to a building on record. Place the
+    pin on the house." It gives the engineer a second place to look, never a pin.
 * **No provider names.** The page names no source; the building footprint needs its credit
   where it is drawn (`basis.geo.structures.CREDIT`, the same credit the size check's footprint
   carries). The address points are public domain.
