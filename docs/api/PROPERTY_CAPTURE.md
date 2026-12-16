@@ -168,6 +168,20 @@ next to the capture's files: `evidence/<time>-<code>/page.png`, `page.html`, `pa
 018 to 021 and 026 leave a `capture.part_failed` event (code, the engineer's sentence, `part`,
 and the evidence for 018 to 020 and 026) instead of `capture.failed`.
 
+**Its steps (EVAL_REPORT 167; for Basis developers only).** Each part of a capture is a step
+on the developers' study trace, never on the firm's timeline: a
+`capture.step_started` row before it and a `capture.step_ended` row after it (sharing
+`detail.step_id`), with the worker's start, the duration, the `outcome` and the code: `locate`
+(the page load or search, with the `pin check` inside it), each `view` (`detail.label`),
+`history`, `street` and `terrain`, all inside the worker's attempt (`detail.level` `attempt`).
+A blank view ends its step `failed` with 005; a timeout or a crash ends it `error` with 007 or
+008; a block signal or a spent cap ends it `paused` with the pause's code; a part that did not
+work (018 to 021, 026) ends `failed` with its code, except an unread date, which is a note on a
+view that was taken. A step whose worker died has a start and no end (`step_open` in the
+operators' study trace, docs/api/STUDY_TRACE.md). Every row the capture writes, and every log
+line of the capture worker while it runs, carries the study, the firm, the capture, the API
+request that asked for it (from the capture's `capture.requested` row) and the user.
+
 A trip of the breaker raises one `capture_blocked` alert (`BASIS-ALERT-005`, keyed
 `capture-blocked:<trip>:<opened at>`), emailed by the relay like the other alerts; a signal
 while it is open raises none.

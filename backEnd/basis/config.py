@@ -168,6 +168,11 @@ class Settings(BaseSettings):
     # The build (module doc): read from the checkout in dev when unset.
     git_sha: str = UNKNOWN_SHA
     log_level: LogLevel = "INFO"
+    # LOG_HTTP_REQUESTS (false; EVAL_REPORT 167): the HTTP client libraries' own line for every
+    # request (httpx logs each one at INFO: 35,912 of the local worker's 35,927 lines, the
+    # provider health checks) is left out; their warnings and errors are kept. true: every
+    # request is logged again, at the level LOG_LEVEL allows (basis.obs.logging).
+    log_http_requests: bool = False
     database_url: str | None = Field(default=None, repr=False)
     # Connections held per process (SQLAlchemy pool_size; max_overflow is always 0).
     db_pool_size: int = Field(default=5, ge=1, le=100)

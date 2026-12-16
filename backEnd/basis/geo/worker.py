@@ -26,14 +26,22 @@ from basis.geo.pg_store import PgGeoStore
 from basis.geo.workflow import PublicGeoWorkflow
 from basis.obs.logging import configure_logging
 from basis.temporal.client import connect
+from basis.worker.work_steps import Resolver, WorkStepInterceptor, pg_resolver
 
 logger = logging.getLogger(__name__)
 MAX_CONCURRENT_GATHERS = 2
 
 
 def build_geo_worker(
-    client: Client, settings: Settings, store: PgGeoStore, gatherer: Callable[..., Gatherer]
+    client: Client,
+    settings: Settings,
+    store: PgGeoStore,
+    gatherer: Callable[..., Gatherer],
+    *,
+    resolve: Resolver | None = None,
 ) -> Worker:
+    """``resolve``: the gather's study, firm and request for every attempt's log lines and
+    step rows (:mod:`basis.worker.work_steps`, EVAL_REPORT 167); None binds the ids only."""
     activities = GeoActivities(gatherer, store)
     return Worker(
         client,
@@ -41,6 +49,7 @@ def build_geo_worker(
         workflows=[PublicGeoWorkflow],
         activities=[activities.gather_public_geo, activities.fail_public_geo],
         max_concurrent_activities=MAX_CONCURRENT_GATHERS,
+        interceptors=[WorkStepInterceptor(resolve, store.record_step)],
     )
 
 
@@ -49,7 +58,8 @@ async def run_geo_worker(settings: Settings, stop: asyncio.Event) -> None:
 
     client = await connect(settings)
     engine = create_engine(settings)
-    store = PgGeoStore(create_sessionmaker(engine))
+    sessionmaker = create_sessionmaker(engine)
+    store = PgGeoStore(sessionmaker)
     storage, bucket = default_storage(settings)
     http = PoliteClient(
         host_interval_s=settings.geo_host_interval_s,
@@ -61,7 +71,7 @@ async def run_geo_worker(settings: Settings, stop: asyncio.Event) -> None:
     def gatherer(heartbeat: Callable[[str], None]) -> Gatherer:
         return Gatherer(store, storage, bucket, http, config=config, heartbeat=heartbeat)
 
-    worker = build_geo_worker(client, settings, store, gatherer)
+    worker = build_geo_worker(client, settings, store, gatherer, resolve=pg_resolver(sessionmaker))
     polling = asyncio.create_task(worker.run())
     logger.info("geo worker started", extra={"task_queue": settings.geo_task_queue})
     try:
@@ -83,7 +93,11 @@ async def run_geo_worker(settings: Settings, stop: asyncio.Event) -> None:
 def main(argv: Sequence[str] | None = None) -> None:
     argparse.ArgumentParser(prog="python -m basis.geo", description=__doc__).parse_args(argv)
     settings = load_settings()
-    configure_logging(settings.log_level, json=settings.env != "dev")
+    configure_logging(
+        settings.log_level,
+        json=settings.env != "dev",
+        http_requests=settings.log_http_requests,
+    )
 
     async def _run() -> None:
         stop = asyncio.Event()

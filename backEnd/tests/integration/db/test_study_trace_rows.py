@@ -176,11 +176,16 @@ async def test_a_seq_lost_to_a_rolled_back_transaction_is_a_hole_the_trace_names
     assert document["verdict"]["complete"] is False
 
 
-async def test_two_transactions_that_commit_out_of_order_are_reported(committed: Sessions) -> None:
+async def test_a_transaction_that_began_first_and_wrote_second_is_no_gap(
+    committed: Sessions,
+) -> None:
+    """Two healthy writers: the slow one begins first (its rows carry its start time) and
+    inserts second (its row gets the higher seq). Seq and time disagree with no fault, and
+    the rows commit in seq order: nothing a reader could miss (EVAL_REPORT 167; section 164
+    reported this as ``event_out_of_order``)."""
     seed = TraceSeed(status=StudyStatus.DRAFT)
     seed.action("study.created", 0)
     await persist(committed, seed)
-    # The slow transaction starts first (its rows carry its start time) and writes last.
     async with committed() as slow:
         await slow.execute(text("SELECT now()"))
         async with session_scope(committed) as fast:
@@ -192,16 +197,57 @@ async def test_two_transactions_that_commit_out_of_order_are_reported(committed:
     by_type = {e.event_type: e for e in rows.events}
     assert by_type["slow.one"].seq > by_type["fast.one"].seq
     assert by_type["slow.one"].created_at < by_type["fast.one"].created_at
-    document = build_trace(rows)
-    gap = finding(document, "gaps", "event_out_of_order")
-    assert gap is not None and gap["items"][0]["name"] == "slow.one"
-    assert (
-        f"event seq {by_type['slow.one'].seq} follows seq {by_type['fast.one'].seq}"
-        in (gap["items"][0]["reason"])
-    )
-    # The trace orders by time: the row that began first is listed first.
-    names = [e["name"] for e in document["entries"]]
-    assert names.index("slow.one") < names.index("fast.one")
+    assert finding(build_trace(rows), "gaps", "event_out_of_order") is None
+
+
+async def test_follow_reads_a_row_that_commits_below_what_it_has_read(committed: Sessions) -> None:
+    """The fault a reader by ``seq`` has: the slow transaction inserts first (the lower seq)
+    and commits after the fast one's row (the higher seq) was read. Paging on from the last
+    seq never returns it; ``--follow`` reads it on its next poll, prints it once and says so
+    (EVAL_REPORT 167). Two real transactions."""
+    seed = TraceSeed(status=StudyStatus.PROCESSING)
+    seed.action("study.created", 0)
+    await persist(committed, seed)
+    async with committed() as slow:
+        await StudyEventRepository(slow).record(seed.study.id, "slow.one", actor="system")
+        async with session_scope(committed) as fast:
+            await StudyEventRepository(fast).record(seed.study.id, "fast.one", actor="system")
+        polls: list[float] = []
+
+        async def slow_commits(seconds: float) -> None:
+            polls.append(seconds)
+            if len(polls) == 1:
+                await slow.commit()
+                async with session_scope(committed) as session:
+                    study = await session.get(Study, seed.study.id)
+                    assert study is not None
+                    study.status = StudyStatus.WAITING_REVIEW
+
+        out = io.StringIO()
+        await trace_console.run(
+            args(seed.study.id, "--follow", "--interval", "0.1"),
+            committed,
+            None,
+            out=out,
+            sleep=slow_commits,
+        )
+    rows = await load(committed, seed)
+    by_type = {e.event_type: e for e in rows.events}
+    slow_seq, fast_seq = by_type["slow.one"].seq, by_type["fast.one"].seq
+    assert slow_seq < fast_seq
+    # What a reader paging by seq gets after it read the fast row: not the slow one.
+    async with read_only(committed) as session:
+        after = await StudyEventRepository(session).list_for_study(
+            seed.study.id, after_seq=fast_seq
+        )
+    assert after.items == []
+    lines = out.getvalue().splitlines()
+    # An entry line starts with its time; the findings below name rows by seq, not by type.
+    assert sum("slow.one" in line and line.startswith("20") for line in lines) == 1, lines
+    assert sum("fast.one" in line and line.startswith("20") for line in lines) == 1
+    printed = out.getvalue()
+    assert "event_out_of_order: 1 (0 open)" in printed, printed
+    assert f"event seq {slow_seq} became visible after seq {fast_seq} had been read" in printed
 
 
 async def test_a_step_claimed_and_never_ended_is_open_in_the_trace(committed: Sessions) -> None:
@@ -470,6 +516,47 @@ async def test_follow_prints_each_new_entry_once_and_ends_at_a_gate(committed: S
     assert status == trace_console.EXIT_FINDINGS
     after = await counts(committed)
     assert after["study_events"] == before["study_events"] + 2  # the worker's, not the command's
+
+
+async def test_follow_reads_a_call_that_commits_below_what_it_has_read(committed: Sessions) -> None:
+    """The same for the ledger, which ``--follow`` pages by recorded time: a call recorded
+    earlier commits after a later one was read; it is read on the next poll."""
+    seed = TraceSeed(status=StudyStatus.PROCESSING)
+    seed.action("study.created", 0)
+    await persist(committed, seed)
+    later = TraceSeed(study_id=seed.study.id, org_id=seed.org.id, user_id=seed.user.id)
+    early_call = later.call(5, run=None, activity="extract_appraisal")
+    late_read = later.call(10, run=None, activity="extract_appraisal")
+    async with committed() as slow:
+        slow.add(early_call)
+        await slow.flush()
+        async with session_scope(committed) as fast:
+            fast.add(late_read)
+        polls: list[float] = []
+
+        async def slow_commits(seconds: float) -> None:
+            polls.append(seconds)
+            if len(polls) == 1:
+                await slow.commit()
+                async with session_scope(committed) as session:
+                    study = await session.get(Study, seed.study.id)
+                    assert study is not None
+                    study.status = StudyStatus.WAITING_REVIEW
+
+        out = io.StringIO()
+        await trace_console.run(
+            args(seed.study.id, "--follow", "--interval", "0.1"),
+            committed,
+            None,
+            out=out,
+            sleep=slow_commits,
+        )
+    printed = out.getvalue()
+    calls = [line for line in printed.splitlines() if line.startswith("20") and "gpt-test" in line]
+    assert len(calls) == 2, printed
+    assert "event_out_of_order: 1 (0 open)" in printed, printed
+    [line] = [line for line in printed.splitlines() if "became visible" in line]
+    assert f"resolved  call {str(early_call.id)[:8]} became visible" in line, line
 
 
 async def test_follow_on_a_study_that_already_ended_prints_it_once_and_stops(

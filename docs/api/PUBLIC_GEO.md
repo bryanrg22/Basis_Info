@@ -291,6 +291,22 @@ Timeline events: `geo.requested` (engineer, or system when the capture queued it
 `geo.source_failed`, `geo.site_area_checked` (the check's result, `code` 012 or 013 when it is
 not `agree`), `geo.completed` (`BASIS-GEO-014`, views and failures counted), `geo.failed`.
 
+**Its steps (EVAL_REPORT 167; for Basis developers only).** Each source read is a step on
+the developers' study trace, never on the firm's timeline: a
+`geo.step_started` row before it and a `geo.step_ended` row after it (the two share
+`detail.step_id`), with the worker's start, the duration, the `outcome` (`ok`, `none`, `blank`,
+`failed`, `error`, `cancelled`) and the code. The steps are `parcels`, `imagery year`, `imagery`
+(`detail.view` `current` or `history`, `detail.source`, `detail.year`), `lidar` with each
+`lidar source` inside it, `structure`, `lidar shell` and `site check`, all inside the worker's
+attempt, itself a step (`detail.level` `attempt`, the attempt's Temporal ids). A source that
+fails is a `failed` step with the same code as its incident and its `geo.source_failed` event; a
+step whose worker died has a start and no end, which the operators' study trace reports
+(`step_open`, docs/api/STUDY_TRACE.md). Every row the gather writes, and every log line of the
+geo worker while it runs, carries the study, the firm, the gather and the API request that asked
+for it (`request_id`: read from the gather's `geo.requested` row) and the user. A gather run
+before this has none of these, and the trace says so (`worker_steps_not_recorded`). The full
+list is in docs/api/TIMELINE_AND_AUDIT.md.
+
 ## 4. Gentleness
 
 These are public government servers. One request at a time per host and at least

@@ -33,6 +33,7 @@ from basis.geo import pin_check
 from basis.geo.http import PoliteClient
 from basis.obs.logging import configure_logging
 from basis.temporal.client import connect
+from basis.worker.work_steps import Resolver, WorkStepInterceptor, pg_resolver
 
 logger = logging.getLogger(__name__)
 
@@ -59,8 +60,15 @@ def pin_checker(settings: Settings) -> tuple[PinChecker | None, PoliteClient | N
 
 
 def build_capture_worker(
-    client: Client, settings: Settings, store: PgCaptureStore, runner: Callable[..., CaptureRunner]
+    client: Client,
+    settings: Settings,
+    store: PgCaptureStore,
+    runner: Callable[..., CaptureRunner],
+    *,
+    resolve: Resolver | None = None,
 ) -> Worker:
+    """``resolve``: the capture's study, firm and request for every attempt's log lines and
+    step rows (:mod:`basis.worker.work_steps`, EVAL_REPORT 167); None binds the ids only."""
     activities = CaptureActivities(runner, store)
     return Worker(
         client,
@@ -68,6 +76,7 @@ def build_capture_worker(
         workflows=[PropertyCaptureWorkflow],
         activities=[activities.capture_property, activities.fail_capture],
         max_concurrent_activities=1,
+        interceptors=[WorkStepInterceptor(resolve, store.record_step)],
     )
 
 
@@ -77,7 +86,8 @@ async def run_capture_worker(settings: Settings, stop: asyncio.Event) -> None:
 
     client = await connect(settings)
     engine = create_engine(settings)
-    store = PgCaptureStore(create_sessionmaker(engine))
+    sessionmaker = create_sessionmaker(engine)
+    store = PgCaptureStore(sessionmaker)
     storage, bucket = default_storage(settings)
     holder = f"capture-{uuid.uuid4()}"
     config = GovernorConfig.of(settings)
@@ -109,7 +119,8 @@ async def run_capture_worker(settings: Settings, stop: asyncio.Event) -> None:
                 logger.warning("capture worker heartbeat failed", exc_info=True)
             await asyncio.sleep(WORKER_BEAT.total_seconds())
 
-    worker = build_capture_worker(client, settings, store, runner)
+    resolve = pg_resolver(sessionmaker)
+    worker = build_capture_worker(client, settings, store, runner, resolve=resolve)
     beating = asyncio.create_task(beat(), name="capture-worker-seen")
     polling = asyncio.create_task(worker.run())
     logger.info(
@@ -140,7 +151,11 @@ async def run_capture_worker(settings: Settings, stop: asyncio.Event) -> None:
 def main(argv: Sequence[str] | None = None) -> None:
     argparse.ArgumentParser(prog="python -m basis.capture", description=__doc__).parse_args(argv)
     settings = load_settings()
-    configure_logging(settings.log_level, json=settings.env != "dev")
+    configure_logging(
+        settings.log_level,
+        json=settings.env != "dev",
+        http_requests=settings.log_http_requests,
+    )
 
     async def _run() -> None:
         stop = asyncio.Event()

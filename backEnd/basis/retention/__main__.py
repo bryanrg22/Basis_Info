@@ -233,7 +233,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("--days must be positive", file=sys.stderr)
         return 2
     settings = get_settings()
-    configure_logging(settings.log_level, json=settings.env != "dev")
+    configure_logging(
+        settings.log_level,
+        json=settings.env != "dev",
+        http_requests=settings.log_http_requests,
+    )
     return asyncio.run(_main(args, settings))
 
 

@@ -31,6 +31,14 @@ capture exactly; :meth:`CaptureOptions.of` reads the settings):
 A part that does not work (no history, no street-level picture, an unread date) leaves a
 note on the capture, an incident and a ``capture.part_failed`` event, with evidence where a
 page was involved, and the capture goes on: it never fails the capture or opens the breaker.
+
+**Its steps** (EVAL_REPORT 167, :mod:`basis.worker.work_steps`): finding the place
+(``locate``, with ``pin check`` and ``terrain`` inside it), each planned ``view``, the
+``history`` walk and the ``street`` view are steps on the study's timeline,
+``capture.step_started`` before and ``capture.step_ended`` after with the duration and the
+outcome: ``ok``; ``failed`` with the part's code where a part did not work and the capture went
+on; ``paused`` or ``failed`` where the capture stopped there (the code of the pause or the
+failure); ``error`` for a timeout or a crashed browser.
 """
 
 from __future__ import annotations
@@ -74,6 +82,7 @@ from basis.capture.store import CaptureRow, CaptureStore, Incident, NewView, Not
 from basis.config import Settings
 from basis.errors.codes import E
 from basis.storage import Storage
+from basis.worker.work_steps import ERROR, FAILED, PAUSED, StepRecorder, WorkRef
 
 logger = logging.getLogger(__name__)
 
@@ -226,6 +235,7 @@ class CaptureRunner:
         self._options = options or CaptureOptions()
         self._pin_checker = pin_checker
         self._undated_noted = False
+        self._steps = StepRecorder.off("capture")
 
     # ------------------------------------------------------------------ entry point
     async def run(self, capture_id: uuid.UUID) -> Outcome:
@@ -236,6 +246,11 @@ class CaptureRunner:
             return Done(row.views)
         if row.status == "failed":
             return Failed(row.code or E.CAPTURE_GAVE_UP)
+        self._steps = StepRecorder(
+            self._store.record_step,
+            WorkRef("capture", row.id, row.study_id),
+            classify=_step_outcome,
+        )
         pin = await self._store.pin(row.study_id)
         if pin is None or (pin.address is None and not pin.has_point):
             return await self._fail(row, E.CAPTURE_NO_PLACE, "the study has no address or pin")
@@ -259,13 +274,15 @@ class CaptureRunner:
         self._undated_noted = False
         try:
             async with self._browser() as browser:
-                centre = await self._locate(row, pin, browser)
+                async with self._steps.step("locate"):
+                    centre = await self._locate(row, pin, browser)
                 stored = len(have)
                 planned = plan(centre, self._options.layout)
                 for view in planned:
                     if view.label in have:
                         continue
-                    await self._take(row, browser, view)
+                    async with self._steps.step("view", label=view.label):
+                        await self._take(row, browser, view)
                     stored += 1
                     await self._progress(view.label)
                 # A resumed capture does not repeat a part already done or already noted as
@@ -275,11 +292,13 @@ class CaptureRunner:
                     any(label.startswith(hist.LABEL_PREFIX) for label in have)
                     or E.CAPTURE_HISTORY_UNAVAILABLE in noted
                 ):
-                    stored += await self._history(row, browser, planned[0], have)
+                    async with self._steps.step("history"):
+                        stored += await self._history(row, browser, planned[0], have)
                 if self._options.street_view and not (
                     noted & {E.CAPTURE_STREET_NO_COVERAGE, E.CAPTURE_STREET_REFUSED}
                 ):
-                    stored += await self._street(row, browser, centre, have)
+                    async with self._steps.step("street"):
+                        stored += await self._street(row, browser, centre, have)
         except _Stop:
             raise
         except TimeoutError:
@@ -337,13 +356,15 @@ class CaptureRunner:
         else:
             label = await browser.place_label()
             lat, lon = camera.lat, camera.lon
-            check = await self._check_placement(row, pin.address, lat, lon)
+            async with self._steps.step("pin check"):
+                check = await self._check_placement(row, pin.address, lat, lon)
             if check is not None and check.get("applied"):
                 lon, lat = check["point"]
             await self._store.place_pin(row.id, lat, lon, label, self._clock(), check=check)
             centre = Camera(lat, lon, camera.alt_m, START_RANGE_M, camera.fov_deg)
         if self._options.terrain_altitude:
-            centre = await self._on_terrain(row, browser, centre)
+            async with self._steps.step("terrain"):
+                centre = await self._on_terrain(row, browser, centre)
         return centre
 
     async def _check_placement(
@@ -550,6 +571,11 @@ class CaptureRunner:
             evidence=evidence,
         )
         await self._store.part_failed(row.id, Note(part, code, messages.part(code)), incident)
+        if part != "date":
+            # The step this part is ends ``failed`` (history, street, terrain). An unread date
+            # is noted once a capture, in whichever view's step it was found: that view was
+            # stored, so its step is not marked.
+            self._steps.mark(FAILED, code, part=part)
         logger.warning(
             "capture part failed",
             extra={
@@ -955,6 +981,23 @@ class CaptureRunner:
             logger.warning("capture evidence could not be stored", exc_info=True)
             return None
         return prefix
+
+
+def _step_outcome(exc: BaseException) -> tuple[str, str | None] | None:
+    """How an exception ends a capture step: a pause or a failure already recorded (its
+    code), a timeout or a crashed browser (the codes the capture fails with)."""
+    if isinstance(exc, _Stop):
+        outcome = exc.outcome
+        if isinstance(outcome, Waiting):
+            return PAUSED, outcome.code
+        if isinstance(outcome, Failed):
+            return FAILED, outcome.code
+        return None
+    if isinstance(exc, TimeoutError):
+        return ERROR, E.CAPTURE_TIMEOUT
+    if isinstance(exc, BrowserCrashed):
+        return ERROR, E.CAPTURE_BROWSER_CRASH
+    return None
 
 
 def _inspect(png: bytes, full: bool = True) -> tuple[Frame, tuple[int, int]]:

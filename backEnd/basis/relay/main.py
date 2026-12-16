@@ -200,5 +200,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--once", action="store_true", help="deliver one batch and exit")
     args = parser.parse_args(argv)
     settings = get_settings()
-    configure_logging(settings.log_level, json=settings.env != "dev")
+    configure_logging(
+        settings.log_level,
+        json=settings.env != "dev",
+        http_requests=settings.log_http_requests,
+    )
     return asyncio.run(run(settings, health_port=args.health_port, once=args.once))

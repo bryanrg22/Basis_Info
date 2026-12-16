@@ -210,6 +210,23 @@ UNKNOWN_VERSIONS: Final = frozenset({"", "unknown"})
 # What started a run or caused a step (basis.workflow.origin; run.started and step end rows).
 ORIGIN_SYSTEM: Final = "system"
 ORIGINS: Final = frozenset({"api", ORIGIN_SYSTEM})
+#: An attempt's start row (basis.worker.interceptors, EVAL_REPORT 167).
+STEP_STARTED: Final = "activity.started"
+#: A gather's or a capture's step rows (basis.worker.work_steps, EVAL_REPORT 167).
+WORK_STEP_STARTED: Final = ".step_started"
+WORK_STEP_ENDED: Final = ".step_ended"
+#: A work step's outcome as the entry's status (``paused``: none, the capture waits).
+_WORK_OUTCOME_STATUS: Final = {
+    "ok": STATUS_OK,
+    "none": STATUS_OK,
+    "blank": STATUS_OK,
+    "failed": STATUS_ERROR,
+    "error": STATUS_ERROR,
+    "cancelled": STATUS_CANCELLED,
+    "paused": None,
+}
+#: The level of a work step that is a whole activity attempt (the interceptor's).
+WORK_ATTEMPT: Final = "attempt"
 
 #: Silence longer than this while the workflow should be working is reported.
 DEFAULT_QUIET_MS: Final = 120_000
@@ -221,8 +238,9 @@ MATCHING_RULE: Final = (
     "the same run (llm_calls.run_id is the runs row whose Temporal run id the attempt's end "
     "row carries), the same activity name, the same attempt number, and the call's row "
     "written inside the attempt's window (from the end row's time minus its duration, to the "
-    "end row's time; both the database clock). A step that was started and has no end row "
-    "(activity_results) is a candidate from its start on, for any attempt number. When "
+    "end row's time; both the database clock). An attempt that was started and has no end row "
+    "(its activity.started row, with its attempt number; else activity_results, for any "
+    "attempt number) is a candidate from its start on. When "
     "several attempts fit (the same activity running for several photos at once), the one "
     "whose activity id contains the call's entity id is taken, if it is the only one. "
     "A call the API made (no run) is nested under the first event of the same API request "
@@ -232,7 +250,8 @@ MATCHING_RULE: Final = (
 CLOCK_NOTE: Final = (
     "at and recorded_at are the database clock. A step attempt's and a call's at is its row's "
     "time minus its measured duration (the worker measured the duration monotonically); the "
-    "worker's own start is detail.worker_started_at. Entries are ordered by at, then by the "
+    "worker's own start is detail.worker_started_at; a start row's at is when it was written. "
+    "Entries are ordered by at, then by the "
     "rows' own order; a step's calls follow it directly."
 )
 
@@ -241,6 +260,8 @@ GAPS: Final = {
     "the worker stopped mid-attempt.",
     "step_end_not_recorded": "activity_results says the step ended and the timeline has no "
     "end row for it: its duration and outcome are not on the trace.",
+    "step_start_not_recorded": "A step attempt, or a gather's or capture's step, has an end "
+    "row and no start row, where the others recorded their starts: the start's write failed.",
     "step_attempt_missing": "A later attempt of a step is recorded and an earlier one is "
     "not: that attempt ended without a row (the worker stopped, or the row's write failed).",
     "step_without_timing": "A step attempt's end row has no start or no duration.",
@@ -263,8 +284,10 @@ GAPS: Final = {
     "they cannot be read again.",
     "event_seq_hole": "Between two of the study's events, seq values belong to no row of "
     "any study: a write that rolled back, or a deleted row (the table cannot tell which).",
-    "event_out_of_order": "seq and the recorded time disagree about which of two events "
-    "came first.",
+    "event_out_of_order": "A row committed after a row with a higher seq (or, for a call, a "
+    "later recorded time) had already been read, so a reader that pages by that order alone "
+    "would never see it. Found by --follow's re-read, which reads it and shows it (EVAL_REPORT "
+    "167).",
     "event_without_actor": "An event is attributed to a person and names no user.",
     "action_without_request_id": "An engineer's action carries no request id: the API "
     "request that caused it cannot be found from the row.",
@@ -280,9 +303,9 @@ GAPS: Final = {
     "event_row_missing": "An event names a row its table does not hold.",
     "gather_open": "A gather of the public records has not finished.",
     "capture_open": "A capture of the property has not finished.",
-    "worker_steps_not_recorded": "A gather or capture is recorded as requested, started "
-    "and finished only: its worker writes no step events, so what it did in between and how "
-    "long each part took is not on the trace.",
+    "worker_steps_not_recorded": "A gather or capture that started has no step rows: it ran "
+    "before its worker recorded steps (EVAL_REPORT 167), or every step row's write failed, so "
+    "what it did in between and how long each part took is not on the trace.",
     "quiet_range": "Nothing was recorded for a long time while the workflow should have "
     "been working.",
 }
@@ -318,12 +341,12 @@ NOT_CHECKED: Final = (
     "gate drafts (work in progress, overwritten on every save).",
     "The rows of each revision's outputs (rooms, components, assets): their changes appear "
     "as events, the rows themselves are not listed or compared.",
-    "The individual steps of a gather or a capture: their workers record no step events "
-    "(each one is listed under gaps).",
-    "A retry that started and never ended: activity_results keeps one row a step and a "
-    "retry does not reset it, so a worker killed in attempt 2 or later leaves no row of its "
-    "own (the earlier failed or cancelled attempt stays an open problem). A step killed "
-    "before it claimed its activity_results row leaves nothing either.",
+    "The individual steps of a gather or a capture written before EVAL_REPORT 167: their "
+    "workers recorded no step events then (each such gather or capture is listed under gaps).",
+    "An attempt written before EVAL_REPORT 167 that started and never ended in attempt 2 or "
+    "later: activity_results keeps one row a step and a retry does not reset it. Since 167 "
+    "every attempt writes its activity.started row before it runs; an attempt killed before "
+    "that row was written leaves nothing.",
 )
 KNOWN_LIMITS: Final = (
     "A request id is the API's X-Request-Id: the API makes one for each request unless the "
@@ -394,7 +417,23 @@ def event_status(event: StudyEvent) -> str | None:
         if isinstance(outcome, str) and outcome.startswith("cancel"):
             return STATUS_CANCELLED
         return STATUS_ERROR
+    if event.event_type.endswith(WORK_STEP_ENDED):
+        return _WORK_OUTCOME_STATUS.get(str(_detail(event.detail).get("outcome")), STATUS_ERROR)
     return _EVENT_STATUS.get(event.event_type)
+
+
+def is_work_step(event_type: str) -> bool:
+    """A gather's or a capture's step row (``geo.step_*``, ``capture.step_*``, EVAL 167)."""
+    return event_type.endswith((WORK_STEP_STARTED, WORK_STEP_ENDED)) and event_type.startswith(
+        ("geo.", "capture.")
+    )
+
+
+def work_step_name(detail: Mapping[str, Any]) -> str:
+    """A work step's entry name: the step, then what it read (``imagery history src 2019``)."""
+    parts = [detail.get("step"), detail.get("view"), detail.get("source")]
+    parts += [detail.get("year"), detail.get("label")]
+    return " ".join(str(p) for p in parts if p not in (None, "")) or "step"
 
 
 @dataclass(slots=True)
@@ -561,6 +600,7 @@ class _Builder:
         self.top: list[dict[str, Any]] = []
         self.attempts: list[_Attempt] = []
         self.event_entries: list[tuple[StudyEvent, dict[str, Any]]] = []
+        self.starts: list[tuple[StudyEvent, dict[str, Any]]] = []
         self.visit_spans: list[tuple[datetime, datetime | None, str]] = []
         self.call_sums = _Sums()
         self.calls_by_stage: dict[str | None, _Sums] = {}
@@ -764,24 +804,40 @@ class _Builder:
                 ids["workflow_id"] = event.workflow_id
             at = event.created_at
             step = None
+            started = event.event_type == STEP_STARTED
             if kind == KIND_STEP:
                 step = {
                     "activity": event.activity,
                     "activity_id": event.activity_id,
                     "attempt": event.attempt,
                 }
-                if event.duration_ms is not None:
+                if event.duration_ms is not None and not started:
                     at = event.created_at - timedelta(milliseconds=event.duration_ms)
                 if event.started_at is not None:
                     detail["worker_started_at"] = _iso(event.started_at)
+            work_step = kind in (KIND_GATHER, KIND_CAPTURE) and is_work_step(event.event_type)
+            name = event.event_type
+            if kind == KIND_STEP:
+                name = event.activity_id or event.activity or event.event_type
+            elif work_step:
+                name = work_step_name(detail)
+                detail["event"] = event.event_type
+                if event.duration_ms is not None and event.event_type.endswith(WORK_STEP_ENDED):
+                    at = event.created_at - timedelta(milliseconds=event.duration_ms)
+                if event.started_at is not None:
+                    detail["worker_started_at"] = _iso(event.started_at)
+                if event.attempt is not None:
+                    step = {
+                        "activity": event.activity,
+                        "activity_id": event.activity_id,
+                        "attempt": event.attempt,
+                    }
             entry = self.entry(
                 at=at,
                 recorded_at=event.created_at,
                 order=(0, event.seq),
                 kind=kind,
-                name=event.event_type
-                if kind != KIND_STEP
-                else (event.activity_id or event.activity or event.event_type),
+                name=name,
                 actor=self.actor(event.actor_type, event.actor_id),
                 ids=ids,
                 detail=detail,
@@ -795,10 +851,16 @@ class _Builder:
                 request_id=event.request_id,
                 org_id=event.org_id,
             )
+            entry["_event"] = event.event_type
             self.top.append(entry)
             self.event_entries.append((event, entry))
             if kind == KIND_STEP:
                 detail["event"] = event.event_type
+            if kind == KIND_STEP and started:
+                # The attempt's start (EVAL_REPORT 167): its own entry, paired with its end
+                # row in started_steps(); an attempt only while no end row is recorded.
+                self.starts.append((event, entry))
+            elif kind == KIND_STEP:
                 self.attempts.append(
                     _Attempt(
                         entry=entry,
@@ -964,13 +1026,15 @@ class _Builder:
                         "row_without_event", carrier, f"{table} row {row.id} has no {word} event"
                     )
                 else:
-                    ended = [e for e in entries if e["name"] in _TERMINAL]
-                    carrier = (ended or entries)[-1]
+                    ended = [e for e in entries if e["_event"] in _TERMINAL]
+                    plain = [e for e in entries if not is_work_step(e["_event"])]
+                    carrier = (ended or plain or entries)[-1]
                 carrier["detail"][word] = self.work_facts(row)
                 if row.started_at is not None and row.finished_at is not None:
                     carrier["duration_ms"] = _ms(row.finished_at - row.started_at)
                 if ROW_STATUS.get(row.status) == STATUS_OPEN:
-                    if carrier["name"] not in _TERMINAL:
+                    event_type = carrier.get("_event", "")
+                    if event_type not in _TERMINAL and not is_work_step(event_type):
                         carrier["status"] = STATUS_OPEN
                     self.gaps.add(
                         f"{word}_open",
@@ -994,11 +1058,88 @@ class _Builder:
                             f"source {source.get('source')} ({source.get('kind')}) failed"
                             + (f" with {source.get('code')}" if source.get("code") else ""),
                         )
+                stepped = any(is_work_step(e["_event"]) for e in entries or [])
+                never_started = row.status == "queued" and row.started_at is None
+                if not stepped and not never_started:
+                    # Written before the workers recorded their steps (EVAL_REPORT 167), or
+                    # every step row's write failed: still reported, never assumed.
+                    self.gaps.add(
+                        "worker_steps_not_recorded",
+                        carrier,
+                        f"{word} {row.id}: no step events between its start and its end",
+                    )
+                if stepped:
+                    own = [e for e in entries or [] if is_work_step(e["_event"])]
+                    self.work_steps(word, row, own)
+
+    def work_steps(self, word: str, row: Any, entries: list[dict[str, Any]]) -> None:
+        """A gather's or capture's step rows, paired by ``detail.step_id`` (EVAL_REPORT 167): a
+        start with no end is ``step_open`` (the worker stopped in it, or it is running now);
+        an end with no start is ``step_start_not_recorded``; an attempt that ended in an error
+        or was cancelled is a problem, resolved when a later attempt of the work ended ok."""
+        starts: dict[str, dict[str, Any]] = {}
+        ends: dict[str, dict[str, Any]] = {}
+        for entry in entries:
+            step_id = entry["detail"].get("step_id")
+            if not isinstance(step_id, str):
+                continue
+            ended = entry["_event"].endswith(WORK_STEP_ENDED)
+            (ends if ended else starts)[step_id] = entry
+        for step_id, start in starts.items():
+            end = ends.get(step_id)
+            if end is not None:
+                start["ids"]["end_id"] = end["ids"]["id"]
+                end["ids"]["start_id"] = start["ids"]["id"]
+                continue
+            start["status"] = STATUS_OPEN
+            attempt = (start["step"] or {}).get("attempt")
+            age = _ms(self.rows.read_at - start["_recorded"])
+            self.gaps.add(
+                "step_open",
+                start,
+                f"{word} {row.id}: step {start['name']}"
+                + ("" if attempt is None else f" (attempt {attempt})")
+                + f" was started at {start['recorded_at']} and has no end row {age} ms later"
+                + (
+                    ""
+                    if ROW_STATUS.get(row.status) == STATUS_OPEN
+                    else f"; the {word} is {row.status}"
+                ),
+            )
+        for step_id, end in ends.items():
+            if step_id not in starts:
                 self.gaps.add(
-                    "worker_steps_not_recorded",
-                    carrier,
-                    f"{word} {row.id}: no step events between its start and its end",
+                    "step_start_not_recorded",
+                    end,
+                    f"{word} {row.id}: step {end['name']} has an end row and no start row",
                 )
+        attempts = [e for e in ends.values() if e["detail"].get("level") == WORK_ATTEMPT]
+        for end in attempts:
+            # An exception ended the attempt (``error``) or it was cancelled. An attempt that
+            # returned a failed gather or capture is not one: the row's own failure says that
+            # (gather_failed, capture_failed), once.
+            if end["detail"].get("outcome") not in (STATUS_ERROR, STATUS_CANCELLED):
+                continue
+            # A later attempt of the same activity: the fail activity that marks a gather
+            # failed ends ok too, and resolves nothing.
+            later_ok = [
+                e
+                for e in attempts
+                if e["status"] == STATUS_OK
+                and e["_recorded"] > end["_recorded"]
+                and e["name"] == end["name"]
+                and (e["step"] or {}).get("activity_id") == (end["step"] or {}).get("activity_id")
+            ]
+            attempt = (end["step"] or {}).get("attempt")
+            self.problems.add(
+                "step_failed" if end["status"] == STATUS_ERROR else "step_cancelled",
+                end,
+                f"{word} {row.id}: {end['name']} attempt {attempt} "
+                + ("ended " + str(end["detail"].get("outcome")))
+                + (f" with {end['code']}" if end["code"] else "")
+                + ("; a later attempt ended ok" if later_ok else "; no later attempt ended ok"),
+                open=not later_ok,
+            )
 
     def rows_without_events(self, stood_for: set[uuid.UUID]) -> None:
         rows = self.rows
@@ -1173,12 +1314,66 @@ class _Builder:
 
     # ------------------------------------------------------------------ steps and runs
 
+    def started_steps(self) -> None:
+        """Each ``activity.started`` row against the end rows (EVAL_REPORT 167): a start with
+        no end row is an open attempt (``step_open``, naming its attempt number); an end row
+        with no start, in a run whose attempts record their starts, is
+        ``step_start_not_recorded``. A start and its end name each other's row."""
+        ends = {(a.run_id, a.activity_id, a.attempt): a for a in self.attempts if a.end is not None}
+        with_starts = {event.run_id for event, _ in self.starts}
+        paired: set[tuple[str | None, str | None, int | None]] = set()
+        for event, entry in self.starts:
+            key = (event.run_id, event.activity_id, event.attempt)
+            ended = ends.get(key)
+            if ended is not None:
+                paired.add(key)
+                entry["ids"]["end_id"] = ended.entry["ids"]["id"]
+                ended.entry["ids"]["start_id"] = entry["ids"]["id"]
+                continue
+            entry["status"] = STATUS_OPEN
+            self.attempts.append(
+                _Attempt(
+                    entry=entry,
+                    run_id=event.run_id,
+                    activity=event.activity or "",
+                    activity_id=event.activity_id,
+                    attempt=event.attempt,
+                    start=event.created_at,
+                    end=None,
+                )
+            )
+            later = sorted(
+                a.attempt
+                for k, a in ends.items()
+                if k[:2] == key[:2] and a.attempt is not None and (event.attempt or 0) < a.attempt
+            )
+            age = _ms(self.rows.read_at - event.created_at)
+            self.gaps.add(
+                "step_open",
+                entry,
+                f"{entry['name']} attempt {event.attempt} was started at "
+                f"{_iso(event.created_at)} and has no end row {age} ms later"
+                + (f" (attempt {later[0]} ended after it)" if later else ""),
+            )
+        for key, attempt in ends.items():
+            if key not in paired and attempt.run_id in with_starts:
+                self.gaps.add(
+                    "step_start_not_recorded",
+                    attempt.entry,
+                    f"{attempt.entry['name']} attempt {attempt.attempt} has an end row and no "
+                    "activity.started row, in a run whose other attempts have one",
+                )
+
     def open_steps(self) -> None:
         """``activity_results`` against the end rows: a step that was started and has no end
         row becomes an entry of its own; an ended one with no end row is a gap."""
         ended: dict[tuple[str | None, str | None], list[_Attempt]] = {}
+        started_open: set[tuple[str | None, str | None]] = set()
         for attempt in self.attempts:
-            ended.setdefault((attempt.run_id, attempt.activity_id), []).append(attempt)
+            if attempt.end is None:
+                started_open.add((attempt.run_id, attempt.activity_id))
+            else:
+                ended.setdefault((attempt.run_id, attempt.activity_id), []).append(attempt)
         for result in self.rows.activity_results:
             run = self.runs_by_pk.get(result.run_id)
             activity_id: str | None = None
@@ -1191,6 +1386,16 @@ class _Builder:
             if result.status == COMPLETED and STATUS_OK in statuses:
                 continue
             if result.status == FAILED and statuses & {STATUS_ERROR, STATUS_CANCELLED}:
+                continue
+            if (
+                result.status == RUNNING
+                and (
+                    None if run is None else run.run_id,
+                    activity_id,
+                )
+                in started_open
+            ):
+                # An attempt's own start row with no end already says it (started_steps).
                 continue
             if result.status == RUNNING and known:
                 # The latest attempt has its end row. A cancelled attempt leaves the row
@@ -1254,14 +1459,17 @@ class _Builder:
     def steps(self) -> None:
         """Failures, missing attempts and missing timings among the recorded attempts."""
         by_step: dict[tuple[str | None, str | None], list[tuple[_Attempt, datetime]]] = {}
+        # Every attempt number recorded for a step: ended, or started with no end (167).
+        seen: dict[tuple[str | None, str | None], set[int]] = {}
         for attempt in self.attempts:
+            key = (attempt.run_id, attempt.activity_id)
+            if attempt.attempt is not None:
+                seen.setdefault(key, set()).add(attempt.attempt)
             if attempt.end is not None:
-                by_step.setdefault((attempt.run_id, attempt.activity_id), []).append(
-                    (attempt, attempt.end)
-                )
-        for ended in by_step.values():
+                by_step.setdefault(key, []).append((attempt, attempt.end))
+        for key, ended in by_step.items():
             attempts = [a for a, _ in ended]
-            numbers = [a.attempt for a in attempts if a.attempt is not None]
+            numbers = sorted(seen.get(key, set()))
             for attempt, end in ended:
                 entry = attempt.entry
                 if entry["duration_ms"] is None or "worker_started_at" not in entry["detail"]:
@@ -1691,6 +1899,8 @@ class _Builder:
                 entry["kind"] == KIND_STEP
                 and event.request_id is None
                 and _detail(event.detail).get("origin") != ORIGIN_SYSTEM
+                # An attempt is said once: by its end row, or by its start while it has none.
+                and (event.event_type != STEP_STARTED or entry["status"] == STATUS_OPEN)
             ):
                 self.gaps.add(
                     "step_without_request_id",
@@ -1698,15 +1908,11 @@ class _Builder:
                     f"{event.activity_id or event.activity} attempt {event.attempt} "
                     f"(event seq {event.seq}) names no request and no system origin",
                 )
+            # ``created_at`` is not compared with ``seq`` (EVAL_REPORT 167): it is when the
+            # row's transaction began and ``seq`` when the row was inserted, so two healthy
+            # writers disagree whenever one began first and inserted second.
             if previous is not None:
                 before, before_entry = previous
-                if event.created_at < before.created_at:
-                    self.gaps.add(
-                        "event_out_of_order",
-                        entry,
-                        f"event seq {event.seq} follows seq {before.seq} and was recorded "
-                        f"{_ms(before.created_at - event.created_at)} ms before it",
-                    )
                 lost = sorted(s for s in missing if before.seq < s < event.seq)
                 if lost:
                     self.gaps.add(
@@ -1724,6 +1930,22 @@ class _Builder:
                 None,
                 f"{unlisted} more seq values in the study's range belong to no row "
                 f"(only the first {len(holes.values)} are listed one by one)",
+            )
+
+    def late_rows(self, ordered: list[dict[str, Any]]) -> None:
+        """Rows a later read found below what an earlier read had already read: they
+        committed after a row with a higher ``seq`` was visible. The trace has them (the
+        re-read counts, :meth:`StudyTraceRepository.refresh`); a reader paging by ``seq``
+        alone would not. Said as resolved: nothing is missing from this trace."""
+        entries = {(entry["ids"]["source"], str(entry["ids"]["id"])): entry for entry in ordered}
+        for row in self.rows.late:
+            what = f"event seq {row.seq}" if row.seq is not None else f"call {row.row_id}"
+            self.gaps.add(
+                "event_out_of_order",
+                entries.get((row.table, row.row_id)),
+                f"{what} became visible after {row.read_through} had been read: it "
+                "committed after a later row; read again and shown",
+                open=False,
             )
 
     def requests(self, ordered: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1754,7 +1976,9 @@ class _Builder:
                 if isinstance(user, str) and user not in row["user_ids"]:
                     row["user_ids"].append(user)
             if entry["kind"] == KIND_STEP:
-                row["steps"] += 1
+                # An attempt is counted once: its end row, or its start while it has none.
+                if entry["detail"].get("event") != STEP_STARTED or entry["status"] == STATUS_OPEN:
+                    row["steps"] += 1
             elif entry["kind"] in (KIND_MODEL_CALL, KIND_EXTERNAL_CALL):
                 row["calls"] += 1
                 row["cost_usd"] += Decimal(entry["detail"]["cost_usd"])
@@ -1899,6 +2123,7 @@ class _Builder:
 
     def build(self) -> dict[str, Any]:
         self.events()
+        self.started_steps()
         self.open_steps()
         self.steps()
         self.runs()
@@ -1906,6 +2131,7 @@ class _Builder:
         ordered = self.number()
         by_stage = self.stages()
         self.events_checks()
+        self.late_rows(ordered)
         self.quiet(ordered)
         self.study_checks(ordered)
 
@@ -1917,7 +2143,7 @@ class _Builder:
         for entry in ordered:
             by_kind[entry["kind"]] += 1
             if entry["ids"]["source"] == "study_events":
-                name = entry["detail"].get("event") if entry["kind"] == KIND_STEP else entry["name"]
+                name = entry["_event"]
                 by_name[str(name)] = by_name.get(str(name), 0) + 1
         first = min((e["_at"] for e in ordered), default=None)
         final = max((e["_recorded"] for e in ordered), default=None)
@@ -1928,7 +2154,7 @@ class _Builder:
         creator = self.actor("engineer", study.created_by)
         requests = self.requests(ordered)
         for entry in ordered:
-            for key in ("_at", "_recorded", "_order", "_children", "_parent"):
+            for key in ("_at", "_recorded", "_order", "_children", "_parent", "_event"):
                 entry.pop(key, None)
         return {
             "schema_version": SCHEMA_VERSION,

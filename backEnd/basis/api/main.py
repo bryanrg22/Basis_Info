@@ -7,5 +7,7 @@ from basis.config import get_settings
 from basis.obs.logging import configure_logging
 
 settings = get_settings()
-configure_logging(settings.log_level, json=settings.env != "dev")
+configure_logging(
+    settings.log_level, json=settings.env != "dev", http_requests=settings.log_http_requests
+)
 app = create_app(settings)

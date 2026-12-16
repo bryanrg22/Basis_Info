@@ -1329,6 +1329,18 @@ pages (`web/developer/`), never a study's screens.
   prints the same document at a terminal and writes it as one JSON file (`--out`); it needs
   the database and writes nothing.
 
+## 39. Step starts and a gather's or capture's steps: developers only (EVAL_REPORT 167, December 2026)
+
+Nothing to build, and nothing changes for the firm's app. The rows this section added
+(`activity.started` for every attempt, `geo.step_started` / `geo.step_ended`,
+`capture.step_started` / `capture.step_ended`) are for Basis developers only: the API leaves
+them out of everything a firm reads (`GET .../timeline`, also when asked for by `event_type`,
+`.../timeline/steps`, `.../audit`, `GET /v1/me/activity`, the export's `summary.timeline`), so
+the study screen's "Recorded events" list shows exactly what it showed before. They are on the
+developers' study trace (`GET /v1/ops/studies/{id}/trace`, section 38), the only place a screen
+for them could go (`web/developer/`), never a study's screens
+(docs/api/TIMELINE_AND_AUDIT.md "Rows for Basis developers only").
+
 ## 17. The traced measurement: what the API offers and the app does not use (EVAL_REPORT 97)
 
 The backend accepts a measurement the engineer **traced** instead of typed

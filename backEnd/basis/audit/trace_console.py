@@ -146,6 +146,11 @@ def _spend(entry: dict[str, Any]) -> tuple[str, str]:
     return "-", "-"
 
 
+def _is_start(entry: dict[str, Any]) -> bool:
+    event = str(entry["detail"].get("event") or "")
+    return event == study_trace.STEP_STARTED or event.endswith(study_trace.WORK_STEP_STARTED)
+
+
 def _name(entry: dict[str, Any]) -> str:
     name = short(str(entry["name"]))
     detail = entry["detail"]
@@ -156,6 +161,9 @@ def _name(entry: dict[str, Any]) -> str:
         prompt = detail.get("prompt_version") or detail.get("prompt_name")
         if prompt:
             name += f" {prompt}"
+    elif _is_start(entry):
+        # An attempt's or a work step's start row (EVAL_REPORT 167); its end follows.
+        name += " (start)"
     elif entry["kind"] == study_trace.KIND_STAGE and entry["stage"]:
         name += f" {entry['stage']}"
         if entry["revision"] is not None:
