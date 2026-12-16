@@ -172,6 +172,11 @@ test('each wall side of 3 m or more is labelled with its own length, inside the 
  assert.match(script,/`\$\{Math\.round\(m \* FT\)\} ft`/);
 });
 
+test('no dot of this roof is drawn above the ridge, and the record says how many were left off',()=>{
+ assert(Number.isInteger(data.engine.hidden_above_ridge)&&data.engine.hidden_above_ridge>=0);
+ for(const r of rows.filter(r=>r[3]===3))assert(r[2]<=data.side.ridge_m+0.3+0.05,`${r} above the ridge`);
+});
+
 test('the bar shows the basis mark beside the word',()=>{
  assert.match(script,/assets\/basis-mark\.png/);
  assert.match(script,/brand\.append\(logo, el\('span', 'wm', 'basis'\)\)/);

@@ -409,6 +409,12 @@ def main_county() -> int:
     te, tn = turn(east, north)
     x, y = pic(te, tn)
     inside = (x >= 2) & (x <= OUT[0] - 2) & (y >= 2) & (y <= OUT[1] - 2) & (points.cls != 7)
+    # For the demo only: this roof's dots more than 0.3 m above the drafted ridge are left off the
+    # card (one here, beside the chimney on the photo). The measurements are the shell's and do
+    # not change; the record counts what was left off.
+    above = this & (points.z - float(s.ground_elevation_m) > float(s.ridge_m) + 0.3)
+    hidden = int((inside & above).sum())
+    inside = inside & ~above
     pick = np.nonzero(inside)[0]
     pick = pick[np.lexsort((x[pick], y[pick]))]
     # Heights above the house's own ground (the shell's ground elevation, where its eave and
@@ -483,6 +489,7 @@ def main_county() -> int:
             "points": f"USGS 3DEP lidar {meta.get('project')}",
             "points_read": int(points.x.size),
             "points_in_picture": int(inside.sum()),
+            "hidden_above_ridge": hidden,
         },
         "pin": [round(float(v), 1) for v in pic(0.0, 0.0)],
         "roof": ring_px(ring_t),
