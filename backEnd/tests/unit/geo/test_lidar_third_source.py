@@ -66,6 +66,7 @@ class Readers:
         third: str = "points",
         served: int = 1,
         throttled: int | None = None,
+        refusals: int = 0,
     ):
         self.federal: list[tuple[float, ...]] = []
         self.second: list[tuple[float, ...]] = []
@@ -115,6 +116,7 @@ class Readers:
                 connections=served,
                 throttled=throttled,
                 throttled_url=None if throttled is None else f"{UNIT.link}/LAZ/b.laz",
+                refusals=refusals,
             )
 
         monkeypatch.setattr(lidar, "summarize", found)
@@ -185,7 +187,7 @@ async def test_the_tiles_are_read_over_the_connections_set_and_the_record_says_h
 async def test_a_download_the_server_limited_is_an_incident_and_the_read_stands(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: int
 ) -> None:
-    Readers(monkeypatch, served=2, throttled=status)
+    Readers(monkeypatch, served=2, throttled=status, refusals=2)
     stored, outcomes, store = await run(tmp_path, IN_PARTS)
     assert stored["source"] == usgs_tiles.SOURCE and stored["tile_connections"] == 2
     assert stored["shell"]["method"] is not None
@@ -204,11 +206,13 @@ async def test_a_download_the_server_limited_is_an_incident_and_the_read_stands(
     )
     assert incident.url == f"{UNIT.link}/LAZ/b.laz"
     assert incident.detail is not None and "2 of 4 connections" in incident.detail
+    assert "2 refusals in all" in incident.detail  # the count (EVAL_REPORT 165)
     (event,) = [d for kind, d in store.events if kind == "geo.source_failed"]
-    assert (event["source"], event["status"], event["code"]) == (
+    assert (event["source"], event["status"], event["code"], event["refusals"]) == (
         usgs_tiles.SOURCE,
         "throttled",
         E.GEO_SOURCE_HTTP,
+        2,
     )
 
 

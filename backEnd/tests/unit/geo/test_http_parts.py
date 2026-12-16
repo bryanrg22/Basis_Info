@@ -50,30 +50,48 @@ class Stream(httpx.AsyncByteStream):
         hold_after: int | None = None,
         gate: asyncio.Event | None = None,
         on_sent: Callable[[int], None] | None = None,
+        server: Server | None = None,
     ) -> None:
         self.data, self.chunk = data, max(1, chunk)
         self.fail_after, self.stop_after = fail_after, stop_after
         self.hold_after, self.gate, self.on_sent = hold_after, gate, on_sent
+        self.server = server
         self.sent = 0
         self.closed = False
+        self.sending = False
+        self.done = False  # every byte of the answer was sent
+
+    def _ended(self) -> None:
+        if self.sending and self.server is not None:
+            self.server.live -= 1
+        self.sending = False
 
     async def __aiter__(self) -> AsyncIterator[bytes]:
-        for i in range(0, len(self.data), self.chunk):
-            if self.gate is not None and self.hold_after is not None and i >= self.hold_after:
-                await self.gate.wait()
-            if self.fail_after is not None and i >= self.fail_after:
-                raise httpx.ReadError("the connection broke")
-            if self.stop_after is not None and i >= self.stop_after:
-                return
-            piece = self.data[i : i + self.chunk]
-            self.sent += len(piece)
-            if self.on_sent is not None:
-                self.on_sent(self.sent)
-            yield piece
-            await asyncio.sleep(0)
+        if self.server is not None and not self.sending:
+            self.sending = True
+            self.server.live += 1
+            self.server.most_live = max(self.server.most_live, self.server.live)
+        try:
+            for i in range(0, len(self.data), self.chunk):
+                if self.gate is not None and self.hold_after is not None and i >= self.hold_after:
+                    await self.gate.wait()
+                if self.fail_after is not None and i >= self.fail_after:
+                    raise httpx.ReadError("the connection broke")
+                if self.stop_after is not None and i >= self.stop_after:
+                    return
+                piece = self.data[i : i + self.chunk]
+                self.sent += len(piece)
+                if self.on_sent is not None:
+                    self.on_sent(self.sent)
+                yield piece
+                await asyncio.sleep(0)
+            self.done = True
+        finally:
+            self._ended()
 
     async def aclose(self) -> None:
         self.closed = True
+        self._ended()
 
 
 Answer = Callable[[httpx.Request, "Server"], httpx.Response | Awaitable[httpx.Response]]
@@ -101,6 +119,8 @@ class Server(httpx.AsyncBaseTransport):
         self.streams: list[Stream] = []
         self.answers: dict[int, Answer] = {}
         self.stream_options: dict[int, dict[str, Any]] = {}
+        self.live = 0  # answers being sent now
+        self.most_live = 0  # the most sent at one time
 
     def base_headers(self) -> dict[str, str]:
         out = dict(self.extra)
@@ -109,7 +129,7 @@ class Server(httpx.AsyncBaseTransport):
         return out
 
     def stream(self, data: bytes, ordinal: int) -> Stream:
-        made = Stream(data, self.chunk, **self.stream_options.get(ordinal, {}))
+        made = Stream(data, self.chunk, server=self, **self.stream_options.get(ordinal, {}))
         self.streams.append(made)
         return made
 
@@ -233,7 +253,9 @@ async def test_the_same_bytes_as_one_stream_at_every_size_and_split(
             got = await read(server, connections, wait=wait)
             assert got.content == body, (size, connections, chunk, wait)
             assert 1 <= got.connections <= min(connections, max(1, size))
-            assert len(server.requests) <= connections
+            # never more than asked at once, and a bounded number of requests in all
+            assert server.most_live <= connections and got.opened >= got.connections
+            assert len(server.requests) <= 1 + h.MAX_PART_REQUESTS_PER_CONNECTION * connections
             assert all(s.closed for s in server.streams)
 
 
@@ -273,12 +295,17 @@ async def test_connections_open_one_at_a_time_each_after_the_interval() -> None:
     polite = PoliteClient(transport=server, sleep=sleep, host_interval_s=0)
     got = await polite.get(URL, max_bytes=10**9, connections=3, min_part_bytes=1)
     assert got.content == body and got.connections == 3
-    assert slept == [h.CONNECT_INTERVAL_S, h.CONNECT_INTERVAL_S] and h.CONNECT_INTERVAL_S >= 15
+    # one wait before every further request (a freed place taken again included), all of them
+    # the interval: never two requests closer together
+    further = len(server.requests) - 1
+    assert further >= 2 and slept[:further] == [h.CONNECT_INTERVAL_S] * further
+    assert set(slept) == {h.CONNECT_INTERVAL_S} and h.CONNECT_INTERVAL_S >= 15
     slept.clear()
+    before = len(server.requests)
     got = await polite.get(
         URL, max_bytes=10**9, connections=3, min_part_bytes=1, connect_interval_s=7.5
     )
-    assert slept == [7.5, 7.5] and polite.requests == 6
+    assert set(slept) == {7.5} and len(slept) >= len(server.requests) - before - 1
 
 
 async def test_a_stretch_too_small_to_split_is_left_to_its_connection() -> None:
@@ -327,11 +354,27 @@ async def test_one_connection_is_the_request_it_always_was(
             now.attempts,
         )
         assert (now.connections, now.throttled, now.note) == (1, None, "")
+        assert (now.refusals, now.opened) == (was.refusals, was.opened) == (0, 1)
         assert len(before.requests) == len(after.requests) == 1
         assert dict(before.requests[0].headers) == dict(after.requests[0].headers)
         assert "range" not in after.requests[0].headers
         # read to its end, never cut
         assert before.streams[0].sent == after.streams[0].sent == len(body)
+
+
+@pytest.mark.parametrize("status", [429, 503])
+async def test_one_connection_refused_is_retried_as_it_always_was(status: int) -> None:
+    for connections in (None, 1):
+        server = Server(body_of(20_000))
+        server.answers[0] = refuse(status, "7")
+        slept: list[float] = []
+        polite = PoliteClient(transport=server, sleep=recording(slept), host_interval_s=0)
+        kw = {} if connections is None else {"connections": connections}
+        got = await polite.get(URL, **kw)
+        assert got.content == server.body and got.attempts == 2
+        assert (got.throttled, got.refusals, got.connections) == (None, 0, 1)
+        assert len(server.requests) == 2 and slept == [7.0]
+        assert not {"range", "if-range"} & set(server.requests[1].headers)
 
 
 async def test_one_connection_asked_and_none_asked_fail_the_same_way() -> None:
@@ -389,7 +432,7 @@ async def test_with_no_entity_tag_the_condition_is_a_strong_date() -> None:
     server = Server(body, tag=None)  # last modified months before the answer's date
     got = await read(server, 3)
     assert got.content == body and got.connections == 3
-    assert [r.headers["if-range"] for r in server.requests[1:]] == [OLD, OLD]
+    assert {r.headers["if-range"] for r in server.requests[1:]} == {OLD}
 
 
 # ------------------------------------------------------------------ a wrong answer to a range
@@ -525,12 +568,13 @@ async def test_a_part_that_breaks_cancels_the_others_and_the_request_is_retried(
     server = Server(body)
     server.stream_options[2] = {"fail_after": 2_000}
     got = await read(server, 4, wait=0)
-    # the first attempt: four requests, then the break; the retry: four more, all whole
+    # the first attempt: four requests, then the break; the retry: read in parts again
     assert got.content == body and got.attempts == 2 and got.connections == 4
-    assert len(server.requests) == 8
+    retry = [i for i, r in enumerate(server.requests) if i and "range" not in r.headers]
+    assert len(retry) == 1 and 4 <= retry[0] <= 1 + h.MAX_PART_REQUESTS_PER_CONNECTION * 4
     assert all(s.closed for s in server.streams)
-    first_attempt = server.streams[:4]
-    assert sum(s.sent for s in first_attempt) < len(body)  # the others were stopped
+    first_attempt = server.streams[: retry[0]]
+    assert not all(s.done for s in first_attempt)  # the others were stopped
 
 
 async def test_a_part_that_breaks_with_no_retry_left_is_the_sources_failure() -> None:
@@ -572,18 +616,215 @@ async def test_a_read_timeout_in_a_part_is_the_timeout_it_always_was() -> None:
 # ------------------------------------------------------------------ the server has enough
 
 
+def recording(slept: list[float], n: int = 0) -> Callable[[float], Awaitable[None]]:
+    """A sleep that notes the seconds asked and lets every stream send ``n`` chunks."""
+
+    async def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        for _ in range(n):
+            await asyncio.sleep(0)
+
+    return sleep
+
+
+async def read_noting(
+    server: Server, connections: int, slept: list[float], *, jitter: float = 0.0, **kw: Any
+) -> h.Fetched:
+    polite = PoliteClient(
+        transport=server, sleep=recording(slept), host_interval_s=0, jitter=lambda: jitter
+    )
+    try:
+        return await polite.get(
+            URL, max_bytes=10**9, connections=connections, min_part_bytes=1, **kw
+        )
+    finally:
+        await polite.aclose()
+
+
+def refuse(status: int, retry_after: str | None = None) -> Answer:
+    headers = {} if retry_after is None else {"retry-after": retry_after}
+    return lambda request, _s: httpx.Response(status, headers=headers, request=request)
+
+
 @pytest.mark.parametrize("status", [429, 503])
-async def test_a_refused_connection_ends_the_opening_and_is_reported(status: int) -> None:
+async def test_a_refused_connection_is_asked_for_again_after_a_wait_and_used(status: int) -> None:
+    """EVAL_REPORT 165: the refusal is waited out (twice the interval, no Retry-After), the
+    same stretch's second half asked for again, and accepted; every refusal reported."""
     body = body_of(40_000)
     server = Server(body)
-    server.answers[2] = lambda request, _s: httpx.Response(
-        status, headers={"retry-after": "1"}, request=request
-    )
-    got = await read(server, 8)
+    server.answers[1] = refuse(status)
+    slept: list[float] = []
+    got = await read_noting(server, 2, slept)
     assert got.content == body and got.attempts == 1
-    assert (got.connections, got.throttled) == (2, status)
-    assert f"HTTP {status}" in got.note
-    assert len(server.requests) == 3  # the refused one was the last one opened
+    assert (got.connections, got.throttled, got.refusals) == (2, status, 1)
+    assert f"HTTP {status} to a further connection (1): asked again" in got.note
+    assert slept[:2] == [h.CONNECT_INTERVAL_S, 2 * h.CONNECT_INTERVAL_S]
+    assert server.requests[1].headers["range"] == server.requests[2].headers["range"]
+    assert server.most_live <= 2 and all(s.closed for s in server.streams)
+
+
+async def test_the_wait_after_a_refusal_doubles_and_is_spread_at_random() -> None:
+    body = body_of(40_000)
+    for jitter, waits in ((0.0, [40.0, 80.0]), (1.0, [60.0, 120.0]), (0.5, [50.0, 100.0])):
+        server = Server(body)
+        server.answers[1] = refuse(429)
+        server.answers[2] = refuse(429)
+        slept: list[float] = []
+        got = await read_noting(server, 2, slept, jitter=jitter)
+        assert got.content == body and got.refusals == 2 and got.connections == 2
+        assert slept[:3] == [h.CONNECT_INTERVAL_S, *waits]
+    assert h.refusal_wait(1, None, 20.0, 0.0) == 40.0
+    assert h.refusal_wait(2, None, 20.0, 0.0) == 80.0
+    assert h.refusal_wait(h.MAX_PART_REFUSALS, None, 20.0, 0.0) is None
+
+
+@pytest.mark.parametrize("status", [429, 503])
+async def test_refused_up_to_the_cap_no_more_are_opened_and_the_body_is_whole(
+    status: int,
+) -> None:
+    body = body_of(40_000)
+    server = Server(body)
+    for ordinal in range(1, 1 + h.MAX_PART_REFUSALS):
+        server.answers[ordinal] = refuse(status)
+    slept: list[float] = []
+    got = await read_noting(server, 8, slept)
+    assert got.content == body and got.attempts == 1 and h.MAX_PART_REFUSALS == 3
+    assert (got.connections, got.opened, got.throttled) == (1, 1, status)
+    assert got.refusals == h.MAX_PART_REFUSALS and "(3): no more opened" in got.note
+    assert len(server.requests) == 1 + h.MAX_PART_REFUSALS  # not one more after the cap
+    assert slept == [h.CONNECT_INTERVAL_S, 40.0, 80.0]
+    assert server.streams[0].sent == len(body) and server.streams[0].done
+
+
+async def test_refusals_between_accepted_connections_are_counted_and_waited_out() -> None:
+    body = body_of(40_000)
+    server = Server(body)
+    server.answers[2] = refuse(429)
+    slept: list[float] = []
+    got = await read_noting(server, 3, slept)
+    assert got.content == body and got.connections == 3 and got.refusals == 1
+    assert slept[:3] == [h.CONNECT_INTERVAL_S, h.CONNECT_INTERVAL_S, 2 * h.CONNECT_INTERVAL_S]
+    assert server.most_live <= 3
+
+
+@pytest.mark.parametrize(
+    ("retry_after", "wait"),
+    [("45", 45.0), ("1", h.CONNECT_INTERVAL_S), ("0", h.CONNECT_INTERVAL_S), ("120", 120.0)],
+)
+async def test_retry_after_is_honoured_and_never_shorter_than_the_interval(
+    retry_after: str, wait: float
+) -> None:
+    body = body_of(40_000)
+    server = Server(body)
+    server.answers[1] = refuse(429, retry_after)
+    slept: list[float] = []
+    got = await read_noting(server, 2, slept, jitter=1.0)  # the jitter is not added to it
+    assert got.content == body and got.connections == 2 and got.refusals == 1
+    assert slept[:2] == [h.CONNECT_INTERVAL_S, wait]
+
+
+async def test_retry_after_as_a_date_is_honoured() -> None:
+    import email.utils
+    from datetime import UTC, datetime, timedelta
+
+    body = body_of(40_000)
+    server = Server(body)
+    when = email.utils.format_datetime(datetime.now(UTC) + timedelta(seconds=50), usegmt=True)
+    server.answers[1] = refuse(503, when)
+    slept: list[float] = []
+    got = await read_noting(server, 2, slept)
+    assert got.content == body and got.refusals == 1
+    assert 45.0 <= slept[1] <= 50.0
+
+
+@pytest.mark.parametrize("retry_after", ["121", "3600"])
+async def test_a_retry_after_past_the_cap_ends_the_opening_rather_than_being_cut(
+    retry_after: str,
+) -> None:
+    """Asking again sooner than the server said would disregard it: the read goes on over the
+    connections it has, and the server is asked nothing more for this body."""
+    body = body_of(40_000)
+    server = Server(body)
+    server.answers[2] = refuse(429, retry_after)
+    slept: list[float] = []
+    got = await read_noting(server, 4, slept)
+    assert got.content == body and got.attempts == 1
+    assert (got.connections, got.throttled, got.refusals) == (2, 429, 1)
+    assert "no more opened" in got.note and len(server.requests) == 3
+    assert h.MAX_RETRY_AFTER_S == 120.0 and max(slept) <= h.MAX_RETRY_AFTER_S
+
+
+async def test_a_retry_after_a_refused_connection_is_one_stream() -> None:
+    """A part that breaks after a refusal: the whole request is retried, and as one stream."""
+    body = body_of(40_000)
+    server = Server(body)
+    server.answers[2] = refuse(429)
+    server.stream_options[1] = {"fail_after": 5_000}  # then the second connection breaks
+    got = await read(server, 2, wait=3)
+    assert got.content == body and got.attempts == 2
+    assert (got.connections, got.throttled, got.refusals) == (1, 429, 1)
+    retry = [i for i, r in enumerate(server.requests) if i and "range" not in r.headers]
+    assert len(retry) == 1 and retry[0] == len(server.requests) - 1
+
+
+# ------------------------------------------------------------------ a freed place
+
+
+async def test_a_connection_that_finishes_frees_its_place_for_another() -> None:
+    """Two connections asked. The first stream is held (the barrier) while the second reads
+    its half to the end; the place it frees is taken by a third connection for the second
+    half of what the first has left, and so on up to the requests a body may send. Never more
+    than two at once, each opening the interval after the one before."""
+    body = body_of(40_000)
+    server = Server(body)
+    held = asyncio.Event()
+    server.stream_options[0] = {"hold_after": 2_000, "gate": held}
+    cap = h.MAX_PART_REQUESTS_PER_CONNECTION * 2
+
+    async def release() -> None:
+        while not (len(server.streams) > cap and server.streams[cap].done):
+            await asyncio.sleep(0)
+        held.set()
+
+    releasing = asyncio.create_task(release())
+    slept: list[float] = []
+    got = await read_noting(server, 2, slept)
+    await releasing
+    assert got.content == body and got.attempts == 1
+    assert (got.connections, got.opened, got.refusals) == (2, 1 + cap, 0)
+    assert server.most_live == 2
+    # the first stream sent 2,991 bytes (three chunks of 997) and was held: each freed place
+    # took the second half of what it had left
+    assert server.ranges_asked() == [
+        (20_000, 39_999),
+        (11_495, 19_999),
+        (7_243, 11_494),
+        (5_117, 7_242),
+    ]
+    assert f"{cap} further requests" in got.note
+    assert set(slept) == {h.CONNECT_INTERVAL_S}
+    assert all(s.closed for s in server.streams)
+
+
+async def test_no_place_is_taken_while_every_connection_reads() -> None:
+    """Every connection held: nothing more is opened however long the wait."""
+    body = body_of(40_000)
+    server = Server(body)
+    held = asyncio.Event()
+    for ordinal in range(3):
+        server.stream_options[ordinal] = {"hold_after": 1_000, "gate": held}
+    slept: list[float] = []
+
+    async def release() -> None:
+        for _ in range(500):
+            await asyncio.sleep(0)
+        held.set()
+
+    releasing = asyncio.create_task(release())
+    got = await read_noting(server, 3, slept)
+    await releasing
+    assert got.content == body and server.most_live <= 3
+    assert len(server.requests) >= 3 and got.connections == 3
 
 
 @pytest.mark.parametrize("status", [429, 503])
@@ -595,17 +836,7 @@ async def test_refused_at_the_first_request_the_retry_is_one_stream(status: int)
     assert got.content == body and got.attempts == 2
     assert (got.connections, got.throttled) == (1, status)
     assert len(server.requests) == 2 and "range" not in server.requests[1].headers
-
-
-async def test_a_retry_after_a_refused_connection_is_one_stream() -> None:
-    body = body_of(40_000)
-    server = Server(body)
-    server.answers[2] = lambda request, _s: httpx.Response(429, request=request)
-    server.stream_options[1] = {"fail_after": 5_000}  # then the second connection breaks
-    got = await read(server, 8)
-    assert got.content == body and got.attempts == 2
-    assert (got.connections, got.throttled) == (1, 429)
-    assert len(server.requests) == 4 and "range" not in server.requests[3].headers
+    assert got.refusals == 1  # a refused first request is counted with the others
 
 
 async def test_refused_every_time_is_the_sources_failure_with_its_status() -> None:

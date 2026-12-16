@@ -29225,3 +29225,100 @@ run, no study priced. Nobody has read this section's one picture.
 `fit_by_listed_size.json` (163.5), `read/` (the house: `requests.json`, `result.json`,
 `third_source.json` and `.md`, the picture), `planted/` (the script, both passes). No tile was
 written to disk. Nothing was paid: the source is free and needs no key.
+
+## 165. The third lidar source: refusals waited out, freed connections reused, and the large houses read (2026-12-15)
+
+**What this section is.** Section 163 left the third source (`GEO_LIDAR_FALLBACK=noaa+usgs`) off
+and named what was missing (163.7): what a refused connection should do, a finished connection
+taking over part of what is left, and the seven houses over 83 MB, which no path had read. This
+section builds the first two behind the existing setting (`GEO_LIDAR_TILE_CONNECTIONS`; one
+connection is the request it always was), reads the seven houses through the product's reader
+on the real server, and decides the defaults by a rule written down before the reads.
+
+### 165.1 The standard
+
+- **What a refusal asks of the client.** RFC 6585 section 4: a `429` means "too many requests
+  in a given amount of time", and the answer "MAY include a Retry-After header indicating how
+  long to wait before making a new request"; the RFC does not define how a server counts
+  requests or identifies the client (per resource, per server, or across a set of servers).
+  RFC 9110 section 10.2.3: `Retry-After` is either an HTTP date or a number of seconds, and
+  says how long the client "ought to wait before making a follow-up request"; with a `503` it
+  is how long the service is expected to be unavailable (15.6.4).
+- **What download tools do.** curl's `--retry` treats 408, 429, 500, 502, 503, 504 (and 522,
+  524) as transient; it waits one second, then doubles the wait for each retry up to ten
+  minutes, and it obeys `Retry-After` when the server sends one. aria2 retries a `503` only
+  when `--retry-wait` is above 0 (default 0), with that fixed wait, up to `--max-tries` (5);
+  its manual does not describe how an idle connection takes over part of a download, and says
+  nothing of `429`.
+- **What the server probably runs.** The refusals come from nginx (163.2). Its request limit
+  (`limit_req`) is a leaky bucket keyed, in the documented example, by the client's address;
+  requests over the rate plus the burst are refused, with `503` by default (`limit_req_status`;
+  this server answers `429`). A leaky bucket empties at its rate, so a wait longer than the
+  spacing the server accepts is what lets a refused request through.
+- **What follows for this client.** Honour `Retry-After` exactly where it is sent; where it is
+  not, wait and double, longer than the 20 s spacing 163 measured (a doubling from one second,
+  curl's, would be refused again at this server: 163.2 saw a request 1 to 2 s after another
+  refused); stop after a few refusals; add a random part to the wait so that two clients
+  refused together do not ask again together (the common practice for backoff).
+
+### 165.2 What was built
+
+In `PoliteClient.get(connections=n)` (`basis/geo/http.py`), only where `n` is above 1:
+
+1. **A refused further connection is asked for again** (`refusal_wait`). After a `429` or `503`
+   to a further connection, the client waits the `Retry-After` the server sent (never less than
+   the 20 s spacing), or with none `20 s x 2^k x (1 to 1.5)` for the k-th refusal (40 to 60 s,
+   then 80 to 120 s), and asks again for the second half of the largest stretch then unread.
+   A `Retry-After` over 120 s (`MAX_RETRY_AFTER_S`) ends the opening rather than being cut
+   short: asking sooner than the server said would disregard it. After three refusals of one
+   body (`MAX_PART_REFUSALS`) no more connections are opened for it; the read finishes over
+   the ones it has. A refused connection never fails the read.
+2. **A finished connection frees its place.** At most `n` connections read at once (counted as
+   connections reading, not ever opened, which is what 163's loop counted); when one has read
+   its stretch (or been closed at its cut), another may open, still 20 s or more after the
+   one before, for the second half of the largest stretch left, still only on an exact `206`
+   of the same file. A body sends at most `2n` further requests whatever the speeds
+   (`MAX_PART_REQUESTS_PER_CONNECTION`).
+3. **Every refusal is counted and reported.** `Fetched.refusals` (and `Fetched.opened`, the
+   connections that carried bytes in all; `Fetched.connections` is now the most reading at
+   once), `TilesRead.refusals` summed over the tiles, the gather's incident detail ("... 2
+   refusals in all: read over 3 of 8 connections"), and the `geo.source_failed` timeline event
+   with `status` `throttled` gains `refusals`. `Fetched.throttled` is the first refusal's
+   status, as before.
+4. **Unchanged.** One connection: the same request, the same retries (a test sends a refused
+   first request with `connections=1` and none, and compares). A retry of the whole request
+   after any refusal is still one stream (163.3 point 6). The first request is still the plain
+   download, nothing is asked before it, and the spacing is still 20 s.
+
+The harness (`evals.lidar_third_source collect`) no longer stops at the first refusal, which
+the client now handles. Its stop rule is in its transport, so it holds whatever the client
+does: once the plain first request of a tile is refused twice in a row, the run's refusals
+reach ten (counted across the houses already read), or the server answers 401, 403 or 451,
+nothing more is sent to the tile server and the run writes why (`stopped.json`). Every answer
+is noted with its time, `Retry-After`, and when and how its body ended.
+
+### 165.3 The rule, written before the reads
+
+Connections: **8**, the setting's maximum. By 163.5's model, at 4 the three largest of the seven
+houses still to read (g0621, g0096, g0516) and g0255 would pass 600 s; at 8 every one finishes
+with a minute or more to spare if no connection is refused, and the freed place changes nothing
+at 8 by the model (it matters below 8: at 6 it turns 12 of 15 inside into 14). At 8 a refused
+connection now costs 40 to 120 s of one connection's share, not the rest of the read: by the
+model with one refusal at the third further connection, 15 of 15 still finish (worst 493 s), against 9 of 15 when
+a refusal ends the opening (`run4/model_reuse.py`).
+
+`GEO_LIDAR_FALLBACK` becomes `noaa+usgs` and `GEO_LIDAR_TILE_CONNECTIONS` 8 **only if all four
+hold**:
+
+- **(a)** a clear majority of the 15 houses with a work unit finish inside the 600 s deadline
+  in actual reads through the product's reader (155.7, 163.6 and these): at least 10 of 15,
+  where a house read only at one connection before counts by its time at one connection unless
+  re-read here;
+- **(b)** no house read is judged wrong on its picture;
+- **(c)** refusals cost speed and never a read (no read fails or misses the deadline because
+  of a refusal), and nothing suggests the address is being blocked (no 401/403/451, no run
+  stop);
+- **(d)** the process's peak memory over the largest tile read leaves the staging worker
+  (2 GiB, `infra/staging/run.tf`) room for the rest of what it runs.
+
+Otherwise both defaults stay, and this section says exactly what is missing.

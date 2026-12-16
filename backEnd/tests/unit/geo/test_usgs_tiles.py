@@ -596,9 +596,16 @@ async def test_a_read_past_its_deadline_is_a_timeout() -> None:
 # ------------------------------------------------------------------ a tile in parts
 
 
-def in_ranges(body: bytes, *, refuse_from: int | None = None, status: int = 429) -> Any:
+def in_ranges(
+    body: bytes,
+    *,
+    refuse_from: int | None = None,
+    status: int = 429,
+    refuse_only: frozenset[int] = frozenset(),
+) -> Any:
     """A file served as USGS's server serves a tile: a length, an entity tag, ranges. The
-    range request numbered ``refuse_from`` (1 is the first) and those after get ``status``."""
+    range request numbered ``refuse_from`` (1 is the first) and those after get ``status``,
+    and so do those numbered in ``refuse_only``."""
     asked = {"ranges": 0}
 
     def answer(request: httpx.Request) -> httpx.Response:
@@ -608,6 +615,8 @@ def in_ranges(body: bytes, *, refuse_from: int | None = None, status: int = 429)
             return httpx.Response(200, content=body, headers=headers)
         asked["ranges"] += 1
         if refuse_from is not None and asked["ranges"] >= refuse_from:
+            return httpx.Response(status)
+        if asked["ranges"] in refuse_only:
             return httpx.Response(status)
         first, last = (int(v) for v in wanted.removeprefix("bytes=").split("-"))
         headers["content-range"] = f"bytes {first}-{last}/{len(body)}"
@@ -734,7 +743,34 @@ async def test_a_server_that_refuses_a_connection_is_reported_and_the_tile_is_re
     )
     assert got is not None and (got.connections, got.throttled) == (2, status)
     assert got.throttled_url == url
-    assert len(tile_requests(router, "t1.laz")) == 3  # the refused one was the last
+    # refused, waited out and asked again up to the cap (EVAL_REPORT 165), then no more
+    assert got.refusals == geo_http.MAX_PART_REFUSALS
+    assert len(tile_requests(router, "t1.laz")) == 2 + geo_http.MAX_PART_REFUSALS
+    assert_same_points(got.read.points, truth, within=0.003)
+
+
+@pytest.mark.parametrize("status", [429, 503])
+async def test_a_refused_connection_asked_again_is_used_and_counted(
+    monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    """EVAL_REPORT 165: refused once, accepted when asked again; the read reports the refusal
+    and its count, and the points are the ones one stream gives."""
+    monkeypatch.setattr(geo_http, "MIN_PART_BYTES", 1)
+    truth = points(cloud())
+    body = laz_tile(frame_points(truth, ZONE), UTM_15_TEXT)
+    router = Router()
+    site = Site(router)
+    url = site.tile("t1", b"")
+    router.routes.insert(
+        0, ("/LAZ/t1.laz", in_ranges(body, refuse_only=frozenset({2}), status=status))
+    )
+    site.tiles[0] = (url, len(body))
+    site.lists()
+    got = await usgs_tiles.read_points(
+        router.client(), LON, LAT, BOX, max_bytes=10**8, units=[site.unit], connections=3
+    )
+    assert got is not None and (got.throttled, got.refusals) == (status, 1)
+    assert got.throttled_url == url and got.connections == 3
     assert_same_points(got.read.points, truth, within=0.003)
 
 
