@@ -463,3 +463,25 @@ async def test_history_and_street_views_notes_and_the_reference_date(
         "placed in service (intake)",
     )
     assert await store.reference_date(uuid.uuid4()) is None
+
+
+async def test_the_surface_is_stored_on_the_capture_and_read_back(
+    committed: async_sessionmaker[AsyncSession],
+) -> None:
+    """EVAL_REPORT 176 (migration 0047): the record goes on the capture and the row says it has
+    one; a capture without stays null."""
+    study_id, capture_id = await seeded(committed)
+    store = PgCaptureStore(committed)
+    row = await store.capture(capture_id)
+    assert row is not None and row.surface is False
+    record = {"lat": 41.6, "lon": -93.6, "readings": [[0, 0, 316.0], [1, 0, None]]}
+    await store.set_surface(capture_id, record)
+    row = await store.capture(capture_id)
+    assert row is not None and row.surface is True
+    async with session_scope(committed) as session:
+        stored = await session.get(PropertyCapture, capture_id)
+        assert stored is not None and stored.surface == record
+        other = PropertyCapture(study_id=study_id, status="succeeded", pin_version=1)
+        session.add(other)
+        await session.flush()
+        assert other.surface is None

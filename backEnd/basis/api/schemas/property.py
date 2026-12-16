@@ -210,8 +210,14 @@ class ViewOut(ResponseModel):
 
 
 class CaptureNoteOut(ResponseModel):
-    part: Literal["history", "street", "date", "terrain"]
-    code: str = Field(description="The `BASIS-CAPTURE-<nnn>` (docs/ERROR_CODES.md).")
+    part: Literal["history", "street", "date", "terrain", "surface"] = Field(
+        description="`surface`: the aerial 3D surface's heights (`CAPTURE_EARTH_SURFACE`, "
+        "EVAL_REPORT 176) could not be read."
+    )
+    code: str = Field(
+        description="The `BASIS-CAPTURE-<nnn>` (docs/ERROR_CODES.md); `BASIS-AERIAL-001` for "
+        "the `surface` part."
+    )
     message: str = Field(description="What to tell the engineer; never names the provider.")
 
 

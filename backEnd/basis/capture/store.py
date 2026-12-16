@@ -62,6 +62,8 @@ class CaptureRow:
     finished_at: datetime | None = None
     views: int = 0
     notes: tuple[dict[str, Any], ...] = ()
+    # EVAL_REPORT 176: whether the capture has stored the surface's heights (migration 0047).
+    surface: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -252,6 +254,10 @@ class CaptureStore(Protocol):
 
     async def complete(self, capture_id: uuid.UUID, *, views: int, now: datetime) -> None: ...
 
+    async def set_surface(self, capture_id: uuid.UUID, record: dict[str, Any]) -> None:
+        """The surface's heights the capture read (EVAL_REPORT 176), on the capture."""
+        ...
+
     async def record_step(
         self, study_id: uuid.UUID, event_type: str, fields: dict[str, Any]
     ) -> None:
@@ -286,6 +292,7 @@ class MemoryCaptureStore:
     worker_seen_at: datetime | None = None
     references: dict[uuid.UUID, tuple[date, str]] = field(default_factory=dict)
     placement_checks: dict[uuid.UUID, dict[str, Any] | None] = field(default_factory=dict)
+    surfaces: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
 
     # -------------------------------------------------------------- helpers for the tests
     def add_capture(
@@ -486,6 +493,10 @@ class MemoryCaptureStore:
             incident.code,
             {**event_detail(incident, note.message, None), "part": note.part},
         )
+
+    async def set_surface(self, capture_id: uuid.UUID, record: dict[str, Any]) -> None:
+        self.surfaces[capture_id] = record
+        self._set(capture_id, surface=True)
 
     async def complete(self, capture_id: uuid.UUID, *, views: int, now: datetime) -> None:
         row = self._set(

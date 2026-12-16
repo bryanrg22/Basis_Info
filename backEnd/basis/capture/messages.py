@@ -41,6 +41,8 @@ PART: Final[dict[str, str]] = {
     E.CAPTURE_DATE_UNREAD: "The date of some pictures could not be read; they are marked undated.",
     E.CAPTURE_TERRAIN_UNREAD: "The ground's height at this property could not be read; lengths "
     "measured on these pictures may read about 2 % short.",
+    E.AERIAL_SURFACE_UNREAD: "The heights of the roof and the ground could not be read from the "
+    "aerial pictures; the outside measurements wait for you where there is no lidar.",
 }
 
 

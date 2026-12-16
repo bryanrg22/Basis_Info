@@ -8,6 +8,9 @@
   current point (a pin moved since makes it a shell of another place, as the public route's
   ``stale``). Otherwise the reason, written on the roof, siding and gutter rows, with the code
   of its cause where there is one. :func:`exterior_source` is the same without the code.
+* :func:`earth_choice` (``MEASURE_DRAFTS_EARTH``, EVAL_REPORT 176): where there is no shell
+  for a cause the setting covers (:func:`earth_allowed`), the aerial 3D surface the newest
+  property capture read round the pin, or why there is none.
 * :func:`room_drafts` (``MEASURE_DRAFTS_INTERIOR``): each room's draft, from the drafts the
   workflow passed (``ProcessAssetsInput.room_drafts``, keyed by the room ``measure_rooms``
   measured, followed along ``rooms.carried_from``), else from the rejected revision's rows
@@ -27,8 +30,17 @@ from typing import Any, Final
 from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from basis.db.models import Asset, Component, GeoGather, PropertyPin, Room, Takeoff
+from basis.db.models import (
+    Asset,
+    Component,
+    GeoGather,
+    PropertyCapture,
+    PropertyPin,
+    Room,
+    Takeoff,
+)
 from basis.db.repositories.room import RoomRepository
+from basis.domain import earth_drafts as ed
 from basis.domain import measure_drafts as md
 from basis.domain.rooms import normalize_room_type
 from basis.errors.codes import E
@@ -56,11 +68,16 @@ class ExteriorChoice:
     source: md.ShellSource | None
     reason: str | None = None
     code: str | None = None
+    #: Why there is no shell, as ``MEASURE_DRAFTS_EARTH`` reads it (EVAL_REPORT 176):
+    #: ``no_lidar`` (the newest gather found none at the address), ``no_shell`` (the lidar
+    #: could not be read, or no shell was stored or could be read), None otherwise (a shell, or
+    #: a cause the aerial surface does not stand in for: no confirmed pin, no finished gather).
+    cause: str | None = None
 
 
-def _coded(why: str, code: str | None) -> ExteriorChoice:
+def _coded(why: str, code: str | None, cause: str | None = None) -> ExteriorChoice:
     """No shell, for a cause with a catalogue code: the code after the sentence and beside it."""
-    return ExteriorChoice(None, why if code is None else f"{why} ({code})", code)
+    return ExteriorChoice(None, why if code is None else f"{why} ({code})", code, cause)
 
 
 async def exterior_on(session: AsyncSession, study_id: uuid.UUID, setting: bool | None) -> bool:
@@ -116,19 +133,23 @@ async def exterior_choice(session: AsyncSession, study_id: uuid.UUID) -> Exterio
             return _coded(
                 "the newest public records gather found no lidar at this address",
                 found["code"] or E.GEO_NO_LIDAR,
+                "no_lidar",
             )
         if found["outcome"] == "failed":
             return _coded(
-                "the lidar could not be read at the newest public records gather", found["code"]
+                "the lidar could not be read at the newest public records gather",
+                found["code"],
+                "no_shell",
             )
         if not isinstance(shell, dict):
             return ExteriorChoice(
                 None,
                 "the newest public records gather read the lidar but stored no building "
                 "shell (GEO_SHELL is off)",
+                cause="no_shell",
             )
         if shell.get("method") is None:
-            return _coded("the shell could not be read", found["shell_code"])
+            return _coded("the shell could not be read", found["shell_code"], "no_shell")
         return ExteriorChoice(shell_source(str(gather.id), lidar, shell))
     if succeeded:
         return ExteriorChoice(None, "no public records gather asked for the lidar (GEO_LIDAR)")
@@ -152,6 +173,86 @@ async def exterior_source(
     (:func:`exterior_choice` without the code)."""
     choice = await exterior_choice(session, study_id)
     return choice.source, choice.reason
+
+
+@dataclass(frozen=True, slots=True)
+class EarthChoice:
+    """The aerial surface the outside rows are drafted from, or why there is none (EVAL_REPORT
+    176): the sentence, with the code of its cause where it has one."""
+
+    source: ed.EarthSource | None
+    reason: str | None = None
+    code: str | None = None
+
+
+def earth_allowed(mode: str, cause: str | None) -> bool:
+    """Whether ``MEASURE_DRAFTS_EARTH`` stands in for a study with no shell for ``cause``."""
+    if mode == "no_lidar":
+        return cause == "no_lidar"
+    if mode == "no_shell":
+        return cause in ("no_lidar", "no_shell")
+    return False
+
+
+async def earth_choice(session: AsyncSession, study_id: uuid.UUID) -> EarthChoice:
+    """The surface of the study's newest succeeded property capture (EVAL_REPORT 176), only
+    when it was taken at the pin's current point and stored the surface's heights
+    (``CAPTURE_EARTH_SURFACE``); read with :func:`basis.geo.earth_surface.derive` on a thread.
+    A building it could not read gives the reason and its code; the footprint on record, for
+    the size and shape checks, is the newest succeeded gather's."""
+    import asyncio
+
+    from basis.geo import earth_surface
+
+    pin = await session.get(PropertyPin, study_id)
+    if pin is None or pin.lat is None or pin.lon is None or not pin.confirmed:
+        return EarthChoice(None, "the pin is not confirmed on the building")
+    capture = await session.scalar(
+        select(PropertyCapture)
+        .where(PropertyCapture.study_id == study_id, PropertyCapture.status == "succeeded")
+        .order_by(PropertyCapture.finished_at.desc(), PropertyCapture.id)
+        .limit(1)
+    )
+    if capture is None:
+        return EarthChoice(None, "no property pictures have been taken")
+    record = capture.surface
+    if not isinstance(record, dict):
+        noted = {n.get("code") for n in capture.notes or [] if isinstance(n, dict)}
+        if E.AERIAL_SURFACE_UNREAD in noted:
+            return EarthChoice(
+                None,
+                f"the aerial 3D surface could not be read ({E.AERIAL_SURFACE_UNREAD})",
+                E.AERIAL_SURFACE_UNREAD,
+            )
+        return EarthChoice(
+            None,
+            f"the newest property pictures did not read the aerial 3D surface "
+            f"({E.AERIAL_NO_SURFACE})",
+            E.AERIAL_NO_SURFACE,
+        )
+    lat, lon = record.get("lat"), record.get("lon")
+    if (
+        not isinstance(lat, int | float)
+        or not isinstance(lon, int | float)
+        or not _near(float(lat), float(lon), pin.lat, pin.lon)
+    ):
+        return EarthChoice(None, "the aerial 3D surface was read around an earlier pin")
+    shell = await asyncio.to_thread(earth_surface.derive, record, (pin.lat, pin.lon))
+    if shell.code is not None:
+        why = shell.refusals[0][2] if shell.refusals else "the building was not read"
+        return EarthChoice(None, f"the aerial 3D surface: {why} ({shell.code})", shell.code)
+    structure: dict[str, Any] | None = None
+    gather = await session.scalar(
+        select(GeoGather)
+        .where(GeoGather.study_id == study_id, GeoGather.status == "succeeded")
+        .order_by(GeoGather.finished_at.desc(), GeoGather.id)
+        .limit(1)
+    )
+    if gather is not None and isinstance(gather.lidar, dict):
+        found = gather.lidar.get("structure")
+        structure = found if isinstance(found, dict) else None
+    on = capture.finished_at.date().isoformat() if capture.finished_at else None
+    return EarthChoice(ed.EarthSource(str(capture.id), on, shell, structure))
 
 
 def shell_source(
@@ -276,4 +377,13 @@ async def _previous_records(
     return out
 
 
-__all__ = ["ExteriorChoice", "exterior_choice", "exterior_on", "exterior_source", "room_drafts"]
+__all__ = [
+    "EarthChoice",
+    "ExteriorChoice",
+    "earth_allowed",
+    "earth_choice",
+    "exterior_choice",
+    "exterior_on",
+    "exterior_source",
+    "room_drafts",
+]

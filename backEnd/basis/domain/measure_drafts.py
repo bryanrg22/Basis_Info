@@ -294,15 +294,52 @@ class ShellSource:
     #: The lidar source's name where it is not the federal one (``GEO_LIDAR_FALLBACK``,
     #: EVAL_REPORT 137): the draft names the source its points came from.
     source_name: str | None = None
+    #: The whole source line where the shell is not the lidar's (the aerial 3D surface,
+    #: EVAL_REPORT 176: :func:`earth_source`); None for a lidar shell.
+    described: str | None = None
 
     @property
     def text(self) -> str:
+        if self.described is not None:
+            return self.described
         when = f" ({self.year})" if self.year is not None else ""
         project = f" {self.project}" if self.project else ""
         if self.source_name:
             named = f",{project}" if project else ""
             return f"{self.source_name}{named}{when}, public records gather {self.gather_id}"
         return f"USGS 3DEP lidar{project}{when}, public records gather {self.gather_id}"
+
+
+@dataclass(frozen=True, slots=True)
+class DraftMethod:
+    """What a shell's drafts say about how they were measured: who drew them, in words, their
+    measured error per row, the picture's pixel, the assumptions and any setting of their own.
+    :data:`LIDAR` is the lidar shell's (EVAL_REPORT 105), whose rows are unchanged by this
+    record; :data:`EARTH` the aerial 3D surface's (EVAL_REPORT 176)."""
+
+    drawn_by: str
+    words: str
+    errors: Mapping[str, tuple[Decimal, str]]
+    pixel_size_m: float
+    assumptions: Mapping[str, tuple[str, ...]]
+    #: The takeoff input naming where the shell is stored (a gather, a capture).
+    source_key: str = "gather_id"
+
+
+LIDAR: Final = DraftMethod(
+    drawn_by=SHELL_DRAWN_BY,
+    words="the lidar shell",
+    errors=EXTERIOR_ERROR_PCT,
+    pixel_size_m=LIDAR_CELL_M,
+    assumptions={
+        "siding": (
+            "walls: the lidar roof outline less an 18 in overhang",
+            "wall height: the main eave above grade; 15% openings; gable ends not added",
+        ),
+        "roof": ("roof surface: the outline's plan area x the lidar planes' slope factor",),
+        "gutter": ("gutters on the eave edges the lidar planes slope down to",),
+    },
+)
 
 
 def _point(value: Any) -> list[float] | None:
@@ -330,12 +367,16 @@ def _ring(value: Any) -> list[list[float]] | None:
     return out
 
 
-def _image(source: ShellSource, what: str) -> dict[str, Any]:
-    return {"source": f"{source.text}: {what}", "pixel_size_m": LIDAR_CELL_M}
+def _image(source: ShellSource, what: str, pixel_size_m: float = LIDAR_CELL_M) -> dict[str, Any]:
+    return {"source": f"{source.text}: {what}", "pixel_size_m": pixel_size_m}
 
 
 def _shape_body(
-    unit: str, shapes: list[dict[str, Any]], image: dict[str, Any], **extra: Any
+    unit: str,
+    shapes: list[dict[str, Any]],
+    image: dict[str, Any],
+    drawn_by: str = SHELL_DRAWN_BY,
+    **extra: Any,
 ) -> dict[str, Any]:
     return {
         "unit": unit,
@@ -343,7 +384,7 @@ def _shape_body(
         "shapes": shapes,
         "image": image,
         **extra,
-        "drawn_by": SHELL_DRAWN_BY,
+        "drawn_by": drawn_by,
         "verified": False,
     }
 
@@ -412,6 +453,8 @@ def exterior_drafts(
     wall_height: WallHeightUse = "eave",
     shape_check: ShapeCheck = "off",
     shape_rule: ShapeRule | None = None,
+    method: DraftMethod = LIDAR,
+    settings: Mapping[str, str] | None = None,
 ) -> tuple[dict[str, Draft], dict[str, str]]:
     """``(drafts by label, why each label was not drafted)`` from a stored shell. ``replaced``:
     today's derived quantity per label; ``missing``: the missing input of a label today's
@@ -447,9 +490,17 @@ def exterior_drafts(
 
     Every drafted row carries the three settings it was drafted under
     (:func:`draft_settings`, EVAL_REPORT 161): on its inputs by their names, and on its record
-    (``inputs["draft"]["settings"]``), which stays when the engineer makes the row theirs."""
+    (``inputs["draft"]["settings"]``), which stays when the engineer makes the row theirs.
+
+    ``method`` (default :data:`LIDAR`, whose rows are as before) is how the shell was measured
+    (:class:`DraftMethod`); ``settings`` adds the method's own settings to the record (the
+    aerial surface's ``MEASURE_DRAFTS_EARTH``, :func:`earth_drafts`)."""
     shell = source.shell
-    in_force = draft_settings(cut_roof, size_check, wall_height, shape_check)
+    in_force = {
+        **draft_settings(cut_roof, size_check, wall_height, shape_check),
+        **(settings or {}),
+    }
+    pixel = method.pixel_size_m
     drafts: dict[str, Draft] = {}
     skipped: dict[str, str] = {}
     verdict = size_verdict(shell, source.structure) if size_check == "refuse" else None
@@ -470,10 +521,10 @@ def exterior_drafts(
         extra: Mapping[str, str] | None = None,
     ) -> None:
         quantity = _q(shape.quantity * factor)
-        error = EXTERIOR_ERROR_PCT[label]
+        error = method.errors[label]
         old = replaced.get(label)
         record = draft_record(
-            drawn_by=SHELL_DRAWN_BY,
+            drawn_by=method.drawn_by,
             quantity=quantity,
             unit=shape.unit,
             error=error,
@@ -486,18 +537,18 @@ def exterior_drafts(
         )
         tail = f" x {factor} ({reason})" if factor != 1 else ""
         formula = (
-            f"{_fmt(quantity)} {shape.unit} drafted by Basis from the lidar shell: {what}{tail}; "
+            f"{_fmt(quantity)} {shape.unit} drafted by Basis from {method.words}: {what}{tail}; "
             f"not verified; expected error about {error[0]} % (measured on {measured_on(error[1])})"
         )
         inputs: dict[str, str | int | bool | None] = {
             "component": label,
             "room_area_sf": None,
             "quantity_source": QUANTITY_SOURCE,
-            "drawn_by": SHELL_DRAWN_BY,
+            "drawn_by": method.drawn_by,
             "shape_quantity": f"{shape.quantity} {shape.unit}",
             "draft_factor": format(factor, "f"),
             "draft_expected_error_pct": format(error[0], "f"),
-            "gather_id": source.gather_id,
+            method.source_key: source.gather_id,
             **in_force,
         }
         if size_check == "refuse":
@@ -519,7 +570,7 @@ def exterior_drafts(
             unit=shape.unit,
             formula=formula,
             inputs=inputs,
-            assumptions=_assumptions(label),
+            assumptions=method.assumptions[label],
             record=record,
             measurement=shape.record(),
             shape=shape,
@@ -534,7 +585,7 @@ def exterior_drafts(
     }
     if shell.get("code") is not None and "building" in refused:
         reason = f"the shell was refused ({refused['building']})"
-        return {}, dict.fromkeys(EXTERIOR_ERROR_PCT, reason)
+        return {}, dict.fromkeys(method.errors, reason)
 
     walls = _ring(shell.get("wall_outline"))
     eave = _dec(shell.get("eave_main_m"))
@@ -559,7 +610,8 @@ def exterior_drafts(
         body = _shape_body(
             "SF",
             [{"kind": "line", "path": [*walls, walls[0]]}],
-            _image(source, f"walls 18 in inside the roof's edge, {height_words} height"),
+            _image(source, f"walls 18 in inside the roof's edge, {height_words} height", pixel),
+            method.drawn_by,
             height_ft=height,
         )
         shape = _measured(body)
@@ -594,7 +646,8 @@ def exterior_drafts(
             _shape_body(
                 "SF",
                 [{"kind": "area", "ring": roof_ring}],
-                _image(source, "the roof's outline as flown, eaves included"),
+                _image(source, "the roof's outline as flown, eaves included", pixel),
+                method.drawn_by,
             )
         )
         if shape is None:
@@ -627,7 +680,11 @@ def exterior_drafts(
     elif not eaves:
         skipped["gutter"] = f"no eave edge ({refused.get('roof', 'no plane slopes to an edge')})"
     else:
-        shape = _measured(_shape_body("LF", eaves, _image(source, "the roof outline's eave edges")))
+        shape = _measured(
+            _shape_body(
+                "LF", eaves, _image(source, "the roof outline's eave edges", pixel), method.drawn_by
+            )
+        )
         if shape is None:
             skipped["gutter"] = "the eaves do not make a valid measurement"
         else:
@@ -636,11 +693,11 @@ def exterior_drafts(
         # Not this building's roof by the second source: nothing is drafted from the shell. A
         # row the shell had already refused keeps its own reason.
         reason = f"{verdict.text}: it may not be this building's roof"
-        return {}, {label: skipped.get(label, reason) for label in EXTERIOR_ERROR_PCT}
+        return {}, {label: skipped.get(label, reason) for label in method.errors}
     if shape_check == "refuse" and shaped is not None and not shaped.agrees:
         # Not this building's roof in shape or place by the second source: nothing is drafted
         # from the shell, and a row the shell had already refused keeps its own reason.
-        return {}, {label: skipped.get(label, shaped.text) for label in EXTERIOR_ERROR_PCT}
+        return {}, {label: skipped.get(label, shaped.text) for label in method.errors}
     return drafts, skipped
 
 
@@ -983,17 +1040,6 @@ def measured_on(error_source: str) -> str:
     houses"). The formula and the assumptions reach the evidence export, so they never cite an
     internal report; the record keeps ``error_source`` whole for the audit trail."""
     return error_source.rsplit(", ", 1)[-1].strip()
-
-
-def _assumptions(label: str) -> tuple[str, ...]:
-    if label == "siding":
-        return (
-            "walls: the lidar roof outline less an 18 in overhang",
-            "wall height: the main eave above grade; 15% openings; gable ends not added",
-        )
-    if label == "roof":
-        return ("roof surface: the outline's plan area x the lidar planes' slope factor",)
-    return ("gutters on the eave edges the lidar planes slope down to",)
 
 
 def shell_factor(record: Mapping[str, Any] | None) -> Decimal:

@@ -17045,14 +17045,16 @@
               "history",
               "street",
               "date",
-              "terrain"
+              "terrain",
+              "surface"
             ],
-            "title": "Part"
+            "title": "Part",
+            "description": "`surface`: the aerial 3D surface's heights (`CAPTURE_EARTH_SURFACE`, EVAL_REPORT 176) could not be read."
           },
           "code": {
             "type": "string",
             "title": "Code",
-            "description": "The `BASIS-CAPTURE-<nnn>` (docs/ERROR_CODES.md)."
+            "description": "The `BASIS-CAPTURE-<nnn>` (docs/ERROR_CODES.md); `BASIS-AERIAL-001` for the `surface` part."
           },
           "message": {
             "type": "string",
@@ -25832,10 +25834,16 @@
             "title": "From Lidar Draft",
             "description": "Rows whose inputs keep a draft drawn from the lidar shell: still unverified, verified, or replaced by the engineer's own measurement."
           },
+          "from_earth_draft": {
+            "type": "integer",
+            "title": "From Earth Draft",
+            "description": "Rows whose inputs keep a draft drawn from the aerial 3D surface where there was no lidar (`MEASURE_DRAFTS_EARTH`, EVAL_REPORT 176), counted the same way.",
+            "default": 0
+          },
           "drafts_unverified": {
             "type": "integer",
             "title": "Drafts Unverified",
-            "description": "Of those, the ones nobody has verified."
+            "description": "Of the drafted rows (lidar and aerial surface), the ones nobody has verified."
           },
           "not_drafted": {
             "type": "integer",

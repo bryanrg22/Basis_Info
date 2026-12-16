@@ -853,6 +853,17 @@ class Settings(BaseSettings):
     # the pictures (roofs that are not the one at the pin), 1 read as fitting and 7 unclear; no
     # rule tried caught the strips and lobes without marking a fifth of the roofs that fit.
     # off: nothing compared, the rows byte for byte as before. Off until Bryan decides.
+    # MEASURE_DRAFTS_EARTH (off; EVAL_REPORT 176): where the study has no lidar shell, draft the
+    # roof, siding and gutter rows from the aerial 3D surface's heights the capture read round
+    # the pin (CAPTURE_EARTH_SURFACE; basis.geo.earth_surface): the raised surface under the pin
+    # traced to the roof's outline, a flat, gable or hip roof fitted to its heights for the eave
+    # and the pitch. no_lidar: only where the newest gather found no lidar at the address;
+    # no_shell: also where the lidar could not be read or no shell was stored. A lidar shell
+    # always wins: a study that has one drafts from it exactly as before. Each row says it came
+    # from the aerial surface (`drawn_by` model:earth-surface@v1) and carries the expected error
+    # section 176 measured; a part the surface cannot measure waits for the engineer with the
+    # reason. Needs MEASURE_DRAFTS_EXTERIOR on (or unset with a gather asked). off: as before.
+    measure_drafts_earth: Literal["off", "no_lidar", "no_shell"] = "off"
     measure_drafts_exterior: bool | None = None
     measure_drafts_cut_roof: Literal["draft", "refuse"] = "refuse"
     measure_drafts_size_check: Literal["off", "refuse"] = "refuse"
@@ -1048,6 +1059,14 @@ class Settings(BaseSettings):
     capture_terrain_altitude: bool = True
     capture_pin_check: Literal["off", "record", "move"] = "move"
     capture_pin_parcel: bool = False
+    # CAPTURE_EARTH_SURFACE (false; EVAL_REPORT 176): after the views, one more camera move
+    # straight down over the pin at 120 m, and the pointer moved over a 45 x 45 grid 0.6 m
+    # apart round it while the status bar's height of the surface under the pointer is kept
+    # (basis.capture.surface): the heights on the capture (property_captures.surface, migration
+    # 0047) for MEASURE_DRAFTS_EARTH. About 5 minutes of a capture's browser; no page load, no
+    # click. Needs the text reader (CAPTURE_TESSERACT). The measure tool's elevation profile
+    # was tried first and reads the terrain, not the roof (29 of 30 houses). false: as before.
+    capture_earth_surface: bool = False
     capture_clean_views: bool = True
     capture_frame_margin_px: int = Field(default=170, ge=0, le=600)
     capture_tesseract: str | None = None

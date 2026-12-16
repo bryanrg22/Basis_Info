@@ -20,11 +20,16 @@ disabled at the oldest date).
 reads the terrain height the tool reports (EVAL_REPORT 129.3); counted as a camera move too.
 Before the tool is closed it takes a screenshot with the line and the reading on screen, which
 ``ruler_screenshot`` hands over (EVAL_REPORT 170).
+
+``pointer_strips`` moves the pointer to each point and keeps the status bar's right part there,
+where the viewer prints the height of the surface under the pointer (EVAL_REPORT 176,
+``CAPTURE_EARTH_SURFACE``). It moves no camera and loads nothing: the runner counts the camera
+move that set the view up before it.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from typing import Protocol
 
@@ -85,6 +90,14 @@ class CaptureBrowser(Protocol):
     async def ruler_screenshot(self) -> bytes | None:
         """The screenshot :meth:`terrain_m` took while the measure tool's line and its reading
         were on screen (EVAL_REPORT 170), once; None when it took none (no tool)."""
+        ...
+
+    async def pointer_strips(
+        self, points: Sequence[tuple[float, float]], clip: Mapping[str, float], pause_s: float
+    ) -> list[bytes]:
+        """At each viewport point in turn, the pointer moved there, ``pause_s`` waited, and the
+        ``clip`` of the viewport (the status bar's right part) as a PNG; the pointer back at the
+        view's centre after (EVAL_REPORT 176)."""
         ...
 
 

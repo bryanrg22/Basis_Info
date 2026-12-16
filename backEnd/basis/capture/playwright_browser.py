@@ -22,6 +22,8 @@ Playwright (``playwright==1.64.1``, the release whose Chromium build is 1248; EV
   40 pixels apart across the view's centre, a screenshot with the line and its reading on
   screen (EVAL_REPORT 170), the tool's "Elevation estimate" read from the accessible texts, then
   the tool's Done and Close, so no line is left on the view.
+* The surface's heights (EVAL_REPORT 176): the pointer moved over a grid and the status bar's
+  right part kept at each point (:meth:`PlaywrightBrowser.pointer_strips`); no click.
 * The viewport is the capture's :class:`~basis.capture.frame.Layout`: taller than the stored
   view by its margins when the views are cropped clean (``CAPTURE_CLEAN_VIEWS``).
 """
@@ -31,7 +33,7 @@ from __future__ import annotations
 import asyncio
 import re
 import sys
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from typing import Any, Final
 
@@ -236,6 +238,26 @@ class PlaywrightBrowser:
     async def ruler_screenshot(self) -> bytes | None:
         taken, self._ruler = self._ruler, None
         return taken
+
+    async def pointer_strips(
+        self, points: Sequence[tuple[float, float]], clip: Mapping[str, float], pause_s: float
+    ) -> list[bytes]:
+        out: list[bytes] = []
+        box = dict(clip)
+        try:
+            for x, y in points:
+                await self._guard(self._page.mouse.move(x, y))
+                await asyncio.sleep(pause_s)
+                out.append(
+                    bytes(
+                        await self._guard(
+                            self._page.screenshot(type="png", clip=box, timeout=self._timeout_ms)
+                        )
+                    )
+                )
+        finally:
+            await self._centre_pointer()
+        return out
 
     async def _remember_place(self) -> None:
         """The place panel a search opens names the match; read it before it is closed."""

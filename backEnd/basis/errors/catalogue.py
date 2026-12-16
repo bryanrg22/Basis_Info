@@ -81,6 +81,9 @@ AREA_TITLES: Final[dict[str, str]] = {
     "/v1/studies/{id}/property/site-drafts`; EVAL_REPORT 111); docs/api/MEASURE_DRAFTS.md",
     "PICTURE": "Step pictures: a picture of every measuring step kept with the study "
     "(basis.pictures, EVAL_REPORT 170; docs/api/STUDY_TRACE.md section 12)",
+    "AERIAL": "The outside read from the aerial 3D surface where there is no lidar: the "
+    "capture's surface heights and the drafts on them (basis.geo.earth_surface, EVAL_REPORT "
+    "176; docs/api/MEASURE_DRAFTS.md)",
 }
 
 
@@ -130,6 +133,7 @@ def _e(
 
 
 RETRY_ROUTE: Final = "`POST /v1/studies/{id}/retry`"
+STEP_AERIAL: Final = "the surface read (`basis.geo.earth_surface.derive`, in process_assets)"
 API_ERRORS: Final = "basis.api.errors"
 PROBLEM: Final = "a problem response"
 
@@ -5238,6 +5242,75 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         "Raise the budget; the next reopen measures the rooms.",
         "no",
         temporal_type="BudgetExceededError",
+    ),
+    # ------------------------------------------------------------------ AERIAL
+    _e(
+        E.AERIAL_SURFACE_UNREAD,
+        "outcome",
+        STEP_AERIAL,
+        "basis.geo.earth_surface",
+        "With `CAPTURE_EARTH_SURFACE` on, the capture hovers the pointer over a grid round the "
+        "pin and reads the 3D surface's height from the viewer's status bar (EVAL_REPORT 176). "
+        "Fewer than 90 % of the points were read (the status bar could not be read, or the "
+        "pointer was not over the map), or the stored grid cannot be read. Nothing is drafted "
+        "from it; the roof, siding and gutter rows wait for the engineer.",
+        "`takeoff.inputs.draft_not_used` on the roof, siding and gutter rows names the reason; "
+        "the capture's `surface` record (`points`, `read`) and its `surface/heights` step "
+        "picture; the capture's note (part `surface`) when the step itself failed.",
+        "Take the pictures again; if it repeats, open the step picture: the viewer may have "
+        "moved its status bar (`STRIP_WIDTH`, `STRIP_HEIGHT` in `basis.capture.surface`).",
+        "after fix",
+    ),
+    _e(
+        E.AERIAL_NO_BUILDING,
+        "outcome",
+        STEP_AERIAL,
+        "basis.geo.earth_surface",
+        "On the 3D surface nothing stands 2 m above the ground within 3 m of the pin, or what "
+        "stands there covers under 40 m2 (EVAL_REPORT 176). The pin may be off the building, "
+        "or the viewer has no 3D surface here (the pictures are draped flat on the terrain). "
+        "Nothing is drafted.",
+        "`takeoff.inputs.draft_not_used` on the roof, siding and gutter rows, with this code.",
+        "Check the pin is on the building; measure the outside in the measure tool.",
+        "no",
+    ),
+    _e(
+        E.AERIAL_CUT,
+        "outcome",
+        STEP_AERIAL,
+        "basis.geo.earth_surface",
+        "The raised surface under the pin runs to the edge of the grid read round it (26 m "
+        "across): the building is larger than the grid, or its roof joins a neighbour's or a "
+        "tree's on the 3D surface (EVAL_REPORT 176). Nothing is drafted.",
+        "`takeoff.inputs.draft_not_used` on the roof, siding and gutter rows, with this code.",
+        "Measure the outside in the measure tool.",
+        "no",
+    ),
+    _e(
+        E.AERIAL_ROOF_UNFIT,
+        "outcome",
+        STEP_AERIAL,
+        "basis.geo.earth_surface",
+        "No simple roof (one gable, hip or flat block) fits the 3D surface inside the outline "
+        "within 0.9 m, or the one that fits has an eave outside 2 to 15 m or a pitch over 55 "
+        "degrees, or (gutters) the roof is flat (EVAL_REPORT 176). The part it names is not "
+        "drafted; a part that does not need the roof's shape may still be.",
+        "`takeoff.inputs.draft_not_used` on the rows of that part, with this code.",
+        "Measure the part in the measure tool.",
+        "no",
+    ),
+    _e(
+        E.AERIAL_NO_SURFACE,
+        "outcome",
+        "process_assets",
+        "basis.activities.draft_inputs",
+        "With `MEASURE_DRAFTS_EARTH` on and no lidar shell to draft from, the study has no "
+        "capture of the pin's current point that read the 3D surface (`CAPTURE_EARTH_SURFACE` "
+        "off when it was taken, the capture failed, or the pin moved since). The roof, siding "
+        "and gutter rows wait for the engineer (EVAL_REPORT 176).",
+        "`takeoff.inputs.draft_not_used` on the roof, siding and gutter rows, with this code.",
+        "Take the pictures again with `CAPTURE_EARTH_SURFACE` on, or measure in the measure tool.",
+        "after fix",
     ),
     # ------------------------------------------------------------------ PICTURE
     _e(

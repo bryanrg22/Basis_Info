@@ -62,6 +62,7 @@ def _row(capture: PropertyCapture) -> CaptureRow:
         finished_at=capture.finished_at,
         views=capture.views,
         notes=tuple(capture.notes or ()),
+        surface=capture.surface is not None,
     )
 
 
@@ -425,6 +426,12 @@ class PgCaptureStore:
                 code=incident.code,
                 detail={**event_detail(incident, note.message, None), "part": note.part},
             )
+
+    async def set_surface(self, capture_id: uuid.UUID, record: dict[str, Any]) -> None:
+        async with self._sm.begin() as session:
+            row = await session.get(PropertyCapture, capture_id, with_for_update=True)
+            assert row is not None
+            row.surface = record
 
     async def complete(self, capture_id: uuid.UUID, *, views: int, now: datetime) -> None:
         async with self._sm.begin() as session:

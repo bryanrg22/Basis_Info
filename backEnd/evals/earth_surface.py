@@ -1,0 +1,388 @@
+"""``python -m evals.earth_surface``: a house's outside measured from Google Earth alone, as if
+it had no lidar, against the lidar and the measured drawings (EVAL_REPORT 176).
+
+About 2 % of US addresses have no lidar after the extra sources (sections 130, 155, 163); since
+section 169 their roof, siding, gutter and lawn rows wait for the engineer. This harness scores
+what the capture's Google Earth data can measure in their place, house by house, on houses
+where the truth is known, pretending the lidar is not there:
+
+* **Heights, three readings of the viewer** (every one free, no model):
+  1. *the measure tool's elevation profile* across the roof (the capture's ruler,
+     ``ruler/terrain.png``, section 129.3): read on the stored screenshot, it is compared with
+     the lidar's ground and roof;
+  2. *the search's altitude*: where an address search leaves the camera (section 128.1), one
+     point of the 3D surface;
+  3. *the 3D surface under the pointer* (the status bar's height, hovered over a grid round
+     the pin; ``CAPTURE_EARTH_SURFACE``), read by :func:`basis.geo.earth_surface.derive`
+     into an outline, a ground, an eave, a pitch.
+* **Outlines**: the surface's raised cells traced two ways (``cells``, the lidar's tracer;
+  ``squared``, section 172's), and the building footprint on record at the pin (the
+  placement check's, section 140) as the record the product already reads.
+
+Truth: the HABS measured drawings where the house has them (``evals.measure_truth``; public),
+else the product's own lidar draft of the house (the typed-address run's gather, section 174;
+**a reference, not a truth**: its own error against the drawings is section 105's 2 to 11 %).
+Quantities: roof plan area, wall perimeter (walls 18 in inside the roof's edge), eave height
+(the wall height the siding uses), ridge, pitch, roof surface, gross wall face (perimeter x
+eave), gutters, and the outline's overlap with the lidar's (IoU).
+
+Inputs (private: the 30 houses are 10 HABS houses and 20 private homes), under ``--inputs``:
+``grids/<house>.json`` (a capture's stored ``surface`` record), ``gathers.json`` (each house's
+typed and centre gathers: shell, footprint on record), ``pins.json`` (the pin, the placement
+check's building, the capture's terrain and search altitudes). Deterministic; no request, no
+model call, nothing paid.
+
+Usage (from ``backEnd/``)::
+
+    uv run python -m evals.earth_surface \\
+        --inputs "$BASIS_EVAL_DATA_DIR/verification/earth_surface/v1/inputs" \\
+        --out "$BASIS_EVAL_DATA_DIR/verification/earth_surface/v1/<run>"
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import statistics
+import sys
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any, Final
+
+from basis.domain import measure_drafts as md
+from basis.geo import earth_surface as es
+from basis.geo import outline as ol
+from basis.geo import polygons
+from evals import measure_truth as mt
+from evals import record
+
+COMPONENT: Final = "earth_surface"
+VERSION: Final = "v1"
+FT: Final = 0.3048
+HOWS: Final[tuple[es.OutlineHow, ...]] = ("regular", "cells", "squared")
+#: The quantities scored, with their unit (metres or square metres) and the HABS truth key.
+QUANTITIES: Final[dict[str, tuple[str, str | None]]] = {
+    "roof_plan": ("m2", "roof_plan_sf"),
+    "perimeter": ("m", "perimeter_ft"),
+    "eave": ("m", "eave_height_ft"),
+    "ridge": ("m", "ridge_height_ft"),
+    "roof_area": ("m2", "roof_area_sf"),
+    "wall_face": ("m2", "wall_area_gross_sf"),
+    "gutter": ("m", "gutter_ft"),
+}
+#: The shell's drafts as the product's default settings draw them (wall height ``reread``).
+WALL_HEIGHT: Final = "reread"
+#: Houses the typed-address run's pin put on another building (section 174.1): their lidar is
+#: of that building, not of the house, so it is no reference for them.
+OTHER_BUILDING: Final = frozenset({"h005", "h015", "mo1857"})
+
+
+def _f(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return float(value) if math.isfinite(value) else None
+
+
+def local(ring: Sequence[Sequence[float]], lat: float, lon: float) -> list[tuple[float, float]]:
+    """A lon/lat ring in metres east and north of (lat, lon)."""
+    return [es.offset_m(lat, lon, float(p[1]), float(p[0])) for p in ring]
+
+
+def ring_perimeter(ring: Sequence[tuple[float, float]]) -> float:
+    return sum(math.dist(ring[k], ring[(k + 1) % len(ring)]) for k in range(len(ring)))
+
+
+def earth_quantities(shell: es.EarthShell) -> dict[str, float | None]:
+    face = (
+        shell.perimeter_m * shell.eave_m
+        if shell.perimeter_m is not None and shell.eave_m is not None
+        else None
+    )
+    return {
+        "roof_plan": shell.roof_plan_m2,
+        "perimeter": shell.perimeter_m,
+        "eave": shell.eave_m,
+        "ridge": shell.ridge_m,
+        "pitch": shell.pitch_deg,
+        "roof_area": shell.roof_area_m2,
+        "wall_face": face,
+        "gutter": shell.gutter_m,
+    }
+
+
+def lidar_quantities(shell: Mapping[str, Any]) -> dict[str, float | None]:
+    """The lidar shell's quantities as the product drafts them: the wall height the re-reads
+    hold (``MEASURE_DRAFTS_WALL_HEIGHT=reread``), else the one read; perimeter of the walls."""
+    eave = _f(shell.get("eave_main_m"))
+    reread = md.reread_height(shell)
+    if reread is not None and reread.steady and reread.median_m is not None:
+        eave = float(reread.median_m)
+    perimeter = _f(shell.get("perimeter_m"))
+    plan, area = _f(shell.get("roof_plan_m2")), _f(shell.get("roof_area_m2"))
+    return {
+        "roof_plan": plan,
+        "perimeter": perimeter,
+        "eave": eave,
+        "ridge": _f(shell.get("ridge_m")),
+        "pitch": _f(shell.get("pitch_deg")),
+        "roof_area": area if area is not None and plan is not None and area >= plan else None,
+        "wall_face": perimeter * eave if perimeter is not None and eave is not None else None,
+        "gutter": _f(shell.get("gutter_m")),
+    }
+
+
+def truth_quantities(house: mt.House) -> dict[str, float | None]:
+    t = {k: v.value for k, v in mt.truths(house).items()}
+    out: dict[str, float | None] = {}
+    for name, (unit, key) in QUANTITIES.items():
+        value = t.get(key) if key else None
+        if value is None:
+            out[name] = None
+        elif unit == "m2":
+            out[name] = value * FT * FT
+        else:
+            out[name] = value * FT
+    return out
+
+
+def lidar_reference(gathers: Mapping[str, Any]) -> tuple[str, Mapping[str, Any]] | None:
+    """The typed run's shell where it read the building, else the centre run's (section 174)."""
+    for kind in ("typed", "centre"):
+        g = gathers.get(kind) or {}
+        shell = g.get("shell")
+        if isinstance(shell, Mapping) and shell.get("roof_outline") and shell.get("code") is None:
+            return kind, shell
+    return None
+
+
+def pct(value: float | None, truth: float | None) -> float | None:
+    if value is None or truth is None or truth == 0:
+        return None
+    return 100.0 * (value - truth) / truth
+
+
+def score_house(
+    house_id: str,
+    grid: Mapping[str, Any],
+    pin: Mapping[str, Any],
+    gathers: Mapping[str, Any],
+    truth: dict[str, float | None] | None,
+) -> dict[str, Any]:
+    lat, lon = float(pin["lat"]), float(pin["lon"])
+    out: dict[str, Any] = {"house": house_id, "habs": truth is not None}
+    ref = None if house_id in OTHER_BUILDING else lidar_reference(gathers)
+    lidar_q = lidar_quantities(ref[1]) if ref else None
+    lidar_ring = local(ref[1]["roof_outline"], lat, lon) if ref else None
+    out["lidar"] = {"from": ref[0] if ref else None, "q": lidar_q}
+    out["truth"] = truth
+    out["grid"] = {
+        "points": len(grid.get("readings") or []),
+        "read": sum(1 for r in grid.get("readings") or [] if r[2] is not None),
+        "seconds": grid.get("seconds"),
+    }
+    for how in HOWS:
+        shell = es.derive(grid, (lat, lon), how=how)
+        q = earth_quantities(shell)
+        entry: dict[str, Any] = {
+            "code": shell.code,
+            "refusals": [list(r) for r in shell.refusals],
+            "q": q,
+            "kind": shell.roof_kind,
+            "fit": shell.fit,
+            "ground_m": shell.ground_m,
+        }
+        if shell.roof_outline and lidar_ring:
+            ring = local(shell.roof_outline, lat, lon)
+            entry["iou_lidar"] = round(polygons.iou(ol.ccw(ring), ol.ccw(lidar_ring)), 4)
+            best, move = polygons.aligned_iou(ring, lidar_ring, 3.0)
+            entry["iou_lidar_aligned"] = round(best, 4)
+            entry["shift_to_lidar_m"] = [round(move[0], 2), round(move[1], 2)]
+        entry["vs_lidar"] = (
+            {k: pct(q.get(k), lidar_q.get(k)) for k in QUANTITIES} if lidar_q else None
+        )
+        if lidar_q and q.get("pitch") is not None and lidar_q.get("pitch") is not None:
+            entry["vs_lidar"]["pitch_deg"] = q["pitch"] - lidar_q["pitch"]  # type: ignore[operator]
+        entry["vs_truth"] = {k: pct(q.get(k), truth.get(k)) for k in QUANTITIES} if truth else None
+        out[how] = entry
+    # The footprint on record at the pin (the placement check's building).
+    building = (pin.get("placement_check") or {}).get("building") or {}
+    structure = (gathers.get("typed") or {}).get("structure") or {}
+    fp = building.get("outline") or structure.get("outline")
+    if fp:
+        ring = local(fp, lat, lon)
+        fp_q: dict[str, Any] = {
+            "plan": abs(ol.signed_area(ol.ccw(ring))),
+            "perimeter": ring_perimeter(ring),
+        }
+        if lidar_ring:
+            fp_q["iou_lidar"] = round(polygons.iou(ol.ccw(ring), ol.ccw(lidar_ring)), 4)
+            fp_q["plan_vs_lidar"] = pct(fp_q["plan"], lidar_q.get("roof_plan") if lidar_q else None)
+            walls_lidar = lidar_q.get("perimeter") if lidar_q else None
+            fp_q["perimeter_vs_lidar"] = pct(fp_q["perimeter"], walls_lidar)
+        if truth:
+            fp_q["perimeter_vs_truth"] = pct(fp_q["perimeter"], truth.get("perimeter"))
+        out["footprint"] = fp_q
+    # One point of the 3D surface (the search's altitude) and the ruler's terrain.
+    terrain, search = _f(pin.get("terrain_m")), _f(pin.get("search_alt_m"))
+    ground = out["regular"]["ground_m"]
+    out["viewer"] = {
+        "ruler_terrain_m": terrain,
+        "search_alt_m": search,
+        "search_above_ruler_m": None if terrain is None or search is None else search - terrain,
+        "ruler_above_surface_ground_m": None
+        if terrain is None or ground is None
+        else terrain - ground,
+        "search_above_surface_ground_m": None
+        if search is None or ground is None
+        else search - ground,
+    }
+    return out
+
+
+def spread(values: Sequence[float]) -> dict[str, Any]:
+    if not values:
+        return {"n": 0}
+    return {
+        "n": len(values),
+        "mean_abs": round(statistics.fmean(abs(v) for v in values), 2),
+        "mean": round(statistics.fmean(values), 2),
+        "median_abs": round(statistics.median(abs(v) for v in values), 2),
+        "worst": round(float(max(values, key=lambda x: abs(float(x)))), 2),
+    }
+
+
+def summary(houses: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for how in HOWS:
+        by: dict[str, Any] = {}
+        for against in ("vs_lidar", "vs_truth"):
+            table: dict[str, Any] = {}
+            for name in [*QUANTITIES, "pitch_deg"]:
+                vals = [
+                    h[how][against][name]
+                    for h in houses
+                    if h[how].get(against) and h[how][against].get(name) is not None
+                ]
+                table[name] = spread(vals)
+            by[against] = table
+        ious = [h[how]["iou_lidar"] for h in houses if "iou_lidar" in h[how]]
+        by["iou_lidar"] = spread(ious)
+        by["iou_lidar_aligned"] = spread(
+            [h[how]["iou_lidar_aligned"] for h in houses if "iou_lidar_aligned" in h[how]]
+        )
+        codes: dict[str, int] = {}
+        for h in houses:
+            for _part, code, _why in h[how]["refusals"]:
+                codes[code] = codes.get(code, 0) + 1
+        by["refusals"] = codes
+        by["drafted"] = {
+            name: sum(1 for h in houses if h[how]["q"].get(key) is not None)
+            for name, key in (("roof", "roof_area"), ("siding", "wall_face"), ("gutter", "gutter"))
+        }
+        out[how] = by
+    fps = [h["footprint"] for h in houses if "footprint" in h]
+    out["footprint"] = {
+        "iou_lidar": spread([f["iou_lidar"] for f in fps if "iou_lidar" in f]),
+        "plan_vs_lidar": spread(
+            [f["plan_vs_lidar"] for f in fps if f.get("plan_vs_lidar") is not None]
+        ),
+        "perimeter_vs_lidar": spread(
+            [f["perimeter_vs_lidar"] for f in fps if f.get("perimeter_vs_lidar") is not None]
+        ),
+        "perimeter_vs_truth": spread(
+            [f["perimeter_vs_truth"] for f in fps if f.get("perimeter_vs_truth") is not None]
+        ),
+    }
+    secs = [h["grid"]["seconds"] for h in houses if h["grid"].get("seconds") is not None]
+    out["seconds"] = spread(secs)
+    return out
+
+
+def markdown(res: Mapping[str, Any]) -> str:
+    lines = ["# Google Earth alone: the 3D surface against the lidar and the drawings", ""]
+    for how in HOWS:
+        s = res["summary"][how]
+        lines += [f"## Outline `{how}`", ""]
+        lines.append(
+            f"Drafted: {s['drafted']}; refusals: {s['refusals']}; IoU with the lidar "
+            f"outline {s['iou_lidar']}, aligned {s['iou_lidar_aligned']}"
+        )
+        lines.append("")
+        lines.append(
+            "| Quantity | vs lidar (n, mean abs %, mean %, worst) "
+            "| vs drawings (n, mean abs %, mean %, worst) |"
+        )
+        lines.append("|---|---|---|")
+        for name in [*QUANTITIES, "pitch_deg"]:
+            a, b = s["vs_lidar"][name], s["vs_truth"][name]
+
+            def cell(x: Mapping[str, Any]) -> str:
+                if not x.get("n"):
+                    return "0"
+                return f"{x['n']}, {x['mean_abs']}, {x['mean']:+}, {x['worst']:+}"
+
+            lines.append(f"| {name} | {cell(a)} | {cell(b)} |")
+        lines.append("")
+    lines += [
+        "## Per house",
+        "",
+        "| House | Ref | Code | Kind | IoU | Plan | Perim | Eave | Pitch | Roof | Face | Gutter |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for h in res["houses"]:
+        e = h["regular"]
+        v = e.get("vs_truth") or e.get("vs_lidar") or {}
+        ref = "drawings" if e.get("vs_truth") else ("lidar" if e.get("vs_lidar") else "none")
+
+        def p(k: str, v: Mapping[str, Any] = v) -> str:
+            x = v.get(k)
+            return "" if x is None else f"{x:+.1f}"
+
+        lines.append(
+            f"| {h['house']} | {ref} | {e['code'] or ''} | {e['kind'] or ''} | "
+            f"{e.get('iou_lidar', '')} | {p('roof_plan')} | {p('perimeter')} | {p('eave')} | "
+            f"{p('pitch_deg')} | {p('roof_area')} | {p('wall_face')} | {p('gutter')} |"
+        )
+    lines.append("")
+    return "\n".join(lines)
+
+
+def run(args: argparse.Namespace) -> int:
+    args.out.mkdir(parents=True, exist_ok=True)
+    rec = record.EvalRun.begin(
+        args.out, harness=__name__, args=args, component=COMPONENT, version=VERSION
+    )
+    gathers = json.loads((args.inputs / "gathers.json").read_text(encoding="utf-8"))
+    pins = json.loads((args.inputs / "pins.json").read_text(encoding="utf-8"))
+    truths = {h.id: truth_quantities(h) for h in mt.load_all(args.habs_truth)}
+    houses = []
+    for path in sorted((args.inputs / "grids").glob("*.json")):
+        hid = path.stem
+        grid = json.loads(path.read_text(encoding="utf-8"))
+        scored = score_house(hid, grid, pins[hid], gathers.get(hid) or {}, truths.get(hid))
+        houses.append(scored)
+        rec.case(hid, "passed", detail={"code": scored["regular"]["code"]})
+    res = {"houses": houses, "summary": summary(houses)}
+    (args.out / "earth_surface.json").write_text(json.dumps(res, indent=1) + "\n", encoding="utf-8")
+    text = markdown(res)
+    (args.out / "earth_surface.md").write_text(text, encoding="utf-8")
+    print(text)
+    rec.finish({"houses": len(houses)})
+    return 0
+
+
+def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("--inputs", type=Path, required=True)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--habs-truth", type=Path, default=mt.FIXTURES)
+    return p.parse_args(argv)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    return run(parse_args(argv))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1997,6 +1997,9 @@ class PropertyCapture(Base):
             name="status_valid",
         ),
         CheckConstraint("views >= 0", name="views_not_negative"),
+        CheckConstraint(
+            "surface IS NULL OR jsonb_typeof(surface) = 'object'", name="surface_is_object"
+        ),
         UniqueConstraint("study_id", "id"),
         Index("ix_property_captures_study_id_created_at", "study_id", text("created_at DESC")),
         Index(
@@ -2023,6 +2026,9 @@ class PropertyCapture(Base):
     # level, an unread date), each ``{"part", "code", "message"}``; the message is the
     # engineer's and never names the provider (EVAL_REPORT 99).
     notes: Mapped[Any] = mapped_column(JSON_DOC, server_default=text("'[]'::jsonb"), default=list)
+    # Migration 0047 (EVAL_REPORT 176, CAPTURE_EARTH_SURFACE): the heights of the aerial 3D
+    # surface read under the pointer on a grid round the pin (basis.capture.surface), or null.
+    surface: Mapped[Any] = mapped_column(JSON_DOC, nullable=True)
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()
 

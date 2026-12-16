@@ -136,6 +136,9 @@
   ``step_pictures``: a saved row names its file with its sha256 and size and a missing row has a
   code and no file (either half alone is refused), the source and status are from their lists,
   a row is never updated, and it downgrades back to ``0045`` exactly;
+* ``0047_capture_surface`` (EVAL_REPORT 176) adds ``property_captures.surface``: null on every
+  capture before it, a JSON object or null after (an array or a scalar is refused), and it
+  downgrades back to ``0046`` exactly;
 * upgrading at head is a no-op; offline (``--sql``) rendering works.
 
 Each test that changes the schema gets its own throwaway database in the shared
@@ -181,8 +184,8 @@ pytestmark = pytest.mark.integration
 # 0025_invitation_email lands after 0022 (user activity), 0023 (rate-limit hits) and 0024
 # (review drafts); 0026 (retention and alerts) revises 0025, and 0027_signature_input_versions
 # revises 0026 (it was 0024, then 0026, until the branches before it landed).
-HEAD = "0046"
-HISTORY = [f"{n:04d}" for n in range(46, 0, -1)]  # "0046" .. "0001"
+HEAD = "0047"
+HISTORY = [f"{n:04d}" for n in range(47, 0, -1)]  # "0047" .. "0001"
 EXPECTED_TRIGGERS = (
     {(f"{table}_set_updated_at", table) for table in UPDATED_AT_TABLES}
     | {(f"{table}_append_only", table) for table in APPEND_ONLY_TABLES}
@@ -2741,3 +2744,59 @@ async def test_0046_step_pictures_keeps_what_each_row_says_and_downgrades_exactl
         await connection.close()
     await downgrade(url, "0045")
     assert await snapshot(url) == at_0045
+
+
+async def test_0047_capture_surface_is_null_before_an_object_after_and_downgrades_exactly(
+    empty_database_url: str,
+) -> None:
+    url = empty_database_url
+    await upgrade(url, "0046")
+    connection = await asyncpg.connect(plain_dsn(url))
+    try:
+        user = await connection.fetchval(
+            "INSERT INTO users (firebase_uid, email) VALUES ('u1', 'u1@example.test') RETURNING id"
+        )
+        org = await connection.fetchval("INSERT INTO orgs (name) VALUES ('Acme') RETURNING id")
+        study = await connection.fetchval(
+            "INSERT INTO studies (org_id, created_by, property_name) VALUES ($1, $2, 'x') "
+            "RETURNING id",
+            org,
+            user,
+        )
+        before = await connection.fetchval(
+            "INSERT INTO property_captures (study_id, status, pin_version) "
+            "VALUES ($1, 'succeeded', 1) RETURNING id",
+            study,
+        )
+    finally:
+        await connection.close()
+    at_0046 = await snapshot(url)
+    await upgrade(url, "0047")
+    connection = await asyncpg.connect(plain_dsn(url))
+    try:
+        assert (
+            await connection.fetchval("SELECT surface FROM property_captures WHERE id = $1", before)
+            is None
+        )
+        record = {"readings": [[0, 0, 316.0], [1, 0, None]], "step_m": 0.6}
+        await connection.execute(
+            "UPDATE property_captures SET surface = $2::jsonb WHERE id = $1",
+            before,
+            json.dumps(record),
+        )
+        stored = await connection.fetchval(
+            "SELECT surface FROM property_captures WHERE id = $1", before
+        )
+        assert json.loads(stored) == record
+        for bad in ("[1, 2]", "3", '"text"'):
+            with pytest.raises(asyncpg.CheckViolationError):
+                await connection.execute(
+                    "UPDATE property_captures SET surface = $2::jsonb WHERE id = $1", before, bad
+                )
+        await connection.execute(
+            "UPDATE property_captures SET surface = NULL WHERE id = $1", before
+        )
+    finally:
+        await connection.close()
+    await downgrade(url, "0046")
+    assert await snapshot(url) == at_0046

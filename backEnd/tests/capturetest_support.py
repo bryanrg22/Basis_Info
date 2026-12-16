@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import io
 import random
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -114,6 +114,12 @@ class FakeBrowser:
     _ruler_taken: bool = False
     # EVAL_REPORT 145.7: the page's own lookup answers, by panorama id.
     lookups: dict[str, bytes] = field(default_factory=dict)
+    # EVAL_REPORT 176: the status bar's right part at a viewport point (the test's reader
+    # decodes it), or an exception to raise; each call's point count, clip and pause.
+    strips: Callable[[float, float], bytes] | BaseException = field(
+        default_factory=lambda: lambda _x, _y: b"316"
+    )
+    pointer_calls: list[tuple[int, dict[str, float], float]] = field(default_factory=list)
 
     async def load(self, url: str) -> PageRecord:
         n = len(self.loads)
@@ -208,6 +214,14 @@ class FakeBrowser:
         if isinstance(self.terrain, BaseException):
             raise self.terrain
         return self.terrain
+
+    async def pointer_strips(
+        self, points: Sequence[tuple[float, float]], clip: Mapping[str, float], pause_s: float
+    ) -> list[bytes]:
+        self.pointer_calls.append((len(points), dict(clip), pause_s))
+        if isinstance(self.strips, BaseException):
+            raise self.strips
+        return [self.strips(x, y) for x, y in points]
 
     async def ruler_screenshot(self) -> bytes | None:
         taken, self._ruler_taken = self._ruler_taken, False
