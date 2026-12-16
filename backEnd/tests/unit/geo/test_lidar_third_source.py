@@ -13,10 +13,11 @@ import pytest
 from basis.config import Settings
 from basis.errors.codes import E
 from basis.geo import gather as g
-from basis.geo import lidar, noaa, shell, usgs_tiles
+from basis.geo import lidar, noaa, shell, trace, usgs_tiles
 from basis.geo.gather import GatherConfig
 from basis.geo.http import SourceError
 
+from .recorded_settings import lidar_differs_only_in
 from .test_gather import shell_points
 from .test_lidar_read_area import BASE, metres
 from .test_lidar_second_source import NAME as NOAA_NAME
@@ -42,6 +43,14 @@ BOTH = GatherConfig(
     lidar_tile_max_bytes=123_000_000,
     lidar_tile_deadline_s=77.0,
 )
+
+#: What a record made under BOTH says differently from one made under NOAA: the three
+#: settings BOTH turns, by name, each (NOAA's, BOTH's). EVAL_REPORT 161.
+TILE_SETTINGS: dict[str, tuple[Any, Any]] = {
+    "GEO_LIDAR_FALLBACK": ("noaa", "noaa+usgs"),
+    "GEO_LIDAR_TILE_MAX_MB": (400, 123),
+    "GEO_LIDAR_TILE_DEADLINE_S": (600.0, 77.0),
+}
 
 
 class Readers:
@@ -186,7 +195,9 @@ async def test_where_noaa_reads_the_tiles_are_never_asked_and_the_record_is_noaa
     assert readers.third == []
     for record in (with_noaa, with_both):
         record["shell"].pop("seconds")
-    assert with_both == with_noaa and "tile_lookup" not in with_both
+    # The same record but for the settings it says it ran under (EVAL_REPORT 161).
+    lidar_differs_only_in(with_noaa, with_both, **TILE_SETTINGS)
+    assert "tile_lookup" not in with_both
     for outcome in (*was, *now):
         outcome.pop("seconds")
     assert was == now
@@ -213,8 +224,61 @@ async def test_federal_lidar_is_gathered_exactly_as_before(
         stored["shell"].pop("seconds")
         for o in outcomes:
             o.pop("seconds")
-    assert records[0][0] == records[1][0] == records[2][0]
+    # The same record under each setting but for the setting it names (EVAL_REPORT 161).
+    lidar_differs_only_in(records[0][0], records[1][0], GEO_LIDAR_FALLBACK=("off", "noaa"))
+    lidar_differs_only_in(records[1][0], records[2][0], **TILE_SETTINGS)
     assert records[0][1] == records[1][1] == records[2][1]
+
+
+async def test_the_trace_names_the_tiles_and_their_settings_where_they_were_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """EVAL_REPORT 161: what the timeline and the operators' list say of a third-source gather."""
+    Readers(monkeypatch)
+    stored, outcomes, _ = await run(tmp_path, BOTH)
+    got = trace.lidar_trace(outcomes, stored)
+    assert (got["outcome"], got["source"], got["project"]) == (
+        "used",
+        usgs_tiles.SOURCE,
+        stored["project"],
+    )
+    recorded = stored[trace.SETTINGS]
+    assert recorded == BOTH.lidar_settings()
+    assert (
+        recorded["GEO_LIDAR_FALLBACK"],
+        recorded["GEO_LIDAR_TILE_MAX_MB"],
+        recorded["GEO_LIDAR_TILE_DEADLINE_S"],
+    ) == ("noaa+usgs", 123, 77.0)
+
+
+@pytest.mark.parametrize(
+    ("second", "third", "outcome", "source", "code"),
+    [
+        ("none", "none", "none", usgs_tiles.SOURCE, E.GEO_NO_LIDAR),
+        ("none", "too large", "failed", usgs_tiles.SOURCE, E.GEO_SOURCE_TOO_LARGE),
+        # NOAA could not be read and the tiles have none: the address was not shown to have
+        # no lidar, so the trace says failed and names the source that failed.
+        ("fails", "none", "failed", noaa.SOURCE, None),
+        ("fails", "too large", "failed", usgs_tiles.SOURCE, E.GEO_SOURCE_TOO_LARGE),
+    ],
+)
+async def test_the_trace_of_a_gather_no_source_gave_lidar_to(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    second: str,
+    third: str,
+    outcome: str,
+    source: str,
+    code: str | None,
+) -> None:
+    Readers(monkeypatch, second=second, third=third)
+    stored, outcomes, _ = await run(tmp_path, BOTH)
+    assert stored is None
+    got = trace.lidar_trace(outcomes, stored, settings=BOTH.lidar_settings())
+    assert (got["outcome"], got["source"]) == (outcome, source)
+    failed = [o for o in outcomes if o["status"] == "failed"]
+    assert got["code"] == (code or failed[-1]["code"]) and got["code"] is not None
+    assert got[trace.SETTINGS]["GEO_LIDAR_FALLBACK"] == "noaa+usgs"
 
 
 async def test_without_the_shell_no_fallback_is_asked(

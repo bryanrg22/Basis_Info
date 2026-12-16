@@ -322,7 +322,13 @@ async def test_exterior_on_the_shell_drafts_roof_siding_and_gutter(
         ("unconfirmed", "the pin is not confirmed (nothing is measured before it)"),
         ("moved", "the newest shell was gathered around an earlier pin"),
         ("nopin", "the study has no pin on the building"),
-        ("noshell", "no public records gather stored a building shell (GEO_SHELL)"),
+        # Until EVAL_REPORT 161 this read "no public records gather stored a building shell
+        # (GEO_SHELL)", the same sentence as a gather that found no lidar at all.
+        (
+            "noshell",
+            "the newest public records gather read the lidar but stored no building shell "
+            "(GEO_SHELL is off)",
+        ),
     ],
 )
 async def test_exterior_on_without_a_usable_shell_keeps_todays_rows_with_the_reason(

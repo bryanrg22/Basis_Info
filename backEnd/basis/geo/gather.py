@@ -23,6 +23,14 @@ Each source's outcome (``ok``, ``blank``: the point is outside its coverage, ``n
 there, ``failed``) goes into the gather's ``sources``; a failure is also an incident (code and
 source) and a ``geo.source_failed`` timeline event, and the worker logs it with its
 ``error_code``. A retried activity skips the views and parcels it already stored.
+
+**What the gather says about its own lidar** (EVAL_REPORT 161). The settings in force
+(:meth:`GatherConfig.lidar_settings`: every setting that shapes the source chosen and the shell
+drawn, by its name) are stored with the result: on the lidar record as ``settings``, or, where
+no record is stored (no lidar at the point, a failed read, ``GEO_LIDAR`` off), on the
+``geo.completed`` event. That event's ``detail.lidar`` says in a few words what was found
+(:func:`basis.geo.trace.lidar_trace`): used, none, failed or not asked, the source, the survey,
+the shell's first refusal and whether the footprint on record was found.
 """
 
 from __future__ import annotations
@@ -49,6 +57,7 @@ from basis.geo import (
     shell,
     site_check,
     structures,
+    trace,
     usgs_tiles,
 )
 from basis.geo.geometry import geojson_bounds, to_mercator
@@ -69,7 +78,7 @@ LIDAR_AREA_CAP_HALF_M: Final = 250.0
 LidarArea = Literal["fixed", "footprint"]
 LidarFallback = Literal["off", "noaa", "noaa+usgs"]
 Box = tuple[float, float, float, float]
-LIDAR_SOURCE: Final = "us-3dep-lidar"
+LIDAR_SOURCE: Final = trace.FEDERAL_LIDAR_SOURCE
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,6 +138,33 @@ class GatherConfig:
             lidar_tile_max_bytes=settings.geo_lidar_tile_max_mb * 1_000_000,
             lidar_tile_deadline_s=settings.geo_lidar_tile_deadline_s,
         )
+
+    def lidar_settings(self) -> dict[str, Any]:
+        """Every setting that shapes the lidar source chosen and the shell drawn, by the name
+        ``config.py`` documents it under (EVAL_REPORT 161). Stored with the result
+        (``lidar["settings"]``; on the ``geo.completed`` event where there is no lidar
+        record), so a later reader knows which rules produced it, a rule that did not fire
+        included: the shell's own record marks a setting only where it changed the shell."""
+        megabytes = self.lidar_tile_max_bytes / 1_000_000  # the setting's unit
+        return {
+            "GEO_LIDAR": self.lidar,
+            "GEO_LIDAR_MAX_NODES": self.lidar_max_nodes,
+            "GEO_LIDAR_DATUM": self.lidar_datum,
+            "GEO_LIDAR_OUTLINE": self.lidar_outline,
+            "GEO_LIDAR_AREA": self.lidar_area,
+            "GEO_LIDAR_FALLBACK": self.lidar_fallback,
+            "GEO_LIDAR_TILE_MAX_MB": int(megabytes) if megabytes.is_integer() else megabytes,
+            "GEO_LIDAR_TILE_DEADLINE_S": self.lidar_tile_deadline_s,
+            "GEO_LIDAR_SUFFIX_YEAR": self.lidar_suffix_year,
+            "GEO_SHELL": self.shell,
+            "GEO_SHELL_PIECES": self.shell_pieces,
+            "GEO_SHELL_OLD_CLASSES": self.shell_old_classes,
+            "GEO_SHELL_WALL_PLANES": self.shell_wall_planes,
+            "GEO_SHELL_SIDE_GRADES": self.shell_side_grades,
+            "GEO_SHELL_KEEP": self.shell_keep,
+            "GEO_SHELL_HEIGHT_READS": self.shell_height_reads,
+            "GEO_STRUCTURE": self.structure,
+        }
 
 
 def widen_to_footprint(pin: tuple[float, float], box: Box, ring: Sequence[Sequence[float]]) -> Box:
@@ -213,7 +249,12 @@ class Gatherer:
         summary = await self._lidar(row, outcomes, found) if self._config.lidar else None
         await self._site_check(row, found)
         await self._store.finish(
-            row.id, sources=outcomes, lidar=summary, code=E.GEO_COMPLETED, now=self._now()
+            row.id,
+            sources=outcomes,
+            lidar=summary,
+            code=E.GEO_COMPLETED,
+            now=self._now(),
+            settings=self._config.lidar_settings(),
         )
         logger.info(
             "public geo gathered",
@@ -594,7 +635,9 @@ class Gatherer:
             }
         )
         out = asdict(summary)
-        # A record made with the defaults holds exactly what it held before EVAL_REPORT 129.
+        # The settings in force, always (EVAL_REPORT 161). Beside them, a record made with the
+        # defaults holds exactly what it held before EVAL_REPORT 129.
+        out[trace.SETTINGS] = self._config.lidar_settings()
         if asked == "grid":
             out.pop("outline_method", None)
         if shift != lidar.NO_SHIFT:

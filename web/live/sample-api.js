@@ -1500,6 +1500,9 @@
   const record=({drawnBy,quantity,unit,err,source,replaces,factor=null,reason=null,extra={}})=>({drawn_by:drawnBy,verified:false,quantity:q2(quantity),unit,expected_error_pct:err[0],error_source:err[1],source,replaces,...(factor?{factor,factor_reason:reason}:{}),...extra});
   const setTakeoff=(asset,{quantity,unit,formula,method,inputs,assumptions})=>{Object.assign(asset.takeoff,{quantity:String(quantity),unit,formula,method,inputs,assumptions});const tq=asset.cost?.trail?.quantity;if(tq)Object.assign(tq,{value:String(quantity),unit,formula,method,inputs,assumptions})};
   const flag=(asset,reasons)=>{asset.review_reasons=[...asset.review_reasons.filter(r=>!r.startsWith('measure:')),...reasons];asset.review_codes=codesFor(asset.review_reasons);asset.needs_review=asset.review_reasons.length>0};
+  // The three draft settings an exterior draft was made under (EVAL_REPORT 161): on its inputs by
+  // name and on its record, as the API writes them; the sample runs the deployment's defaults.
+  const DRAFT_SETTINGS={MEASURE_DRAFTS_CUT_ROOF:'refuse',MEASURE_DRAFTS_SIZE_CHECK:'refuse',MEASURE_DRAFTS_WALL_HEIGHT:'reread'};
   // The row's draft: the exterior ones from the shell, the kitchen's from its answer (null: none).
   function draftFor(S,asset){
    const room=S.rooms.find(r=>r.id===asset.room?.id),key=room?.key;
@@ -1524,14 +1527,14 @@
    const today=D.today;// today's formula, not an engineer's correction written on the row since
    let rec=record({drawnBy:D.kind==='exterior'?'model:lidar-shell@v1':INTERIOR_BY,quantity:D.quantity,unit:D.unit,err:D.err,source:D.source,
     replaces:D.missing?{missing_input:D.missing}:today,factor:D.factor,reason:D.reason,
-    extra:D.kind==='interior'?{photos:D.photos,answer:{...KITCHEN.answer},notes:KITCHEN.notes,confidence:KITCHEN.confidence,room_fully_seen:KITCHEN.room_fully_seen}:{}});
+    extra:D.kind==='interior'?{photos:D.photos,answer:{...KITCHEN.answer},notes:KITCHEN.notes,confidence:KITCHEN.confidence,room_fully_seen:KITCHEN.room_fully_seen}:{settings:{...DRAFT_SETTINGS}}});
    const measurement=D.kind==='exterior'?{...JSON.parse(JSON.stringify(D.body)),...D.shape}:null;
    const traced=edit?.traced,typed=!traced&&edit?.quantity!==undefined;
    const stillDraft=!edit||(!traced&&!typed)||(traced&&String(traced.drawn_by).startsWith('model:')&&traced.verified!==true);
    if(stillDraft){
     const tail=D.factor?` x ${D.factor} (${D.reason})`:'';
     const formula=`${fmt2(q2(D.quantity))} ${D.unit} drafted by Basis from ${D.kind==='exterior'?'the lidar shell':'the room\'s photos'}: ${D.what}${tail}; not verified; expected error about ${D.err[0]} % (measured on ${String(D.err[1]).split(', ').pop()})`;
-    const inputs=D.kind==='exterior'?{component:D.label,room_area_sf:null,quantity_source:'draft',drawn_by:rec.drawn_by,shape_quantity:`${D.shape.quantity} ${D.unit}`,draft_factor:D.factor||'1',draft_expected_error_pct:D.err[0],gather_id:'sample-1',replaced_formula:today.formula,replaced_quantity:today.quantity,measurement}
+    const inputs=D.kind==='exterior'?{component:D.label,room_area_sf:null,quantity_source:'draft',drawn_by:rec.drawn_by,shape_quantity:`${D.shape.quantity} ${D.unit}`,draft_factor:D.factor||'1',draft_expected_error_pct:D.err[0],gather_id:'sample-1',...DRAFT_SETTINGS,replaced_formula:today.formula,replaced_quantity:today.quantity,measurement}
      :{room_area_sf:KITCHEN.answer.floor_area_sf,replaced_room_area_sf:asset.takeoff.inputs?.room_area_sf??null,quantity_source:'draft',drawn_by:rec.drawn_by,room_area_source:'room_photos_draft',draft_expected_error_pct:D.err[0],draft_quantity:D.name,...(D.missing?{replaced_missing_input:D.missing}:{replaced_formula:today.formula,replaced_quantity:today.quantity})};
     setTakeoff(asset,{quantity:q2(D.quantity),unit:D.unit,formula,method:D.kind==='exterior'?'traced':'area',inputs,assumptions:D.kind==='exterior'?['Drafted from the lidar shell']:['measured from ordinary room photos against objects of known size']});
     price(asset,D.label,q2(D.quantity),D.unit,D.unit);

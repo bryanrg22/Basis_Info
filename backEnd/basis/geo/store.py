@@ -4,10 +4,12 @@ for the unit tests; :mod:`basis.geo.pg_store` is the Postgres one."""
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, Protocol
 
+from basis.geo import trace
 from basis.geo.parcels import Parcel
 
 
@@ -90,7 +92,13 @@ class GeoStore(Protocol):
         lidar: dict[str, Any] | None,
         code: str,
         now: datetime,
-    ) -> None: ...
+        settings: Mapping[str, Any] | None = None,
+    ) -> None:
+        """End a running gather. ``settings``: the lidar settings in force
+        (:meth:`basis.geo.gather.GatherConfig.lidar_settings`), for the timeline event of a
+        gather that stored no lidar record."""
+        ...
+
     async def fail(
         self, gather_id: uuid.UUID, *, code: str, reason: str, incident: Incident, now: datetime
     ) -> None: ...
@@ -156,10 +164,16 @@ class MemoryGeoStore:
         lidar: dict[str, Any] | None,
         code: str,
         now: datetime,
+        settings: Mapping[str, Any] | None = None,
     ) -> None:
         self.gathers[gather_id] = replace(self.gathers[gather_id], status="succeeded", code=code)
         self.finished[gather_id] = {"sources": sources, "lidar": lidar}
-        self.events.append(("geo.completed", {"code": code}))
+        self.events.append(
+            (
+                "geo.completed",
+                {"code": code, "lidar": trace.lidar_trace(sources, lidar, settings=settings)},
+            )
+        )
 
     async def fail(
         self, gather_id: uuid.UUID, *, code: str, reason: str, incident: Incident, now: datetime

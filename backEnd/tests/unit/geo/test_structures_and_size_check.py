@@ -35,6 +35,7 @@ from basis.geo import lidar, shell, structures
 from basis.geo.gather import GatherConfig
 from basis.geo.http import SourceError
 
+from .recorded_settings import draft_differs_only_in, inputs_without_settings
 from .test_gather import LAT, LON, servers, setup, shell_points
 from .test_shell import cloud, derive
 
@@ -405,13 +406,13 @@ def test_a_roof_that_agrees_is_drafted_as_before_with_the_comparison_on_each_row
     assert verdict is not None and skipped == {} and set(got) == {"siding", "roof", "gutter"}
     for label, draft in got.items():
         before = plain[label]
-        assert draft.inputs == {**before.inputs, "size_check": verdict.text}
-        assert (draft.quantity, draft.formula, draft.record, draft.measurement) == (
-            before.quantity,
-            before.formula,
-            before.record,
-            before.measurement,
-        )
+        # The comparison, and the setting that asked for it (EVAL_REPORT 161), are all that
+        # the row gains.
+        draft_differs_only_in(before, draft, measure_drafts_size_check=("off", "refuse"))
+        assert inputs_without_settings(draft.inputs) == {
+            **inputs_without_settings(before.inputs),
+            "size_check": verdict.text,
+        }
 
 
 def test_with_nothing_to_compare_the_drafts_stand_and_say_so() -> None:

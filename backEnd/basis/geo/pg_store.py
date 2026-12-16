@@ -4,6 +4,7 @@ view or a parcel stored before a crash stays stored and a retried activity skips
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
@@ -19,6 +20,7 @@ from basis.db.models import (
 )
 from basis.db.repositories.study_event import StudyEventRepository
 from basis.db.session import session_scope
+from basis.geo import trace
 from basis.geo.parcels import Parcel
 from basis.geo.store import GatherRow, Incident, ViewRecord
 
@@ -209,6 +211,7 @@ class PgGeoStore:
         lidar: dict[str, Any] | None,
         code: str,
         now: datetime,
+        settings: Mapping[str, Any] | None = None,
     ) -> None:
         async with session_scope(self._sessions) as session:
             g = await session.get(GeoGather, gather_id, with_for_update=True)
@@ -230,6 +233,8 @@ class PgGeoStore:
                     "gather_id": str(g.id),
                     "views": views,
                     "failed": sum(1 for s in sources if s.get("status") == "failed"),
+                    # Which lidar the gather used, or why none (EVAL_REPORT 161).
+                    "lidar": trace.lidar_trace(sources, lidar, settings=settings),
                 },
             )
 

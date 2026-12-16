@@ -17,6 +17,7 @@ from basis.geo import lidar, shell
 from basis.geo.gather import GatherConfig
 from evals import lidar_setups as ls
 
+from .recorded_settings import draft_differs_only_in, inputs_without_settings
 from .test_gather import servers, setup, shell_points
 from .test_parcels_and_lidar import LAT, LON, box_m
 from .test_shell import cloud, derive, points, stack
@@ -193,10 +194,9 @@ def test_the_siding_is_drafted_on_the_median_of_the_rereads() -> None:
     # the roof and the gutter do not use the height: the rows they were
     for label in ("roof", "gutter"):
         assert "wall_height" not in got[label].inputs
-        assert (got[label].quantity, got[label].formula, got[label].record) == (
-            plain[0][label].quantity,
-            plain[0][label].formula,
-            plain[0][label].record,
+        # but for the setting each says it was drafted under (EVAL_REPORT 161)
+        draft_differs_only_in(
+            plain[0][label], got[label], measure_drafts_wall_height=("eave", "reread")
         )
 
 
@@ -233,9 +233,12 @@ def test_a_shell_stored_without_rereads_drafts_on_its_one_read_and_says_so() -> 
         assert got["siding"].quantity == plain[0]["siding"].quantity
         assert got["siding"].formula == plain[0]["siding"].formula
         assert got["siding"].inputs["wall_height"] == md.WALL_HEIGHT_NOT_REREAD
-        assert {k: v for k, v in got["siding"].inputs.items() if k != "wall_height"} == plain[0][
-            "siding"
-        ].inputs
+        mine = inputs_without_settings(got["siding"].inputs)
+        assert {k: v for k, v in mine.items() if k != "wall_height"} == inputs_without_settings(
+            plain[0]["siding"].inputs
+        )
+        assert got["siding"].inputs["MEASURE_DRAFTS_WALL_HEIGHT"] == "reread"
+        assert plain[0]["siding"].inputs["MEASURE_DRAFTS_WALL_HEIGHT"] == "eave"
 
 
 def test_a_record_that_calls_itself_steady_without_a_median_is_not() -> None:

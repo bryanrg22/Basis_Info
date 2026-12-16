@@ -110,10 +110,28 @@ GET /v1/studies/{id}/timeline?limit=200&cursor=<next_cursor>&event_type=activity
 | `capture.failed` | system | The capture failed (blank view, no place, timeout, crash, gave up, could not start) | `code`; `detail` as for `capture.paused`, without `resume_at` |
 | `capture.part_failed` | system | A part did not work while the capture went on: history, street level, an unread date (EVAL_REPORT 99) | `code` 018 to 021; `detail`: `reason` (the engineer's sentence), `part`, `signal`, `evidence` where a page was involved |
 | `geo.requested` | engineer, or system | A gather of the public records was queued (`POST .../property/public`, or beside a capture) | `entity_id` the gather; `detail.pin_version` (docs/api/PUBLIC_GEO.md) |
-| `geo.started`, `geo.completed` | system | The geo worker began or finished the gather | `entity_id` the gather; `code` `BASIS-GEO-014` on completion, `detail.views`, `detail.failed` |
+| `geo.started`, `geo.completed` | system | The geo worker began or finished the gather | `entity_id` the gather; `code` `BASIS-GEO-014` on completion, `detail.views`, `detail.failed`, and since EVAL_REPORT 161 `detail.lidar`: which lidar the gather used or why none (below) |
 | `geo.source_failed` | system | One public source failed; the others went on | `code` the `BASIS-GEO-<nnn>`; `detail`: `source`, `kind`, `detail`, `seconds` |
 | `geo.site_area_checked` | system | The parcel was checked against the appraisal's site area | `code` `BASIS-GEO-012` (flag) or `-013` (adjacent parcels match), none when they agree; `detail` the check |
 | `geo.failed` | system | The gather failed (the step after its retries, or the workflow did not start) | `code`; `detail.reason` |
+
+**The lidar on `geo.completed`** (`detail.lidar`, EVAL_REPORT 161; `basis.geo.trace`): always
+the same eight members, so a reader of the timeline can tell a house measured from the lidar
+from one that was not, and why.
+
+| Member | Meaning |
+|---|---|
+| `outcome` | `used` (a lidar record was stored), `none` (every source asked has no lidar at the point), `failed` (a source could not be read and none after it gave lidar; a `geo.source_failed` event says the same) or `off` (the gather did not ask: `GEO_LIDAR` off). A source that failed followed by one with none is `failed`: the address was not shown to have no lidar |
+| `source` | the lidar source's id as the gather's `sources` list it: `us-3dep-lidar` (the federal index), or `us-noaa-digital-coast-lidar` or `us-usgs-3dep-lidar-tiles` (the second and third sources, read where the ones before had none; `GEO_LIDAR_FALLBACK`). With `none`, the last source asked; with `failed`, the source that failed; null with `off` |
+| `project`, `year` | the survey and the year it was flown, with `used` (`year` null where the survey does not say) |
+| `code` | with `none` `BASIS-GEO-010`, with `failed` the failure's `BASIS-GEO-<nnn>`; with `used` the summary's own code (no building near the pin, a building at the edge of the area read) or null |
+| `shell` | with `used`: `drafted` (a building shell with no part refused), `refused` (a part was refused), `unread` (its points could not be read) or `off` (`GEO_SHELL` off); null otherwise |
+| `shell_code` | the first part the shell refused (`refused`) or why it could not be read (`unread`); null otherwise |
+| `footprint_on_record` | whether the building footprint on record was found at the pin (`GEO_STRUCTURE`); null when the gather did not ask or stored no lidar |
+| `settings` | **only when the gather stored no lidar record** (`none`, `failed`, `off`): the seventeen lidar settings in force, by setting name (`GEO_LIDAR`, `GEO_LIDAR_FALLBACK`, `GEO_SHELL` and the rest, docs/api/PUBLIC_GEO.md). A gather that stored a record keeps them on the record (`geo_gathers.lidar.settings`), not here |
+
+An event written before section 161 has no `detail.lidar`; the gather's own row still says
+what it found (`GET .../property/public`).
 
 Not recorded per row, on purpose: the model's `photo_objects` (SAM 3 candidates, tens per
 photo) and the rows a model call wrote (components, fields): the activity event carries the

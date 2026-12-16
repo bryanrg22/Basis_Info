@@ -20,6 +20,7 @@ from basis.geo import lidar, shell
 from basis.geo.gather import GatherConfig
 from basis.geo.geometry import from_mercator
 
+from .recorded_settings import lidar_differs_only_in
 from .test_gather import LAT as G_LAT
 from .test_gather import LON as G_LON
 from .test_gather import servers, setup, shell_points
@@ -542,7 +543,9 @@ async def test_a_roof_that_fits_its_footprint_is_stored_the_same_on_and_off(
         stored["shell"].pop("seconds")
         records.append(stored)
         monkeypatch.undo()
-    assert records[0] == records[1]
+    # The same record but for the setting each says it ran under (EVAL_REPORT 161): until
+    # then a rule that did not fire left no mark, and the two could not be told apart.
+    lidar_differs_only_in(records[0], records[1], GEO_SHELL_KEEP=("off", "larger"))
 
 
 @pytest.mark.parametrize(

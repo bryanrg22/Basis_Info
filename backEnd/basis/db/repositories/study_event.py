@@ -103,7 +103,21 @@ Event vocabulary (``event_type``; the actor in brackets):
   signal, its HTTP status and the evidence prefix (migration ``0036``); ``capture.part_failed``
   [system]: a part of the capture did not work while it went on (history, street level, an
   unread date; ``code`` 018 to 021, ``detail`` the engineer's sentence, ``part`` and the
-  evidence; EVAL_REPORT 99).
+  evidence; EVAL_REPORT 99);
+* ``geo.requested`` [engineer, or system beside a capture]: a gather of the public records
+  queued (``entity_id`` the gather, ``detail.pin_version``); ``geo.started`` [system]: the geo
+  worker began it; ``geo.completed`` [system]: it finished (``code`` ``E.GEO_COMPLETED``;
+  ``detail``: ``gather_id``, ``views``, ``failed`` the count of sources that failed, and
+  ``lidar``, which lidar the gather used or why none: ``outcome`` ``used`` / ``none`` /
+  ``failed`` / ``off``, ``source``, ``project``, ``year``, ``code``, ``shell`` ``drafted`` /
+  ``refused`` / ``unread`` / ``off``, ``shell_code``, ``footprint_on_record``, and
+  ``settings`` only where no lidar record was stored to carry them;
+  :func:`basis.geo.trace.lidar_trace`, EVAL_REPORT 161); ``geo.source_failed`` [system]: one
+  public source failed and the others went on (``code`` the ``BASIS-GEO-<nnn>``; ``detail``:
+  ``source``, ``kind``, ``detail``, ``seconds``); ``geo.site_area_checked`` [system]: the
+  parcel checked against the appraisal's site area (``code`` a flag or an adjacent-parcels
+  match, none when they agree; ``detail`` the check); ``geo.failed`` [system]: the gather
+  failed (``code``, ``detail.reason``) (migration ``0038``, docs/api/PUBLIC_GEO.md).
 
 Durations: an ``activity.*`` end row carries ``started_at`` (the attempt's start on the
 worker's clock) and ``duration_ms`` (monotonic on the worker), so a step's duration never

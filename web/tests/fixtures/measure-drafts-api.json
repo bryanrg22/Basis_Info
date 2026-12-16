@@ -686,6 +686,9 @@
        ],
        "formula": "111.71 LF drafted by Basis from the lidar shell: 2 eave edges of the roof outline; not verified; expected error about 6.2 % (measured on two houses)",
        "inputs": {
+        "MEASURE_DRAFTS_CUT_ROOF": "refuse",
+        "MEASURE_DRAFTS_SIZE_CHECK": "refuse",
+        "MEASURE_DRAFTS_WALL_HEIGHT": "reread",
         "assumptions": [
          "gutters on the eave edges the lidar planes slope down to"
         ],
@@ -703,6 +706,11 @@
          "replaces": {
           "formula": "2 eaves x (49.60 ft long side + 2 x 1 ft overhang)",
           "quantity": "103.20 LF"
+         },
+         "settings": {
+          "MEASURE_DRAFTS_CUT_ROOF": "refuse",
+          "MEASURE_DRAFTS_SIZE_CHECK": "refuse",
+          "MEASURE_DRAFTS_WALL_HEIGHT": "reread"
          },
          "source": "USGS 3DEP lidar IA_Test_2020 (2020), public records gather <id>",
          "unit": "LF",
@@ -858,6 +866,9 @@
      ],
      "formula": "111.71 LF drafted by Basis from the lidar shell: 2 eave edges of the roof outline; not verified; expected error about 6.2 % (measured on two houses)",
      "inputs": {
+      "MEASURE_DRAFTS_CUT_ROOF": "refuse",
+      "MEASURE_DRAFTS_SIZE_CHECK": "refuse",
+      "MEASURE_DRAFTS_WALL_HEIGHT": "reread",
       "assumptions": [
        "gutters on the eave edges the lidar planes slope down to"
       ],
@@ -875,6 +886,11 @@
        "replaces": {
         "formula": "2 eaves x (49.60 ft long side + 2 x 1 ft overhang)",
         "quantity": "103.20 LF"
+       },
+       "settings": {
+        "MEASURE_DRAFTS_CUT_ROOF": "refuse",
+        "MEASURE_DRAFTS_SIZE_CHECK": "refuse",
+        "MEASURE_DRAFTS_WALL_HEIGHT": "reread"
        },
        "source": "USGS 3DEP lidar IA_Test_2020 (2020), public records gather <id>",
        "unit": "LF",
@@ -1023,6 +1039,9 @@
        ],
        "formula": "2,316.53 SF drafted by Basis from the lidar shell: 2,011.23 SF of roof in plan x 1.1518 (the roof planes' slope, 29.5 degrees on average); not verified; expected error about 10.4 % (measured on two houses)",
        "inputs": {
+        "MEASURE_DRAFTS_CUT_ROOF": "refuse",
+        "MEASURE_DRAFTS_SIZE_CHECK": "refuse",
+        "MEASURE_DRAFTS_WALL_HEIGHT": "reread",
         "assumptions": [
          "roof surface: the outline's plan area x the lidar planes' slope factor"
         ],
@@ -1042,6 +1061,11 @@
          "replaces": {
           "formula": "((2400 SF GLA / 2 stories) + 440 SF garage + 165.33 ft perimeter x 1 ft overhang) x 1.118 pitch",
           "quantity": "2018.36 SF"
+         },
+         "settings": {
+          "MEASURE_DRAFTS_CUT_ROOF": "refuse",
+          "MEASURE_DRAFTS_SIZE_CHECK": "refuse",
+          "MEASURE_DRAFTS_WALL_HEIGHT": "reread"
          },
          "source": "USGS 3DEP lidar IA_Test_2020 (2020), public records gather <id>",
          "unit": "SF",
@@ -1194,6 +1218,9 @@
      ],
      "formula": "2,316.53 SF drafted by Basis from the lidar shell: 2,011.23 SF of roof in plan x 1.1518 (the roof planes' slope, 29.5 degrees on average); not verified; expected error about 10.4 % (measured on two houses)",
      "inputs": {
+      "MEASURE_DRAFTS_CUT_ROOF": "refuse",
+      "MEASURE_DRAFTS_SIZE_CHECK": "refuse",
+      "MEASURE_DRAFTS_WALL_HEIGHT": "reread",
       "assumptions": [
        "roof surface: the outline's plan area x the lidar planes' slope factor"
       ],
@@ -1213,6 +1240,11 @@
        "replaces": {
         "formula": "((2400 SF GLA / 2 stories) + 440 SF garage + 165.33 ft perimeter x 1 ft overhang) x 1.118 pitch",
         "quantity": "2018.36 SF"
+       },
+       "settings": {
+        "MEASURE_DRAFTS_CUT_ROOF": "refuse",
+        "MEASURE_DRAFTS_SIZE_CHECK": "refuse",
+        "MEASURE_DRAFTS_WALL_HEIGHT": "reread"
        },
        "source": "USGS 3DEP lidar IA_Test_2020 (2020), public records gather <id>",
        "unit": "SF",
@@ -1337,6 +1369,9 @@
        ],
        "formula": "1,426.97 SF drafted by Basis from the lidar shell: 170.61 ft of wall x 9.84 ft main eave x 0.85 (less 15 % openings); not verified; expected error about 6.4 % (measured on six houses)",
        "inputs": {
+        "MEASURE_DRAFTS_CUT_ROOF": "refuse",
+        "MEASURE_DRAFTS_SIZE_CHECK": "refuse",
+        "MEASURE_DRAFTS_WALL_HEIGHT": "reread",
         "assumptions": [
          "walls: the lidar roof outline less an 18 in overhang",
          "wall height: the main eave above grade; 15% openings; gable ends not added"
@@ -1357,6 +1392,11 @@
          "replaces": {
           "formula": "165.33 ft ground perimeter x 9 ft + 141.42 ft x 9 ft x 1 upper stories, less 15% openings",
           "quantity": "2346.63 SF"
+         },
+         "settings": {
+          "MEASURE_DRAFTS_CUT_ROOF": "refuse",
+          "MEASURE_DRAFTS_SIZE_CHECK": "refuse",
+          "MEASURE_DRAFTS_WALL_HEIGHT": "reread"
          },
          "source": "USGS 3DEP lidar IA_Test_2020 (2020), public records gather <id>",
          "unit": "SF",
@@ -1514,6 +1554,9 @@
      ],
      "formula": "1,426.97 SF drafted by Basis from the lidar shell: 170.61 ft of wall x 9.84 ft main eave x 0.85 (less 15 % openings); not verified; expected error about 6.4 % (measured on six houses)",
      "inputs": {
+      "MEASURE_DRAFTS_CUT_ROOF": "refuse",
+      "MEASURE_DRAFTS_SIZE_CHECK": "refuse",
+      "MEASURE_DRAFTS_WALL_HEIGHT": "reread",
       "assumptions": [
        "walls: the lidar roof outline less an 18 in overhang",
        "wall height: the main eave above grade; 15% openings; gable ends not added"
@@ -1534,6 +1577,11 @@
        "replaces": {
         "formula": "165.33 ft ground perimeter x 9 ft + 141.42 ft x 9 ft x 1 upper stories, less 15% openings",
         "quantity": "2346.63 SF"
+       },
+       "settings": {
+        "MEASURE_DRAFTS_CUT_ROOF": "refuse",
+        "MEASURE_DRAFTS_SIZE_CHECK": "refuse",
+        "MEASURE_DRAFTS_WALL_HEIGHT": "reread"
        },
        "source": "USGS 3DEP lidar IA_Test_2020 (2020), public records gather <id>",
        "unit": "SF",

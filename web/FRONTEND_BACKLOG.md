@@ -1240,6 +1240,52 @@ check that ties the address to a building puts the pin on it before the views ar
 * **Mock mode.** The sample API (`web/live/sample-property.js`) answers a `search` pin with no
   `placement_check` member; a sample of each status would let the page be built in mock mode.
 
+## 36. Which sources a measurement stands on: what the API offers and the app does not use (EVAL_REPORT 161, December 2026)
+
+The API now says, for every study, which lidar its outside rows stand on or why none, and under
+which settings. Nothing below is built; no screen was added.
+
+* **The operators' list across studies** (`GET /v1/ops/measure-sources`,
+  docs/api/MEASURE_SOURCES.md): one row a study, newest first, any firm (`org_id` keeps one),
+  paged by `next_cursor`. Per study the pin (placed, confirmed, the typed-address check), the
+  newest gather and its lidar outcome (`used`, `none`, `failed`, `off`; the source, the survey
+  and year; the shell `drafted`, `refused`, `unread` or `off` with the first part refused; the
+  footprint on record found or not; the settings in force), the counts of captures and saved
+  street views, and of the roof, siding and gutter rows how many stand on a lidar draft, how
+  many are still unverified and how many kept the formula, with the reasons. The developer
+  pages (`web/developer/`) have no view of it: a table with a firm filter, and a tally by
+  `gather.lidar.outcome` at the top, would answer "which houses used the lidar" at a glance.
+  No address or coordinate is served, so the table names a study by its name and firm.
+* **The lidar outcome on the timeline** (`geo.completed`, `detail.lidar`,
+  docs/api/TIMELINE_AND_AUDIT.md): the app has no wording of its own for a `geo.*` event (none
+  is named anywhere under `web/`). A line for it could say "Lidar: IA_Test_2020 (2020),
+  building drafted", "Lidar: none at this address" or "Lidar: could not be read" from
+  `outcome`, `project`, `year` and `shell`. Name no source beyond the survey's own name and the
+  credit its record carries.
+* **The new "not drafted" sentences** (`takeoff.inputs.draft_not_used`,
+  docs/api/MEASURE_DRAFTS.md, the table of causes). `notUsedHint` in
+  `web/live/measure-drafts.js` chooses the fix from the sentence. As it is today
+  (pinned in `web/tests/measure-drafts-display.test.cjs`): "no public records gather has been
+  made", "... has succeeded: the newest failed", "... has finished yet", "the lidar could not be
+  read ..." and "... gathered around an earlier pin" send the engineer to the Property page to
+  gather again; "found no lidar at this address" and "read the lidar but stored no building
+  shell (GEO_SHELL is off)" say "Measure it yourself with Measure", which is right (gathering
+  again finds the same). Two it words poorly: for "no public records gather has been made" the
+  fix says "Gather the public records again" (there was no first time), and for "no public
+  records gather asked for the lidar (GEO_LIDAR)" it also says to gather again, which cannot
+  help while the setting is off. Choosing the hint by `draft_not_used_code` instead of the
+  sentence would be steadier: `BASIS-GEO-010` is "no lidar here", a `BASIS-GEO-005`, `-006` or
+  `-011` is "try the gather again".
+* **The draft settings on a row** (`takeoff.inputs.MEASURE_DRAFTS_CUT_ROOF`,
+  `MEASURE_DRAFTS_SIZE_CHECK`, `MEASURE_DRAFTS_WALL_HEIGHT`, and `draft.settings`): for the
+  audit trail and operators, not for the engineer's card; the asset page lists a takeoff's
+  inputs and will show the three as it shows any other input.
+* **Mock mode.** The sample API's drafted exterior rows carry the three settings and
+  `draft.settings` (the fixture test requires the same fields as the real API). It has no
+  `GET /v1/ops/measure-sources` and writes no `geo.completed` event; its not-drafted rows
+  have only the two pin reasons (unchanged sentences, `BASIS-MEASURE-004`), none of the new
+  ones.
+
 ## 17. The traced measurement: what the API offers and the app does not use (EVAL_REPORT 97)
 
 The backend accepts a measurement the engineer **traced** instead of typed
