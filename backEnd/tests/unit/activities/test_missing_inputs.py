@@ -190,25 +190,31 @@ def test_a_cabinet_run_is_not_guessed_from_the_perimeter(label: str) -> None:
 # ------------------------------------------------------------------ property-level items
 
 
+# With the formulas on (MEASURE_FORMULA_FALLBACK, the behaviour before EVAL_REPORT 169); off,
+# the default, these rows wait for a measurement whatever the appraisal prints
+# (tests/unit/domain/test_unmeasured.py).
+FORMULAS = {"measure_formula_fallback": True}
+
+
 @pytest.mark.parametrize("label", ["roof", "siding", "gutter", "landscaping"])
 def test_without_stories_the_property_items_name_the_missing_input(label: str) -> None:
     at = room("exterior")
-    t = takeoff_for(label, at, house(stories=None), [at])
+    t = takeoff_for(label, at, house(stories=None), [at], **FORMULAS)
     assert t.inputs[MISSING_INPUT] == "stories"
 
 
 def test_without_a_site_area_landscaping_names_it() -> None:
     at = room("exterior")
-    t = takeoff_for("landscaping", at, house(site_sf=None), [at])
+    t = takeoff_for("landscaping", at, house(site_sf=None), [at], **FORMULAS)
     assert t.inputs[MISSING_INPUT] == "site_area"
-    roof = takeoff_for("roof", at, house(site_sf=None), [at])
+    roof = takeoff_for("roof", at, house(site_sf=None), [at], **FORMULAS)
     assert MISSING_INPUT not in roof.inputs and roof.quantity > 0
 
 
 def test_a_one_and_a_half_story_house_prices_its_roof_on_its_own_footprint() -> None:
     at = room("exterior")
-    one = takeoff_for("roof", at, house(stories=reading("1")), [at])
-    one_and_half = takeoff_for("roof", at, house(stories=reading("1.5")), [at])
+    one = takeoff_for("roof", at, house(stories=reading("1")), [at], **FORMULAS)
+    one_and_half = takeoff_for("roof", at, house(stories=reading("1.5")), [at], **FORMULAS)
     assert one_and_half.quantity < one.quantity  # 1,800 / 1.5 = 1,200 SF footprint, not 1,800
 
 

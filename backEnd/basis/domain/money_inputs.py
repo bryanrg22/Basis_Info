@@ -20,6 +20,13 @@ method applied to inputs the study has (RSMeans' square-foot model, a garage of 
 240 SF per car, the GLA shared over the rooms by typical weights, a wall area from a floor
 area at an 8-foot ceiling), and an input no appraisal carries that every cost segregation
 study estimates (a buried utility lateral). Those are documented methods, not missing data.
+
+Except for the outside quantities a measuring source supplies (EVAL_REPORT 169, Bryan
+2026-12-16, ``MEASURE_FORMULA_FALLBACK`` off by default): the roof, the walls (siding), the
+gutters and the landscaped area. A formula on the appraisal's area and stories for one of those
+*is* a substitute (it measured 17 to 32 % low on the wall height): with no measurement the row
+waits for the engineer (``roof_area``, ``siding_area``, ``gutter_length``,
+``landscaping_area``; :mod:`basis.domain.unmeasured`).
 """
 
 from __future__ import annotations
@@ -60,6 +67,9 @@ def _input(code: str, what: str, fix: str) -> tuple[str, MissingInput]:
 
 APPRAISAL_FIX: Final = "add or correct the field at the appraisal review ({fields})"
 MEASURE_FIX: Final = "enter the measured quantity at the assets review"
+UNMEASURED_FIX: Final = (
+    "at the assets review, on the {row} row: trace {it} in the measure tool or type {what} ({unit})"
+)
 
 INPUTS: Final[dict[str, MissingInput]] = dict(
     (
@@ -146,6 +156,34 @@ INPUTS: Final[dict[str, MissingInput]] = dict(
             "neither the placed-in-service date nor the appraisal's effective date gives a cost "
             "year within the cost index, so the setting's year would apply",
             APPRAISAL_FIX.format(fields="reconciliation.effective_date_of_appraisal"),
+        ),
+        # EVAL_REPORT 169 (MEASURE_FORMULA_FALLBACK off): an outside quantity no measurement
+        # gives. A formula on the appraisal's area and stories is not used in its place.
+        _input(
+            "roof_area",
+            "the roof's area is not measured: Basis has no lidar draft of the roof and does not "
+            "estimate it from the appraisal's living area",
+            UNMEASURED_FIX.format(row="roof", it="the roof", what="its area", unit="SF"),
+        ),
+        _input(
+            "siding_area",
+            "the walls' (siding) area is not measured: Basis has no lidar draft of the walls and "
+            "does not estimate it from the appraisal's living area and stories",
+            UNMEASURED_FIX.format(row="siding", it="the walls", what="their area", unit="SF"),
+        ),
+        _input(
+            "gutter_length",
+            "the gutters' length is not measured: Basis has no lidar draft of the eaves and does "
+            "not estimate it from the appraisal's living area",
+            UNMEASURED_FIX.format(
+                row="gutter", it="the eaves", what="the gutters' length", unit="LF"
+            ),
+        ),
+        _input(
+            "landscaping_area",
+            "the landscaped area is not measured: Basis does not estimate it as the lot less the "
+            "house",
+            UNMEASURED_FIX.format(row="landscaping", it="the lawn", what="its area", unit="SF"),
         ),
         _input(
             "takeoff_areas_typical",

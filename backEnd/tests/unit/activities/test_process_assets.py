@@ -844,7 +844,14 @@ async def test_measured_areas_price_the_property_items_and_size_the_rooms(
     from datetime import date
 
     settings = deps.settings.model_copy(
-        update={"cost_table_path": str(fixture_path("cost_table.json")), "cost_year": 2026}
+        update={
+            "cost_table_path": str(fixture_path("cost_table.json")),
+            "cost_year": 2026,
+            # The roof priced on the formula (MEASURE_FORMULA_FALLBACK, EVAL_REPORT 169): this
+            # test is about the formula's row; with the default the roof waits for the
+            # engineer (test_no_formula_fallback_pipeline.py).
+            "measure_formula_fallback": True,
+        }
     )
     priced = make_deps(deps.sessionmaker, deps.storage, settings)
     await seed_extraction(
@@ -933,7 +940,13 @@ async def test_takeoff_areas_typical_measures_nothing(
     """EVAL_REPORT 78: TAKEOFF_AREAS=typical once priced the tile on the typical area and the
     roof as a count; typical areas are not a measurement, so both name the setting."""
     settings = deps.settings.model_copy(
-        update={"takeoff_areas": "typical", "cost_index": "setting"}
+        # The formulas on (EVAL_REPORT 169): with them off the roof names its own measurement
+        # whatever the areas setting (tests/unit/domain/test_unmeasured.py).
+        update={
+            "takeoff_areas": "typical",
+            "cost_index": "setting",
+            "measure_formula_fallback": True,
+        }
     )
     legacy = make_deps(deps.sessionmaker, deps.storage, settings)
     await seed_extraction(deps, analyzed, MEASURED_FIELDS)
@@ -1203,7 +1216,14 @@ async def test_every_cost_row_carries_a_trail_that_matches_its_columns(
     from basis.db.models import Study
 
     settings = deps.settings.model_copy(
-        update={"cost_table_path": str(fixture_path("cost_table.json")), "cost_year": 2026}
+        update={
+            "cost_table_path": str(fixture_path("cost_table.json")),
+            "cost_year": 2026,
+            # The roof priced on the formula (MEASURE_FORMULA_FALLBACK, EVAL_REPORT 169): this
+            # test is about the formula's row; with the default the roof waits for the
+            # engineer (test_no_formula_fallback_pipeline.py).
+            "measure_formula_fallback": True,
+        }
     )
     priced = make_deps(deps.sessionmaker, deps.storage, settings)
     await seed_extraction(

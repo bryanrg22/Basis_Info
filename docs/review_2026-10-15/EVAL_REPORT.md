@@ -30706,6 +30706,221 @@ Where it is: `basis/llm/attempts.py` (new), `basis/llm/call.py`, `providers.py`,
 `$BASIS_EVAL_DATA_DIR/verification/trace_llm_attempts/v1/` (the probe and its before and after
 results, the planted-mistake runner and its two runs).
 
+## 169. No formula stands in for an outside measurement: the roof, siding, gutter and lawn wait for the engineer (2026-12-16)
+
+Bryan, 2026-12-16, on reading section 145 (the wall height taken as 9 ft a storey measured 17 to
+32 % low): "isn't this bad? basis falling back to formulas that are inaccurate? We should make it
+so that instead of falling back on formulas, it just straight does not fall back on anything,
+and it's like a normal tool where the engineers have to go and put things manually." He
+confirmed it the same day: when Google Earth and the lidar do not work, Basis falls back on "the
+traditional manual way these engineers were doing it", because the formula gives wrong data. This
+section maps every formula the takeoff uses, says which ones stood in for a measurement and
+which do not, builds the rule behind `MEASURE_FORMULA_FALLBACK` (false, his choice, the
+default), and counts the rows it changes on stored data. No model call, nothing spent, no
+migration, no workflow change, no new error code.
+
+**The standard.** The fail-safe money rule (section 78) already says a missing input is never
+replaced by a typical value: the row is written unpriced with `input:<code>` and the report is
+withheld until the engineer supplies it. A takeoff in the industry tools a cost segregation
+engineer uses (a measuring tool on drawings or imagery, the engineer's own tape) has no
+quantity until someone measures it; nothing fills it from the building's living area. The
+cost guides price a roof, a wall face and a gutter run per measured SF or LF (RSMeans unit
+costs), and our own measurements of the formulas against drawings (section 105: M0 is the
+formula) found the formula 18.8 % low on the roof surface (2 houses), 32.5 % low on the wall
+face (6 houses) and 49.1 % low on the gutters (2 houses); section 145.5 found the 9 ft storey
+17 to 32 % low on the wall height. These are not published methods on inputs the study has
+(section 78's exception): they are estimates of a measurement the study does not have.
+
+### 169.1 The map: every formula, and what happens to it
+
+Read in `basis/domain/measurements.py`, `takeoffs.py`, `measure_drafts.py`, `traced.py`,
+`structure.py`, `basis/activities/draft_inputs.py`, `process_assets.py` and
+`money_inputs.py` before any change. "Can a measuring source supply it today" means a source
+the product has: the lidar draft (sections 110, 162), the engineer's trace in the measure tool
+on the Earth ruler, Street View or a photograph (sections 97, 126, 145, 152), or a typed
+quantity (section 78).
+
+| Quantity | Formula | Inputs | Measured by a source today? | What it is | Decision |
+|---|---|---|---|---|---|
+| Roof surface (SF) | (GLA / stories + garage + perimeter x 1 ft overhang) x 1.118 (6/12 pitch) | GLA, stories, garage | yes: the lidar draft, the engineer's trace on the Earth ruler | an estimate of a measurement (18.8 % low, 105) | **removed**: waits (`input:roof_area`) |
+| Siding, the wall face (SF) | ground perimeter (4 x sqrt(footprint)) x 9 ft a storey, less 15 % openings | GLA, stories | yes: the lidar draft, a traced facade (152, 157) | an estimate of a measurement (32.5 % low, 105; wall height 17 to 32 % low, 145.5) | **removed**: waits (`input:siding_area`) |
+| Gutter (LF) | 2 x (long side + 2 ft) of a 1.5:1 rectangle | GLA, stories | yes: the lidar draft's eaves, the engineer's trace | an estimate of a measurement (49.1 % low, 105) | **removed**: waits (`input:gutter_length`) |
+| Landscaping (SF) | site area less the ground footprint | site area, GLA, stories | yes: the engineer's trace on the Earth ruler (no lidar draft) | an upper bound of a measurement, flagged `takeoff:upper_bound` since section 37 | **removed**: waits (`input:landscaping_area`) |
+| Patio (SF) | the appraisal sketch's dimensioned patio (`TAKEOFF_SKETCH`, off) | the sketch | the sketch is itself a drawing with dimensions | a drawn measurement, read | kept |
+| Garage area (SF) | the sketch's garage, else the cost approach's line, else cars x 240 SF | the appraisal | the appraisal prints it | the appraisal's measurement; cars x 240 is an estimate | kept (question 1) |
+| Room floor areas (SF) | the GLA shared over the rooms by typical weights | GLA, room program | the interior draft from photographs (`MEASURE_DRAFTS_INTERIOR`, off) | an estimate inside a measured total | kept (question 2) |
+| Interior wall area, perimeter | floor x 3.5 at an 8 ft ceiling; 4 x sqrt(area) | the room's area | the interior draft | an estimate | kept (question 2) |
+| Waste factors, wainscoting at 2 ft | published or trade allowances | the quantity | not a measurement | a published allowance | kept |
+| The building (RSMeans square-foot model), concealed rows | the cost book's model on the GLA, stories and class | the appraisal | not a measurement: the published method (44, 49) | a published method on inputs the study has | kept |
+| Small systems' assumed laterals and 2 exterior doors | `structure:assumed_quantity` | none | no | an assumed count, flagged | kept (question 3) |
+| 15 % openings on a lidar wall face and a traced facade | WALL_OPENINGS_SHARE | the measured face | no source counts the openings' area yet | an allowance on a measurement | kept (question 4) |
+| Driveway, walkway, fence and the other site labels (`NEEDS_MEASUREMENT`) | none: counted EA, unpriced `cost:COST_NEEDS_QUANTITY` | | the engineer | already no formula | unchanged |
+
+Only the four removed quantities are estimates of an outside measurement that a measuring
+source in the product supplies today. A lidar-drafted row is unchanged: it keeps the formula's
+quantity on its draft record (`replaced_quantity`), shown to the engineer as what the draft
+replaced; it is never priced.
+
+### 169.2 What was built
+
+* `MEASURE_FORMULA_FALLBACK` (bool, default **false**; `config.py` header and `.env.example`).
+  `true` is the behaviour before this section, kept for comparison.
+* `basis/domain/unmeasured.py`: the four labels and their codes, the waiting row (quantity 0 in
+  the label's own unit, no formula number anywhere on it, `input:<code>`), and `source_of`,
+  which says where each of these rows' quantity came from.
+* `money_inputs.INPUTS` gains `roof_area`, `siding_area`, `gutter_length`, `landscaping_area`,
+  each with what is missing and the fix in the reviewer's words: "at the assets review, on the
+  roof row: trace the roof in the measure tool or type its area (SF)".
+* `TakeoffPlan.build`: with the setting off, a label no lidar draft sizes loses its formula
+  quantity and waits on its code, whatever the appraisal prints or lacks (with the GLA or the
+  stories missing too, the measurement is still what it needs, so it names that, not the
+  appraisal field). `_draft_takeoff`: the first row of the label waits; the other rows of the
+  label are measured with it (quantity 0, `measured_with_asset`) and carry no blocker of their
+  own, so the engineer measures the property's roof once and it is counted once.
+* Every one of these rows now says where its quantity came from, on its takeoff inputs:
+  `measure_source` (`lidar_draft`, `engineer`, `waiting`, `with_row`) and
+  `measure_source_text`, for example "no measurement: entered by the engineer (roofer's
+  report)", "drafted by Basis from the lidar, verified by the engineer", or "waiting for the
+  engineer: no measurement of the roof (no lidar was read for this study (no public records
+  gather was asked for)); Basis does not estimate it from the appraisal". A row measured with
+  the one the engineer filled in takes that row's source, so the report's methodology counts
+  it as the engineer's.
+* No new route: the engineer enters the value through the ones that exist (an `asset`
+  correction's `quantity`, `quantity_unit`, `quantity_source`, or a traced `measurement`;
+  docs/api/OVERRIDES.md section 4). It stands across revisions (section 114). A price override
+  on a waiting row does not price it (section 78, unchanged).
+* Activity-only: the setting is read in `process_assets`, so recorded workflow histories
+  replay unchanged and no Temporal patch is needed. No migration: the takeoff inputs are JSON.
+* The catalogue's `BASIS-MEASURE-004` description now says the row waits instead of "keeps
+  today's formula"; docs: STUDY_RESULT.md (the blockers table), REVIEW_RULES.md, AGENTS.md
+  (the fail-safe bullet), `web/FRONTEND_BACKLOG.md` section 21 (the app offers Measure on these
+  rows already but does not mark them as needing it, nor show `measure_source_text`).
+
+### 169.3 Rows changed on stored data
+
+`python -m evals.no_formula_fallback` replays stored exports through the takeoff's own code
+(`TakeoffPlan.build` on the export's extraction fields and rooms, then `_takeoff` row by row,
+once per setting), and drafts the 199 stored shells of section 159 with today's default
+settings. Deterministic, $0. Run files: `$BASIS_EVAL_DATA_DIR/verification/no_formula_fallback/v1/run_2026-12-16/`; the
+client figures are in a private report under `$BASIS_EVAL_DATA_DIR/reports/`.
+
+*Live-run exports* (12 exports of one client property: runs 1 to 7 and three signed revisions
+of run 8):
+
+| Export | Outside rows | Rows that now wait | Rows measured with them ($0 before and after) | Kept (a lidar draft or the engineer's) | Share of the priced total that stood on a formula |
+|---|---|---|---|---|---|
+| Runs 1 to 3 (4 exports, 2026-10-29) | 7 to 35 | 4 (roof, siding, gutter, lawn) | 3 to 31 | 0 | 17.0 to 18.2 % |
+| Runs 4 to 7 (5 exports) | 7 to 40 | 4 | 3 to 36 | 0 | 7.3 to 7.5 % |
+| Run 8, revisions 4, 8, 9 (signed) | 33 to 35 | 1 (the lawn) | 10 | 22 to 24 | 4.1 to 4.2 % |
+
+Every one of the 12 exports gains a blocker per waiting quantity, so none of them would have
+released a report before the engineer entered those quantities: 4 entries on each of runs 1 to
+7, 1 on run 8 (whose roof and siding the engineer had already entered, and whose gutter was a
+lidar draft). The regression check on the same data: with the setting on, the replay gives back
+the exact quantity each export recorded for each label it priced on a formula, 39 of 39.
+
+*The 199 coverage houses (section 159's stored shells, today's draft settings):* all three of
+roof, siding and gutter drafted on 161; drafted roof 170, siding 165, gutter 166. The rows that
+would have fallen back on the formula and now wait: 96 of 597 (16.1 %): roof 29, siding 34,
+gutter 33. Why: the shell refused (`BASIS-GEO-018`) on 15 houses, no shell at the address 4,
+the size check (the roof under half or over twice the footprint on record) 5, the roof cut by
+the area read 2, `BASIS-GEO-022` 2, `BASIS-GEO-019` 1, and parts: the wall height not held
+when read again (siding) 5, no walls (`BASIS-GEO-017`) 2, the eaves not a valid measurement
+(gutter) 4. The lawn is never drafted, so every study's landscaping row waits for the engineer.
+
+### 169.4 Tests and planted mistakes
+
+* `tests/unit/domain/test_unmeasured.py` (new): the codes, units and fixes; the plan with the
+  default off; the row waiting with no lidar, with the shell refused, with no shell, whatever
+  the appraisal prints (5 cases, including no fields at all), with `TAKEOFF_AREAS=typical`; a
+  drafted row identical under both settings; one part refused; measured once; a counted row and
+  a room row untouched; the formulas back with the setting on; the engineer's quantity pricing
+  the waiting row; `source_of` for each kind; a row measured with a filled-in one.
+* `tests/unit/activities/test_no_formula_fallback_pipeline.py` (new, Postgres, through the real
+  activity and the study result): no lidar (one blocker per quantity, the fix text, the
+  allocation withheld), the shell refused (the lidar's reason on the row), a drafted house the
+  same under both settings, the formulas on (main's 2,018.36 SF roof), and the engineer typing
+  the three quantities at revision 2 on either roof row: priced, the roof counted once, the
+  blockers gone, and no blocker the formulas' run does not have.
+* `tests/unit/config/test_formula_fallback_setting.py` (new), `tests/unit/evals/test_no_formula_fallback_eval.py` (new).
+* Changed: `test_missing_inputs.py` (3 tests about the formulas' own missing inputs now set
+  the setting true: with it off those rows wait on the measurement, not on the stories or the
+  site area) and `test_sketch_takeoff.py` (the sketch's roof is the formula on the sketch's
+  areas: its tests set the setting true, and a new test shows the roof waiting with it off
+  while the sketch's patio and garage stay).
+* Changed, Postgres: `test_measure_drafts_pipeline.settings_for`, the helper the drafts, row
+  order, site items, measure-source and row-removal tests price with, now sets
+  `MEASURE_FORMULA_FALLBACK=true` unless the test passes it: those 59 tests are about the drafts,
+  which row carries a property quantity, and the site items, and were written when "today's row"
+  was the formula; with the default the rows wait, which the new file tests by passing `false`.
+  Two tests in `test_process_assets.py` about the formula's own row (the measured house's roof
+  priced from the table, every cost row's trail) and the `TAKEOFF_AREAS=typical` test set it too.
+  The full integration run before these changes failed 65 tests, all in these files and all on
+  a roof, siding or gutter row that now waits instead of being priced.
+
+Planted mistakes, one at a time, against the unit tests: 17 planted. 16 failed a test: the default set to true; the rule ignoring
+the setting; the formula quantity kept beside the code; landscaping left on its formula; the
+gutter in SF; every row of a label waiting (no measured-once); the second row keeping the
+missing input; the lidar's reason dropped from the row; the lidar's reason left out of the
+row's text; a waiting row labelled `appraisal_derived`; the waiting code not recognised; the
+engineer's row read as still waiting; a row measured with a filled-in one not taking its
+source; "no gather" said as "no lidar draft"; the fix naming no row; the harness counting kept
+measurements as waiting. The one that passed, drafted labels overridden too, changes nothing:
+`_draft_takeoff` reads a label's draft before its missing input, so a drafted row is the draft
+either way (an equivalent change, not a missed mistake; the drafted-row test pins the
+behaviour). Mistakes were planted against the unit tests only; the Postgres tests were run on
+the unchanged code.
+
+### 169.5 Step by step on one real house
+
+Six numbered pictures in `$BASIS_EVAL_DATA_DIR/verification/no_formula_fallback/v1/pictures_2026-12-16/`
+(private: they quote the client's figures), made by the takeoff code on live run 8's signed
+revision replayed as if no lidar were available: (1) what the formulas guessed against what was
+measured on that house (roof 28 % low, gutters 23 % low, walls within 1 %), (2) the four rows
+blank, unpriced, with the reason, (3) the four blockers and the report withheld, (4) the engineer
+entering the measurements the signed revision holds, (5) each row priced on them with its source,
+(6) no blocker left from these rows and the four rows pricing to the signed report's total to the
+cent. The lawn was never measured on that house, so picture 4 enters the area the signed report
+used and says so in red; it is the one value in the walk that is not a measurement.
+
+### 169.6 Suites and gates
+
+Provider keys unset, Postgres on the local test server, after merging `origin/main`:
+`ruff check` clean; `ruff format --check` 1,280 files; plain `mypy` 591 files clean; the
+catalogue (regenerated for `BASIS-MEASURE-004`), the OpenAPI document and the rule fingerprints
+up to date; the client-data guard clean. Unit suite (`-m "not integration and not slow"`): 9,051
+passed, 16 skipped, 17 errors: the errors are `tests/api/test_input_records.py` and
+`tests/integration/db/test_linked_accounts.py`, which need Postgres and are not marked
+`integration`, so without `BASIS_TEST_POSTGRES_URL` they try Docker (not running here); they pass
+in the Postgres run below. Every file this change touched or that failed in the integration run,
+on Postgres: 16 files, 287 passed, 0 failed, 0 skipped in 165 s. The full integration and slow suite was run once, before the test changes
+above: 2,434 passed, 9 skipped, 65 failed in 2,043 s, every failure in the files listed in 169.4
+and on a row that now waits; it was not run again in full after them.
+
+### 169.7 Not verified
+
+* No live study was priced under the new default; the stored exports were replayed through the
+  takeoff code, not through a running stack, and the replay cannot rebuild a lidar draft (the
+  shell is in the gather, not the export), so a row an export recorded on a draft or the
+  engineer's quantity is counted as kept rather than re-drafted.
+* The app was read, not opened: it offers Measure on these rows (an outside row with an area or
+  a length) but was not driven through entering one.
+* A traced `measurement` on a waiting row was not run through Postgres; it goes through the
+  same `_engineer_inputs` as the typed quantity, which was.
+* The operator page's measure-sources counts (section 161) still count roof, siding and gutter
+  rows by lidar draft and reason; they do not count the waiting and entered rows separately.
+
+### 169.8 Kept, for Bryan to decide
+
+1. The garage's area from the car count (cars x 240 SF) when the appraisal prints no area:
+   an estimate of a measurement the appraisal did not give. Make it wait too?
+2. The room floor areas shared from the GLA, and the interior wall area at an 8 ft ceiling:
+   estimates inside a measured total; the interior draft from photographs measures them but is
+   off. Make interior rows wait for a measurement too, or keep the share of a printed total?
+3. The small systems' assumed laterals and two exterior doors (`structure:assumed_quantity`).
+4. The 15 % openings taken off a measured wall face (lidar or traced): an allowance, not a
+   formula for the whole quantity; nothing measures the openings' area yet.
+
 ## 171. Laser only, Google Earth only, or both: which source a study should trust (2026-12-16)
 
 **Question (Bryan).** "If a system only has LiDAR and Google Earth, which one is it going to

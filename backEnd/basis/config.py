@@ -851,6 +851,19 @@ class Settings(BaseSettings):
     measure_interior_reasoning_effort: Effort = "low"
     measure_interior_max_tokens: int = Field(default=1200, ge=256, le=8000)
     measure_draft_verify_usd: float = Field(default=250.0, ge=0, le=1_000_000)
+    # MEASURE_FORMULA_FALLBACK (false; EVAL_REPORT 169, Bryan 2026-12-16): what the roof,
+    # siding, gutter and landscaping rows get when no measurement exists (no lidar draft: no
+    # lidar at the address, no gather, or the draft refused; nothing measures the lawn).
+    # false: nothing. The row is written unpriced and waits for the engineer (`input:roof_area`,
+    # `input:siding_area`, `input:gutter_length`, `input:landscaping_area`, one row per
+    # quantity, the others of the label measured with it), the result's `blockers` name it and
+    # the report is withheld until the engineer traces or types it at the assets review; each
+    # of these rows says where its quantity came from (`measure_source`, `measure_source_text`).
+    # The formulas from the appraisal's living area and stories measured 17 to 32 % low on the
+    # wall height (section 145.5), 32.5 % on the wall face and 49 % on the gutters (105, 151.1).
+    # true: the formulas fill the gap and price the row, as before (kept for comparison). A row
+    # a measurement exists for (a lidar draft, the engineer's) is the same either way.
+    measure_formula_fallback: bool = False
     # CORRECTIONS_STAND (EVAL_REPORT 114): an engineer's asset correction (a class, a typed or
     # traced quantity, a verified draft) applies to every later revision of the row until the
     # engineer changes or resets it. Off: it applies to the one revision its rejection builds,
