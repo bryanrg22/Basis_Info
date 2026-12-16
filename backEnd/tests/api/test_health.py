@@ -152,6 +152,8 @@ def test_only_known_routes_exist(app: FastAPI) -> None:
         "POST /v1/studies/{study_id}/property/site-drafts",
         "GET /v1/ops/studies/{study_id}/documents",
         "GET /v1/ops/studies/{study_id}/documents/{document_id}/content",
+        # one study's whole trace (test_study_trace_api.py, docs/api/STUDY_TRACE.md)
+        "GET /v1/ops/studies/{study_id}/trace",
         "GET /v1/studies",
         "POST /v1/studies",
         "GET /v1/studies/{study_id}",

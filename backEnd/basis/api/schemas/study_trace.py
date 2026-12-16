@@ -1,0 +1,248 @@
+"""``GET /v1/ops/studies/{id}/trace``: one study's whole trace, for platform operators
+(docs/api/STUDY_TRACE.md, EVAL_REPORT 164). The document is built by
+:func:`basis.audit.study_trace.build_trace`; these models are its contract (a unit test
+validates the builder's output against them)."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import Any, Literal
+
+from pydantic import Field
+
+from basis.api.schemas.common import ResponseModel
+
+TraceKind = Literal[
+    "run",
+    "stage",
+    "step",
+    "model_call",
+    "external_call",
+    "user_action",
+    "operator_action",
+    "model_change",
+    "system",
+    "input",
+    "output",
+    "signature",
+    "alert",
+    "client_error",
+    "gather",
+    "capture",
+]
+TraceStatus = Literal["ok", "error", "cancelled", "open"]
+
+
+class TraceActorOut(ResponseModel):
+    type: str = Field(description="`engineer`, `operator`, `model` or `system`.")
+    user_id: uuid.UUID | None = Field(description="The person (`users.id`), when one acted.")
+    display: str | None = Field(
+        description="The person's display name, else their email, as the users table has it."
+    )
+
+
+class TraceRunRefOut(ResponseModel):
+    id: uuid.UUID | None = Field(description="`runs.id`; null when the row is unknown.")
+    run_id: str | None = Field(description="Temporal's run id; null when unknown.")
+
+
+class TraceStepRefOut(ResponseModel):
+    activity: str | None = Field(description="The activity's name (`analyze_photo`).")
+    activity_id: str | None = Field(
+        description="The step (`analyze_photo:<document id>:r1`); null on a call that could "
+        "not be tied to a step."
+    )
+    attempt: int | None = Field(description="The attempt; null on a step with no end row.")
+
+
+class TraceEntryOut(ResponseModel):
+    """One thing that happened. Every entry has this envelope, whatever its kind."""
+
+    seq: int = Field(description="Position in the trace, from 1.")
+    parent_seq: int | None = Field(
+        description="The step attempt a call is nested under; null at the top level."
+    )
+    depth: int = Field(description="0 at the top level, 1 under a step attempt.")
+    at: datetime = Field(
+        description="When it began, on the database clock: the row's time minus its "
+        "measured duration for a step attempt and a call, the row's time otherwise."
+    )
+    recorded_at: datetime = Field(description="When the row was written (database clock).")
+    kind: TraceKind
+    name: str = Field(
+        description="An event's type (`review.decided`), a step's activity id, a call's "
+        "operation and model (`chat <model>`), or `<table>.row` for a row no event stands for."
+    )
+    actor: TraceActorOut
+    org_id: uuid.UUID = Field(description="The study's firm (read through `studies.org_id`).")
+    study_id: uuid.UUID
+    stage: str | None = Field(description="The study's stage on the row, when it carries one.")
+    revision: int | None
+    run: TraceRunRefOut | None = Field(description="The execution, where the row names one.")
+    step: TraceStepRefOut | None = Field(description="On a step attempt and on a call.")
+    duration_ms: int | None = Field(
+        description="A step attempt's duration, a call's elapsed time, a stage visit's "
+        "length, a gather's or capture's started-to-finished time."
+    )
+    status: TraceStatus | None = Field(
+        description="`ok`, `error`, `cancelled`, or `open` (started, no end recorded); null "
+        "when the row says nothing about an outcome."
+    )
+    code: str | None = Field(description="The row's `BASIS-<AREA>-<nnn>` code, if it has one.")
+    request_id: str | None = Field(
+        description="The API request that wrote the row (never a provider's request id)."
+    )
+    ids: dict[str, Any] = Field(
+        description="`source` (the table) and `id` (the row), and the ids it links to: "
+        "`event_seq`, `entity_type`/`entity_id`, `document_id`, `review_id`, `correction_id`, "
+        "`signature_id`, `client_error_id`, `gather_id`, `capture_id`, `call_id`, `parent_id`."
+    )
+    detail: dict[str, Any] = Field(
+        description="The row's own facts (docs/api/STUDY_TRACE.md section 4)."
+    )
+
+
+class TraceOrgOut(ResponseModel):
+    id: uuid.UUID
+    name: str | None
+
+
+class TraceCreatorOut(ResponseModel):
+    user_id: uuid.UUID | None
+    display: str | None
+
+
+class TraceRunOut(ResponseModel):
+    id: uuid.UUID
+    run_id: str = Field(description="Temporal's run id.")
+    workflow_id: str
+    workflow_version: str
+    input_revision: int
+    started_at: datetime
+    ended_at: datetime | None
+    outcome: str | None
+
+
+class TraceStudyOut(ResponseModel):
+    id: uuid.UUID
+    name: str = Field(description="The study's property name.")
+    status: str
+    stage: str
+    revision: int
+    created_at: datetime
+    purged_at: datetime | None
+    failure_code: str | None
+    org: TraceOrgOut
+    created_by: TraceCreatorOut
+    workflow_id: str | None
+    runs: list[TraceRunOut]
+
+
+class TraceVerdictOut(ResponseModel):
+    complete: bool = Field(
+        description="True only when no gap is open. Never true when the stored files the "
+        "trace names were not all opened."
+    )
+    healthy: bool = Field(description="True only when no problem is open.")
+    open_gaps: int
+    open_problems: int
+    files_checked: bool = Field(description="Every stored file the trace names was opened.")
+    summary: str
+
+
+class TraceFindingItemOut(ResponseModel):
+    entry: int | None = Field(description="The entry's `seq`; null when it is about no one entry.")
+    name: str | None
+    id: str | None = Field(description="The entry's row id.")
+    open: bool = Field(description="False when a later row resolved it.")
+    reason: str
+
+
+class TraceFindingOut(ResponseModel):
+    code: str
+    what: str = Field(description="What the code means.")
+    count: int
+    open: int
+    items: list[TraceFindingItemOut] = Field(description="At most 200; `more` counts the rest.")
+    more: int
+
+
+class TraceSumsOut(ResponseModel):
+    steps: int
+    step_attempts: int
+    step_failures: int = Field(description="Attempts that failed or were cancelled.")
+    step_ms: int
+    step_ms_max: int
+    model_calls: int
+    external_calls: int = Field(description="Paid calls that are not model calls.")
+    call_errors: int
+    input_tokens: int
+    output_tokens: int
+    cache_read_input_tokens: int
+    cache_creation_input_tokens: int
+    reasoning_output_tokens: int
+    cost_usd: str = Field(description="Dollars, as a decimal string.")
+    call_latency_ms: int
+
+
+class TraceStudyTotalsOut(TraceSumsOut):
+    entries: int
+    events: int
+    event_types: int
+    first_at: datetime | None
+    last_at: datetime | None
+    span_ms: int | None
+    runs: int
+    files_named: int
+
+
+class TraceStageTotalsOut(TraceSumsOut):
+    stage: str | None
+    visits: int
+    time_ms: int = Field(description="The closed visits' lengths, summed.")
+    review_wait_ms: int
+
+
+class TraceStepTotalsOut(TraceSumsOut):
+    activity: str | None
+
+
+class TraceTotalsOut(ResponseModel):
+    study: TraceStudyTotalsOut
+    by_kind: dict[str, int]
+    by_event: dict[str, int] = Field(description="The timeline's events by type.")
+    by_stage: list[TraceStageTotalsOut]
+    by_step: list[TraceStepTotalsOut]
+
+
+class TracePayloadsOut(ResponseModel):
+    requested: bool
+    included: int
+    truncated: int
+    omitted: int = Field(description="Left out because the total cap was reached.")
+    missing: int = Field(description="Asked for and not read (not in storage).")
+    bytes: int
+    max_bytes_each: int
+    max_bytes_total: int
+
+
+class StudyTraceOut(ResponseModel):
+    schema_version: int
+    generated_at: datetime
+    study: TraceStudyOut
+    verdict: TraceVerdictOut
+    entries: list[TraceEntryOut] = Field(description="This page's entries, in trace order.")
+    totals: TraceTotalsOut = Field(description="Of the whole trace, not of the page.")
+    problems: list[TraceFindingOut] = Field(description="What the rows say went wrong.")
+    gaps: list[TraceFindingOut] = Field(
+        description="What the trace cannot show, or what does not add up."
+    )
+    not_checked: list[str] = Field(description="What a trace with no gap still does not prove.")
+    known_limits: list[str]
+    matching: str = Field(description="The rule that nests a call under a step attempt.")
+    clock: str
+    payloads: TracePayloadsOut
+    next_cursor: int | None = Field(
+        default=None, description="The last entry's `seq` when more follow; null on the last page."
+    )

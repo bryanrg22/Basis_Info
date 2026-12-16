@@ -31,6 +31,7 @@ from basis.api.routes import (
     site_drafts,
     spend,
     studies,
+    study_trace,
     timeline,
     workflow,
 )
@@ -84,5 +85,6 @@ def api_routers() -> list[APIRouter]:
         property_public.writes,
         property_public.ops_reads,
         measure_sources.reads,
+        study_trace.reads,
         site_drafts.writes,
     ]
