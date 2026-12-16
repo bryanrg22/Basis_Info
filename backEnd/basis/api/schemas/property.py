@@ -67,6 +67,19 @@ class PlacementAddressPointOut(ResponseModel):
     )
 
 
+class PlacementParcelOut(ResponseModel):
+    """The parcel tier of the placement check (`CAPTURE_PIN_PARCEL`, EVAL_REPORT 174)."""
+
+    tied: bool = Field(
+        description="One lot carried the typed address and one building stood on it."
+    )
+    source: str | None = Field(description="The registry's parcel layer that answered.")
+    parcel_id: str | None = Field(description="The lot's id in that layer.")
+    lots: int = Field(description="Lots within 200 m of the search's point carrying the address.")
+    buildings: int = Field(description="Buildings on record (40 m2 or more) standing on the lot.")
+    why: str | None = Field(description="Why nothing was tied; null when tied.")
+
+
 class PlacementCheckOut(ResponseModel):
     """Which building the typed address names near the search's point (EVAL_REPORT 140,
     `CAPTURE_PIN_CHECK`). Null when nothing checked the point: the engineer placed it, the
@@ -79,11 +92,13 @@ class PlacementCheckOut(ResponseModel):
         "address; the pin is where the search put it (`why`). `unchecked`: the footprints "
         "could not be read."
     )
-    by: Literal["address_point", "recorded_address", "pin"] | None = Field(
+    by: Literal["address_point", "recorded_address", "parcel", "pin"] | None = Field(
         description="What tied the address to the building: the address point for the typed "
-        "number and street, or the footprint's recorded address. `pin` (the point's position "
-        "alone) is never produced by the product's check, which refuses instead (EVAL_REPORT "
-        "140.4); null when refused or unchecked."
+        "number and street, the footprint's recorded address, or `parcel` (`CAPTURE_PIN_PARCEL` "
+        "on: the one lot near carrying the typed address and the one building on it, "
+        "EVAL_REPORT 174). `pin` (the point's position alone) is never produced by the "
+        "product's check, which refuses instead (EVAL_REPORT 140.4); null when refused or "
+        "unchecked."
     )
     applied: bool = Field(
         description="The pin was moved onto `building` (`CAPTURE_PIN_CHECK=move`)."
@@ -100,6 +115,12 @@ class PlacementCheckOut(ResponseModel):
     disagreement: str | None = Field(
         description="Set when the search's point is on one building and the records tie the "
         "address to another."
+    )
+    parcel: PlacementParcelOut | None = Field(
+        default=None,
+        description="The parcel tier's answer (`CAPTURE_PIN_PARCEL`, EVAL_REPORT 174); null "
+        "when the tier is off or was not asked (a record named a building, or the records "
+        "disagree).",
     )
 
 

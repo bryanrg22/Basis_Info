@@ -29,7 +29,7 @@ from basis.capture.workflow import PropertyCaptureWorkflow
 from basis.config import Settings, load_settings
 from basis.db.engine import create_engine
 from basis.db.session import create_sessionmaker
-from basis.geo import pin_check
+from basis.geo import pin_check, registry
 from basis.geo.http import PoliteClient
 from basis.obs.logging import configure_logging
 from basis.pictures import Pictures
@@ -47,6 +47,8 @@ def pin_checker(settings: Settings) -> tuple[PinChecker | None, PoliteClient | N
     if settings.capture_pin_check == "off":
         return None, None
     client = PoliteClient()
+    # CAPTURE_PIN_PARCEL (EVAL_REPORT 174): the registry's parcel layers for the third record.
+    parcels = list(registry.load()) if settings.capture_pin_parcel else None
 
     async def check(address: str | None, lat: float, lon: float) -> dict[str, Any]:
         return await pin_check.check_pin(
@@ -56,6 +58,7 @@ def pin_checker(settings: Settings) -> tuple[PinChecker | None, PoliteClient | N
             radius_m=pin_check.PIN_RADIUS_M,
             margin_m=pin_check.PIN_MARGIN_M,
             use_pin=pin_check.PIN_DECIDES,
+            parcels=parcels,
         )
 
     return check, client
