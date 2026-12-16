@@ -24,7 +24,7 @@ const PAGES = ['index.html', 'signin.html', 'demo.html'];
 const FROM_WEB = ['basis-logo.png', 'basis-mark.png', 'inter-latin.woff2'];
 const PHOTOS = ['kitchen.webp', 'kitchen-detail.webp', 'living.webp', 'bedroom.webp', 'exterior.webp',
   'thumbs/kitchen.webp', 'thumbs/kitchen-detail.webp', 'thumbs/living.webp', 'thumbs/bedroom.webp', 'thumbs/exterior.webp',
-  'street-house.webp', 'earth-house.webp']; // the demo page's two pictures (a street-level capture and an overhead one), kept out of git like the room photos
+  'street-house.webp', 'aerial-house.webp']; // the demo page's two pictures (a street-level capture and the public aerial photo), kept out of git like the room photos
 const FROM_SITE = ['bryan-96.webp', 'brands/chatgpt.svg', 'brands/claude.svg', 'brands/color/google.svg', 'brands/color/nvidia.svg',
   'brands/color/openai.svg', 'brands/color/usc.svg', 'fonts/ibm-plex-mono-latin-400-normal.woff2', 'fonts/ibm-plex-mono-latin-500-normal.woff2',
   'fonts/newsreader-latin-opsz-400-500.woff2', 'fonts/OFL-ibm-plex-mono.txt', 'fonts/OFL-newsreader.txt', 'partners/cssi.svg',

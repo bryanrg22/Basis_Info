@@ -1,17 +1,21 @@
-"""The demo page's overhead figure: the Google Earth picture's crop, the house's public laser
+"""The demo page's overhead figure: the public aerial photo of the house, the house's public laser
 points on it, and the roof outline the product draws from them.
 
     cd backEnd && BASIS_ENV=test PYTHONPATH=$PWD BASIS_EVAL_DATA_DIR=~/basis-eval-data \
-        uv run --offline python ../web/site/landing/tools/earth_measure.py [<capture.png>]
+        uv run --offline python ../web/site/landing/tools/earth_measure.py
 
-writes web/site/landing/src/data/earth.json (what src/earth.js draws) and, given a capture,
-web/assets/earth-house.webp (the crop; not in the repository, like the room photos). Run it from
-a checkout of the newest main: the shell's code and its settings are the product's own.
+writes web/site/landing/src/data/earth.json (what src/earth.js draws) and
+web/assets/aerial-house.webp (the photo's crop; kept out of the repository like the other
+pictures). Run it from a checkout of the newest main: the shell's code and its settings are the
+product's own.
 
-Nothing here measures or draws by hand. The dots are the house's cached federal lidar points
-(USGS 3DEP, public domain; ``$BASIS_EVAL_DATA_DIR/measure_truth/geo/mo1222``, read by
-``evals.measure_points``), thinned for the page. The outlines and the heights are what the gather
-gets for this house under today's settings (backEnd/basis/config.py):
+Nothing here measures or draws by hand. The photo is the one the study's public-records gather
+stored for this house (the Missouri Spatial Data Information Service's 2023-2024 leaf-off aerial,
+15 cm, open with credit; ``gather.json`` ``views``), placed by its own Web Mercator box, as the
+app places it. The dots are the house's cached federal lidar points (USGS 3DEP, public domain;
+``$BASIS_EVAL_DATA_DIR/measure_truth/geo/mo1222``, read by ``evals.measure_points``), every one
+inside the picture. The outlines and the heights are what the gather gets for this house under
+today's settings (backEnd/basis/config.py):
 
 * ``basis.geo.shell.derive_kept`` with ``GEO_LIDAR_DATUM=nad83`` (the points moved onto the pin's
   datum by ``basis.geo.datum.lidar_shift_m``), ``GEO_LIDAR_OUTLINE=grid``, ``GEO_SHELL_PIECES=one``,
@@ -26,22 +30,9 @@ ground (class 2), not roof (trees, wires, walls), roof (another building's), or 
 eave and ridge heights, and where the walls, the roof's edges and the ridge are across the
 picture.
 
-This script only places those points and shapes on the picture, the way the app places a study's
-shapes on a top-down view (web/live/property-model.js ``georef``; basis/capture/frame.py): the view
-is north up, its centre is the point the camera looks at, and a pixel is
-``2 * range * tan(fov / 2) / viewport height`` metres (EVAL_REPORT 98). The points are moved by the
-same datum shift the shell uses, so dots and outline share one frame, and that frame is WGS 84,
-the picture's.
-
 The house is the Frank Wallace House (see tools/street_measure.py): public ground, and drawn to
 scale by the Historic American Buildings Survey, so the roof outline is compared with the printed
 roof plan (``check`` in the record; ``evals.measure_truth``).
-
-<capture.png> is one top-down screenshot of the viewer at the address form the capture service
-uses (basis/capture/camera.py), signed out, in a headed Chromium: the camera over CAMERA below,
-1440 x 1100 CSS px at 3x. The range is twice the capture service's and the field of view half,
-which covers the same ground with the roof drawn nearer its ground position. Without it the
-picture already in web/assets is kept.
 """
 
 from __future__ import annotations
@@ -62,44 +53,27 @@ from evals import measure_truth as mt
 
 HOUSE = "mo1222"
 ADDRESS = "601 W Truman Rd, Independence, MO 64050"
-VIEW = (1440, 1100)  # the viewport, CSS px
-# lat, lon and altitude of the point looked at; camera distance (m); vertical field of view
-CAMERA = {"lat": 39.0937933, "lon": -94.4226531, "alt_m": 313.98, "range_m": 330.0, "fov_deg": 17.5}
-IMAGERY_DATE = "Aug 2022"  # the viewer's status bar on the capture reads 8/6/2022
-CROP = (431, 415, 1009, 685)  # CSS px of the capture: the house and its neighbours' edges
+AERIAL = "current-mo-2023-2024-2024"  # the gather's view: MSDIS leaf-off aerial, 15 cm
+SPAN_M = (52.0, 24.3)  # the picture's ground width and height (m), centred on the roof
 OUT = (980, 458)  # the picture's size on the page (the viewBox the shapes are drawn in)
-STORED = (1680, 785)  # the stored picture, for dense screens
-A, F = 6378137.0, 1 / 298.257223563  # WGS84
+STORED = (1280, 598)  # the stored picture, for dense screens (the photo is 15 cm, about 2x here)
 R = 6378137.0  # the spherical Web Mercator radius (basis.geo.geometry)
 # The product's settings today (backEnd/basis/config.py): derive's keywords, and the keep rule.
 SETTINGS = {"outline": "grid", "pieces": "one", "old_classes": "read", "wall_planes": "drop"}
 KEEP = "larger"
-# Thinning: one dot per THIN_M square, picked at random (seeded) among the points in it, so the
-# page draws a few thousand dots spread as evenly as the survey's own.
-THIN_M = 0.6
-SEED = 20181
 KINDS = ["ground", "not roof", "roof", "this roof"]
 
 ROOT = Path(__file__).resolve().parents[4]
 DATA = Path(__file__).resolve().parents[1] / "src" / "data" / "earth.json"
-PICTURE = ROOT / "web" / "assets" / "earth-house.webp"
-
-
-def pixel_size_m() -> float:
-    return 2 * CAMERA["range_m"] * math.tan(math.radians(CAMERA["fov_deg"]) / 2) / VIEW[1]
+PICTURE = ROOT / "web" / "assets" / "aerial-house.webp"
+FRAME: dict[str, float] = {}  # the crop in Web Mercator: x0, y1 (top-left), metres per OUT pixel
 
 
 def to_picture(lon, lat):  # type: ignore[no-untyped-def]
     """Points' places in the cropped picture, in OUT pixels (scalars or arrays)."""
-    lat0 = math.radians(CAMERA["lat"])
-    e2 = F * (2 - F)
-    w = math.sqrt(1 - e2 * math.sin(lat0) ** 2)
-    m, n = A * (1 - e2) / w**3, A / w  # radii of curvature: along the meridian, across it
-    s = pixel_size_m()
-    x = VIEW[0] / 2 + np.radians(np.subtract(lon, CAMERA["lon"])) * n * math.cos(lat0) / s
-    y = VIEW[1] / 2 - np.radians(np.subtract(lat, CAMERA["lat"])) * m / s
-    k = OUT[0] / (CROP[2] - CROP[0])
-    return (x - CROP[0]) * k, (y - CROP[1]) * k
+    mx = R * np.radians(lon)
+    my = R * np.log(np.tan(math.pi / 4 + np.radians(lat) / 2))
+    return (mx - FRAME["x0"]) / FRAME["mpp"], (FRAME["y1"] - my) / FRAME["mpp"]
 
 
 def ring_on_picture(ring) -> list[list[float]]:  # type: ignore[no-untyped-def]
@@ -129,7 +103,7 @@ def min_rectangle(ring) -> tuple[float, float, float]:  # type: ignore[no-untype
 
 
 def main() -> int:
-    if len(sys.argv) > 2:
+    if len(sys.argv) > 1:
         print(__doc__)
         return 2
     data = Path(os.environ.get("BASIS_EVAL_DATA_DIR", "~/basis-eval-data")).expanduser()
@@ -152,8 +126,26 @@ def main() -> int:
         print("the shell did not draft this house:", s.code, s.refusals)
         return 1
 
-    # Every point east and north of the pin on its datum, as derive measures them.
+    # The picture: the gather's aerial, cropped SPAN_M around the roof outline's middle.
+    gather = json.loads((geo / HOUSE / "gather.json").read_text(encoding="utf-8"))
+    view = next(v for v in gather["views"] if v["label"] == AERIAL)
     k = math.cos(math.radians(lat))
+    rl = np.asarray(s.roof_outline_lonlat, dtype=float)
+    mx = R * np.radians(rl[:, 0])
+    my = R * np.log(np.tan(math.pi / 4 + np.radians(rl[:, 1]) / 2))
+    mid = ((mx.min() + mx.max()) / 2, (my.min() + my.max()) / 2)
+    mpp = SPAN_M[0] / k / OUT[0]  # Web Mercator metres per OUT pixel
+    FRAME.update(x0=mid[0] - OUT[0] * mpp / 2, y1=mid[1] + OUT[1] * mpp / 2, mpp=mpp)
+    photo = Image.open(geo / HOUSE / view["file"]).convert("RGB")
+    bx0, by0, bx1, by1 = view["bbox"]
+    sx, sy = photo.size[0] / (bx1 - bx0), photo.size[1] / (by1 - by0)
+    x0m, y1m = FRAME["x0"], FRAME["y1"]
+    x1m, y0m = x0m + OUT[0] * mpp, y1m - OUT[1] * mpp
+    crop = ((x0m - bx0) * sx, (by1 - y1m) * sy, (x1m - bx0) * sx, (by1 - y0m) * sy)
+    PICTURE.parent.mkdir(parents=True, exist_ok=True)
+    photo.transform(STORED, Image.EXTENT, crop, Image.BICUBIC).save(PICTURE, "WEBP", quality=86, method=6)
+
+    # Every point east and north of the pin on its datum, as derive measures them.
     cx, cy = to_mercator(lon, lat)
     px, py = cx - shift[0] / k, cy - shift[1] / k
     east, north = (points.x - px) * k, (points.y - py) * k
@@ -185,21 +177,15 @@ def main() -> int:
     x, y = to_picture(lon_p, lat_p)
     inside = (x >= 2) & (x <= OUT[0] - 2) & (y >= 2) & (y <= OUT[1] - 2) & (points.cls != 7)
 
-    # Thin to one dot per THIN_M square.
-    rng = np.random.default_rng(SEED)
-    idx = np.nonzero(inside)[0]
-    idx = idx[rng.permutation(idx.size)]
-    col = np.floor(east[idx] / THIN_M).astype(np.int64)
-    cell = col * 100003 + np.floor(north[idx] / THIN_M).astype(np.int64)
-    _, first = np.unique(cell, return_index=True)
-    pick = np.sort(idx[first])
-    pick = pick[np.lexsort((x[pick], y[pick]))]  # north to south, as the scan is drawn
+    # Every dot inside the picture, north to south, as the scan is drawn.
+    pick = np.nonzero(inside)[0]
+    pick = pick[np.lexsort((x[pick], y[pick]))]
 
     hag = own.hag
     rows = [
         [
-            round(float(x[i]), 1),
-            round(float(y[i]), 1),
+            round(float(x[i])),
+            round(float(y[i])),
             round(max(0.0, float(hag[i])), 1),
             int(kind[i]),
         ]
@@ -219,7 +205,7 @@ def main() -> int:
         "walls_x": [across(walls_m[:, 0].min()), across(walls_m[:, 0].max())],
         "roof_x": [across(ring[:, 0].min()), across(ring[:, 0].max())],
         "ridge_x": across(float(np.median(east[top]))),
-        "metres_per_px": round(pixel_size_m() * (CROP[2] - CROP[0]) / OUT[0], 5),
+        "metres_per_px": round(mpp * k, 5),
     }
 
     # The check: the drafted roof outline against the printed roof plan (sheet 4).
@@ -251,26 +237,19 @@ def main() -> int:
         "long_side_bearing_deg": round(bearing, 1),
     }
 
-    if len(sys.argv) == 2:
-        capture = Image.open(sys.argv[1]).convert("RGB")
-        kpx = capture.size[0] / VIEW[0]
-        crop = capture.crop(tuple(round(v * kpx) for v in CROP)).resize(STORED, Image.LANCZOS)
-        PICTURE.parent.mkdir(parents=True, exist_ok=True)
-        crop.save(PICTURE, "WEBP", quality=82, method=6)
-
     pin = to_picture(lon, lat)
     out = {
         "address": ADDRESS,
         "photo": {
-            "src": "../../assets/earth-house.webp",
+            "src": "../../assets/aerial-house.webp",
             "width": OUT[0],
             "height": OUT[1],
-            "source": "Google Earth",
-            "captured": IMAGERY_DATE,
-            "camera": CAMERA,
-            "viewport": list(VIEW),
-            "pixel_size_m": round(pixel_size_m(), 5),
-            "crop": list(CROP),
+            "source": "Aerial photo",
+            "credit": view["credit"],
+            "credit_short": "MSDIS",
+            "year": view["year_label"] or str(view["year"]),
+            "native_pixel_m": view["native_pixel_m"],
+            "ground_m": list(SPAN_M),
         },
         "engine": {
             "shell": "basis.geo.shell.derive_kept",
@@ -280,7 +259,7 @@ def main() -> int:
             "classification": s.classification,
             "points": f"USGS 3DEP lidar {meta.get('project')}",
             "points_read": int(points.x.size),
-            "thin_m": THIN_M,
+            "points_in_picture": int(inside.sum()),
         },
         "pin": [round(float(pin[0]), 1), round(float(pin[1]), 1)],
         "roof": ring_on_picture(s.roof_outline_lonlat),

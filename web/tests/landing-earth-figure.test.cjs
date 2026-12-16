@@ -30,11 +30,12 @@ test('the settings the figure was drawn with are the product\'s defaults, where 
  assert.equal(def('geo_shell_wall_planes'),s.wall_planes);assert.equal(def('geo_shell_keep'),s.keep);
 });
 
-test('a few thousand dots, each on the picture, of four kinds, with a height above the ground',()=>{
+test('every dot of the survey inside the picture, of four kinds, with a height above the ground',()=>{
  assert.deepEqual(data.dots.fields,['x','y','height_m','kind']);
  assert.deepEqual(data.dots.kinds,['ground','not roof','roof','this roof']);
- assert(rows.length>=1500&&rows.length<=5000,`${rows.length} dots`);
- assert(raw.length<90*1024,`${raw.length} bytes`);
+ assert.equal(rows.length,data.engine.points_in_picture,'no dot is thinned out');
+ assert(rows.length>=5000,`${rows.length} dots`);
+ assert(raw.length<200*1024,`${raw.length} bytes`);
  for(const r of rows){assert.equal(r.length,4);const [x,y,h,k]=r;assert(x>=0&&x<=W&&y>=0&&y<=H&&h>=0&&[0,1,2,3].includes(k),JSON.stringify(r))}
  for(const k of [0,1,2,3])assert(rows.filter(r=>r[3]===k).length>=100,`kind ${k}`);
 });
@@ -59,8 +60,8 @@ test('the side view is the shell\'s heights, in order, across the house',()=>{
  const s=data.side;
  assert(s.ridge_m>s.eave_m&&s.eave_m>2,`eave ${s.eave_m}, ridge ${s.ridge_m}`);
  assert(s.roof_x[0]<s.walls_x[0]&&s.walls_x[0]<s.ridge_x&&s.ridge_x<s.walls_x[1]&&s.walls_x[1]<s.roof_x[1]);
- const [x0,,x1]=data.photo.crop;
- assert(Math.abs(s.metres_per_px-data.photo.pixel_size_m*(x1-x0)/W)<1e-4);
+ // the picture's ground width, in the units the side view's heights are scaled by
+ assert(Math.abs(s.metres_per_px*W/data.photo.ground_m[0]-1)<0.01);
 });
 
 test('the record holds the outline against the drawings, and the page claims no accuracy',()=>{
@@ -73,13 +74,15 @@ test('the steps play in the order asked for: picture, dots, roof dots, outline, 
  assert.deepEqual(ids,['picture','scan','roof','outline','side']);
  const body=script.slice(script.indexOf('async function play('));
  const at=(s)=>{const i=body.indexOf(s);assert(i>=0,s);return i};
- const order=["step('picture')","tween({ arrive: 1 }","step('scan')","tween({ cull: 1 }","trace(outline","tween({ tilt: 1 }","trace(profile","tween({ tilt: 0","tween({ gone: 1"];
+ const order=["step('picture')","step('scan')","tween({ arrive: 1 }","tween({ cull: 1 }","trace(outline","trace(walls","tween({ tilt: 1 }","trace(profile","tween({ tilt: 0","tween({ gone: 1"];
  const seen=["step('picture')","step('scan')","step('roof')","step('outline')","step('side')","step('all')"].map(at);
  assert.deepEqual(seen,[...seen].sort((a,b)=>a-b));
  const beats=order.filter(s=>!s.startsWith('step(')).map(at);
+ // (the dots arrive after the scan step is named)
+ assert(at("step('scan')")<at("tween({ arrive: 1 }"));
  assert.deepEqual(beats,[...beats].sort((a,b)=>a-b));
- // the corner label names the source: Google Earth on the picture, Lidar on the dots
- assert.match(script,/id: 'picture'[^\n]*label: 'Google Earth'/);
+ // the corner label names the source: the aerial photo on the picture, Lidar on the dots
+ assert.match(script,/id: 'picture'[^\n]*label: 'Aerial photo'/);
  assert.match(script,/id: 'scan'[^\n]*label: 'Lidar'/);
 });
 
@@ -96,14 +99,35 @@ test('the address is the one the street figure already types, and nothing more',
  assert.equal(data.address,street.address);
 });
 
-test('the figure names its picture\'s source, hides without the picture, and loads no viewer or key',()=>{
- assert.equal(data.photo.source,'Google Earth');
- assert.match(script,/Imagery \$\{String\.fromCharCode\(0xa9\)\} Google/);
- assert(!/maps\.googleapis|earth\.google|key=/.test(script));
+test('the figure credits the public photo and survey, hides without the photo, and loads no viewer or key',()=>{
+ assert.equal(data.photo.source,'Aerial photo');
+ assert.match(data.photo.credit,/Missouri Spatial Data Information Service/);
+ assert.equal(data.photo.credit_short,'MSDIS');
+ assert.match(script,/`Photo: \$\{d\.photo\.credit_short\} \$\{String\.fromCharCode\(0xb7\)\} Lidar: USGS`/);
+ assert(!/google|maps\.googleapis|key=/i.test(script.replace(/^\/\/.*$/gm,'')),'no Google picture or viewer in the code');
  assert.match(script,/box\.hidden = true/);
- assert.equal(data.photo.src,'../../assets/earth-house.webp');
- assert(fs.readFileSync(path.join(__dirname,'../../.gitignore'),'utf8').split('\n').includes('web/assets/earth-house.webp'));
+ assert.equal(data.photo.src,'../../assets/aerial-house.webp');
+ assert(fs.readFileSync(path.join(__dirname,'../../.gitignore'),'utf8').split('\n').includes('web/assets/aerial-house.webp'));
  assert(entry.indexOf("import './earth.js'")<entry.indexOf("import './street.js'"),'earth.js runs first, so its preview swap happens before street.js mounts');
+});
+
+test('the card is empty until the address is typed, on the first play and on every loop',()=>{
+ const body=script.slice(script.indexOf('async function play('),script.indexOf('function settle('));
+ // the loop branch empties the card; the typing and the photo's arrival are outside any branch
+ const loop=body.indexOf('if (!first) {'),empty=body.indexOf('setState(true);',loop),typing=body.indexOf("addr.classList.add('is-typing')"),photo=body.indexOf("box.classList.remove('is-hold')");
+ assert(loop>=0&&loop<empty&&empty<typing&&typing<photo);
+ // the typing runs on every play: it stands at the top level of the sequence, under no condition
+ assert.match(body,/\n      addr\.classList\.add\('is-typing'\);\n      for \(let i = 1; i <= d\.address\.length/);
+ assert.match(body,/\n      box\.classList\.remove\('is-hold'\);\n/);
+ // the empty card hides the photo in the stylesheet; the script only overrides it while the scan is on its side
+ assert.match(script,/photo\.style\.opacity = credit\.style\.opacity = v\.side \? String\(1 - 0\.92 \* v\.side\) : '';/);
+ assert.match(fs.readFileSync(path.join(landing,'src/entry.css'),'utf8'),/\.msr\.is-hold \.msr-photo,[^{]*\{opacity:0\}/);
+});
+
+test('the dots are drawn in the engine pictures\' colours: grey ground, red to yellow by height, then roof orange and the rest grey',()=>{
+ assert.match(script,/if \(kind === GROUND \|\| h < 1\) return 'rgb\(95,95,100\)';/);
+ assert.match(script,/Math\.round\(200 \+ 55 \* t\)\},\$\{Math\.round\(60 \+ 180 \* t\)\},\$\{Math\.round\(40 \+ 20 \* t\)\}/);
+ assert.match(script,/ROOF_COLOUR = 'rgb\(255,150,40\)', OTHER_COLOUR = 'rgb\(45,45,52\)'/);
 });
 
 test('reduced motion shows the finished picture and starts nothing',()=>{

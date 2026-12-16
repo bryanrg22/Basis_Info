@@ -69,8 +69,10 @@ needs `web/assets/street-house.webp`, a street-level capture of a house on publi
 in git (the picture is the map service's; `tools/street_measure.py` says how it is taken and
 writes it). Without it the demo page hides the figure.
 The overhead figure (`demo.html?figure=earth`, shown in the street figure's place while the two are
-compared: the picture, the laser dots, the roof dots, the outline and a side view, in a loop) needs
-`web/assets/earth-house.webp` the same way; `tools/earth_measure.py` writes it.
+compared: the address typed into an empty card, the aerial photo, the laser dots, the roof dots, the
+outline and a side view, in a loop) needs `web/assets/aerial-house.webp` the same way: the public
+aerial photo the study's records gather stored for the house (Missouri Spatial Data Information
+Service, open with credit), cropped by `tools/earth_measure.py`.
 
 ## Regenerating the figures' data
 
@@ -79,7 +81,7 @@ compared: the picture, the laser dots, the roof dots, the outline and a side vie
 | `terminal.json` | `node web/site/landing/tools/terminal_data.cjs` | the sample engine's priced schedule |
 | `kitchen.json`, `living.json`, `bedroom.json`, `exterior.json` | `tools/localize_photos.py` (header has the command) | the product's photo localizer; a paid call per photo |
 | `street.json`, `web/assets/street-house.webp` | `python3 web/site/landing/tools/street_measure.py <close.png> <framing.png>` (header says how the two captures are taken) | one street-level picture; the scale from its brick coursing, checked against the house's published measured drawings |
-| `earth.json`, `web/assets/earth-house.webp` | `cd backEnd && BASIS_ENV=test PYTHONPATH=$PWD BASIS_EVAL_DATA_DIR=~/basis-eval-data uv run --offline python ../web/site/landing/tools/earth_measure.py [<capture.png>]`, from a checkout of the newest main (header says how the capture is taken; without one the picture is kept) | the product's lidar shell for the house (`basis.geo.shell.derive_kept` under today's settings) on its cached public lidar points: the thinned dots, the roof and wall outlines and the side view's heights, placed on one overhead picture |
+| `earth.json`, `web/assets/aerial-house.webp` | `cd backEnd && BASIS_ENV=test PYTHONPATH=$PWD BASIS_EVAL_DATA_DIR=~/basis-eval-data uv run --offline python ../web/site/landing/tools/earth_measure.py`, from a checkout of the newest main | the product's lidar shell for the house (`basis.geo.shell.derive_kept` under today's settings) on its cached public lidar points: every dot inside the picture, the roof and wall outlines and the side view's heights, placed on the gather's aerial photo by its own map box |
 | `room-masks.json` | `python3 web/site/landing/tools/room_masks.py` | the localizer output above |
 
 `tools/crop_check.py` checks that the kitchen figure's labels sit on empty wall or floor.
