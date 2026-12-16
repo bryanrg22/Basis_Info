@@ -55,7 +55,7 @@ import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -207,6 +207,42 @@ def _fitted_cells(b: oe.Building) -> Ring:
     return _or(ol.fit_square(cells_loop(b), free_min=ol.FREE_MIN_M), _grid(b))
 
 
+def _square(b: oe.Building, **keywords: Any) -> Ring:
+    """The squared outline (:func:`basis.geo.outline.squared_outline`, EVAL_REPORT 172): the
+    building's rectangles on cells laid along its direction, each edge on the roof's edge.
+    Today's outline where it draws none, as the product does."""
+    ring = ol.squared_outline(
+        b.mask, b.roof_xy, west=b.west_m, south=b.south_m, cell=lidar.CELL_M, **keywords
+    )
+    return _or(ring, _grid(b))
+
+
+def squared_sweep() -> tuple[Candidate, ...]:
+    """The squared outline's settings tried one at a time (EVAL_REPORT 172)."""
+    out = [Candidate("squared", "squared, as built", _square, "squared")]
+
+    def add(cid: str, name: str, **keywords: Any) -> None:
+        out.append(Candidate(cid, name, lambda b: _square(b, **keywords)))
+
+    for move in (0.0, 0.25, 0.75, 1.0):
+        add(f"sq out {move:g}", f"moved out {move:g} point spacings (built: 0.5)", out=move)
+    for short in (0.75, 1.5, 2.0):
+        add(f"sq min {short:g}", f"edges under {short:g} m taken out (built: 1)", min_edge=short)
+    add("sq bin 0.5", "the outermost point of every 0.5 m (built: 1)", bin_m=0.5)
+    add("sq reach 0.5", "roof points within 0.5 m inside a line (built: 1)", reach=0.5)
+    add("sq no check", "no check against the cells (built: 1 m)", max_misfit=math.inf)
+    add(
+        "sq fixed",
+        "cells and shortest edge not sized to the scan (built: 1.25 and 2.5 spacings)",
+        cell_spacings=0.0,
+        min_edge_spacings=0.0,
+    )
+    add("sq no stairs", "no staircase refusal (built: 8 short edges)", stairs=10**6)
+    for k in (2.0, 3.0):
+        add(f"sq edge {k:g}", f"shortest edge {k:g} spacings (built: 2.5)", min_edge_spacings=k)
+    return tuple(out)
+
+
 def candidates() -> tuple[Candidate, ...]:
     """Every outline compared, today's first."""
     return (
@@ -256,6 +292,12 @@ def candidates() -> tuple[Candidate, ...]:
             "fitted+edge",
             "The same, moved out half a point spacing",
             lambda b: _fitted(b, out=0.5),
+        ),
+        Candidate(
+            "squared",
+            "Squared (172): rectangles on cells laid along the building, edges on the roof's edge",
+            _square,
+            "squared",
         ),
         Candidate(
             "box",
@@ -792,6 +834,11 @@ def direction_table(scored: Mapping[str, Mapping[str, Any]]) -> list[dict[str, A
 
 #: ``GEO_LIDAR_OUTLINE`` as the product is set today, and with the outline this section built.
 PRODUCT_OUTLINES: Final[tuple[lidar.OutlineMethod, ...]] = ("grid", "fitted")
+#: The two outlines the ``product`` stage compares and ``GEO_SHELL_KEEP`` for it, set once by
+#: :func:`main` from ``--outlines`` and ``--keep``. The defaults are section 139's run (the
+#: keep came after it, section 154); EVAL_REPORT 172 runs ``grid,squared`` with ``larger``.
+_outlines: tuple[lidar.OutlineMethod, ...] = PRODUCT_OUTLINES
+_keep: shell.KeepWhen = "off"
 #: The measured quantity each drafted row is scored against.
 PRODUCT_TRUTHS: Final = {
     "siding": "wall_area_gross_sf",
@@ -807,14 +854,16 @@ def product_setups() -> list[ls.Setup]:
     ``--wall-planes drop`` the base is ``wall planes`` (the same, and
     ``GEO_SHELL_WALL_PLANES`` drop: EVAL_REPORT 150)."""
     base = ls.SETUPS["wall height" if _wall_planes == "keep" else "wall planes"]
+    kept = "" if _keep == "off" else f"; GEO_SHELL_KEEP {_keep}"
     return [
         replace(
             base,
             name=f"GEO_LIDAR_OUTLINE={how}",
-            what=f"{base.what}; GEO_LIDAR_OUTLINE {how}",
+            what=f"{base.what}{kept}; GEO_LIDAR_OUTLINE {how}",
             derive={**base.derive, "outline": how},
+            keep=_keep,
         )
-        for how in PRODUCT_OUTLINES
+        for how in _outlines
     ]
 
 
@@ -912,7 +961,7 @@ def product_habs_table(houses: Mapping[str, Mapping[str, Any]]) -> list[dict[str
 
 def render_product(rows: Sequence[Mapping[str, Any]]) -> str:
     out = [
-        "| Row | Drafted today | With the fitted outline | Lost | Gained | Both | Change: median "
+        "| Row | Drafted today | With the new outline | Lost | Gained | Both | Change: median "
         "% | Median abs % | Mean % | Over 5 % | Over 10 % | Over 20 % (houses) | Unchanged |",
         "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
@@ -1487,6 +1536,17 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="pictures: which houses",
     )
     parser.add_argument(
+        "--outlines",
+        default=",".join(PRODUCT_OUTLINES),
+        help="product: the two GEO_LIDAR_OUTLINE values compared, today's first",
+    )
+    parser.add_argument(
+        "--keep",
+        choices=("off", "larger"),
+        default="off",
+        help="product: GEO_SHELL_KEEP (default: section 139's run; larger: the product's now)",
+    )
+    parser.add_argument(
         "--wall-planes",
         choices=("keep", "drop"),
         default="drop",
@@ -1528,19 +1588,29 @@ def _write(path: Path, doc: Any) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    global _wall_planes
+    global _wall_planes, _outlines, _keep
     args = parse_args(argv)
-    before, _wall_planes = _wall_planes, args.wall_planes
+    outlines = tuple(s.strip() for s in args.outlines.split(",") if s.strip())
+    if len(outlines) != 2 or any(o not in ("grid", "alpha", "fitted", "squared") for o in outlines):
+        raise SystemExit("--outlines takes two of grid, alpha, fitted, squared")
+    saved = (_wall_planes, _outlines, _keep)
+    _wall_planes, _keep = args.wall_planes, args.keep
+    _outlines = cast(tuple[lidar.OutlineMethod, ...], outlines)
     try:
         return _stages(args)
     finally:
-        _wall_planes = before
+        _wall_planes, _outlines, _keep = saved
 
 
 def _stages(args: argparse.Namespace) -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     swept = args.stage == "sweep" or args.sweep
-    cands = _chosen(args, (candidates()[0], *sweep()) if swept else candidates())
+    if swept:
+        cands = _chosen(args, (candidates()[0], *sweep(), *squared_sweep()))
+    elif args.only:  # the squared outline's settings can be named in any stage
+        cands = _chosen(args, (*candidates(), *squared_sweep()[1:]))
+    else:
+        cands = list(candidates())
     suffix = f"_{args.part.replace('/', 'of')}" if args.part else ""
     if args.stage in ("shape", "sweep"):
         name = args.stage
@@ -1660,7 +1730,8 @@ def _stages(args: argparse.Namespace) -> int:
 def summarize(out: Path) -> dict[str, Any]:
     """The tables of a finished run, from its stage files (``steady*.json`` and
     ``drafts*.json`` may be in parts), written beside them as ``summary.json`` and ``.md``."""
-    known = {c.id: c for c in (*sweep(), *candidates())}
+    global _outlines, _keep
+    known = {c.id: c for c in (*sweep(), *candidates(), *squared_sweep())}
     doc: dict[str, Any] = {}
     text = ["# Roof outline: steadiness and drafts\n"]
     steady: dict[str, Any] = {}
@@ -1739,11 +1810,22 @@ def summarize(out: Path) -> dict[str, Any]:
         part = json.loads(path.read_text(encoding="utf-8"))
         product["coverage"].update(part["coverage"])
         product["habs"].update(part["habs"])
+    # The outlines the stage compared, from the rows' own names (``GEO_LIDAR_OUTLINE=...``;
+    # the files keep them sorted), today's first.
+    names: dict[str, None] = {}
+    for rows in [*product["coverage"].values(), *(h["rows"] for h in product["habs"].values())]:
+        names.update(dict.fromkeys(rows))
+    saved = (_outlines, _keep)
+    if names:
+        hows = [n.split("=", 1)[1] for n in names]
+        _outlines = cast(
+            tuple[lidar.OutlineMethod, ...], tuple(sorted(hows, key=lambda h: h != BASELINE))
+        )
     if product["coverage"]:
         doc["product_houses"] = len(product["coverage"])
         doc["product"] = product_table(product["coverage"])
         text.append(
-            f"\n## The product's drafts with the fitted outline against today's, "
+            f"\n## The product's drafts with the {_outlines[-1]} outline against today's, "
             f"{len(product['coverage'])} houses (nine re-reads of the wall height)\n\n"
             + render_product(doc["product"])
             + "\n"
@@ -1754,6 +1836,7 @@ def summarize(out: Path) -> dict[str, Any]:
             f"\n## The product's drafts against the measured drawings, "
             f"{len(product['habs'])} houses\n\n" + render_product_habs(doc["product_habs"]) + "\n"
         )
+    _outlines, _keep = saved
     _write(out / "summary.json", doc)
     (out / "summary.md").write_text("".join(text), encoding="utf-8")
     return doc
