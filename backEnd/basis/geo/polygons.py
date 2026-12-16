@@ -251,7 +251,9 @@ def aligned_iou(
     ci, cj = nx - 1, ny - 1
     di, dj = np.meshgrid(np.arange(-r, r + 1), np.arange(-r, r + 1), indexing="ij")
     within = (di * di + dj * dj) * cell * cell <= reach_m * reach_m + 1e-9
-    window = np.round(shared[ci - r : ci + r + 1, cj - r : cj + r + 1], 6)
+    # The overlaps come from an FFT, so an empty overlap can come back as a tiny negative
+    # number; an overlap is never below 0 (and + 0.0 turns -0.0 into 0.0).
+    window = np.clip(np.round(shared[ci - r : ci + r + 1, cj - r : cj + r + 1], 6), 0.0, None) + 0.0
     window = np.where(within, window, -1.0)
     # The largest overlap; among moves that tie, the shortest (no move when none helps).
     best = float(window.max())

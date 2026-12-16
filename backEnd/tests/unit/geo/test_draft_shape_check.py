@@ -363,3 +363,17 @@ def test_a_ring_that_repeats_a_corner_measures_as_the_plain_ring() -> None:
         assert polygons.hausdorff(a, wide) == pytest.approx(10.0, abs=0.01)
         assert polygons.aligned_iou(a, wide, 4.0)[0] == pytest.approx(0.5)
     assert polygons.closed([*plain, plain[0]]).tolist() == [list(p) for p in plain]
+
+
+def test_an_empty_overlap_is_never_negative_zero_in_the_reason() -> None:
+    """CI on Linux printed "shares -0.00": the FFT's tiny negative overlap, rounded. Every
+    aligned overlap is at least 0, and its sign bit is clear."""
+    import math
+
+    from basis.geo.polygons import aligned_iou
+
+    a = [(0.0, 0.0), (10.0, 0.0), (10.0, 8.0), (0.0, 8.0)]
+    for dx in (30.0, 31.3, 47.9, 100.0):
+        b = [(x + dx, y + 0.7) for x, y in a]
+        iou, _ = aligned_iou(a, b, 4.0)
+        assert iou >= 0.0 and math.copysign(1.0, iou) == 1.0, (dx, iou)
