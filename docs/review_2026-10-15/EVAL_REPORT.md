@@ -31902,3 +31902,299 @@ Files: `backEnd/basis/geo/polygons.py` (new), `basis/domain/measure_drafts.py`,
 under `$BASIS_EVAL_DATA_DIR/verification/draft_shape_check/v1/` (`research.md`, `run1/` with
 `derived/`, `score.json`, `score.md`, `looks_173.json`, `pictures/`, `founder/`,
 `regression/`, `planted_code_mutations.json`).
+
+## 174. A typed address end to end: the search, the check, the lidar and Google Earth, from the address alone (2026-12-16)
+
+Section 140 built the placement check and measured it on pins from three geocoders, through
+the check's own function. Nothing had yet run the product itself from a typed address: no
+capture had searched an address in Google Earth, checked it, and had its pin confirmed and
+measured by a gather. This section runs the product's own pipeline on a local stack, end to end,
+from the typed street address of each house, and records what every step did. It also asks
+whether a county parcel could tie the addresses the check refuses (174.6; built behind
+`CAPTURE_PIN_PARCEL`, off).
+
+**How it was run.** The product at this branch (main 40dbed43 plus this change; section 173's shape check merged after the run, off by default, so it changes none of the drafts here), on its own
+local stack: a fresh database (`basis_typed_addr`, migrated to 0046), Temporal, the API, the geo
+worker and the capture worker, with `PUBLIC_GEO` and `PROPERTY_CAPTURE` on in the run's
+environment only, `CAPTURE_HISTORY` and `CAPTURE_STREET_VIEW` off, every other setting at its
+default (so `CAPTURE_PIN_CHECK=move`, `GEO_SHELL` on, the exterior drafts at their shipped
+settings). No model keys: nothing paid was called. Google Earth signed out, headless, under the
+capture's own governor (6 page loads an hour, 30 a day, 8 to 20 s between moves): one page load
+per address. Per address, the harness (`backEnd/evals/typed_address_runs.py`) does what the
+app does:
+
+1. create a study and `PUT .../property/pin` with the address only (no point);
+2. `POST .../property/captures`: the capture searches the address in the viewer, runs the
+   placement check on the point the search lands on, moves the pin when the check names a
+   building (`move`), and takes the views;
+3. confirm the pin as the capture left it (`PUT .../property/pin`, `confirmed`, with the
+   `If-Match` of the pin), the step where an engineer looks at the picture: **the harness
+   confirms without looking**, so a wrong pin is measured as the product would measure it if the
+   engineer said yes;
+4. `POST .../property/public`: the gather (parcels, lidar, the shell and its seven step pictures);
+5. read the database: the pin and its check, the capture and its views, the gather, the
+   `step_pictures` rows and each step's seconds (`study_events` `*.step_ended`); then draft the
+   exterior rows from the gather exactly as `draft_inputs.exterior_choice` does.
+
+Beside each typed run, the same house was gathered from a pin at its centre (the footprint's
+centre for the private houses, the hand-placed point for HABS), confirmed, with no capture: the
+comparison every earlier section used.
+
+**The addresses (30).** The ten HABS houses of `evals/fixtures/measure_truth/` (their recorded
+address, with the parenthesised other names and the county dropped, nothing added), and the
+first 20 houses of section 130's draw that section 140 labelled with an address on record, typed
+as section 140 types them. The private houses' addresses, points and pictures stay in
+`$BASIS_EVAL_DATA_DIR`; this section names them by house id only. Four of the HABS truth points
+(la0726, md1464, mo1224, va1914) were themselves placed from a Google Earth search's pin, so the
+distance from the search to them is no check on the search; for those, and for every house, the
+pictures decide whether the pin is on the right building.
+
+**What a founder can follow.** Every address has six numbered pictures and one sheet of them
+(`$BASIS_EVAL_DATA_DIR/verification/typed_address_runs/v1/run_2026-12-16/pictures/<id>/`):
+1, the line typed; 2, where the viewer's search put the pin; 3, what the check did (the searched
+point red, the pin after the check green, the building the address names blue, the house on
+record yellow); 4, the lidar walk at the pin, the gather's own seven pictures; 5, the six Google
+Earth views and the ruler; 6, the drafts against the drawings (HABS), the centre run and
+section 159. il0491 is the clearest walk: the search lands on the neighbour to the north (2),
+the address point moves the pin 15 m onto the house (3), and the lidar traces the house (4)
+within 0.3 % of the centre run's siding. The pictures stay out of the repository: they are
+Google imagery, and 20 of the 30 are private houses.
+
+### 174.1 Where the search put the pin, and what the check did
+
+Judged by looking at pictures 2 and 3 of every address, after the tables were printed:
+
+| | The house | Another building | Elsewhere (road, woods, km away) | Open ground near it | Cannot tell | Total |
+|---|---|---|---|---|---|---|
+| The search's point | 21 | 2 (il0491 a neighbour, h015 an outbuilding) | 4 (ga0157 808 m on a road, mo1857 a commercial building 210 m away, nc0490 in woods, h005 3.1 km away on a townhouse row) | 1 (h010, 29 m off) | 2 (la0726 under canopy, h022) | 30 |
+| The pin after the check | 24 | 1 (h015, refused) | 4 (refused) | 0 | 1 (la0726, refused) | 30 |
+
+| The check (`move`) | Count | Right by the pictures | Notes |
+|---|---|---|---|
+| `on_building`, the pin stays | 20 | 20 | 19 by the address point, 1 by the recorded address |
+| `moved` onto a building | 3 | 3 | il0491 15.0 m (from the neighbour), h010 44.6 m (from open ground, by the recorded address), h022 6.8 m |
+| `refused`, 028 (no address point) | 3 | | la0726 (canopy), mo1224 (on the house, no record), mo1857 (on the commercial building) |
+| `refused`, 030 (off any building on record) | 4 | | ga0157 and nc0490 (lines with no house number and street), h005 (a townhouse row 3.1 km off), h015 (an outbuilding 66 m from the house on record) |
+
+The check named a building 23 times and every one is the house. Every search that landed on
+the wrong place was either moved onto the house (2) or refused (5); nothing wrong was confirmed
+by the check. It refused one search that was right (mo1224: no record of the address anywhere
+near). The check took 2.5 s (median; at most 10.6 s).
+
+**A refused pin, confirmed blind.** The harness confirms whatever the capture left, as an
+engineer who clicks "yes" would. Of the 5 refusals with the pin in the wrong place, 3 drafted
+another building (mo1857 the commercial building; h005 the whole attached row, 18,337 sq ft of
+roof; h015 a 464 sq ft outbuilding) and 2 drafted nothing (the shell refused). The refusal is
+the product's only guard there; `web/FRONTEND_BACKLOG.md` (the placement check) now carries
+this number beside the sentence the page should show.
+
+### 174.2 The gather from the pin the capture left
+
+| Gather outcome | Typed | Centre | Notes |
+|---|---|---|---|
+| Drafted | 21 | 24 | |
+| Partial (a row skipped) | 3 | 1 | va1914 typed (wall height unsteady), h005 typed (wrong building, no gutter), h022 both (wall height unsteady) |
+| Refused by the shell | 5 | 4 | ga0157 typed only (the pin 808 m off; 018); la0726 and h018 022; md1464 and nc0490 018 |
+| No lidar at the address | 1 | 1 | h010 (010) |
+
+All 30 gathers finished. Where both pins drafted (24), the two drafted roofs against each other:
+
+| Drafted roofs (typed against centre) | Houses | Quantities typed against centre |
+|---|---|---|
+| The same roof | 8 | identical |
+| The same house, overlap 0.90 to 0.96 | 11 | within 5 % on every row 6 times; 5 to 15 % 5 times, mostly the gutter (h020 gutter -15.1 %, h003 +11.0 %) |
+| The same house, a different shell | 2 | h024: from the typed pin, 2.2 m from the centre, the roof dots split and the shell traced the main block only (perimeter 54 m against 71 m): siding -23 %, roof -13 %. va1914: from the typed pin the shell traced the house and the house it is joined to (105 m against 66 m): roof +94 % |
+| Another building | 3 | mo1857, h005, h015 (174.1) |
+
+So with the pin on the right house, the lidar's answer still moved by more than 15 % on 2 of 21
+houses: where the pin falls inside the house decides which roof dots are "this building" when
+the roof splits or joins another. That is the shell's sensitivity, not the check's; it is
+recorded here, not fixed.
+
+### 174.3 The HABS houses against their drawings
+
+Drafted siding (gross face), roof and gutter against the measured drawings, % (blank: not
+drafted or not drawn):
+
+| House | Typed siding | Typed roof | Typed gutter | Centre siding | Centre roof | Centre gutter |
+|---|---|---|---|---|---|---|
+| il0491 | +2.1 | +13.9 | -10.2 | +1.8 | +15.1 | -5.7 |
+| mo1222 | +23.0 | -5.9 | -4.8 | +19.2 | -7.1 | -6.8 |
+| mo1223 | -6.8 | | | -4.4 | | |
+| mo1224 | -6.9 | | | -6.3 | | |
+| mo1857 | +10.8 (another building) | | | +2.1 | | |
+| va1914 | (not drafted) | | | -1.2 | | |
+| ga0157 | (refused) | | | +39.0 | | |
+| la0726, md1464, nc0490 | (refused) | | | (refused) | | |
+
+From the typed address, 4 of 10 HABS houses were drafted on the right house alone (il0491,
+mo1222, mo1223, mo1224), against 7 drafted from the centre. The three lost: ga0157 has no house
+number to type (a route line) and its search landed on a road; mo1857's search landed on a
+commercial building; va1914 drafted a joined pair. nc0490 (a site name) was refused both ways. mo1222's
+siding is section 171's known perimeter outlier.
+
+### 174.4 The centre run against section 159
+
+Section 159 gathered the same 20 private houses from the footprint's centre on 2026-12-15. The
+centre run here gave the same outcome on 20 of 20 and identical quantities on 13. On 7 the
+quantities moved: roof -4.4 to +1.1 %, siding -4.7 to +1.1 %, gutter -16.8 to +62.3 % (h016).
+Sections 160 to 173 merged between the two runs, and 159 used its own harness; which change
+moved them was not traced.
+
+### 174.5 The pictures, the views and the seconds
+
+Every step picture was kept: 802 rows in `step_pictures`, 0 missing in storage. Per address,
+19 from the capture (the six views, the full screen, the ruler and the steps) and 8 from the
+lidar walk (h010: none, no lidar there). The capture's pictures are 948 MB in all (about 32 MB a
+capture), the lidar's 56 MB. Every capture took all six views. The viewer's date could not be
+read (`BASIS-CAPTURE-021`) on the wide aerial in 25 of 30 captures, and on every view of 2
+(h004, h019): an open question about the wide view's status bar, not fixed here.
+
+Seconds per step (`study_events`, median and most):
+
+| Step | Median | Most |
+|---|---|---|
+| Capture, whole step | 144 | 162 |
+| locate (the search) | 42 | 49 |
+| the placement check | 2.5 | 10.6 |
+| terrain | 22 | 27 |
+| the six views | 102 | 117 |
+| Gather, whole step | 133 | 845 |
+| lidar (source, read, shell) | 63 | 121 |
+| imagery | 49 | 731 |
+| parcels | 1.9 | 34 |
+
+The gathers' longest times are contention: the 30 centre gathers ran beside the first typed
+ones on the same worker. The capture governor spaced the 30 page loads over 4.5 hours (6 an
+hour): a capture finished 3 minutes after it was asked for (median), 28 minutes at most when the
+hour's loads were spent.
+
+### 174.6 A parcel as a third record (`CAPTURE_PIN_PARCEL`, built, off)
+
+**The question.** Section 140's check refuses when neither record names a building: no address
+point carries the typed number and street near the search's point, and no footprint records it
+(`GEO_PIN_NO_ADDRESS_POINT` with the point on a building, `GEO_PIN_OFF_BUILDING` with it on
+none). A county's parcel layer often carries the lot's site address. If exactly one lot near the
+point carries the typed address and exactly one building stands on it, that ties the address to
+a building with a record of its own, not by position.
+
+**The standard.** County assessors keep a site (situs) address per parcel, and the counties'
+own property viewers find a lot from its address that way; the layers probed below carry it as
+a field. A lot is one step further from the building than the two records the check reads: it
+can hold a house, a garage and a barn, so the check still has to say which building. Taking the
+largest building on the lot is the obvious guess; it is measured below rather than assumed.
+(How commercial "rooftop" geocoders combine parcels and footprints was not found in a public
+source and is not claimed here.)
+
+**Which free layers exist (researched 2026-12-16, every layer probed with a point query).**
+
+| Kind | Free, keyless, point query, site address | No site address, token, or not reachable |
+|---|---|---|
+| Statewide, in the registry already (`sources.json`) | FL (`PHY_ADDR1`), MA (`SITE_ADDR`), NC (`siteadd`) answered here; WI, CT, NJ, MD carry an address field (no refusal fell there, so not exercised); IN's field is empty on every record read | TX and MN (no address field), OH (registry layer has none) |
+| Statewide, measured here only (`evals.typed_address_runs.CANDIDATE_LAYERS`) | WA (`Current_Parcels`, `SITUS_ADDRESS`), OH (`SitusAddressAll`), MT (`AddressLine1`) | Virginia statewide (no address), Georgia, Louisiana, Iowa (a 2017 copy without addresses); Illinois, Missouri, Tennessee (token) |
+| County and city | Henderson County NC, Montgomery County MD, Charlottesville VA (number and street in two fields) | Jackson County MO (address in a related table: a second request), Sangamon IL and Caddo LA (none found), Sumter GA (token); Texas statewide did not answer (504) |
+
+A bare point query lands on a road between lots as often as on a lot; the tier asks for lots
+within 200 m and keeps those whose site address compares equal to the typed one (the check's
+own USPS Publication 28 spelling key).
+
+**The rule built** (`basis/geo/pin_parcel.py`, called from `check_pin` only with the setting on):
+
+1. only after the two records refused for want of a record (028 or 030), never over a building
+   a record named, never where two address points or two footprints carry the typed address
+   (records that disagree), never for a line without a house number;
+2. the first parcel layer of the registry covering the point that answers with lots there;
+3. exactly one lot within 200 m carrying the typed address (one lot split into two features is
+   one lot);
+4. exactly one building on record standing on it (its interior point inside the lot, 40 m2 or
+   more; the footprints round the lot are read again when the lot reaches past the ones read);
+5. the pin moves onto that building (`by: parcel`), or stays when it is already on it. Anything
+   else ties nothing and the refusal stands, with the tier's reason in `parcel.why`.
+
+**Measured** on every refusal of section 140's second run (400 houses drawn, 242 labelled; 39
+checks refused with 028 or 030, from the Census and Nominatim pins), through the product's own
+`check_pin` with the tier on, and on a regression sample of 20 checks that had named the house:
+
+| What happened | Refusals | Notes |
+|---|---|---|
+| Tied, the building was the house | 3 | all Florida, all 030 (the pin on no building) |
+| Tied, another building | 0 | |
+| No open layer with site addresses covers the point | 16 | TX 11, ND 2, NY 1, CO 1, IA 1 |
+| Several buildings on the lot carrying the address | 16 | FL 14, MA 2; 2, 3, 35 and 200 buildings (the last two condominium lots) |
+| No lot within 200 m carries the typed address | 4 | FL 3, NC 1 |
+| The 20 checks that named the house, tier on | 20 unchanged | the tier is never asked there |
+| With the three candidate layers added (WA, OH, MT) | the same 39 | none of the refusals is in those states |
+
+The size rule measured beside it (take the largest building on the lot) would have tied 19 of
+the 16 + 3: the house 11 times and another building 8 times (a larger garage, a barn, a
+neighbour's unit on a condominium lot). It is not built: a rule that is wrong 8 times in 19 is
+worse than the refusal, which sends the engineer to place the pin.
+
+The tier asked one more request per refusal (median 2.2 s, at most 8.5 s, against public
+servers); a layer that fails is recorded in the check's `sources` and the check goes on.
+
+**The decision.** Built, tested, off by default: it fixes 3 of 39 refusals (8 %), all in one
+state, and breaks nothing measured. Turning it on is worth it only where the states covered
+change: the two things that would move the number are a site-address layer for Texas (11 of the
+39) and a rule for lots with several buildings that is not size (the footprints' own
+`OCC_CLS`/`PRIM_OCC` could say which is the dwelling; not measured here).
+
+**On this section's own refusals.** The 7 refusals of the typed run, through `check_pin` with
+the tier on (the registry's layers and the three candidates): tied none. 4 had no open layer
+with site addresses (la0726, mo1224, mo1857 and one private house); 2 have no house number and
+street, so the tier is never asked (ga0157, nc0490); and at h015 two footprints on record carry
+the typed address, which the tier leaves to the engineer (records that disagree).
+
+### 174.7 Defects found, and what was built
+
+* **A stored check `by: parcel` would have made `GET .../property` a 500.** `PlacementCheckOut.by`
+  listed `address_point`, `recorded_address` and `pin` only; a check the tier wrote would not
+  read back. Fixed (`parcel` added, with the `parcel` member, `PlacementParcelOut`); a test reads
+  every check the tier can write back through the response model, and fails on the old list.
+* **The tier, at first, asked the lot where the records disagree.** Two address points (029
+  falling through to 030) or two footprints carrying the address are records that disagree;
+  the first build still asked the lot there and tied one of two. Fixed before measuring; each
+  has a test.
+* Nothing else in the product was changed by this run. The harness's own mistakes (reading a
+  refused or lidar-less gather as drafted, section 159's quantities with units, comparing gross
+  siding with 159's net) were found by checking its rows against the pictures and are fixed and
+  tested.
+* `CAPTURE_PIN_PARCEL` (default false) is documented in `config.py` and `.env.example`.
+
+### 174.8 Tests
+
+`tests/unit/geo/test_pin_parcel.py` (new, 25 tests) and `tests/unit/evals/test_typed_address_runs.py`
+(new, 21 tests), both pass; `backEnd/tests/LEDGER.md` has a row for each. With the setting off,
+`check_pin` is the function before this change (a test runs it both ways on the same records,
+and no lot is asked). Planted faults in the tier (two lots allowed, two buildings allowed, the
+second footprint read dropped, sheds counted, twin footprints allowed, the refusal codes widened,
+the off switch ignored, the address key test dropped, `parcel` dropped from the response's `by`)
+each fail a test; one planted fault survives (`status != "moved"` in place of the code test),
+which is the same condition written another way.
+
+### 174.9 What this says, and what is not verified
+
+* The address-to-pin path works end to end in the product: 30 typed addresses, 30 captures, 30
+  gathers, every picture kept. The check never put a pin on the wrong building; where it named
+  a building (23) it was the house. The product's weak point is the refusal: 7 of 30 here, and
+  a refused pin confirmed without looking measured another building 3 times.
+* The parcel tier is built and off: 3 of 39 refusals in section 140, 0 of 7 here.
+* Not verified: the harness confirms every pin without looking, as no engineer should; the
+  pictures were judged by one person (this section's author) after the tables were printed;
+  the cause of the 7 houses whose centre quantities moved since section 159 was not traced; why
+  the wide view's date is unread 25 times in 30; the tier was not run inside a live capture
+  (the same `check_pin` was called with the tier on, offline of the worker); the WI, CT, NJ and
+  MD layers were never asked (no refusal there); 30 addresses in one day under the governor is
+  not a load test; and the HABS houses with a search-placed truth point (la0726, md1464, mo1224,
+  va1914) are judged by the pictures only.
+
+Files: `backEnd/basis/geo/pin_parcel.py` (new), `basis/geo/pin_check.py`,
+`basis/capture/worker.py`, `basis/api/schemas/property.py`, `basis/config.py`, `.env.example`,
+`docs/api/PROPERTY_CAPTURE.md`, `docs/api/openapi.json`, `web/FRONTEND_BACKLOG.md`,
+`backEnd/evals/typed_address_runs.py` (new), the two test files, `backEnd/tests/LEDGER.md`,
+`tooling/client_data_exceptions.txt` (the example file re-pinned), and the private run files
+under `$BASIS_EVAL_DATA_DIR/verification/typed_address_runs/v1/run_2026-12-16/`
+(`addresses.json`, `runs.json`, `centre_runs.json`, `collected.json`, `centre_collected.json`,
+`scored.json`, `judged.json`, `parcel.json`, `parcel_candidates.json`, `parcel_typed.json`,
+`report.json`, `report.md`, `report/` (the run record), `pictures/`), with the stack script
+`stack.sh` beside it.

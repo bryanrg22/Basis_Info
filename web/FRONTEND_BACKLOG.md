@@ -1233,7 +1233,10 @@ check that ties the address to a building puts the pin on it before the views ar
     (`point`) without confirming it.
   * `refused`: the `why` text ("two places carry this address", "no building near the pin",
     "the address has no house number and street"), and the advice "Move the pin onto the
-    building before confirming it".
+    building before confirming it". EVAL_REPORT 174 measured why this matters: of 30 typed
+    addresses the check refused 7, 5 of them with the search's point on the wrong place, and
+    confirming those 5 without moving the pin drafted another building 3 times (a commercial
+    building, a whole townhouse row, an outbuilding); the other 2 drafted nothing.
   * `unchecked`: "The pin could not be checked against the building records".
   * `disagreement` set: say it first ("The search put the pin on another building").
   * `address_point.direction_dropped`: "Matched only without East or West: check the
