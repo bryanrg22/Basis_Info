@@ -66,6 +66,9 @@ async def test_the_dry_run_records_every_outcome_and_files_the_run_by_release(
     )
     assert link.is_symlink() and link.resolve() == out.resolve()
     assert manifest["calls"]["count"] == 0  # nothing reached a model
+    # Each provoked failure is on the ledger for developers, at no cost (EVAL_REPORT 168).
+    assert manifest["calls"]["attempts_without_usage"] > 0
+    assert manifest["calls"]["cost_usd"] == 0
     assert manifest["summary"]["dry_run"] is True
     assert manifest["summary"]["results"] == results["summary"]
 

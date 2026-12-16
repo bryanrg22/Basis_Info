@@ -45,7 +45,8 @@ Sources (Anthropic docs, read 2026-10-15):
   account error). An effort level Claude does not know and a model this provider does not
   serve are configuration errors too, raised before anything is sent. The SDK's own
   retries are off; the provider retries once on 429/5xx (``retry-after`` honoured up to a
-  cap), the pool and Temporal do the rest.
+  cap), the pool and Temporal do the rest. The retried attempt's ``llm_calls`` row is written
+  before the wait (:mod:`basis.llm.attempts`, EVAL_REPORT 168).
   Account errors come first and are :class:`ProviderAccountError` (never retried, never
   sent elsewhere): 401 ``authentication_error``, 402 ``billing_error``, 403
   ``permission_error``; a 400 whose message says the credit balance is too low (what the
@@ -83,6 +84,7 @@ import anthropic
 from pydantic import BaseModel, ValidationError
 
 from basis.config import Settings
+from basis.llm import attempts
 from basis.llm.cost import is_anthropic_model, output_ceiling
 from basis.llm.errors import (
     ProviderAccountError,
@@ -318,9 +320,9 @@ def parse_message(
         "latency_ms": latency_ms,
     }
 
-    def bad(text: str) -> ProviderBadResponse:
+    def bad(text: str, cause: str | None = None) -> ProviderBadResponse:
         return ProviderBadResponse(
-            text, provider=provider, usage=usage, model=model, raw=raw, **ledger
+            text, provider=provider, usage=usage, model=model, raw=raw, cause=cause, **ledger
         )
 
     content = list(message.content or ())
@@ -328,7 +330,7 @@ def parse_message(
         details = getattr(message, "stop_details", None)
         category = getattr(details, "category", None) or "unspecified"
         explanation = getattr(details, "explanation", None) or ""
-        raise bad(f"model refused ({category}): {explanation}".rstrip(": "))
+        raise bad(f"model refused ({category}): {explanation}".rstrip(": "), "refusal")
     tool_calls = _tool_calls(content)
     text = "".join(block.text for block in content if getattr(block, "type", None) == "text")
     parsed: BaseModel | None = None
@@ -430,9 +432,11 @@ def map_error(exc: Exception, provider: str = PROVIDER_NAME) -> ProviderError:
             return ProviderUnavailable(str(exc), provider=provider, status=exc.status_code)
         return rejection(exc, provider)
     if isinstance(exc, anthropic.APITimeoutError | asyncio.TimeoutError):
-        return ProviderUnavailable(f"timed out: {exc}", provider=provider)
+        return ProviderUnavailable(f"timed out: {exc}", provider=provider, cause="timeout")
     if isinstance(exc, anthropic.APIConnectionError):
-        return ProviderUnavailable(f"connection failed: {exc}", provider=provider)
+        return ProviderUnavailable(
+            f"connection failed: {exc}", provider=provider, cause="connection"
+        )
     return ProviderUnavailable(f"{type(exc).__name__}: {exc}", provider=provider)
 
 
@@ -475,17 +479,25 @@ class AnthropicProvider:
         body = build_request_body(request, effort=self.effort)
         params = sent_params(request, body)
         for attempt in (1, 2):
+            attempts.sending(self.name)
             started = self._clock()
             try:
                 message = await self._client.messages.create(**body, timeout=self._timeout_s)
             except Exception as exc:  # mapped below; nothing is swallowed
-                error = map_error(exc, self.name)
+                error = attempts.stamp(
+                    map_error(exc, self.name),
+                    latency_ms=max(0, int((self._clock() - started) * 1000)),
+                    endpoint=self.endpoint,
+                    params=params,
+                )
                 if attempt == 1 and is_retryable_status(error):
                     delay = _retry_after(exc) if isinstance(exc, anthropic.APIStatusError) else None
                     wait = self._jitter() if delay is None else delay
                     logger.warning(
                         "%s returned %s; retrying once in %.2fs", self.name, error.status, wait
                     )
+                    # This attempt's row (EVAL_REPORT 168): the retry swallows its error.
+                    await attempts.superseded(error, then=attempts.RETRY, provider=self.name)
                     await self._sleep(wait)
                     continue
                 raise error from exc

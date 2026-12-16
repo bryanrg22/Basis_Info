@@ -121,6 +121,7 @@ class ProviderError(RuntimeError):
         endpoint: str | None = None,
         request_params: dict[str, Any] | None = None,
         latency_ms: int | None = None,
+        cause: str | None = None,
     ) -> None:
         super().__init__(message)
         self.provider = provider
@@ -136,6 +137,11 @@ class ProviderError(RuntimeError):
         self.endpoint = endpoint
         self.request_params = request_params
         self.latency_ms = latency_ms
+        # What a failure that is not told apart by its class or status was (the ledger's
+        # ``error_kind``, :func:`basis.llm.attempts.error_kind`): ``timeout`` or ``connection``
+        # on a :class:`ProviderUnavailable` with no status, ``refusal`` on a bad response
+        # whose model refused.
+        self.cause = cause
 
 
 class ProviderRateLimited(ProviderError):

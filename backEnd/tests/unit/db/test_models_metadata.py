@@ -104,7 +104,9 @@ SPEC_TABLES = {
     "price_row pricing_version elapsed_ms request_uri request_sha256 response_uri "
     "response_sha256 "
     # What caused the call and the study's firm (migration 0044_trace_ids, EVAL_REPORT 166).
-    "org_id api_request_id user_id",
+    "org_id api_request_id user_id "
+    # One row an attempt of a model call (migration 0045_llm_call_attempts, EVAL_REPORT 168).
+    "logical_call_id call_attempt followed_by error_kind http_status developer_only",
     # Firm conventions (migration 0014_firm_conventions): scoped by org_id, with the approval
     # that seeded the row and its agreement with the rules table.
     "classification_cache": "org_id key result hits source rules_version study_id reviewer_id "

@@ -35660,7 +35660,8 @@
           },
           "model_calls": {
             "type": "integer",
-            "title": "Model Calls"
+            "title": "Model Calls",
+            "description": "Model call rows: one an attempt since EVAL_REPORT 168 (minus `retried_attempts`, the logical calls)."
           },
           "external_calls": {
             "type": "integer",
@@ -35670,6 +35671,21 @@
           "call_errors": {
             "type": "integer",
             "title": "Call Errors"
+          },
+          "retried_attempts": {
+            "type": "integer",
+            "title": "Retried Attempts",
+            "description": "Attempts followed by a retry on the same host or a fallback to the other (EVAL_REPORT 168)."
+          },
+          "cancelled_calls": {
+            "type": "integer",
+            "title": "Cancelled Calls",
+            "description": "Call attempts the caller cancelled."
+          },
+          "developer_only_calls": {
+            "type": "integer",
+            "title": "Developer Only Calls",
+            "description": "Failed attempts the provider reported no usage for: cost 0, shown to Basis developers only."
           },
           "input_tokens": {
             "type": "integer",
@@ -35735,6 +35751,9 @@
           "model_calls",
           "external_calls",
           "call_errors",
+          "retried_attempts",
+          "cancelled_calls",
+          "developer_only_calls",
           "input_tokens",
           "output_tokens",
           "cache_read_input_tokens",
@@ -35821,7 +35840,8 @@
           },
           "model_calls": {
             "type": "integer",
-            "title": "Model Calls"
+            "title": "Model Calls",
+            "description": "Model call rows: one an attempt since EVAL_REPORT 168 (minus `retried_attempts`, the logical calls)."
           },
           "external_calls": {
             "type": "integer",
@@ -35831,6 +35851,21 @@
           "call_errors": {
             "type": "integer",
             "title": "Call Errors"
+          },
+          "retried_attempts": {
+            "type": "integer",
+            "title": "Retried Attempts",
+            "description": "Attempts followed by a retry on the same host or a fallback to the other (EVAL_REPORT 168)."
+          },
+          "cancelled_calls": {
+            "type": "integer",
+            "title": "Cancelled Calls",
+            "description": "Call attempts the caller cancelled."
+          },
+          "developer_only_calls": {
+            "type": "integer",
+            "title": "Developer Only Calls",
+            "description": "Failed attempts the provider reported no usage for: cost 0, shown to Basis developers only."
           },
           "input_tokens": {
             "type": "integer",
@@ -35883,6 +35918,9 @@
           "model_calls",
           "external_calls",
           "call_errors",
+          "retried_attempts",
+          "cancelled_calls",
+          "developer_only_calls",
           "input_tokens",
           "output_tokens",
           "cache_read_input_tokens",
@@ -36013,7 +36051,8 @@
           },
           "model_calls": {
             "type": "integer",
-            "title": "Model Calls"
+            "title": "Model Calls",
+            "description": "Model call rows: one an attempt since EVAL_REPORT 168 (minus `retried_attempts`, the logical calls)."
           },
           "external_calls": {
             "type": "integer",
@@ -36023,6 +36062,21 @@
           "call_errors": {
             "type": "integer",
             "title": "Call Errors"
+          },
+          "retried_attempts": {
+            "type": "integer",
+            "title": "Retried Attempts",
+            "description": "Attempts followed by a retry on the same host or a fallback to the other (EVAL_REPORT 168)."
+          },
+          "cancelled_calls": {
+            "type": "integer",
+            "title": "Cancelled Calls",
+            "description": "Call attempts the caller cancelled."
+          },
+          "developer_only_calls": {
+            "type": "integer",
+            "title": "Developer Only Calls",
+            "description": "Failed attempts the provider reported no usage for: cost 0, shown to Basis developers only."
           },
           "input_tokens": {
             "type": "integer",
@@ -36119,6 +36173,9 @@
           "model_calls",
           "external_calls",
           "call_errors",
+          "retried_attempts",
+          "cancelled_calls",
+          "developer_only_calls",
           "input_tokens",
           "output_tokens",
           "cache_read_input_tokens",

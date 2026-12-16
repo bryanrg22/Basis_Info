@@ -218,9 +218,12 @@ async def test_provider_errors_do_not_fail_the_extraction(error: Exception) -> N
     provider = ScriptedProvider([ScriptedTurn(raise_error=error)])
     outcome, call = await run(["improvements.year_built"], provider)
     assert outcome.status == "provider_error" and outcome.fields == {}
-    # A bad response reached the model: its tokens are recorded and charged.
-    expected = 1 if isinstance(error, ProviderBadResponse) else 0
-    assert len(call.recorder.records) == expected  # type: ignore[attr-defined]
+    # A bad response reached the model: its tokens are recorded and charged. Since
+    # EVAL_REPORT 168 the 503 is recorded too, developer-only at cost 0, and not charged.
+    [row] = call.recorder.records  # type: ignore[attr-defined]
+    reached = isinstance(error, ProviderBadResponse)
+    assert row.entry.developer_only is not reached
+    assert (row.cost_usd > 0) is reached and call.budget.calls == int(reached)
 
 
 async def test_an_account_error_fails_the_extraction() -> None:

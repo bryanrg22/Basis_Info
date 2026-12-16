@@ -220,8 +220,8 @@ async def test_the_engineers_quantities_price_the_rows_and_release_the_report(
     for label in LABELS:
         asset, takeoff = carrier(after, label)
         typed = TYPED[label]
-        assert (str(takeoff.quantity), takeoff.unit) == (
-            f"{typed['quantity']}.00",
+        assert (takeoff.quantity, takeoff.unit) == (
+            D(typed["quantity"]),
             typed["quantity_unit"],
         )
         assert (
