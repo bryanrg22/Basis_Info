@@ -78,6 +78,35 @@ class PlacementParcelOut(ResponseModel):
     lots: int = Field(description="Lots within 200 m of the search's point carrying the address.")
     buildings: int = Field(description="Buildings on record (40 m2 or more) standing on the lot.")
     why: str | None = Field(description="Why nothing was tied; null when tied.")
+    match: str | None = Field(
+        default=None,
+        description="How the lot's site address matched the typed one: `exact`, "
+        "`direction_dropped` (the roll writes the street without its East, West ...) or "
+        "`number_range` (the roll names a range or pair of numbers holding the typed one, "
+        "`351-353`); null when no lot matched (EVAL_REPORT 177).",
+    )
+
+
+class PlacementGeocoderOut(ResponseModel):
+    """The geocoder tier of the placement check (`CAPTURE_PIN_GEOCODER`, EVAL_REPORT 177): a
+    second source's point for the typed address, where the records were read again."""
+
+    asked: bool = Field(
+        description="The tier was asked (the check had refused for want of a record)."
+    )
+    source: str = Field(description="The geocoder asked (`us-census-geocoder`).")
+    found: bool = Field(description="The geocoder matched the typed address.")
+    point: list[float] | None = Field(
+        description="The geocoder's point, `[lon, lat]`: on the street (an address range), "
+        "never the pin itself."
+    )
+    to_search_m: float | None = Field(description="From the search's point to `point`, metres.")
+    matched: str | None = Field(description="The address the geocoder matched, as it spells it.")
+    tied: bool = Field(
+        description="The records round `point` tied the address to `building` (`by` says which "
+        "record)."
+    )
+    why: str | None = Field(description="Why nothing was tied; null when tied.")
 
 
 class PlacementCheckOut(ResponseModel):
@@ -121,6 +150,13 @@ class PlacementCheckOut(ResponseModel):
         description="The parcel tier's answer (`CAPTURE_PIN_PARCEL`, EVAL_REPORT 174); null "
         "when the tier is off or was not asked (a record named a building, or the records "
         "disagree).",
+    )
+    geocoder: PlacementGeocoderOut | None = Field(
+        default=None,
+        description="The geocoder tier's answer (`CAPTURE_PIN_GEOCODER`, EVAL_REPORT 177); null "
+        "when the tier is off or was not asked. When `tied`, the building was found by reading "
+        "the records round the geocoder's point: show that the search's point was elsewhere "
+        "(`moved_m`).",
     )
 
 

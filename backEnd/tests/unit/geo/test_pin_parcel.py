@@ -174,6 +174,7 @@ async def test_the_one_building_on_the_one_lot_carrying_the_address_is_named() -
         "lots": 1,
         "buildings": 1,
         "why": None,
+        "match": "exact",
     }
     assert ("test-parcels-p", "ok") in [(s["source"], s["status"]) for s in got["sources"]]
 
@@ -395,3 +396,65 @@ async def test_address_points_that_do_not_answer_leave_the_lot_to_answer() -> No
         (s["source"], s["status"]) for s in got["sources"]
     ]
     assert got["by"] == "parcel"
+
+
+# ------------------------------------------------------------------ how a lot's address matches
+
+
+@pytest.mark.parametrize(
+    ("typed", "recorded", "holds"),
+    [
+        ("351", "351-353", True),
+        ("353", "351-353", True),
+        ("2350", "2350/2352", True),
+        ("2352", "2350 / 2352", True),
+        ("355", "351-355", True),  # between, same side
+        ("352", "351-353", False),  # between, the other side of the street
+        ("349", "351-353", False),
+        ("101", "101-34", False),  # Queens: a hyphenated house number, not a range
+        ("10", "10-50", False),  # a span wider than a range of one building
+        ("351A", "351-353", False),
+        ("351", "351", False),  # not a range: the exact comparison answers that
+    ],
+)
+def test_a_range_or_pair_of_numbers_on_the_roll(typed: str, recorded: str, holds: bool) -> None:
+    assert pin_parcel.number_in_range(typed, recorded) is holds
+
+
+def test_the_lot_matches_exactly_first_then_without_directions_then_by_range() -> None:
+    key = pc.address_key("52", "North Market Street")
+    exact = lot(35, -15, 25, "52 N MARKET ST", "E")
+    dropped = lot(62, -15, 25, "52 MARKET ST", "D")
+    ranged = lot(90, -15, 25, "50-52 N MARKET ST", "R")
+    assert pin_parcel.match_lots([dropped, ranged, exact], "SITEADDR", key) == ([exact], "exact")
+    assert pin_parcel.match_lots([ranged, dropped], "SITEADDR", key) == (
+        [dropped],
+        "direction_dropped",
+    )
+    assert pin_parcel.match_lots([ranged], "SITEADDR", key) == ([ranged], "number_range")
+    other = lot(90, -15, 25, "52 S MARKET ST", "S")  # the other half: never dropped onto
+    assert pin_parcel.match_lots([other], "SITEADDR", key) == ([], None)
+    assert pin_parcel.match_lots([lot(0, 0, 9, "54 N MARKET ST", "X")], "SITEADDR", key) == (
+        [],
+        None,
+    )
+
+
+async def test_a_roll_without_the_direction_still_ties_and_says_so() -> None:
+    dropped = lot(35, -15, 25, "805 EXAMPLE DRIVE", "A1")
+    got = await run(Service([HOUSE, GARAGE], [dropped]), address="805 W Example Dr, Springfield")
+    assert got["by"] == "parcel" and got["parcel"]["match"] == "direction_dropped"
+
+
+async def test_a_roll_naming_a_range_still_ties_and_says_so() -> None:
+    ranged = lot(35, -15, 25, "803-805 EXAMPLE DRIVE", "A1")
+    got = await run(Service([HOUSE, GARAGE], [ranged]))
+    assert got["by"] == "parcel" and got["parcel"]["match"] == "number_range"
+
+
+async def test_two_halves_without_the_direction_are_two_lots() -> None:
+    east = lot(35, -15, 25, "805 E EXAMPLE DRIVE", "A1")
+    west = lot(62, -15, 25, "805 W EXAMPLE DRIVE", "A2")
+    got = await run(Service([HOUSE, GARAGE], [east, west]), address="805 Example Dr, Springfield")
+    assert got["status"] == "refused" and got["parcel"]["lots"] == 2
+    assert got["parcel"]["match"] == "direction_dropped"

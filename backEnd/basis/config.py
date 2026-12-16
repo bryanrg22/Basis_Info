@@ -1037,7 +1037,22 @@ class Settings(BaseSettings):
     # buildings (the largest would have been another building 8 times) and 4 had no lot
     # carrying the address. 20 checks that named the house were unchanged. On this section's 30
     # typed addresses it tied none of the 7 refusals. Off: 3 of 39, all in Florida, is too
-    # little to ship yet.
+    # little to ship yet. Section 177: the lot's site address also matches without its street
+    # direction ("52 MARKET ST" for "52 N Market St") or as a range ("351-353"), recorded as
+    # parcel.match; it tied 1 more public house in the layer probe (nc1) and no more refusals
+    # (the same 3 of 41 in section 140's set).
+    # CAPTURE_PIN_GEOCODER (false; EVAL_REPORT 177): a second source for the placement check.
+    # Where the records refused for want of one (028, 030; never where two records disagree),
+    # the free US Census Geocoder is asked for the typed line (the line only, 15 s budget; a
+    # failure is recorded and the capture goes on) and the same records are read again round
+    # its point (basis.geo.pin_geocode). Its point never ties a building: it is interpolated
+    # along a street range, the lowest match level. A match in another state or ZIP is not
+    # used; two places that disagree refuse (029). On section 140's 41 refusals it tied 3,
+    # each the house (two of them where the first pin was 23 and 84 km off); on the 30 typed
+    # addresses 1 of 7 (h005, 3.1 km off, confirmed live); none was another building and 146
+    # checks that named a building were unchanged (it is never asked there). Off: 4 of 48
+    # refusals fixed is real but small; the check's reads round a second point cost one
+    # request to the geocoder (about 1 s) and one to three to the records.
     property_capture: bool = False
     capture_task_queue: str = "basis-capture"
     capture_spacing_min_s: float = Field(default=8.0, ge=0, le=600)
@@ -1083,6 +1098,7 @@ class Settings(BaseSettings):
     # The measure tool's elevation profile was tried first and reads the terrain, not the roof
     # (29 of 30 houses). false: as before.
     capture_earth_surface: bool = False
+    capture_pin_geocoder: bool = False
     capture_clean_views: bool = True
     capture_frame_margin_px: int = Field(default=170, ge=0, le=600)
     capture_tesseract: str | None = None

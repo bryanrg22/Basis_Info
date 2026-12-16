@@ -13,6 +13,9 @@ exactly as the app does, address by address:
 3. the pin confirmed where the capture left it (``PUT .../property/pin`` with ``confirmed``), as
    the engineer's "Yes, this is the house" does in the app, and ``POST .../property/public``:
    the gather reads the parcel, the lidar and the shell at that point and draws its pictures.
+   A pin the placement check refused is not confirmed: it is recorded as refused, the
+   engineer's to place (EVAL_REPORT 177; ``--confirm-refused`` confirms it blind, as section
+   174's run did).
 
 Stages, each re-runnable and resumable from its files:
 
@@ -289,8 +292,16 @@ async def _start_centre(api: Api, row: Mapping[str, Any], state: dict[str, Any])
     state["gather_id"] = r.json()["id"]
 
 
-async def _advance(api: Api, state: dict[str, Any]) -> bool:
-    """One poll of an address; True when it has nothing left to do."""
+def refused_pin(pin: Mapping[str, Any]) -> bool:
+    """The capture left a pin the placement check refused: no building is tied to the typed
+    address, so the engineer places the pin by hand (EVAL_REPORT 177)."""
+    return ((pin.get("placement_check") or {}).get("status")) == "refused"
+
+
+async def _advance(api: Api, state: dict[str, Any], *, confirm_refused: bool = False) -> bool:
+    """One poll of an address; True when it has nothing left to do. A pin the check refused is
+    recorded as refused and not confirmed or gathered (the engineer places it), unless
+    ``confirm_refused`` (section 174's run confirmed it blind)."""
     sid = state["study_id"]
     if "capture" not in state:
         r = await api.call("GET", f"/v1/studies/{sid}/property/captures/{state['capture_id']}")
@@ -306,6 +317,11 @@ async def _advance(api: Api, state: dict[str, Any]) -> bool:
     if pin.get("lat") is None:
         state["gather"] = None
         state["gather_why"] = "the capture placed no point: nothing to gather at"
+        return True
+    if refused_pin(pin) and not confirm_refused and "gather_id" not in state:
+        state["gather"] = None
+        state["gather_why"] = "refused: the engineer places the pin"
+        state["refused"] = True
         return True
     if "gather_id" not in state:
         r = await api.call("GET", f"/v1/studies/{sid}/property")
@@ -387,7 +403,7 @@ async def run_api(args: argparse.Namespace) -> int:
                 if st.get("done") or st.get("error"):
                     continue
                 try:
-                    done = await _advance(api, st)
+                    done = await _advance(api, st, confirm_refused=args.confirm_refused)
                 except httpx.HTTPError as exc:
                     print(_now(), rid, "poll failed", exc, flush=True)
                     busy = True
@@ -686,7 +702,12 @@ def score_one(
     final = _ll([pin.get("lon"), pin.get("lat")]) if pin.get("lat") is not None else None
     searched = _ll(check.get("searched")) or (final if pin.get("source") == "search" else None)
     place = place_private if row["kind"] == "private" else place_habs
-    drafted = drafts_of(got.get("gather"))
+    # A refused pin left unconfirmed is no draft at all: the engineer places it (section 177).
+    drafted: dict[str, Any] = (
+        {"outcome": "refused_pin"}
+        if got.get("gather") is None and refused_pin(pin)
+        else drafts_of(got.get("gather"))
+    )
     capture = got.get("capture") or {}
     pics = got.get("pictures") or []
     out: dict[str, Any] = {
@@ -1617,6 +1638,12 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--api", required=True)
     r.add_argument("--signin", type=Path, required=True)
     r.add_argument("--only", default="")
+    r.add_argument(
+        "--confirm-refused",
+        action="store_true",
+        help="confirm and gather a pin the check refused (section 174's run); by default it is "
+        "recorded as refused, the engineer's to place (EVAL_REPORT 177)",
+    )
     r.add_argument(
         "--centre", action="store_true", help="the baseline: gathers at the building's centre"
     )

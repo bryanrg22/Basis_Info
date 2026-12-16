@@ -26,6 +26,7 @@ beside it. A parcel layer that fails is recorded and the check goes on.
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -56,6 +57,8 @@ class ParcelTie:
     why: str | None = None
     #: The buildings standing on the lot (for the record and the evaluation's variants).
     on_lot: tuple[pc.Footprint, ...] = ()
+    #: How the lot's site address matched the typed one (:func:`match_lots`).
+    match: str | None = None
 
 
 def layers_for(sources: Sequence[registry.Source], lon: float, lat: float) -> list[registry.Source]:
@@ -91,6 +94,77 @@ def lots_carrying(
         seen.add(ident)
         out.append(feature)
     return out
+
+
+#: The widest span of numbers a lot's site address may name as one range ("351-353").
+RANGE_MAX: Final = 20
+
+
+def number_in_range(typed: str, recorded: str) -> bool:
+    """Whether a lot's site number that names a range or a pair (``"351-353"``,
+    ``"2350/2352"``; the second number larger, at most :data:`RANGE_MAX` on) holds the typed
+    plain number: one of the two, or between them on the same side of the street (the same
+    parity as the first). A typed number that is not plain, or a recorded one that is not a
+    range (Queens' "101-34", the second smaller), never matches here."""
+    if not typed.isdigit():
+        return False
+    found = re.fullmatch(r"(\d+)\s*[-/]\s*(\d+)", recorded.strip())
+    if found is None:
+        return False
+    low, high, n = int(found[1]), int(found[2]), int(typed)
+    if not (low < high <= low + RANGE_MAX):
+        return False
+    return n in (low, high) or (low < n < high and n % 2 == low % 2)
+
+
+def match_lots(
+    features: Sequence[Mapping[str, Any]], field: str, key: str
+) -> tuple[list[Mapping[str, Any]], str | None]:
+    """The lots whose site address is the typed one, and how it matched, in order (the first
+    order with any lot is the answer): ``exact`` (the check's comparable form,
+    :func:`lots_carrying`); ``direction_dropped`` (the same number and street with the
+    directions left out, where one of the two names none: a roll that writes "52 MARKET ST" for
+    "52 N Market St", never "52 S MARKET ST");
+    ``number_range`` (the same street, the lot's number a range or pair holding the typed one:
+    "351-353 FARMINGTON AVE"). EVAL_REPORT 177 found each spelling at a public house. Two lots
+    at any order are still two lots: nothing is tied."""
+    exact = lots_carrying(features, field, key)
+    if exact:
+        return exact, "exact"
+    number, _, street = key.partition("|")
+    loose_street = pc.street_key(street, directions=False)
+
+    def first(test: Any) -> list[Mapping[str, Any]]:
+        seen: set[str] = set()
+        out: list[Mapping[str, Any]] = []
+        for feature in features:
+            props = feature.get("properties") or {}
+            geometry = feature.get("geometry")
+            parts = pc.split_line(str(props.get(field) or ""))
+            if not isinstance(geometry, dict) or parts is None or not test(*parts):
+                continue
+            ident = str(geometry.get("coordinates"))
+            if ident not in seen:
+                seen.add(ident)
+                out.append(feature)
+        return out
+
+    typed_has_direction = street != loose_street
+
+    def without_direction(n: str, st: str) -> bool:
+        if pc.number_key(n) != number or pc.street_key(st, directions=False) != loose_street:
+            return False
+        # Only where one of the two names no direction: "52 S MARKET ST" is not "52 N Market".
+        lot_has_direction = pc.street_key(st) != pc.street_key(st, directions=False)
+        return not (typed_has_direction and lot_has_direction)
+
+    dropped = first(without_direction)
+    if dropped:
+        return dropped, "direction_dropped"
+    ranged = first(lambda n, st: pc.street_key(st) == street and number_in_range(number, n))
+    if ranged:
+        return ranged, "number_range"
+    return [], None
 
 
 def buildings_on(footprints: Sequence[pc.Footprint], lot: Mapping[str, Any]) -> list[pc.Footprint]:
@@ -171,7 +245,7 @@ async def parcel_tie(
         except SourceError as exc:
             outcomes.append(_outcome(source.id, started, "failed", exc.code))
             continue
-        lots = lots_carrying(features, source.fields.address, key)
+        lots, how = match_lots(features, source.fields.address, key)
         outcomes.append(_outcome(source.id, started, "ok" if lots else "none"))
         if not features:
             continue  # the layer has nothing here: the next layer, if any
@@ -183,7 +257,11 @@ async def parcel_tie(
             )
         if len(lots) > 1:
             return ParcelTie(
-                None, source.id, lots=len(lots), why=f"{len(lots)} lots carry the typed address"
+                None,
+                source.id,
+                lots=len(lots),
+                why=f"{len(lots)} lots carry the typed address",
+                match=how,
             )
         lot = lots[0]
         props = lot.get("properties") or {}
@@ -197,7 +275,12 @@ async def parcel_tie(
             except SourceError as exc:
                 outcomes.append(_outcome("us-usa-structures", started, "failed", exc.code))
                 return ParcelTie(
-                    None, source.id, parcel_id, 1, why="the lot's buildings could not be read"
+                    None,
+                    source.id,
+                    parcel_id,
+                    1,
+                    why="the lot's buildings could not be read",
+                    match=how,
                 )
             outcomes.append(_outcome("us-usa-structures", started, "ok" if more else "none"))
             here = pc.merge_footprints(here, more)
@@ -208,8 +291,10 @@ async def parcel_tie(
                 if not on_lot
                 else f"{len(on_lot)} buildings stand on the lot carrying the address"
             )
-            return ParcelTie(None, source.id, parcel_id, 1, len(on_lot), why, tuple(on_lot))
-        return ParcelTie(on_lot[0], source.id, parcel_id, 1, 1, on_lot=tuple(on_lot))
+            return ParcelTie(
+                None, source.id, parcel_id, 1, len(on_lot), why, tuple(on_lot), match=how
+            )
+        return ParcelTie(on_lot[0], source.id, parcel_id, 1, 1, on_lot=tuple(on_lot), match=how)
     return ParcelTie(None, why="the parcel layers could not be read or have no lot here")
 
 
@@ -231,6 +316,7 @@ def record(tie: ParcelTie) -> dict[str, Any]:
         "lots": tie.lots,
         "buildings": tie.buildings,
         "why": tie.why,
+        "match": tie.match,
     }
 
 
@@ -242,6 +328,8 @@ __all__ = [
     "layers_for",
     "lot_key",
     "lots_carrying",
+    "match_lots",
+    "number_in_range",
     "parcel_tie",
     "record",
 ]

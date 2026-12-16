@@ -27921,6 +27921,17 @@
               }
             ],
             "description": "The parcel tier's answer (`CAPTURE_PIN_PARCEL`, EVAL_REPORT 174); null when the tier is off or was not asked (a record named a building, or the records disagree)."
+          },
+          "geocoder": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlacementGeocoderOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The geocoder tier's answer (`CAPTURE_PIN_GEOCODER`, EVAL_REPORT 177); null when the tier is off or was not asked. When `tied`, the building was found by reading the records round the geocoder's point: show that the search's point was elsewhere (`moved_m`)."
           }
         },
         "type": "object",
@@ -27939,6 +27950,94 @@
         ],
         "title": "PlacementCheckOut",
         "description": "Which building the typed address names near the search's point (EVAL_REPORT 140,\n`CAPTURE_PIN_CHECK`). Null when nothing checked the point: the engineer placed it, the\ncheck is off, or the pin predates it."
+      },
+      "PlacementGeocoderOut": {
+        "properties": {
+          "asked": {
+            "type": "boolean",
+            "title": "Asked",
+            "description": "The tier was asked (the check had refused for want of a record)."
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "description": "The geocoder asked (`us-census-geocoder`)."
+          },
+          "found": {
+            "type": "boolean",
+            "title": "Found",
+            "description": "The geocoder matched the typed address."
+          },
+          "point": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Point",
+            "description": "The geocoder's point, `[lon, lat]`: on the street (an address range), never the pin itself."
+          },
+          "to_search_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Search M",
+            "description": "From the search's point to `point`, metres."
+          },
+          "matched": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matched",
+            "description": "The address the geocoder matched, as it spells it."
+          },
+          "tied": {
+            "type": "boolean",
+            "title": "Tied",
+            "description": "The records round `point` tied the address to `building` (`by` says which record)."
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why",
+            "description": "Why nothing was tied; null when tied."
+          }
+        },
+        "type": "object",
+        "required": [
+          "asked",
+          "source",
+          "found",
+          "point",
+          "to_search_m",
+          "matched",
+          "tied",
+          "why"
+        ],
+        "title": "PlacementGeocoderOut",
+        "description": "The geocoder tier of the placement check (`CAPTURE_PIN_GEOCODER`, EVAL_REPORT 177): a\nsecond source's point for the typed address, where the records were read again."
       },
       "PlacementParcelOut": {
         "properties": {
@@ -27992,6 +28091,18 @@
             ],
             "title": "Why",
             "description": "Why nothing was tied; null when tied."
+          },
+          "match": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match",
+            "description": "How the lot's site address matched the typed one: `exact`, `direction_dropped` (the roll writes the street without its East, West ...) or `number_range` (the roll names a range or pair of numbers holding the typed one, `351-353`); null when no lot matched (EVAL_REPORT 177)."
           }
         },
         "type": "object",

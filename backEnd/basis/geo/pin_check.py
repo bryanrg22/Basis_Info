@@ -19,7 +19,7 @@ from __future__ import annotations
 import math
 import re
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final
 
@@ -578,6 +578,7 @@ def decide(
     (``GEO_PIN_NO_ADDRESS_POINT``)."""
     at_pin = pick_building(footprints, pin, radius_m=radius_m, margin_m=margin_m)
     tied: tuple[str, Footprint] | None = None
+    hits: list[Footprint] = []
     if use_address_point and address is not None and address.point is not None:
         by_point = pick_building(
             footprints, address.point, radius_m=point_radius_m, margin_m=point_margin_m
@@ -609,8 +610,15 @@ def decide(
             round(ground_m(pin, point), 1),
             disagreement=disagreement,
         )
+    # Several footprints recording the typed address are records that disagree, not a record
+    # missing: say so (the code is unchanged; EVAL_REPORT 177 found the old wording at fl1).
+    several = (
+        f"{len(hits)} buildings on record carry the typed address and nothing says which"
+        if len(hits) >= 2
+        else None
+    )
     if at_pin.footprint is None:
-        return Decision("refused", None, None, None, None, at_pin.why, at_pin.code)
+        return Decision("refused", None, None, None, None, several or at_pin.why, at_pin.code)
     if not use_pin:
         return Decision(
             "refused",
@@ -618,7 +626,7 @@ def decide(
             None,
             None,
             None,
-            "nothing on record ties the typed address to a building near the point",
+            several or "nothing on record ties the typed address to a building near the point",
             E.GEO_PIN_NO_ADDRESS_POINT,
         )
     if at_pin.distance_m == 0.0:
@@ -705,6 +713,7 @@ async def check_pin(
     use_address_point: bool = True,
     use_pin: bool = True,
     parcels: Sequence[registry.Source] | None = None,
+    geocoder: Callable[[str], Awaitable[Any]] | None = None,
 ) -> dict[str, Any]:
     """Which building the typed ``address`` names near the search's ``pin`` (lon, lat): the
     record stored on the pin as ``check`` (docs/api/PROPERTY_CAPTURE.md, EVAL_REPORT 140).
@@ -717,7 +726,13 @@ async def check_pin(
 
     ``parcels`` (``CAPTURE_PIN_PARCEL``, EVAL_REPORT 174; None: off): the parcel layers the
     third tier may ask when the two records refused for want of a record
-    (:mod:`basis.geo.pin_parcel`); its answer is stored as ``parcel``."""
+    (:mod:`basis.geo.pin_parcel`); its answer is stored as ``parcel``.
+
+    ``geocoder`` (``CAPTURE_PIN_GEOCODER``, EVAL_REPORT 177; None: off): a second source's point
+    for the typed line (:mod:`basis.geo.pin_geocode`), asked on the same refusals before the
+    parcel tier; the records round its point decide, never the point itself. Its answer is
+    stored as ``geocoder``; with the parcel tier on too, the lots round its point are asked
+    when those round the search's point tie nothing."""
     sources: list[dict[str, Any]] = []
     started = time.monotonic()
     try:
@@ -764,20 +779,46 @@ async def check_pin(
     decision = decide(
         pin, footprints, key, found, radius_m=radius_m, margin_m=margin_m, use_pin=use_pin
     )
-    parcel: dict[str, Any] | None = None
+    geocoded: dict[str, Any] | None = None
+    look_also: tuple[float, float] | None = None
     if (
-        parcels is not None
+        geocoder is not None
+        and address is not None
+        and parts is not None
         and key is not None
-        and decision.status == "refused"
-        and decision.code in (E.GEO_PIN_NO_ADDRESS_POINT, E.GEO_PIN_OFF_BUILDING)
-        # Two address points or two footprints carrying the typed address is the records
-        # disagreeing, not a record missing (EVAL_REPORT 140.9): the lot does not settle it.
-        and (found is None or found.code != E.GEO_PIN_AMBIGUOUS)
-        and sum(f.address_key == key and f.area_m2 >= MIN_BUILDING_M2 for f in footprints) < 2
+        and wants_record(decision, found, footprints, key)
     ):
+        from basis.geo import pin_geocode  # the tier reads this module's records
+
+        second = await pin_geocode.second_look(
+            client,
+            geocoder,
+            address,
+            parts,
+            key,
+            pin,
+            footprints,
+            found,
+            sources,
+            radius_m=radius_m,
+            margin_m=margin_m,
+        )
+        geocoded = second.record
+        footprints = list(second.footprints)
+        look_also = second.point
+        if second.decision is not None:
+            decision = second.decision
+            if decision.status != "refused" and second.found is not None:
+                found = second.found  # the address point the records round it found
+    parcel: dict[str, Any] | None = None
+    if parcels is not None and key is not None and wants_record(decision, found, footprints, key):
         from basis.geo import pin_parcel  # the tier reads this module's records
 
         tie = await pin_parcel.parcel_tie(client, parcels, key, pin, footprints, sources)
+        if tie.footprint is None and look_also is not None and ground_m(pin, look_also) > NEAR_M:
+            # The lots round the geocoder's point (EVAL_REPORT 177): the search's point may be
+            # far from the house, and a lot 200 m round it then never carries the address.
+            tie = await pin_parcel.parcel_tie(client, parcels, key, look_also, footprints, sources)
         parcel = pin_parcel.record(tie)
         if tie.footprint is not None:
             decision = by_parcel(pin, tie.footprint, footprints, radius_m, margin_m)
@@ -814,8 +855,27 @@ async def check_pin(
         "code": code,
         "disagreement": decision.disagreement,
         **({} if parcel is None else {"parcel": parcel}),
+        **({} if geocoded is None else {"geocoder": geocoded}),
         "sources": sources,
     }
+
+
+def wants_record(
+    decision: Decision,
+    found: AddressPoint | None,
+    footprints: Sequence[Footprint],
+    key: str,
+) -> bool:
+    """Whether the check refused for want of a record, so a further tier may be asked (the
+    parcel, EVAL_REPORT 174; the geocoder, 177): no address point ties a building (028) or the
+    point is on none (030). Two address points or two footprints carrying the typed address is
+    the records disagreeing, not a record missing (EVAL_REPORT 140.9): no tier settles it."""
+    return (
+        decision.status == "refused"
+        and decision.code in (E.GEO_PIN_NO_ADDRESS_POINT, E.GEO_PIN_OFF_BUILDING)
+        and (found is None or found.code != E.GEO_PIN_AMBIGUOUS)
+        and sum(f.address_key == key and f.area_m2 >= MIN_BUILDING_M2 for f in footprints) < 2
+    )
 
 
 def by_parcel(
