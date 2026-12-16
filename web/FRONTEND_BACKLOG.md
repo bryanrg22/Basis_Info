@@ -1167,6 +1167,14 @@ Nothing below is built in the app.
   saying what was compared and what failed. The fix is the engineer's look at the outline: the
   footprint drawn over the lidar outline on the public image (not returned by
   `GET .../property/public` yet, as for the size check) is what would make it quick.
+* **The overhead check (EVAL_REPORT 175; `MEASURE_DRAFTS_OVERHEAD_CHECK`, off).** Nothing for
+  the pages to do while it is off. With `flag`, a drafted roof, siding or gutter row whose roof
+  lies more than a fifth off the roof the gather's picture shows carries
+  `measure:DRAFT_OVERHEAD_DIFFERS`, and every drafted row carries `inputs.overhead_check`, a
+  sentence. The picture's roof outline (`lidar.overhead.outline`) is stored with the gather and
+  not returned by `GET .../property/public` yet: drawn in a second colour over the lidar outline
+  on the same public image it shows the strip or lobe at a glance, which is what the engineer
+  is asked to look at.
 * **The wall height read again (EVAL_REPORT 135).** A drafted siding row now carries
   `inputs.wall_height`, a sentence saying how many of nine re-reads of the wall height agree
   and what their median is; a siding row whose height did not hold carries the same sentence

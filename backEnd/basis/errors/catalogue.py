@@ -4984,6 +4984,23 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         "no",
     ),
     _e(
+        E.GEO_NO_OVERHEAD_OUTLINE,
+        "outcome",
+        "the geo worker (`python -m basis.geo`), with `MEASURE_DRAFTS_OVERHEAD_CHECK` on",
+        "basis.geo.overhead, basis.geo.gather",
+        "No roof outline was read from the gather's current straight-down picture at the pin: "
+        "the picture is coarser than 0.16 m a pixel (the 0.6 m federal one, where the state "
+        "publishes nothing sharper), there is no current view, the segmenter shows no roof "
+        "within 3 m of the pin, the roof there is under 20 m2 or runs off the 80 m square read "
+        "(joined to other roofs), or the segmenter failed (EVAL_REPORT 175).",
+        "The stored `lidar.overhead` holds this `code` and `why` in words; the gather's "
+        "`overhead outline` step; a drafted row's `overhead_check` input says it was not checked "
+        "and why.",
+        "Nothing: the drafts stand unchecked against the picture. Check the pin is on the "
+        "building if the reason is that no roof is near it.",
+        "no",
+    ),
+    _e(
         E.GEO_PIN_NO_ADDRESS_POINT,
         "outcome",
         "the capture worker (`python -m basis.capture`), with `CAPTURE_PIN_CHECK`",
@@ -5224,6 +5241,25 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         "verify it if it is this building's roof, or draw or enter the measurement.",
         "no",
         signal="measure:DRAFT_SHAPE_DIFFERS",
+    ),
+    _e(
+        E.MEASURE_DRAFT_OVERHEAD_DIFFERS,
+        "flag",
+        "process_assets",
+        "basis.domain.measure_drafts",
+        "With `MEASURE_DRAFTS_OVERHEAD_CHECK=flag`, the lidar shell's drafted roof does not "
+        "match the roof the gather's straight-down picture shows at the pin: once the picture's "
+        "outline is moved onto the roof by up to 2 m, more than a fifth of the drafted roof "
+        "lies where the picture shows no roof (a strip of a neighbour's roof, a lobe into a "
+        "tree; EVAL_REPORT 175). The roof, siding and gutter rows are drafted and priced as "
+        "before, and each is marked for the engineer. With `refuse` the rows are not drafted "
+        "and wait for the engineer instead (`BASIS-MEASURE-004`).",
+        "`review_reasons` `measure:DRAFT_OVERHEAD_DIFFERS` on the roof, siding and gutter rows; "
+        "`takeoff.inputs.overhead_check` says what was compared and what failed, in words.",
+        "Open the roof outline on the picture in the measure tool at the assets review: "
+        "verify it if it is this building's roof alone, or draw or enter the measurement.",
+        "no",
+        signal="measure:DRAFT_OVERHEAD_DIFFERS",
     ),
     _e(
         E.MEASURE_INTERIOR_BUDGET,

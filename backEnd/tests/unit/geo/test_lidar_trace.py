@@ -193,12 +193,18 @@ def test_settings_are_written_on_the_trace_only_where_there_is_no_record() -> No
 
 def test_every_lidar_setting_of_the_configuration_is_recorded_by_its_name() -> None:
     """A new lidar or shell setting that is not recorded fails here."""
-    recorded = GatherConfig().lidar_settings()
+    # MEASURE_DRAFTS_OVERHEAD_CHECK (EVAL_REPORT 175) is recorded only while it is on, so a
+    # gather made with it off stores the record as before.
+    assert "MEASURE_DRAFTS_OVERHEAD_CHECK" not in GatherConfig().lidar_settings()
+    recorded = GatherConfig(overhead=True).lidar_settings()
     # by the name config.py documents: the environment variable of a Settings field
     assert all(name == name.upper() and name.lower() in Settings.model_fields for name in recorded)
     not_lidar = {"extent_m", "max_px", "history", "tolerance_pct"}  # the views and the site check
     lidar_fields = {f.name for f in fields(GatherConfig)} - not_lidar
-    held_as = {"lidar_tile_max_mb": "lidar_tile_max_bytes"}  # the one field in another unit
+    held_as = {
+        "lidar_tile_max_mb": "lidar_tile_max_bytes",  # the one field in another unit
+        "measure_drafts_overhead_check": "overhead",  # the drafts' setting, on or off here
+    }
     names = {name.lower().removeprefix("geo_") for name in recorded}
     assert {held_as.get(name, name) for name in names} == lidar_fields
     assert (

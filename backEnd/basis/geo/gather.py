@@ -60,6 +60,7 @@ from basis.geo import (
     imagery,
     lidar,
     noaa,
+    overhead,
     parcels,
     registry,
     shell,
@@ -126,6 +127,10 @@ class GatherConfig:
     #: ``GEO_LIDAR_TILE_CONNECTIONS`` (EVAL_REPORT 163): the connections one tile of the third
     #: source is read over. 1: one stream, as before.
     lidar_tile_connections: int = 1
+    #: ``MEASURE_DRAFTS_OVERHEAD_CHECK`` (EVAL_REPORT 175) on: the roof the current view shows
+    #: at the pin is outlined and kept beside the shell (``lidar["overhead"]``). Off: nothing
+    #: made, the record as before.
+    overhead: bool = False
 
     @classmethod
     def of(cls, settings: Any) -> GatherConfig:
@@ -152,6 +157,7 @@ class GatherConfig:
             lidar_tile_max_bytes=settings.geo_lidar_tile_max_mb * 1_000_000,
             lidar_tile_deadline_s=settings.geo_lidar_tile_deadline_s,
             lidar_tile_connections=settings.geo_lidar_tile_connections,
+            overhead=settings.measure_drafts_overhead_check != "off",
         )
 
     def lidar_settings(self) -> dict[str, Any]:
@@ -180,6 +186,8 @@ class GatherConfig:
             "GEO_SHELL_KEEP": self.shell_keep,
             "GEO_SHELL_HEIGHT_READS": self.shell_height_reads,
             "GEO_STRUCTURE": self.structure,
+            # Written only when on, so a gather made with it off stores the record as before.
+            **({"MEASURE_DRAFTS_OVERHEAD_CHECK": True} if self.overhead else {}),
         }
 
 
@@ -242,6 +250,7 @@ class Gatherer:
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         pictures: Pictures | None = None,
         keep_points: bool = True,
+        segmenter: overhead.BuildingSegmenter | None = None,
     ) -> None:
         self._store = store
         self._storage = storage
@@ -257,6 +266,9 @@ class Gatherer:
         self._pictures = pictures or Pictures.off()
         self._keep_points = keep_points
         self._aerial: step_pictures.Aerial | None = None
+        # EVAL_REPORT 175 (MEASURE_DRAFTS_OVERHEAD_CHECK): the segmenter the roof at the pin is
+        # outlined with on the current view; None: no outline is made.
+        self._segmenter = segmenter
 
     @asynccontextmanager
     async def _step(
@@ -765,7 +777,37 @@ class Gatherer:
                 out["structure"] = (
                     on_record if on_record is not None else await self._structure(row, outcomes)
                 )
+            if self._config.overhead and isinstance(out["shell"], dict) and out["shell"]:
+                out["overhead"] = await self._overhead(row)
         return out
+
+    async def _overhead(self, row: GatherRow) -> dict[str, Any]:
+        """``MEASURE_DRAFTS_OVERHEAD_CHECK`` (EVAL_REPORT 175): the roof outline the current view
+        shows at the pin (:func:`basis.geo.overhead.outline_at`), or why there is none. The
+        drafts are checked against it; a failure here never fails the gather."""
+        self._beat("overhead outline")
+        async with self._step("overhead outline") as step:
+            aerial = self._aerial or await self._stored_aerial(row)
+            if aerial is None:
+                got: dict[str, Any] = {
+                    "code": E.GEO_NO_OVERHEAD_OUTLINE,
+                    "why": "the gather stored no current aerial view",
+                }
+            elif self._segmenter is None:
+                got = {
+                    "picture": aerial.label,
+                    "code": E.GEO_NO_OVERHEAD_OUTLINE,
+                    "why": "no segmenter in this worker",
+                }
+            else:
+                view = overhead.View(
+                    aerial.data, aerial.xmin, aerial.ymin, aerial.xmax, aerial.ymax, aerial.label
+                )
+                got = await asyncio.to_thread(
+                    overhead.outline_at, view, row.lon, row.lat, self._segmenter
+                )
+            step.mark("ok" if got.get("code") is None else "none", got.get("code"))
+            return got
 
     async def _structure(self, row: GatherRow, outcomes: list[dict[str, Any]]) -> dict[str, Any]:
         """``GEO_STRUCTURE``: the building footprint on record at the pin (EVAL_REPORT 133),

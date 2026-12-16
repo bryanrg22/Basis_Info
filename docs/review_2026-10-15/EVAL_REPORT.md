@@ -32199,6 +32199,222 @@ under `$BASIS_EVAL_DATA_DIR/verification/typed_address_runs/v1/run_2026-12-16/`
 `report.json`, `report.md`, `report/` (the run record), `pictures/`), with the stack script
 `stack.sh` beside it.
 
+## 175. The lidar roof draft checked against the roof the overhead picture shows (2026-12-16)
+
+Section 173 checked the drafted roof against the footprint on record and caught drafts of the
+wrong building, not the strips and lobes (h171, h188, h090, h120). Section 171 had shown, on 33
+Fairfax houses with surveyed roofs, that the overhead picture's own roof outline (SAM 3 on the
+county's 3-inch photo) catches a planted neighbour's strip. This section builds that check from
+what a study has for free, behind a new setting, and measures it on the real wrong drafts. No
+paid call, no capture taken, no live gather, no deploy.
+
+**The answer first.** With the pictures every study can get free and the segmenter the product
+already ships, the check catches **1 of the 7 wrong drafts** (h184, which section 173 already
+catches) and marks **1 of the 34 fitting roofs it could compare** (h114). The strip and lobe
+houses of the brief are out of its reach: h171, h188, h090 and h096 have only the federal 0.6 m
+picture (the check does not read a picture coarser than 0.16 m, and read anyway, it finds no
+separate roof there: h171's and h188's run into their neighbours' roofs, and at h090 (a brown
+roof among trees) and h096 (a narrow roof between large flat ones) it finds no roof at the
+pin), h019's house is not in either picture, and h120's picture outline ran onto the
+drive and the patio. Where a sharp picture exists the check works as section 171 said: on the
+Fairfax surveyed roofs it catches 2 of the 5 drafts that the survey shows have a lobe, and 15 of
+27 planted strips, marking 2 good drafts. SAM 3's tighter outline would catch all 6 lobes but
+marks 8 good drafts and is a paid call. Built behind `MEASURE_DRAFTS_OVERHEAD_CHECK` (`off`,
+`flag`, `refuse`), tested, **off**; with it off every drafted row is byte for byte what `main`
+writes and the gather stores nothing new. **Recommendation: keep it off** (175.7).
+
+| Product check, one line per rule (public picture 0.16 m or finer, Mask2Former) | roofs compared (of 170 drafted) | wrong caught (of 7) | fits marked (of 34 compared) | unclear marked (of 5) | planted strip / third out / other building (of 34) | Fairfax: lobes caught (of 5) / good marked (of 27) / planted strips (of 27) |
+|---|---|---|---|---|---|---|
+| Overlap at least 0.6 | 42 | 2 (h120, h184) | 16 | 4 | 26 / 31 / 34 | 0 / 8 / 16 |
+| Overlap after a 2 m move at least 0.6 (section 173's kind) | 42 | 2 | 14 | 2 | 20 / 28 / 34 | 0 / 6 / 11 |
+| Overlap after the move at least 0.7 | 42 | 2 | 19 | 4 | 32 / 33 / 34 | 2 / 12 / 23 |
+| Draft outside the picture's roof at most 15 % | 42 | 1 (h184) | 2 | 0 | 21 / 1 / 34 | 2 / 2 / 19 |
+| **Draft outside the picture's roof at most 20 % (chosen)** | **42** | **1 (h184)** | **1 (h114)** | **0** | **19 / 1 / 34** | **2 / 2 / 15** |
+| Draft outside at most 25 % | 42 | 1 | 1 | 0 | 12 / 0 / 34 | 1 / 1 / 8 |
+| Draft outside at most 30 % | 42 | 1 | 0 | 0 | 5 / 0 / 34 | 0 / 0 / 2 |
+| Picture's roof left out at most 40 % | 42 | 2 | 14 | 2 | 11 / 28 / 34 | 0 / 5 / 3 |
+| Outside at most 25 % and left out at most 40 % | 42 | 2 | 15 | 2 | 22 / 28 / 34 | 1 / 6 / 11 |
+| Hausdorff at most 6 m | 42 | 2 | 16 | 3 | 27 / 29 / 34 | 3 / 14 / 25 |
+| Section 173's footprint rule alone, all 170 drafted | 170 | 3 (h019, h096, h184) | 1 of 116 | 7 of 46 | 32 / 37 / 116 (173.4) | |
+| Chosen rule or section 173's | 170 | 3 (h019, h096, h184) | 2 of 116 (h114, h158) | 7 of 46 | | 2 / 2 / 18 |
+
+### 175.1 The standard
+
+Read before any candidate was scored (`$BASIS_EVAL_DATA_DIR/verification/overhead_check/v1/research.md`):
+
+| Work | What it measures | What Basis takes |
+|---|---|---|
+| ISPRS urban object benchmark (Rutzinger, Rottensteiner and Pfeifer 2009; Rottensteiner et al. 2014) | per object correctness (the share of the extracted object on the reference) and completeness (the share of the reference it covers) | the two one-sided shares: the draft's share outside the picture's roof (a strip or a lobe raises it, a picture outline that also takes in a patio does not) and the picture's roof the draft leaves out |
+| Building verification against imagery (Champion et al., EuroSDR CMRT09; Champion, PIA07) | buildings verified one by one against an image or surface model; false alarms from vegetation and from the reference outline's own errors, correctness of the "changed" call roughly 45 to 59 % | fitting roofs marked is reported first; every flagged and missed house was opened |
+| Overlap thresholds (Matikainen et al. 2010, Remote Sensing 2(5) 1217; Armenakis et al., ISPRS XXXVIII-4) | the share required for a match changes the measured accuracy strongly | several lines per measure, side by side, none chosen before the table |
+| Boundary IoU (Cheng et al. CVPR 2021), PoLiS (Avbelj et al. 2015) | edge measures, sensitive to the edge and to registration | Hausdorff as a comparison candidate only |
+| Registration (section 154.3: orthophoto to lidar 0.7 m at the median) | | the picture's outline is moved onto the draft by up to 2 m before the shares are read (section 173's aligned overlap with a shorter reach: a strip is 3 to 4 m wide and a 4 m move would hide it) |
+
+**The segmenter.** The brief asked for SAM 3 run locally as earlier sections did. It cannot be:
+every SAM 3 answer in this repository came from the paid hosted model or a self-hosted GPU
+server, and no SAM 3 weights are on this machine (the model cache holds MoGe-2, Depth Anything 3,
+Mask2Former Swin-L ADE20K panoptic and MiniLM). The free segmenter the product already ships,
+Mask2Former (`basis.vision.surface_segmenter.LocalMask2Former`, used for room surfaces), labels
+`building` and `house`; the check takes the 4-connected part under the pin (or the nearest within
+3 m), holes filled. SAM 3's stored Fairfax outlines (section 171's) are scored beside it.
+
+### 175.2 What was built
+
+* `basis/geo/overhead.py` (new): `outline_at(view, lon, lat, segmenter)` cuts an 80 m square
+  round the pin from a Mercator-boxed picture, refuses a picture coarser than 0.16 m a pixel
+  (the registry's sharp class; section 151's site drafts use the same line), runs the segmenter,
+  takes the roof part at the pin and traces it to a lon/lat ring (`site_items.mask_to_ring`,
+  0.3 m tolerance). Every way there is none comes back with `BASIS-GEO-033` and the reason in
+  words: no view, segmenter failed, no roof, none within 3 m, under 20 m2, runs off the square
+  (joined to other roofs), the picture too coarse, does not decode, pin outside it.
+* `basis/geo/gather.py`, `worker.py`: with the setting on, the gather outlines the roof on its
+  current public view after the shell (on a thread) and stores it beside the shell
+  (`lidar.overhead`); the worker loads the segmenter only when the setting is on. The setting is
+  added to `lidar.settings` only while on, so a gather made with it off stores the record as
+  before (a unit test compares the records).
+* `basis/domain/measure_drafts.py`: `overhead_measures` (overlap as placed, overlap after the
+  2 m move, the draft outside, the picture's roof left out, Hausdorff), `OverheadRule`,
+  `OVERHEAD_RULE`, `overhead_verdict`; `exterior_drafts` and `building_walls` take
+  `overhead_check` beside section 173's `shape_check`. `flag` adds
+  `measure:DRAFT_OVERHEAD_DIFFERS` (`BASIS-MEASURE-014`) and the sentence `overhead_check` on
+  the roof, siding and gutter rows; `refuse` drafts none and each row waits with the reason; no
+  outline: the rows stand and say why they were not checked. The size check runs first and keeps
+  its reason; the shape check's flag and this one stand side by side.
+* `basis/vision/surface_segmenter.py`: `segments_sync` returns the panoptic segments by ADE20K
+  name; `segment_sync` (room surfaces) is that unioned by surface, unchanged (hashed on 20 room
+  photos: identical to `main`).
+* `basis/activities/draft_inputs.py`, `process_assets.py`, `api/routes/decisions.py`,
+  `property_public.py`: the stored outline and the setting passed on.
+
+### 175.3 The houses, the pictures and the readings
+
+* **Coverage (199 houses, 170 drafted today):** the stored grid shells of section 159's re-run
+  and section 173's readings over section 159's (7 wrong, 116 fits, 46 unclear). Each house's
+  current public view was fetched as the gather ranks the registry (the registry's years; the
+  gather's per-point year query was not made): 69 houses have a picture of 0.16 m or finer
+  (state orthophotos, 7.6 to 15 cm), 130 only the federal 0.6 m one. Three federal years that
+  did not answer were enough to give up on a house's federal pictures (two houses hung for
+  minutes otherwise). 20 houses also have the 8.4 cm Google top view section 174's run captured
+  (read from that run's storage; no capture taken here).
+* **Fairfax (33 surveyed roofs):** section 171's laser drafts and the county 3-inch photos.
+  The survey also says which laser drafts are themselves wrong: the typical draft lies 4 to 17 %
+  outside its surveyed roof (eaves and the survey's registration), five lie 22 to 32 % outside
+  (ffx05, ffx23, ffx26, ffx27, ffx30, and ffx06, which Mask2Former could not outline). Opened on
+  the picture, ffx23 and ffx26 have lobes into trees and shrubs. A draft more than 20 % outside
+  its survey is counted a lobe; that line was set after the distribution was looked at.
+* **Planted mistakes:** section 171's three (`evals.combine_sources.broken`: a 3.5 m strip
+  along the west side, the far third left out, the draft moved onto the next lot) on every
+  compared draft read as fitting (coverage) or good (Fairfax).
+
+How good the free segmenter's outline is: on the Fairfax photos it outlines 32 of 33 (ffx06's
+roof joins its neighbour's), sharing **0.645** of the area with the survey at the mean (median
+0.649), against SAM 3's **0.810** (median 0.851, 33). Its failure is over-extension: the
+`building` class takes in drives, patios, pool decks and porches. That is why the one-sided
+"draft outside" share works with it and the overlap and "left out" measures do not: the
+picture's extra hardscape lowers the overlap of every good draft. 0.33 s a house on this Mac's
+CPU (median; about 9 s once to load the model); the measures 0.01 s.
+
+### 175.4 The candidates side by side
+
+The full tables (each picture source, alone and with section 173's rule, every flagged house
+named) are in `run1/score.md`; the headline table is above. Read by picture:
+
+| Picture | roofs compared (of 170 drafted) | why not, mostly | wrong caught at the chosen line | fits marked |
+|---|---|---|---|---|
+| Public, 0.16 m or finer (the product) | 42 | 112 only 0.6 m; 9 joined to other roofs; 6 no roof at the pin | h184 | h114 of 34 |
+| Public, any pixel (the 0.6 m one read too, to measure the limit) | 78 | 55 joined to other roofs; 35 no roof found | h184 | 6 of 62 (h034, h059, h100, h114, h153, h197) |
+| Google top view (20 houses of section 174) | 8 | 5 joined; 3 no roof; 2 pin outside the view | none (h019: no roof within 3 m) | 0 of 8 |
+| Fairfax county photo, Mask2Former | 32 of 33 | ffx06 joined | lobes 2 of 5 (ffx23, ffx26) | 2 of 27 (ffx09, ffx29) |
+| Fairfax county photo, SAM 3 (stored) | 33 | | lobes 6 of 6 | 8 of 27 |
+
+Reading the coarse picture does not help: at 0.6 m the roofs of a street run together and the
+check refuses most of them, and where it does compare, it marks 6 fitting roofs for the same one
+catch. The 0.16 m limit stays.
+
+**The chosen rule: more than 20 % of the drafted roof outside the picture's roof, after the
+picture's outline is moved onto it by up to 2 m.** Section 173's way of choosing: among the rules
+that catch the real wrong draft they can see (h184), the fewest good roofs marked. 20 %, 25 %
+and 30 % each mark one fitting coverage roof or none; 20 % catches the most planted strips (19
+of 34 coverage, 15 of 27 Fairfax, against 12 and 8 at 25 %) and two of the surveyed lobes, for
+one more Fairfax roof marked (ffx29, 19 % outside its own survey: a borderline draft). 15 % adds
+h054 (lobes into trees 16 % of a roof that fits). Every rule that reads the overlap or the part
+left out marks 14 or more of the 34 fitting roofs: the segmenter's hardscape again.
+
+### 175.5 The seven wrong drafts and every marked house, one by one
+
+Each opened on the picture with the three outlines (`run1/pictures/<house>_<picture>.png`):
+
+| House | What the check saw | Why |
+|---|---|---|
+| h184 (KY, 7.6 cm) | **caught**: 54 % of the draft lies off the picture's roof | the draft is a patch of trees beside the house; the picture's roof is the house |
+| h120 (MA, 15 cm) | missed: 6 % outside | the picture's outline ran from the house down the drive and over the patio, so it covers the draft's lobe too; "left out" reads 70 % but flags 14 fitting roofs |
+| h171 (CA), h188 (CO) | not checked: 0.6 m picture | read anyway, the roofs touch their neighbours' and the part at the pin runs off the square: the strip lies on a roof the segmenter cannot separate |
+| h090 (CO), h096 (CA) | not checked: 0.6 m picture | read anyway, no roof within 3 m of the pin: h090's brown roof among trees and h096's narrow roof between large flat roofs are not called building at 0.6 m |
+| h019 (IA) | not checked: no roof in the public picture or in Google's | the house is not in the pictures (the lot is grass and trees); section 173 catches it |
+| h114 (KY), read fits | marked: 26 % outside | the draft runs east under bare trees where the footprint on record also runs; probably a rear part under the trees: a false mark the engineer settles at a glance |
+| ffx09, good | marked: 26 % outside | a tree crown covers the north third of the roof; the survey agrees with the draft |
+| ffx29, good by the survey line | marked | 19 % outside its own survey: on the line |
+| ffx23, ffx26, lobes | caught | the draft's lobes into shrubs and trees, seen on the picture |
+| ffx05, ffx27, ffx30, lobes | missed | the picture's outline takes in the same porch, deck or drive as the lobe |
+
+Re-run: the Fairfax outlines were read twice (a probe before the harness was written, then the
+harness), 0.645 at the mean both times; the score was run three times as the harness grew, and
+h184's and h114's numbers are the same in each.
+
+### 175.6 Flag or refuse on the rows; tests; off changes nothing
+
+Through `exterior_drafts` on the 170 drafted coverage houses (501 rows) with the product's
+picture: `flag` marks 6 rows on 2 houses (h114, h184) with the quantities unchanged; `refuse`
+holds the same 6 rows; 128 houses are not checked (their drafts say why).
+
+* **Off equals `main`:** every coverage house's drafts under the default settings and each of
+  section 173's three shape settings (585 cases, 1,470 rows) hashed on `main` and on this branch:
+  identical (`run1/regression/`). The room segmenter's masks on 20 room photos: identical.
+* Tests: `tests/unit/geo/test_overhead_check.py` (34), `tests/unit/evals/test_overhead_check.py`
+  (7), four new `process_assets` cases on Postgres, the recorded-settings test updated; 16
+  planted code mistakes, each caught (`run1/planted_code_mutations.json`: the shares swapped, no
+  registration move, flag or refuse not applied, off writing or comparing, a rule's line, the
+  largest part taken instead of the pin's, the reach not enforced, holes not filled, the north
+  pixel size from the east, the small-roof and runs-off refusals dropped, the `house` class
+  dropped, the gather outlining when off, the source dropping the outline). Two were missed at
+  first (the reach, the `house` class) and a test was added for each.
+
+### 175.7 Recommendation and what is not verified
+
+* **Keep it off.** On today's coverage houses it adds no real catch to section 173 (h184 is
+  already caught) and marks one more fitting roof. It cannot reach the strip and lobe houses:
+  their states publish nothing sharper than 0.6 m, and their roofs touch the neighbours'. It is
+  ready to turn on (`flag`, never `refuse`) where sharp pictures are the rule.
+* What would change the answer: a segmenter that separates touching roofs and does not take in
+  hardscape. SAM 3's stored outlines catch all six Fairfax lobes (at the cost of 8 of 27 good
+  roofs marked), so SAM 3 instance outlines on a sharp picture, with a line measured for them,
+  is the next candidate; it is paid per call (Replicate) or needs a GPU server, and needs
+  Bryan's approval. Google's 8.4 cm top view is the sharp picture every house has; it is stored
+  by the capture worker, not the gather, so wiring it is a separate change.
+* Not verified: the readings are section 173's look, not a second reader; the Fairfax lobe line
+  (20 % outside the survey) was set after looking; the public views used the registry's years,
+  not the gather's per-point year query, so a gather could pick a different year; no live gather
+  ran with the setting on; the Google views were outlined on a centred frame built from the view
+  record (not the capture's own georeference); the chosen line rests on 42 compared coverage
+  roofs and 32 Fairfax roofs; no commercial building.
+
+Files: `backEnd/basis/geo/overhead.py` (new), `basis/geo/gather.py`, `basis/geo/worker.py`,
+`basis/domain/measure_drafts.py`, `basis/vision/surface_segmenter.py`,
+`basis/activities/draft_inputs.py`, `process_assets.py`, `basis/api/routes/decisions.py` and
+`property_public.py`, `basis/config.py`, `.env.example`, `basis/errors/codes.py` and
+`catalogue.py` (`BASIS-GEO-033`, `BASIS-MEASURE-014`), `docs/ERROR_CODES.md`,
+`docs/api/MEASURE_DRAFTS.md`, `docs/api/REVIEW_RULES.md`, `web/FRONTEND_BACKLOG.md`,
+`backEnd/evals/overhead_check.py` (new), `backEnd/tests/LEDGER.md`,
+`tooling/client_data_exceptions.txt` (the example file re-pinned), and the private run files
+under `$BASIS_EVAL_DATA_DIR/verification/overhead_check/v1/` (`research.md`, `views/`,
+`google_views.json`, `run1/` with `outlines/`, `score.json`, `score.md`, `pictures/`,
+`founder/`, `regression/`, `planted_code_mutations.json`, `logs/`).
+
+Numbered, for someone who does not read code (`run1/founder/`): `h184_1` to `h184_6`, a caught
+wrong draft from the picture at the pin to the sentence the engineer reads; `h004_1` to
+`h004_6`, the same walk with section 171's strip planted on a roof that fits (step 2's caption says the strip
+was planted on purpose).
+
 ## 177. A second source for a refused pin: the Census Geocoder, and the parcel tier live (2026-12-16)
 
 Section 174 ran 30 typed addresses through the product: the placement check never put a pin on

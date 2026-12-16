@@ -116,6 +116,17 @@ SHAPE_UNCHECKED: Final = "not checked: no building footprint outline on record a
 # 154's move (``GEO_SHELL_KEEP``'s ``clear``, up to 4 m; the footprint sat 3 to 4 m off on about
 # one coverage house in twelve, 154.6).
 ALIGN_REACH_M: Final = 4.0
+# The overhead check (MEASURE_DRAFTS_OVERHEAD_CHECK, EVAL_REPORT 175): the drafted roof's outline
+# against the roof outline the gather's own straight-down picture shows at the pin
+# (basis.geo.overhead, stored on the gather's lidar record as ``overhead``). ``flag`` and
+# ``refuse`` as the shape check's; ``off``: nothing compared and nothing stored.
+OverheadCheck = Literal["off", "flag", "refuse"]
+OVERHEAD_FLAG: Final = "measure:DRAFT_OVERHEAD_DIFFERS"
+OVERHEAD_UNCHECKED: Final = "not checked: no roof outline from the overhead picture was stored"
+# How far the picture's outline may be moved onto the drafted roof before they are compared
+# (m): the picture's own registration and the lidar's datum (EVAL_REPORT 175.4 measured the
+# moves on the coverage houses).
+OVERHEAD_REACH_M: Final = 2.0
 
 
 def draft_settings(
@@ -123,14 +134,15 @@ def draft_settings(
     size_check: SizeCheck,
     wall_height: WallHeightUse,
     shape_check: ShapeCheck = "off",
+    overhead_check: OverheadCheck = "off",
 ) -> dict[str, str]:
     """The three settings that decide what a shell drafts, by the name ``config.py`` documents
     each under (EVAL_REPORT 161). Written on every row :func:`exterior_drafts` drafted or
     refused, whatever their values: ``size_check`` and ``wall_height`` on a row say what a
     rule found, and are there only when the rule is on, so without these a row drafted with a
     rule off reads the same as one the rule let through. ``MEASURE_DRAFTS_SHAPE_CHECK``
-    (EVAL_REPORT 173) is written only when it is on, so a row drafted with it off is the row
-    as it was before the setting."""
+    (EVAL_REPORT 173) and ``MEASURE_DRAFTS_OVERHEAD_CHECK`` (EVAL_REPORT 175) are written only
+    when on, so a row drafted with them off is the row as it was before the settings."""
     out: dict[str, str] = {
         "MEASURE_DRAFTS_CUT_ROOF": cut_roof,
         "MEASURE_DRAFTS_SIZE_CHECK": size_check,
@@ -138,6 +150,8 @@ def draft_settings(
     }
     if shape_check != "off":
         out["MEASURE_DRAFTS_SHAPE_CHECK"] = shape_check
+    if overhead_check != "off":
+        out["MEASURE_DRAFTS_OVERHEAD_CHECK"] = overhead_check
     return out
 
 
@@ -294,6 +308,10 @@ class ShellSource:
     #: The lidar source's name where it is not the federal one (``GEO_LIDAR_FALLBACK``,
     #: EVAL_REPORT 137): the draft names the source its points came from.
     source_name: str | None = None
+    #: The roof outline the gather's overhead picture shows at the pin
+    #: (:func:`basis.geo.overhead.outline_at`, ``MEASURE_DRAFTS_OVERHEAD_CHECK``), or the reason
+    #: there is none, or None: no gather made one.
+    overhead: Mapping[str, Any] | None = None
 
     @property
     def text(self) -> str:
@@ -412,6 +430,8 @@ def exterior_drafts(
     wall_height: WallHeightUse = "eave",
     shape_check: ShapeCheck = "off",
     shape_rule: ShapeRule | None = None,
+    overhead_check: OverheadCheck = "off",
+    overhead_rule: OverheadRule | None = None,
 ) -> tuple[dict[str, Draft], dict[str, str]]:
     """``(drafts by label, why each label was not drafted)`` from a stored shell. ``replaced``:
     today's derived quantity per label; ``missing``: the missing input of a label today's
@@ -442,6 +462,13 @@ def exterior_drafts(
     ``refuse`` drafts none and each says why; where they agree, or with nothing to compare,
     each drafted row says so. ``off``: nothing compared, the rows byte for byte as before.
 
+    ``overhead_check`` (``MEASURE_DRAFTS_OVERHEAD_CHECK``, EVAL_REPORT 175): the drafted roof's
+    outline against the roof outline the gather's overhead picture shows at the pin
+    (:func:`overhead_verdict`, under ``overhead_rule``, default :data:`OVERHEAD_RULE`), with
+    ``flag`` and ``refuse`` as the shape check's (:data:`OVERHEAD_FLAG`,
+    ``inputs["overhead_check"]``). A gather with no overhead outline leaves the rows drafted
+    and saying why it was not checked. ``off``: nothing compared, the rows as before.
+
     A shell whose roof was kept to the footprint on record (``GEO_SHELL_KEEP``, EVAL_REPORT
     154) says so on every drafted row (``inputs["kept_to_footprint"]``, :func:`kept_text`).
 
@@ -449,7 +476,7 @@ def exterior_drafts(
     (:func:`draft_settings`, EVAL_REPORT 161): on its inputs by their names, and on its record
     (``inputs["draft"]["settings"]``), which stays when the engineer makes the row theirs."""
     shell = source.shell
-    in_force = draft_settings(cut_roof, size_check, wall_height, shape_check)
+    in_force = draft_settings(cut_roof, size_check, wall_height, shape_check, overhead_check)
     drafts: dict[str, Draft] = {}
     skipped: dict[str, str] = {}
     verdict = size_verdict(shell, source.structure) if size_check == "refuse" else None
@@ -459,6 +486,13 @@ def exterior_drafts(
         else None
     )
     shape_flags = (SHAPE_FLAG,) if shape_check == "flag" and shaped and not shaped.agrees else ()
+    seen = (
+        overhead_verdict(shell, source.overhead, overhead_rule or OVERHEAD_RULE)
+        if overhead_check != "off"
+        else None
+    )
+    if overhead_check == "flag" and seen is not None and not seen.agrees:
+        shape_flags = (*shape_flags, OVERHEAD_FLAG)
     kept = kept_text(shell, source.structure)
 
     def done(
@@ -504,6 +538,10 @@ def exterior_drafts(
             inputs["size_check"] = SIZE_UNCHECKED if verdict is None else verdict.text
         if shape_check != "off":
             inputs["shape_check"] = SHAPE_UNCHECKED if shaped is None else shaped.text
+        if overhead_check != "off":
+            inputs["overhead_check"] = (
+                overhead_unchecked(source.overhead) if seen is None else seen.text
+            )
         if kept is not None:
             inputs["kept_to_footprint"] = kept
         if extra:
@@ -641,6 +679,10 @@ def exterior_drafts(
         # Not this building's roof in shape or place by the second source: nothing is drafted
         # from the shell, and a row the shell had already refused keeps its own reason.
         return {}, {label: skipped.get(label, shaped.text) for label in EXTERIOR_ERROR_PCT}
+    if overhead_check == "refuse" and seen is not None and not seen.agrees:
+        # Not this roof's outline by the overhead picture: nothing is drafted from the shell,
+        # and a row the shell had already refused keeps its own reason.
+        return {}, {label: skipped.get(label, seen.text) for label in EXTERIOR_ERROR_PCT}
     return drafts, skipped
 
 
@@ -689,6 +731,7 @@ def building_walls(
     size_check: SizeCheck = "off",
     wall_height: WallHeightUse = "eave",
     shape_check: ShapeCheck = "off",
+    overhead_check: OverheadCheck = "off",
 ) -> BuildingWalls | str:
     """The building's walls from a stored shell, or why there are none. They are the siding
     draft's own (:func:`exterior_drafts` under the same settings): the same outline, the same
@@ -702,6 +745,7 @@ def building_walls(
         size_check=size_check,
         wall_height=wall_height,
         shape_check=shape_check,
+        overhead_check=overhead_check,
     )
     draft = drafts.get("siding")
     shape = None if draft is None else draft.shape
@@ -951,6 +995,155 @@ def shape_verdict(
     if m is None:
         return None
     return ShapeVerdict(m, rule.problems(m))
+
+
+@dataclass(frozen=True, slots=True)
+class OverheadMeasures:
+    """How the drafted roof's outline sits on the roof outline of the overhead picture
+    (EVAL_REPORT 175), every length in ground metres. ``iou``: the shared area over the joined
+    area as placed; ``aligned_iou``: the same once the picture's outline is moved onto the
+    draft by up to :data:`OVERHEAD_REACH_M`, ``move_m`` how far; after that move,
+    ``draft_outside``: the share of the drafted roof the picture shows no roof under (a
+    neighbour's strip, a lobe into a tree: one-sided, so a picture outline that also takes in
+    a patio does not raise it), and ``picture_missed``: the share of the picture's roof the
+    draft leaves out (a quarter of the roof missing); ``hausdorff_m``: the farthest a point of
+    one boundary lies from the other, as placed."""
+
+    iou: float
+    aligned_iou: float
+    move_m: float
+    draft_outside: float
+    picture_missed: float
+    hausdorff_m: float
+    picture: str
+
+
+def overhead_measures(
+    shell: Mapping[str, Any], overhead: Mapping[str, Any] | None
+) -> OverheadMeasures | None:
+    """The drafted roof's outline against the overhead picture's, or None with nothing to
+    compare: no overhead record, one that holds only why there is no outline, or no roof
+    outline on the shell."""
+    if not isinstance(overhead, Mapping):
+        return None
+    seen = _ring(overhead.get("outline"))
+    roof = _ring(shell.get("roof_outline"))
+    if seen is None or roof is None:
+        return None
+    lon0, lat0 = roof[0]
+    g = _local_m(roof, lon0, lat0)
+    p = _local_m(seen, lon0, lat0)
+    g_area, p_area = abs(ol.signed_area(g)), abs(ol.signed_area(p))
+    if g_area <= 0 or p_area <= 0:
+        return None
+    shared = polygons.intersection_area(g, p)
+    aligned, (de, dn) = polygons.aligned_iou(g, p, OVERHEAD_REACH_M)
+    moved = [(x + de, y + dn) for x, y in p]
+    after = polygons.intersection_area(g, moved)
+    picture = overhead.get("picture")
+    return OverheadMeasures(
+        iou=shared / (g_area + p_area - shared),
+        aligned_iou=aligned,
+        move_m=math.hypot(de, dn),
+        draft_outside=max(0.0, 1.0 - after / g_area),
+        picture_missed=max(0.0, 1.0 - after / p_area),
+        hausdorff_m=polygons.hausdorff(g, p),
+        picture=picture if isinstance(picture, str) and picture else "the gather's aerial view",
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class OverheadRule:
+    """Where the drafted roof and the overhead picture's roof stop agreeing (EVAL_REPORT 175):
+    a floor or a ceiling per measure of :class:`OverheadMeasures`, each left out when None."""
+
+    iou_min: float | None = None
+    aligned_iou_min: float | None = None
+    outside_max: float | None = None
+    missed_max: float | None = None
+    hausdorff_max_m: float | None = None
+
+    def problems(self, m: OverheadMeasures) -> tuple[str, ...]:
+        """What fails, each in plain words (empty when the outlines agree)."""
+        out: list[str] = []
+        if self.iou_min is not None and m.iou < self.iou_min:
+            out.append(
+                f"the drafted roof and the picture's roof share {m.iou:.2f} of the area they "
+                f"cover together (at least {self.iou_min:g} expected)"
+            )
+        if self.aligned_iou_min is not None and m.aligned_iou < self.aligned_iou_min:
+            out.append(
+                f"moved onto the drafted roof by up to {OVERHEAD_REACH_M:g} m, the picture's "
+                f"roof shares {m.aligned_iou:.2f} of the area the two cover together (at least "
+                f"{self.aligned_iou_min:g} expected)"
+            )
+        if self.outside_max is not None and m.draft_outside > self.outside_max:
+            out.append(
+                f"{m.draft_outside:.0%} of the drafted roof lies where the picture shows no roof "
+                f"(at most {self.outside_max:.0%} expected)"
+            )
+        if self.missed_max is not None and m.picture_missed > self.missed_max:
+            out.append(
+                f"the drafted roof leaves out {m.picture_missed:.0%} of the roof the picture "
+                f"shows (at most {self.missed_max:.0%} expected)"
+            )
+        if self.hausdorff_max_m is not None and m.hausdorff_m > self.hausdorff_max_m:
+            out.append(
+                f"an edge of one lies {m.hausdorff_m:.1f} m from the other "
+                f"(at most {self.hausdorff_max_m:g} m expected)"
+            )
+        return tuple(out)
+
+
+#: The rule the product checks with (EVAL_REPORT 175.5).
+OVERHEAD_RULE: Final = OverheadRule(outside_max=0.2)
+
+
+@dataclass(frozen=True, slots=True)
+class OverheadVerdict:
+    measures: OverheadMeasures
+    problems: tuple[str, ...]
+
+    @property
+    def agrees(self) -> bool:
+        return not self.problems
+
+    @property
+    def text(self) -> str:
+        m = self.measures
+        where = f"the roof the overhead picture shows at the pin ({m.picture})"
+        if self.agrees:
+            return (
+                f"the drafted roof agrees with {where}: {m.draft_outside:.0%} of it lies where "
+                f"the picture shows no roof, and they share {m.aligned_iou:.2f} of the area they "
+                f"cover together with the picture's outline moved {m.move_m:.1f} m"
+            )
+        return (
+            f"the drafted roof does not match {where}: {'; '.join(self.problems)}. It may take "
+            "in a neighbour's roof or a tree, or leave part of this roof out: check the outline "
+            "on the picture"
+        )
+
+
+def overhead_verdict(
+    shell: Mapping[str, Any], overhead: Mapping[str, Any] | None, rule: OverheadRule
+) -> OverheadVerdict | None:
+    """:func:`overhead_measures` judged by ``rule``; None with nothing to compare."""
+    m = overhead_measures(shell, overhead)
+    if m is None:
+        return None
+    return OverheadVerdict(m, rule.problems(m))
+
+
+def overhead_unchecked(overhead: Mapping[str, Any] | None) -> str:
+    """Why a drafted row was not checked against the overhead picture, in words."""
+    if isinstance(overhead, Mapping):
+        why = overhead.get("why")
+        if isinstance(why, str) and why:
+            return f"not checked: {why}"
+        if _ring(overhead.get("outline")) is not None:
+            return "not checked: no roof outline on the shell to compare"
+    return OVERHEAD_UNCHECKED
 
 
 def kept_text(shell: Mapping[str, Any], structure: Mapping[str, Any] | None) -> str | None:

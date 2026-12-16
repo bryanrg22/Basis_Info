@@ -583,6 +583,64 @@ async def test_the_shape_check_marks_or_holds_the_rows_by_the_setting(
             assert "MEASURE_DRAFTS_SHAPE_CHECK" not in takeoff.inputs
 
 
+def _strip_overhead() -> dict[str, Any]:
+    """The overhead picture's roof outline: the shell's own roof cut 7 m short on the east, so
+    that 7 m of the drafted roof lies where the picture shows no roof (a neighbour's strip)."""
+    import math
+
+    ring = SHELL["roof_outline"]
+    k = 6_371_008.8 * math.pi / 180 * math.cos(math.radians(ring[0][1]))
+    east = max(p[0] for p in ring) - 7.0 / k
+    return {
+        "picture": "current-test",
+        "segmenter": "test",
+        "code": None,
+        "outline": [[min(p[0], east), p[1]] for p in ring],
+    }
+
+
+@pytest.mark.parametrize("setting", [None, "off", "flag", "refuse"])
+async def test_the_overhead_check_marks_or_holds_the_rows_by_the_setting(
+    deps: Deps, analyzed: SeededStudy, activity_env: Env, setting: str | None
+) -> None:
+    """MEASURE_DRAFTS_OVERHEAD_CHECK (EVAL_REPORT 175) through ``process_assets``: the overhead
+    outline stored beside the shell reaches the check. Unset or off, the rows are the drafts
+    as before (no reason, no sentence); flag drafts the same quantities and adds
+    ``measure:DRAFT_OVERHEAD_DIFFERS``; refuse drafts none and each row waits with the reason."""
+    overhead = _strip_overhead()
+    await seed_extraction(deps, analyzed, MEASURED_FIELDS)
+    await add_exterior(deps, analyzed)
+    await seed_shell(
+        deps, analyzed, lidar={"project": "IA_Test_2020", "year": 2020, "overhead": overhead}
+    )
+    extra = {} if setting is None else {"measure_drafts_overhead_check": setting}
+    on = settings_for(deps, measure_drafts_exterior=True, **extra)
+    await activity_env.run(ProcessAssets(on).run, process(analyzed))
+    rows = await rows_by_label(deps, analyzed.study_id, 1)
+    plain, _ = md.exterior_drafts(md.ShellSource("g", "IA_Test_2020", 2020, SHELL), {}, {})
+    verdict = md.overhead_verdict(SHELL, overhead, md.OVERHEAD_RULE)
+    assert verdict is not None and not verdict.agrees
+    for label in ("roof", "siding", "gutter"):
+        asset, takeoff = rows[label][0]
+        reasons = asset.review_reason or ""
+        if setting == "refuse":
+            assert takeoff.inputs["draft_not_used"] == verdict.text
+            assert takeoff.inputs["draft_not_used_code"] == E.MEASURE_EXTERIOR_NOT_DRAFTED
+            assert md.DRAFT not in takeoff.inputs and takeoff.inputs["quantity_source"] != "draft"
+            assert md.OVERHEAD_FLAG not in reasons
+            continue
+        assert takeoff.inputs["quantity_source"] == "draft"
+        assert takeoff.quantity == plain[label].quantity  # nothing in dollars changes
+        assert md.DRAFT_UNVERIFIED in reasons and asset.needs_review
+        if setting == "flag":
+            assert md.OVERHEAD_FLAG in reasons
+            assert takeoff.inputs["overhead_check"] == verdict.text
+            assert takeoff.inputs["MEASURE_DRAFTS_OVERHEAD_CHECK"] == "flag"
+        else:
+            assert md.OVERHEAD_FLAG not in reasons and "overhead_check" not in takeoff.inputs
+            assert "MEASURE_DRAFTS_OVERHEAD_CHECK" not in takeoff.inputs
+
+
 async def exterior_revision_two(
     deps: Deps, seeded: SeededStudy, activity_env: Env, after: Any
 ) -> tuple[Takeoff, Asset, Any]:
