@@ -660,12 +660,14 @@ class CaptureRunner:
 
     async def _surface(self, row: CaptureRow, browser: CaptureBrowser, centre: Camera) -> None:
         """EVAL_REPORT 176 (``CAPTURE_EARTH_SURFACE``): the surface's heights on a grid round
-        the pin (:mod:`basis.capture.surface`). One camera move, counted and spaced as every
-        move and checked for a block after; then the pointer over the grid, no click and no
-        navigation. The heights are read on a thread. Nothing read (no text reader, or under
-        the share :func:`basis.geo.earth_surface.derive` needs) leaves a note and no record:
-        the outside rows then wait for the engineer as before; a record is kept even when some
-        points were not read (they are null, and the derivation decides)."""
+        the footprint on record at the pin, else the pin (:mod:`basis.capture.surface`). One
+        camera move, counted and spaced as every move and checked for a block after; then the
+        pointer over the grid, no click and no navigation. Where the building found runs to a
+        side of the grid, a 3 m band beyond that side is read too, out to 21 m, the camera
+        unmoved (section 176.5). The heights are read on a thread. Nothing read (no text
+        reader, or under the share :func:`basis.geo.earth_surface.derive` needs) leaves a note
+        and no record: the outside rows then wait for the engineer as before; a record is kept
+        even when some points were not read (they are null, and the derivation decides)."""
         lat, lon, how = surfaces.centred(centre.lat, centre.lon, self._footprint)
         cam = surfaces.camera(centre, (lat, lon))
         layout = self._options.layout
