@@ -13,13 +13,40 @@ These are public government servers, so the client is polite and bounded:
   (only the coordinates the request needs).
 
 Failures raise :class:`SourceError` with the ``BASIS-GEO-<nnn>`` code the gatherer records.
+
+**A large body over several connections** (``get(connections=n)``, EVAL_REPORT 163). USGS's
+download server sends a lidar tile at about 120 KB/s a connection, so a tile of tens of MB is
+read in parts the way download managers do (HTTP range requests, RFC 9110 section 14), with the
+care a public server is owed:
+
+* the first request is the plain GET it always was, and it goes on reading from byte 0;
+* a further connection is opened only ``connect_interval_s`` after the one before it, and only
+  when the first answer names a length, ``Accept-Ranges: bytes``, no content coding and a strong
+  validator (a strong ``ETag``, else a ``Last-Modified`` at least a minute before ``Date``:
+  RFC 9110 sections 8.8.1 and 13.1.5). It asks for the second half of the largest stretch still
+  unread (``Range``), on condition the file is the one the first answer described (``If-Range``);
+* the stretch is handed over only when the answer is a ``206`` whose ``Content-Range`` is
+  exactly the range asked, of the same total length, with the same ``ETag``. Anything else (a
+  ``200``: the server does not honour ranges; another range; a coded body) is dropped unread
+  and the connections already reading go on as they were: with one, that is the plain download;
+* a ``429`` or ``503`` to a further connection is the server saying it has enough of them: no
+  more are opened for that body, and the answer says so (``Fetched.throttled``);
+* an answer that shows the file changed while it was read (another ``ETag``; a ``200`` to a
+  conditional range after a ``206`` was accepted) refuses the body
+  (:data:`~basis.errors.codes.E.GEO_SOURCE_BAD_RESPONSE`): parts of two files are never joined;
+* a part that fails or ends early cancels the others, and the whole request is retried as a
+  failed one always was. The parts are written into one buffer the size of the body; nothing
+  is written to disk.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import email.utils
+import itertools
 import random
+import re
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
@@ -34,6 +61,20 @@ from basis.errors.codes import E
 USER_AGENT: Final = "Basis-public-geo/1.0 (property records; polite client)"
 MAX_RETRY_AFTER_S: Final = 120.0
 RETRY_STATUSES: Final = frozenset({429, 500, 502, 503, 504})
+#: What a server answers a connection it will not serve yet (RFC 6585 section 4; RFC 9110
+#: section 15.6.4). To a further connection of a body read in parts: open no more.
+THROTTLE_STATUSES: Final = frozenset({429, 503})
+#: The least time between two connections opened for one body (EVAL_REPORT 163.3: USGS's
+#: download server refused the third of three requests 5 s apart and accepted six of six 15 s
+#: apart).
+CONNECT_INTERVAL_S: Final = 20.0
+#: A stretch of a body is not split in two parts smaller than this: a further connection costs
+#: the server a request, and at 120 KB/s a part this size is half a minute of one connection.
+MIN_PART_BYTES: Final = 4_000_000
+#: ``Last-Modified`` is a strong validator only when the answer's ``Date`` is this much later
+#: (RFC 9110 section 8.8.2.2 asks for a second; RFC 7232, which it replaced, for a minute).
+STRONG_DATE_AGE_S: Final = 60.0
+_CONTENT_RANGE: Final = re.compile(r"bytes (\d+)-(\d+)/(\d+)", re.IGNORECASE)
 
 
 class SourceError(RuntimeError):
@@ -57,6 +98,13 @@ class Fetched:
     content: bytes
     seconds: float
     attempts: int
+    #: The connections the body was read over (EVAL_REPORT 163); 1: one stream, as always.
+    connections: int = 1
+    #: The status (429 or 503) the server refused a connection with while this body was read
+    #: over more than one, where it did: the body was read over fewer than asked.
+    throttled: int | None = None
+    #: Why a further connection was not used, in words; empty when every one asked for was.
+    note: str = ""
 
     def json(self) -> Any:
         import json
@@ -81,6 +129,90 @@ def _retry_after(value: str | None) -> float | None:
     except (TypeError, ValueError):
         return None
     return max(0.0, (when - datetime.now(UTC)).total_seconds())
+
+
+def _http_date(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        when = email.utils.parsedate_to_datetime(value)
+    except (TypeError, ValueError):
+        return None
+    return when if when.tzinfo is not None else when.replace(tzinfo=UTC)
+
+
+def range_validator(headers: Mapping[str, str]) -> str | None:
+    """What a range request for the same file may carry in ``If-Range`` (RFC 9110 section
+    13.1.5): the answer's entity tag when it is a strong one; with no entity tag, its
+    ``Last-Modified`` when that is a strong validator (:data:`STRONG_DATE_AGE_S`). ``None``:
+    the file cannot be asked for in parts safely (a weak tag is never sent, and never replaced
+    by the date)."""
+    tag = (headers.get("etag") or "").strip()
+    if tag:
+        strong = len(tag) >= 2 and tag.startswith('"') and tag.endswith('"')
+        return tag if strong else None
+    modified = headers.get("last-modified")
+    then, now = _http_date(modified), _http_date(headers.get("date"))
+    if modified is None or then is None or now is None:
+        return None
+    return modified.strip() if (now - then).total_seconds() >= STRONG_DATE_AGE_S else None
+
+
+def _identity(headers: Mapping[str, str]) -> bool:
+    return (headers.get("content-encoding") or "identity").strip().lower() == "identity"
+
+
+def range_plan(response: httpx.Response) -> tuple[int, str] | None:
+    """``(length, validator)`` when a ``200`` says its body may be asked for in parts: a stated
+    length, ``Accept-Ranges: bytes``, no content coding (a coded body's offsets are not the
+    file's) and a strong validator. ``None`` otherwise: the body is read as one stream."""
+    headers = response.headers
+    declared = (headers.get("content-length") or "").strip()
+    units = [u.strip().lower() for u in (headers.get("accept-ranges") or "").split(",")]
+    if response.status_code != 200 or not declared.isdigit() or "bytes" not in units:
+        return None
+    validator = range_validator(headers)
+    if validator is None or not _identity(headers):
+        return None
+    return int(declared), validator
+
+
+def part_fault(response: httpx.Response, first: int, last: int, total: int) -> str | None:
+    """Why a ``206`` is not the part asked for (bytes ``first`` to ``last`` of ``total``), or
+    ``None`` when it is: the range and the total it states, its length, and no content coding."""
+    stated = _CONTENT_RANGE.fullmatch((response.headers.get("content-range") or "").strip())
+    if stated is None or tuple(int(v) for v in stated.groups()) != (first, last, total):
+        return f"a part's Content-Range is not bytes {first}-{last}/{total}"
+    declared = response.headers.get("content-length")
+    if declared is not None and declared.strip() != str(last - first + 1):
+        return f"a part's length is not the {last - first + 1} bytes asked for"
+    if not _identity(response.headers):
+        return "a part came with a content coding"
+    return None
+
+
+@dataclass(slots=True)
+class _Stretch:
+    """One connection's share of a body: bytes ``start`` to ``end`` (inclusive), read up to
+    ``cursor``. ``asked_end`` is the last byte its answer will send: a stretch cut short
+    (``end`` before it) stops reading there and closes its connection."""
+
+    start: int
+    end: int
+    cursor: int
+    asked_end: int
+
+    def left(self) -> int:
+        return self.end + 1 - self.cursor
+
+
+@dataclass(slots=True)
+class _Parts:
+    """How one body was read (what :class:`Fetched` reports)."""
+
+    connections: int = 1
+    throttled: int | None = None
+    note: str = ""
 
 
 @dataclass
@@ -129,33 +261,59 @@ class PoliteClient:
         headers: Mapping[str, str] | None = None,
         max_bytes: int | None = None,
         progress: Callable[[int], None] | None = None,
+        connections: int = 1,
+        connect_interval_s: float | None = None,
+        min_part_bytes: int | None = None,
     ) -> Fetched:
         """One GET, retried as the module says. ``max_bytes`` (EVAL_REPORT 155) streams the body
         and stops as soon as it would pass that many bytes (or the server says it will), with
         :data:`~basis.errors.codes.E.GEO_SOURCE_TOO_LARGE`, never retried; ``progress`` is
         called with the bytes received so far after each chunk of a streamed body (a long
-        download's heartbeat). With neither, the request is the plain one it always was."""
+        download's heartbeat). With neither, the request is the plain one it always was.
+        ``connections`` above 1 (EVAL_REPORT 163) reads the body over up to that many
+        connections where the server proves it serves ranges of it (the module docstring); 1 is
+        the request it always was. Once the server has answered 429 or 503, a retry is one
+        stream. ``connect_interval_s`` and ``min_part_bytes`` default to
+        :data:`CONNECT_INTERVAL_S` and :data:`MIN_PART_BYTES`."""
+        interval = CONNECT_INTERVAL_S if connect_interval_s is None else connect_interval_s
+        least = MIN_PART_BYTES if min_part_bytes is None else min_part_bytes
         host = urlsplit(url).netloc.lower()
         lock = self._locks.setdefault(host, asyncio.Lock())
         attempt = 0
         started = self.clock()
+        throttled: int | None = None
         while True:
             attempt += 1
             async with lock:
                 await self._turn(host)
                 self.requests += 1
+                parts = _Parts()
                 try:
-                    if max_bytes is None and progress is None:
+                    if connections > 1 and throttled is None:
+                        response = await self._in_parts(
+                            url,
+                            params,
+                            headers,
+                            max_bytes,
+                            progress,
+                            parts,
+                            connections=connections,
+                            connect_interval_s=interval,
+                            min_part_bytes=max(1, least),
+                        )
+                    elif max_bytes is None and progress is None and connections <= 1:
                         response = await self._http().get(url, params=params, headers=headers)
                     else:
                         response = await self._streamed(url, params, headers, max_bytes, progress)
                 except httpx.TimeoutException as exc:
+                    throttled = parts.throttled if throttled is None else throttled
                     error: SourceError | None = SourceError(
                         E.GEO_SOURCE_TIMEOUT, f"no answer within {self.timeout_s:g} s", url=url
                     )
                     retry_after = None
                     cause: Exception = exc
                 except httpx.HTTPError as exc:
+                    throttled = parts.throttled if throttled is None else throttled
                     error = SourceError(
                         E.GEO_SOURCE_HTTP, f"connection failed: {type(exc).__name__}", url=url
                     )
@@ -170,6 +328,9 @@ class PoliteClient:
                             content=response.content,
                             seconds=self.clock() - started,
                             attempts=attempt,
+                            connections=parts.connections,
+                            throttled=parts.throttled if throttled is None else throttled,
+                            note=parts.note,
                         )
                     error = SourceError(
                         E.GEO_SOURCE_HTTP,
@@ -180,6 +341,8 @@ class PoliteClient:
                     cause = error
                     if response.status_code not in RETRY_STATUSES:
                         raise error
+                    if connections > 1 and response.status_code in THROTTLE_STATUSES:
+                        throttled = response.status_code
                     retry_after = _retry_after(response.headers.get("retry-after"))
             assert error is not None
             if attempt > self.retries:
@@ -205,28 +368,197 @@ class PoliteClient:
             if response.status_code >= 400:
                 await response.aread()
                 return response
-            declared = response.headers.get("content-length")
-            if max_bytes is not None and declared is not None and declared.isdigit():
-                if int(declared) > max_bytes:
-                    raise too_large
-            chunks: list[bytes] = []
+            return await self._drained(response, max_bytes, progress, too_large)
+
+    @staticmethod
+    async def _drained(
+        response: httpx.Response,
+        max_bytes: int | None,
+        progress: Callable[[int], None] | None,
+        too_large: SourceError,
+    ) -> httpx.Response:
+        """An open response read to its end as one stream, refused past ``max_bytes``."""
+        declared = response.headers.get("content-length")
+        if max_bytes is not None and declared is not None and declared.isdigit():
+            if int(declared) > max_bytes:
+                raise too_large
+        chunks: list[bytes] = []
+        received = 0
+        async for chunk in response.aiter_bytes():
+            received += len(chunk)
+            if max_bytes is not None and received > max_bytes:
+                raise too_large
+            chunks.append(chunk)
+            if progress is not None:
+                progress(received)
+        return PoliteClient._copy(response, b"".join(chunks))
+
+    @staticmethod
+    def _copy(response: httpx.Response, body: bytes) -> httpx.Response:
+        # The body is already decoded: the copy must not name an encoding to undo.
+        kept = {
+            k: v
+            for k, v in response.headers.items()
+            if k.lower() not in ("content-encoding", "content-length", "transfer-encoding")
+        }
+        return httpx.Response(
+            response.status_code, headers=kept, content=body, request=response.request
+        )
+
+    async def _in_parts(
+        self,
+        url: str,
+        params: Mapping[str, str | int | float] | None,
+        headers: Mapping[str, str] | None,
+        max_bytes: int | None,
+        progress: Callable[[int], None] | None,
+        parts: _Parts,
+        *,
+        connections: int,
+        connect_interval_s: float,
+        min_part_bytes: int,
+    ) -> httpx.Response:
+        """The response with its body read over up to ``connections`` connections (the module
+        docstring); ``parts`` is told how it was read. The first request is
+        :meth:`_streamed`'s; where its answer does not allow parts, so is everything after it."""
+        too_large = SourceError(
+            E.GEO_SOURCE_TOO_LARGE, f"the answer is over {max_bytes} bytes", url=url
+        )
+        http = self._http()
+        host = urlsplit(url).netloc.lower()
+        async with http.stream("GET", url, params=params, headers=headers) as response:
+            if response.status_code >= 400:
+                await response.aread()
+                return response
+            plan = range_plan(response)
+            if plan is None or plan[0] < 2 * min_part_bytes:
+                return await self._drained(response, max_bytes, progress, too_large)
+            total, validator = plan
+            if max_bytes is not None and total > max_bytes:
+                raise too_large
+            tag = validator if validator.startswith('"') else None
+            buffer = await asyncio.to_thread(bytearray, total)
+            view = memoryview(buffer)
+            first = _Stretch(0, total - 1, 0, total - 1)
+            stretches = [first]
             received = 0
-            async for chunk in response.aiter_bytes():
-                received += len(chunk)
-                if max_bytes is not None and received > max_bytes:
-                    raise too_large
-                chunks.append(chunk)
-                if progress is not None:
-                    progress(received)
-            # The chunks are already decoded: the copy must not name an encoding to undo.
-            kept = {
-                k: v
-                for k, v in response.headers.items()
-                if k.lower() not in ("content-encoding", "content-length", "transfer-encoding")
-            }
-            return httpx.Response(
-                response.status_code,
-                headers=kept,
-                content=b"".join(chunks),
-                request=response.request,
+
+            async def read(source: httpx.Response, stretch: _Stretch) -> None:
+                nonlocal received
+                async for chunk in source.aiter_bytes():
+                    take = min(len(chunk), stretch.left())
+                    if take > 0:
+                        view[stretch.cursor : stretch.cursor + take] = chunk[:take]
+                        stretch.cursor += take
+                        received += take
+                        if progress is not None:
+                            progress(received)
+                    if stretch.left() <= 0 and stretch.end != stretch.asked_end:
+                        # Cut short: the rest of this answer is another connection's, so the
+                        # server is not left sending it.
+                        await source.aclose()
+                        return
+                if stretch.left() > 0:
+                    raise httpx.RemoteProtocolError(
+                        f"the body ended {stretch.left()} bytes early", request=source.request
+                    )
+
+            async def read_part(
+                held: contextlib.AsyncExitStack, source: httpx.Response, stretch: _Stretch
+            ) -> None:
+                async with held:
+                    await read(source, stretch)
+
+            running: set[asyncio.Task[None]] = set()
+
+            async def open_more() -> None:
+                """One further connection at a time, each for the second half of the largest
+                stretch still unread, until there are ``connections`` or one is not usable."""
+                while parts.connections < connections:
+                    await self.sleep(connect_interval_s)
+                    await self._turn(host)
+                    largest = max(stretches, key=_Stretch.left)
+                    if largest.left() < 2 * min_part_bytes:
+                        return
+                    start, last = largest.cursor + largest.left() // 2, largest.end
+                    asked = {
+                        **(headers or {}),
+                        "Range": f"bytes={start}-{last}",
+                        "If-Range": validator,
+                        "Accept-Encoding": "identity",
+                    }
+                    async with contextlib.AsyncExitStack() as held:
+                        self.requests += 1
+                        try:
+                            answer = await held.enter_async_context(
+                                http.stream("GET", url, params=params, headers=asked)
+                            )
+                        except httpx.HTTPError as exc:
+                            parts.note = f"a further connection failed: {type(exc).__name__}"
+                            return
+                        status = answer.status_code
+                        if status in THROTTLE_STATUSES:
+                            parts.throttled = status
+                            parts.note = f"HTTP {status} to a further connection"
+                            return
+                        changed = SourceError(
+                            E.GEO_SOURCE_BAD_RESPONSE,
+                            "the file changed while it was read in parts",
+                            url=url,
+                            status=status,
+                        )
+                        if status == 200 and parts.connections > 1:
+                            raise changed  # ranges were served: this is another file
+                        if status != 206:
+                            parts.note = f"HTTP {status} to a range request"
+                            return
+                        theirs = (answer.headers.get("etag") or "").strip()
+                        if tag is not None and theirs and theirs != tag:
+                            raise changed
+                        if tag is not None and not theirs:
+                            parts.note = "a part came without the file's entity tag"
+                            return
+                        dated = (answer.headers.get("last-modified") or "").strip()
+                        if tag is None and dated and dated != validator:
+                            raise changed
+                        fault = part_fault(answer, start, last, total)
+                        if fault is not None:
+                            parts.note = fault
+                            return
+                        if largest.cursor >= start or largest.end != last:
+                            parts.note = "a part was read before its connection opened"
+                            return
+                        largest.end = start - 1
+                        stretch = _Stretch(start, last, start, last)
+                        stretches.append(stretch)
+                        parts.connections += 1
+                        running.add(asyncio.create_task(read_part(held.pop_all(), answer, stretch)))
+
+            opening = asyncio.create_task(open_more())
+            running.update({asyncio.create_task(read(response, first)), opening})
+            try:
+                while any(s.left() > 0 for s in stretches):
+                    done, _ = await asyncio.wait(running, return_when=asyncio.FIRST_COMPLETED)
+                    for task in done:
+                        running.discard(task)
+                        task.result()  # a part's failure, or a changed file, ends them all
+                    if not running:
+                        break
+            finally:
+                for task in running:
+                    task.cancel()
+                await asyncio.gather(*running, return_exceptions=True)
+                view.release()
+            stretches.sort(key=lambda s: s.start)
+            whole = (
+                stretches[0].start == 0
+                and stretches[-1].end == total - 1
+                and all(s.left() == 0 for s in stretches)
+                and all(a.end + 1 == b.start for a, b in itertools.pairwise(stretches))
             )
+            if not whole or received != total:
+                raise SourceError(
+                    E.GEO_SOURCE_BAD_RESPONSE, "the parts read do not make the file", url=url
+                )
+            body = await asyncio.to_thread(bytes, buffer)
+            return self._copy(response, body)

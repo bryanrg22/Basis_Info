@@ -222,11 +222,27 @@ an address are not downloaded (`BASIS-GEO-032`), and a read past `GEO_LIDAR_TILE
 stops (`BASIS-GEO-006`); either is an incident and the gather goes on with no lidar. A
 download heartbeats as it goes.
 
+**A tile over several connections** (`GEO_LIDAR_TILE_CONNECTIONS`, 1 to 8, default 1;
+EVAL_REPORT 163): USGS's download server sends a tile at about 120 KB/s a connection, so a tile
+can be read in parts over up to that many connections (1: one stream, as before, and the
+default: the server refused one connection in nineteen when this was measured, and its limit
+on requests is not known). The first request is the plain download; a further connection is
+opened every 20 s for the second half of the largest part still unread, on condition the file
+is unchanged (`Range` with `If-Range`), and is used only where the server answers exactly that
+range of the same file (`206`, `Content-Range`, the same `ETag`); otherwise the download goes
+on over the connections it has. The parts are joined in memory, never on disk.
+The stored record says how many connections the tiles were read over (`tile_connections`). If
+the server refuses a further connection (`429` or `503`), no more are opened for that tile and
+the refusal is recorded as an incident (`BASIS-GEO-005` with the status, source
+`us-usgs-3dep-lidar-tiles`) and a `geo.source_failed` event whose `status` is `throttled`,
+while the read itself succeeds and stays `ok` in `sources`. A file that changes while it is
+read is refused (`BASIS-GEO-007`), never joined from two versions.
+
 **The settings the lidar was read under** (`lidar.settings` on the stored record;
 EVAL_REPORT 161): every setting that shapes which lidar is chosen and what shell is drawn, by
 setting name, with the value in force when the gather ran: `GEO_LIDAR`, `GEO_LIDAR_MAX_NODES`,
 `GEO_LIDAR_DATUM`, `GEO_LIDAR_OUTLINE`, `GEO_LIDAR_AREA`, `GEO_LIDAR_FALLBACK`,
-`GEO_LIDAR_TILE_MAX_MB`, `GEO_LIDAR_TILE_DEADLINE_S`, `GEO_LIDAR_SUFFIX_YEAR`, `GEO_SHELL`, `GEO_SHELL_PIECES`, `GEO_SHELL_OLD_CLASSES`,
+`GEO_LIDAR_TILE_MAX_MB`, `GEO_LIDAR_TILE_DEADLINE_S`, `GEO_LIDAR_TILE_CONNECTIONS`, `GEO_LIDAR_SUFFIX_YEAR`, `GEO_SHELL`, `GEO_SHELL_PIECES`, `GEO_SHELL_OLD_CLASSES`,
 `GEO_SHELL_WALL_PLANES`, `GEO_SHELL_SIDE_GRADES`, `GEO_SHELL_KEEP`, `GEO_SHELL_HEIGHT_READS`
 and `GEO_STRUCTURE`. The shell's own record marks a setting only where it changed the shell, so
 before this a result did not say which rules it was produced under when a rule did not fire.

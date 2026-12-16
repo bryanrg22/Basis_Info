@@ -1,7 +1,7 @@
 """``python -m evals.lidar_third_source``: what the USGS work-unit tiles give at houses neither
 the federal index nor NOAA has lidar for (EVAL_REPORT 155; ``GEO_LIDAR_FALLBACK=noaa+usgs``).
 
-Three stages over one directory, every one free (public sources, no key, no model):
+Four stages over one directory, every one free (public sources, no key, no model):
 
 ``collect``
     The houses of a second-source run (:mod:`evals.lidar_second_source`) that NOAA had no
@@ -9,7 +9,17 @@ Three stages over one directory, every one free (public sources, no key, no mode
     :func:`basis.geo.usgs_tiles.read_points` and cached as the other harnesses cache their
     houses. Tiles are downloaded once into ``--tiles`` (a disk cache in front of the client:
     :class:`CachingTransport`), each download's bytes and seconds logged, and no new download
-    is started past ``--budget-mb`` in all.
+    is started past ``--budget-mb`` in all. Without ``--tiles`` no tile is written to disk:
+    each is held in memory for its read and dropped (:class:`WatchingTransport` logs it).
+    ``--connections`` reads each tile over that many connections (EVAL_REPORT 163) and
+    ``--deadline-s`` stops a house's read there, as the gather does.
+
+``speed``
+    One tile at a time, whole, in memory, over 1, 2, 4 and 8 connections (``--connections``)
+    through the product's own client (EVAL_REPORT 163): seconds, KB/s, every status the
+    server answered, the connections it served, and whether the bytes are the single
+    stream's (SHA-256). Stops at the first sign the server is limiting the downloads, and
+    before a download when the disk has under ``--min-free-gb`` free.
 
 ``score``
     Each cached read through the product's own shell and drafts with the defaults, exactly as
@@ -30,7 +40,9 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
+import shutil
 import statistics
 import sys
 import time
@@ -42,7 +54,7 @@ from typing import Any, Final
 import httpx
 
 from basis.geo import structures, usgs_tiles
-from basis.geo.http import PoliteClient, SourceError
+from basis.geo.http import CONNECT_INTERVAL_S, THROTTLE_STATUSES, PoliteClient, SourceError
 from evals import lidar_coverage as lc
 from evals import lidar_second_source as l2
 from evals import lidar_setups as ls
@@ -70,6 +82,8 @@ DEFAULTS: Final = ls.Setup(
 )
 AS_137: Final = ls.SETUPS[l2.SETUP]
 CACHED: Final = (".laz", ".vpc")
+#: The most connections the harness opens to a public server for one tile.
+MAX_SPEED_CONNECTIONS: Final = 8
 
 
 class BudgetSpent(httpx.TransportError):
@@ -135,6 +149,45 @@ class CachingTransport(httpx.AsyncBaseTransport):
         await self.inner.aclose()
 
 
+class WatchingTransport(httpx.AsyncBaseTransport):
+    """The network untouched, and every answer noted: seconds since the transport was made,
+    status, the range asked and the range answered. Nothing is kept of a body and nothing is
+    written to disk. ``budget_hit`` and ``fetched`` are :class:`CachingTransport`'s, never
+    reached: a run without a tile cache has no download budget."""
+
+    budget_hit = False
+
+    def __init__(self, inner: Any = None) -> None:
+        self.inner = inner if inner is not None else httpx.AsyncHTTPTransport()
+        self.started = time.monotonic()
+        self.seen: list[dict[str, Any]] = []
+        self.fetched = 0
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        response = await self.inner.handle_async_request(request)
+        self.seen.append(
+            {
+                "at_s": round(time.monotonic() - self.started, 2),
+                "host": request.url.host,
+                "file": request.url.path.rsplit("/", 1)[-1],
+                "status": response.status_code,
+                "range": request.headers.get("range"),
+                "content_range": response.headers.get("content-range"),
+            }
+        )
+        return response
+
+    def throttled(self) -> list[dict[str, Any]]:
+        return [row for row in self.seen if row["status"] in THROTTLE_STATUSES]
+
+    async def aclose(self) -> None:
+        await self.inner.aclose()
+
+
+def free_gb(path: Path) -> float:
+    return shutil.disk_usage(path).free / 1e9
+
+
 def download_seconds(logs: Sequence[Path], urls: Sequence[str]) -> float | None:
     """The seconds the tiles took when they were first downloaded, from the download logs
     (this harness's, and the prefetch's ``curl`` timings); ``None`` if any is missing."""
@@ -171,11 +224,14 @@ def unit_row(u: usgs_tiles.WorkUnit) -> dict[str, Any]:
 
 async def read_house(
     client: PoliteClient,
-    transport: CachingTransport,
+    transport: CachingTransport | WatchingTransport,
     sub: Path,
     house: Mapping[str, Any],
     res: dict[str, Any],
     logs: Sequence[Path],
+    *,
+    connections: int = 1,
+    deadline_s: float | None = None,
 ) -> None:
     pin = (float(house["pin"][0]), float(house["pin"][1]))
     box = tuple(house["box_lonlat"])
@@ -191,20 +247,29 @@ async def read_house(
         res["outcome"] = "no_work_unit"
         return
     started, before = time.monotonic(), client.requests
+    area = (box[0], box[1], box[2], box[3])
     try:
-        got = await usgs_tiles.read_points(
-            client,
-            pin[0],
-            pin[1],
-            (box[0], box[1], box[2], box[3]),
-            max_bytes=READ_CAP_BYTES,
-            units=units,
-        )
+        if connections == 1 and deadline_s is None:  # the read sections 155 made
+            got = await usgs_tiles.read_points(
+                client, pin[0], pin[1], area, max_bytes=READ_CAP_BYTES, units=units
+            )
+        else:
+            got = await usgs_tiles.read_points_within(
+                deadline_s if deadline_s is not None else 86_400.0,
+                client,
+                pin[0],
+                pin[1],
+                area,
+                max_bytes=READ_CAP_BYTES,
+                units=units,
+                connections=connections,
+            )
     except SourceError as exc:
         res.update(
             outcome="budget" if transport.budget_hit else "source_failed",
             code=exc.code,
             detail=str(exc.detail)[:200],
+            lidar_seconds=round(time.monotonic() - started, 2),
         )
         return
     res.update(
@@ -245,7 +310,11 @@ async def read_house(
         max_rss_mb=max_rss_mb(),
         crs=got.crs,
         download_seconds=download_seconds(logs, got.tiles),
+        connections=got.connections,
+        throttled=got.throttled,
     )
+    if res["download_seconds"] is None and isinstance(transport, WatchingTransport):
+        res["download_seconds"] = round(got.seconds_download, 1)  # no cache: this read's own
 
 
 async def run_collect(args: argparse.Namespace) -> int:
@@ -257,7 +326,11 @@ async def run_collect(args: argparse.Namespace) -> int:
     )
     log = out / "downloads.jsonl"
     logs = [log, *args.prefetch_log]
-    transport = CachingTransport(args.tiles, log, int(args.budget_mb * 1_000_000))
+    transport: CachingTransport | WatchingTransport = (
+        WatchingTransport()
+        if args.tiles is None
+        else CachingTransport(args.tiles, log, int(args.budget_mb * 1_000_000))
+    )
     client = PoliteClient(host_interval_s=args.interval_s, transport=transport)
     try:
         for old in sorted((args.second / "houses").iterdir()):
@@ -277,12 +350,156 @@ async def run_collect(args: argparse.Namespace) -> int:
                 "footprint_m2": was.get("footprint_m2"),
                 "noaa": was.get("outcome"),
             }
-            await read_house(client, transport, done.parent, house, res, logs)
+            if free_gb(out) < args.min_free_gb:
+                print(f"stopped before {old.name}: under {args.min_free_gb} GB free", flush=True)
+                break
+            await read_house(
+                client,
+                transport,
+                done.parent,
+                house,
+                res,
+                logs,
+                connections=args.connections,
+                deadline_s=args.deadline_s,
+            )
             lc._write(done, res)
             print(old.name, res["outcome"], res.get("project"), res.get("bytes"), flush=True)
+            if isinstance(transport, WatchingTransport):
+                lc._write(done.with_name("requests.json"), transport.seen)
+                if transport.throttled() or res.get("throttled") is not None:
+                    print(f"stopped after {old.name}: the server limited a download", flush=True)
+                    break
+                transport.seen = []
     finally:
         await client.aclose()
     rec.finish({"houses": len(list(houses.glob("*/result.json"))), "fetched": transport.fetched})
+    return 0
+
+
+# ------------------------------------------------------------------ speed
+
+KB: Final = 1024  # the unit of sections 155 and 163's KB/s
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+async def download_once(
+    url: str,
+    connections: int,
+    *,
+    interval_s: float,
+    connect_interval_s: float,
+    transport: Any = None,
+    sleep: Any = asyncio.sleep,
+) -> dict[str, Any]:
+    """One whole download of ``url`` through the product's client over ``connections``
+    connections, held in memory for its SHA-256 and dropped: what it took and what the server
+    answered. A download that fails is a row with ``error``, not an exception."""
+    watching = WatchingTransport(transport)
+    client = PoliteClient(host_interval_s=interval_s, transport=watching, sleep=sleep)
+    row: dict[str, Any] = {"file": url.rsplit("/", 1)[-1], "asked": connections}
+    started = time.monotonic()
+    try:
+        got = await client.get(
+            url,
+            max_bytes=READ_CAP_BYTES,
+            progress=lambda _n: None,
+            connections=connections,
+            connect_interval_s=connect_interval_s,
+        )
+    except SourceError as exc:
+        row.update(error=exc.code, detail=str(exc.detail)[:200], status=exc.status)
+    else:
+        seconds = time.monotonic() - started
+        row.update(
+            bytes=len(got.content),
+            seconds=round(seconds, 2),
+            kb_s=round(len(got.content) / KB / seconds, 1) if seconds > 0 else None,
+            served=got.connections,
+            attempts=got.attempts,
+            throttled=got.throttled,
+            note=got.note,
+            sha256=await asyncio.to_thread(_sha256, got.content),
+        )
+    finally:
+        await client.aclose()
+    row["answers"] = watching.seen
+    row["statuses"] = dict(sorted(Counter(str(a["status"]) for a in watching.seen).items()))
+    row["limited"] = bool(watching.throttled()) or row.get("throttled") is not None
+    return row
+
+
+def speed_markdown(rows: Sequence[Mapping[str, Any]]) -> str:
+    lines = [
+        "| Tile | MB | Connections asked | Served | Seconds | KB/s | Statuses | "
+        "Same bytes as one stream |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for r in rows:
+        if "error" in r:
+            lines.append(
+                f"| {r['file']} | | {r['asked']} | | failed: {r['error']} | | {r['statuses']} | |"
+            )
+            continue
+        same = {True: "yes", False: "NO", None: "not compared"}[r.get("same_as_single")]
+        lines.append(
+            f"| {r['file']} | {r['bytes'] / 1e6:.1f} | {r['asked']} | {r['served']} | "
+            f"{r['seconds']:.0f} | {r['kb_s']:.0f} | {r['statuses']} | {same} |"
+        )
+    return "\n".join(lines) + "\n"
+
+
+async def run_speed(args: argparse.Namespace) -> int:
+    out: Path = args.out
+    out.mkdir(parents=True, exist_ok=True)
+    rec = record.EvalRun.begin(
+        out, harness=__name__, args=args, component=COMPONENT, version=VERSION
+    )
+    rows: list[dict[str, Any]] = []
+    stopped: str | None = None
+    for url in args.url:
+        single: str | None = args.sha256.get(url.rsplit("/", 1)[-1])
+        for n in args.connections:
+            if free_gb(out) < args.min_free_gb:
+                stopped = f"under {args.min_free_gb} GB free on the disk"
+                break
+            if rows:
+                await asyncio.sleep(args.pause_s)
+            row = await download_once(
+                url, n, interval_s=args.interval_s, connect_interval_s=args.connect_interval_s
+            )
+            if n == 1 and "sha256" in row and single is None:
+                single = row["sha256"]
+            row["same_as_single"] = (
+                None if single is None or "sha256" not in row else row["sha256"] == single
+            )
+            rows.append(row)
+            lc._write(out / "speed.json", {"rows": rows, "stopped": stopped})
+            ok = "error" not in row and row["same_as_single"] is not False
+            rec.case(f"{row['file']}@{n}", "passed" if ok else "failed", detail=row["statuses"])
+            print(
+                row["file"],
+                n,
+                row.get("served"),
+                row.get("seconds"),
+                row.get("kb_s"),
+                row["statuses"],
+                row.get("note"),
+                flush=True,
+            )
+            if row["limited"]:
+                stopped = f"the server limited the download of {row['file']} at {n} connections"
+                break
+        if stopped is not None:
+            break
+    lc._write(out / "speed.json", {"rows": rows, "stopped": stopped})
+    text = speed_markdown(rows) + (f"\nStopped: {stopped}.\n" if stopped else "")
+    (out / "speed.md").write_text(text, encoding="utf-8")
+    print(text)
+    rec.finish({"downloads": len(rows), "stopped": stopped})
     return 0
 
 
@@ -469,11 +686,31 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     collect = sub.add_parser("collect")
     collect.add_argument("--out", type=Path, required=True)
     collect.add_argument("--second", type=Path, required=True, help="a second-source run")
-    collect.add_argument("--tiles", type=Path, required=True, help="the tile cache")
+    collect.add_argument("--tiles", type=Path, help="the tile cache; none: nothing on disk")
     collect.add_argument("--prefetch-log", type=Path, nargs="*", default=[], dest="prefetch_log")
     collect.add_argument("--budget-mb", type=float, default=2000.0, dest="budget_mb")
     collect.add_argument("--only", nargs="*", default=[])
     collect.add_argument("--interval-s", type=float, default=1.0, dest="interval_s")
+    collect.add_argument("--connections", type=int, default=1)
+    collect.add_argument("--deadline-s", type=float, dest="deadline_s")
+    collect.add_argument("--min-free-gb", type=float, default=1.0, dest="min_free_gb")
+    speed = sub.add_parser("speed")
+    speed.add_argument("--out", type=Path, required=True)
+    speed.add_argument("--url", nargs="+", required=True, help="tiles, read one at a time")
+    speed.add_argument("--connections", type=int, nargs="+", default=[1, 2, 4, 8])
+    speed.add_argument(
+        "--sha256",
+        nargs="*",
+        default=[],
+        metavar="FILE=HEX",
+        help="a tile's SHA-256 from an earlier single-stream download, to compare with",
+    )
+    speed.add_argument("--pause-s", type=float, default=30.0, dest="pause_s")
+    speed.add_argument("--interval-s", type=float, default=1.0, dest="interval_s")
+    speed.add_argument(
+        "--connect-interval-s", type=float, default=CONNECT_INTERVAL_S, dest="connect_interval_s"
+    )
+    speed.add_argument("--min-free-gb", type=float, default=1.0, dest="min_free_gb")
     score = sub.add_parser("score")
     score.add_argument("--out", type=Path, required=True)
     score.add_argument("--readings", type=Path)
@@ -488,6 +725,14 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     args = parser.parse_args(argv)
     if getattr(args, "n", 1) < 1:
         parser.error("--n must be positive")
+    if args.stage == "speed":
+        if any(n < 1 or n > MAX_SPEED_CONNECTIONS for n in args.connections):
+            parser.error(f"--connections must be 1 to {MAX_SPEED_CONNECTIONS}")
+        if any("=" not in pair for pair in args.sha256):
+            parser.error("--sha256 takes FILE=HEX")
+        args.sha256 = dict(pair.split("=", 1) for pair in args.sha256)
+    if args.stage == "collect" and not 1 <= args.connections <= MAX_SPEED_CONNECTIONS:
+        parser.error(f"--connections must be 1 to {MAX_SPEED_CONNECTIONS}")
     return args
 
 
@@ -497,6 +742,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return asyncio.run(run_collect(args))
     if args.stage == "positions":
         return asyncio.run(run_positions(args))
+    if args.stage == "speed":
+        return asyncio.run(run_speed(args))
     return run_score(args)
 
 

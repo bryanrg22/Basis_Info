@@ -1154,12 +1154,27 @@ class Settings(BaseSettings):
     # either, the USGS 3DEP work units at the pin (the 3DEP index service) are read as plain LAZ
     # tiles from USGS's download server, found through The National Map's products API or, where
     # that fails, the work unit's own tile list; UTM or State Plane, metres or feet; decoded on a
-    # thread and cut to the area. A tile is 20 to 385 MB and one download ran at about 120 KB/s
-    # (the server's limit a connection), so a house costs 3 to 53 minutes: past the gather's own
-    # time limit at the larger tiles. GEO_LIDAR_TILE_MAX_MB (400): tiles over it an address are
-    # not downloaded (E.GEO_SOURCE_TOO_LARGE). GEO_LIDAR_TILE_DEADLINE_S (600): a read past it
-    # stops (E.GEO_SOURCE_TIMEOUT). Either is an incident and the gather goes on with no lidar.
-    # Measured on one house of the 22 before the run stopped (the disk filled); not the default.
+    # thread and cut to the area. A tile is 20 to 385 MB and one connection runs at about 120 KB/s
+    # (the server's limit a connection), so over one connection a house costs 3 to 53 minutes.
+    # GEO_LIDAR_TILE_MAX_MB (400): tiles over it an address are not downloaded
+    # (E.GEO_SOURCE_TOO_LARGE). GEO_LIDAR_TILE_DEADLINE_S (600): a read past it stops
+    # (E.GEO_SOURCE_TIMEOUT). Either is an incident and the gather goes on with no lidar.
+    # Measured on 7 of the 15 houses with a work unit (155.7); not the default, see below.
+    # GEO_LIDAR_TILE_CONNECTIONS (1; 1 to 8; EVAL_REPORT 163): a tile of the third source is read
+    # in parts over up to this many connections (1: one stream, the request as before). The
+    # first request is the plain download; a further connection opens every 20 s for the second
+    # half of the largest part still unread, with Range and If-Range, and is used only where the
+    # answer is that range of the same file (206, Content-Range, the same ETag); the parts are
+    # joined in memory. A refused connection (429 or 503) ends the opening for that tile and is
+    # an incident (E.GEO_SOURCE_HTTP) while the read goes on over the connections it has; a file
+    # that changed is refused (E.GEO_SOURCE_BAD_RESPONSE). Measured on three tiles: the bytes
+    # of one stream every time; 20 MB in 91 s against 161 s, 27 MB in 122 s against 222 s, 80 MB
+    # in 188 s (8 asked, 6 used) against 687 s. By listed size all 15 houses would finish inside
+    # the 600 s at 8 against 4 of 15 at 1. Both defaults are unchanged because the server limits
+    # requests as well as speed and the limit is not known: 18 further connections were accepted
+    # and the nineteenth, the fourth of a house's read, was refused with a 429 (the read finished
+    # over three in 354 s). Until the limit is known a deployment that turns the source on
+    # chooses the connections itself.
     geo_shell_old_classes: Literal["off", "read"] = "read"
     geo_shell_wall_planes: Literal["keep", "drop"] = "drop"
     geo_shell_side_grades: Literal["off", "read"] = "read"
@@ -1170,6 +1185,7 @@ class Settings(BaseSettings):
     geo_lidar_fallback: Literal["off", "noaa", "noaa+usgs"] = "noaa"
     geo_lidar_tile_max_mb: int = Field(default=400, ge=1, le=5000)
     geo_lidar_tile_deadline_s: float = Field(default=600.0, gt=0, le=1500)
+    geo_lidar_tile_connections: int = Field(default=1, ge=1, le=8)
     geo_structure: bool = True
     geo_facade: bool = False
     geo_site_tolerance_pct: float = Field(default=5.0, gt=0, le=100)

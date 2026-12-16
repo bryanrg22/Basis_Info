@@ -112,6 +112,9 @@ class GatherConfig:
     #: and the seconds the third source may spend on one address.
     lidar_tile_max_bytes: int = 400_000_000
     lidar_tile_deadline_s: float = 600.0
+    #: ``GEO_LIDAR_TILE_CONNECTIONS`` (EVAL_REPORT 163): the connections one tile of the third
+    #: source is read over. 1: one stream, as before.
+    lidar_tile_connections: int = 1
 
     @classmethod
     def of(cls, settings: Any) -> GatherConfig:
@@ -137,6 +140,7 @@ class GatherConfig:
             lidar_fallback=settings.geo_lidar_fallback,
             lidar_tile_max_bytes=settings.geo_lidar_tile_max_mb * 1_000_000,
             lidar_tile_deadline_s=settings.geo_lidar_tile_deadline_s,
+            lidar_tile_connections=settings.geo_lidar_tile_connections,
         )
 
     def lidar_settings(self) -> dict[str, Any]:
@@ -155,6 +159,7 @@ class GatherConfig:
             "GEO_LIDAR_FALLBACK": self.lidar_fallback,
             "GEO_LIDAR_TILE_MAX_MB": int(megabytes) if megabytes.is_integer() else megabytes,
             "GEO_LIDAR_TILE_DEADLINE_S": self.lidar_tile_deadline_s,
+            "GEO_LIDAR_TILE_CONNECTIONS": self.lidar_tile_connections,
             "GEO_LIDAR_SUFFIX_YEAR": self.lidar_suffix_year,
             "GEO_SHELL": self.shell,
             "GEO_SHELL_PIECES": self.shell_pieces,
@@ -667,6 +672,7 @@ class Gatherer:
             out["terms_url"] = fallback.TERMS_URL
             if third is not None:
                 out["tile_lookup"] = third.lookup
+                out["tile_connections"] = third.connections
         if summary.building is None:
             out["code"] = E.GEO_NO_BUILDING
         elif summary.building.reaches_box_edge:
@@ -723,9 +729,15 @@ class Gatherer:
         self, row: GatherRow, box: Box, outcomes: list[dict[str, Any]], started: float
     ) -> usgs_tiles.TilesRead | None:
         """The third source (EVAL_REPORT 155): the USGS work-unit tiles over the area, read
-        whole, capped in bytes and seconds. A failure is recorded as any source's is, and the
-        gather goes on with no lidar."""
+        whole, capped in bytes and seconds, each over ``GEO_LIDAR_TILE_CONNECTIONS``
+        connections (EVAL_REPORT 163). A failure is recorded as any source's is, and the
+        gather goes on with no lidar. A read the server limited (it refused a connection with
+        429 or 503, and the tile was read over fewer) is recorded as an incident too, with
+        that status, though the read succeeded."""
         self._beat("lidar third source")
+        more: dict[str, Any] = {}
+        if self._config.lidar_tile_connections > 1:  # 1: the call it always was
+            more["connections"] = self._config.lidar_tile_connections
         try:
             got = await usgs_tiles.read_points_within(
                 self._config.lidar_tile_deadline_s,
@@ -735,10 +747,13 @@ class Gatherer:
                 box,
                 max_bytes=self._config.lidar_tile_max_bytes,
                 progress=lambda n: self._beat(f"lidar third source {n} bytes"),
+                **more,
             )
         except SourceError as exc:
             await self._failed(row, outcomes, usgs_tiles.SOURCE, "lidar", exc, started)
             return None
+        if got is not None and got.throttled is not None:
+            await self._throttled(row, got, started)
         if got is None:
             outcomes.append(
                 {
@@ -750,6 +765,46 @@ class Gatherer:
                 }
             )
         return got
+
+    async def _throttled(self, row: GatherRow, got: usgs_tiles.TilesRead, started: float) -> None:
+        """The incident of a tile download the server limited (EVAL_REPORT 163): the code and
+        the status a failed request has, and a ``geo.source_failed`` event whose ``status`` is
+        ``throttled``. It is not one of the gather's ``sources``: the read went on, over
+        fewer connections, and its own outcome there is ``ok``."""
+        detail = (
+            f"HTTP {got.throttled} to a further connection for a lidar tile: read over "
+            f"{got.connections} of {self._config.lidar_tile_connections} connections"
+        )
+        logger.warning(
+            "public source limited a download",
+            extra={
+                "error_code": E.GEO_SOURCE_HTTP,
+                "source_id": usgs_tiles.SOURCE,
+                "gather_id": str(row.id),
+                "http_status": got.throttled,
+            },
+        )
+        await self._store.source_failed(
+            row,
+            {
+                "source": usgs_tiles.SOURCE,
+                "kind": "lidar",
+                "status": "throttled",
+                "code": E.GEO_SOURCE_HTTP,
+                "detail": detail,
+                "seconds": round(time.monotonic() - started, 2),
+            },
+            Incident(
+                code=E.GEO_SOURCE_HTTP,
+                source_id=usgs_tiles.SOURCE,
+                at=self._now(),
+                study_id=row.study_id,
+                gather_id=row.id,
+                url=got.throttled_url,
+                http_status=got.throttled,
+                detail=detail,
+            ),
+        )
 
     def _ranking(self) -> dict[str, bool]:
         """The readers' ranking argument, sent only when ``GEO_LIDAR_SUFFIX_YEAR`` is on: off,
