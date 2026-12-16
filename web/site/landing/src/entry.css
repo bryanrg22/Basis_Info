@@ -285,6 +285,9 @@ html[data-device=phone] .entry-form [data-signin],html[data-device=phone] .entry
 .msr-h.is-ground{border-color:#c8c8c8}.msr-h.is-ground b{color:#c8c8c8}
 .msr-read{position:absolute;right:10px;top:10px;margin:0;display:grid;row-gap:2px;padding:9px 12px 10px;border-radius:6px;background:#0f0f12e6;color:#bdbdc4;font-size:11px;line-height:1.25;opacity:0;transition:opacity .5s;pointer-events:none}
 .msr-read.is-on{opacity:1}
+.msr-sides{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .5s}
+.msr-sides.is-on{opacity:1}
+.msr-sides span{position:absolute;transform:translate(-50%,-50%);padding:2px 6px;border-radius:4px;background:#0f0f12d9;color:#fff;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
 .msr-read dt{margin:4px 0 0}
 .msr-read dt:first-child{margin-top:0}
 .msr-read dd{margin:0;color:#fff;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -292,5 +295,6 @@ html[data-device=phone] .entry-form [data-signin],html[data-device=phone] .entry
   .msr-read{right:6px;top:6px;row-gap:0;padding:5px 7px 6px;font-size:8.5px}
   .msr-read dt{margin-top:2px}
   .msr-read dd{font-size:10.5px}
+  .msr-sides span{font-size:9.5px;padding:1px 4px}
   .msr-h b{font-size:10px;right:8px}
 }

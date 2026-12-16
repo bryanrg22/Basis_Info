@@ -157,6 +157,21 @@ test('the numbers on the card are the engine\'s: the readings and the side view\
  assert(body.indexOf("heights.classList.remove('is-on')")<body.indexOf("tween({ tilt: 0"));
 });
 
+test('each wall side of 3 m or more is labelled with its own length, inside the walls',()=>{
+ const m=data.side.metres_per_px, w=data.walls;
+ const lens=w.map((p,i)=>{const q=w[(i+1)%w.length];return Math.hypot(q[0]-p[0],q[1]-p[1])*m}).filter(l=>l>=3);
+ assert.equal(data.sides.length,lens.length,'one label per side of 3 m or more');
+ for(const [x,y,len] of data.sides){
+  assert(lens.some(l=>Math.abs(l-len)<0.02),`${len} m is not a wall side`);
+  assert(inside([x,y],data.walls),`label for ${len} m is outside the walls`);
+ }
+ // shown with the outline and at the end, never in the side view
+ const body=script.slice(script.indexOf('async function play('));
+ assert(body.indexOf("sides.classList.add('is-on')")>body.indexOf('trace(walls'));
+ assert(body.indexOf("sides.classList.remove('is-on')")<body.indexOf('tween({ tilt: 1 }'));
+ assert.match(script,/`\$\{Math\.round\(m \* FT\)\} ft`/);
+});
+
 test('the bar shows the basis mark beside the word',()=>{
  assert.match(script,/assets\/basis-mark\.png/);
  assert.match(script,/brand\.append\(logo, el\('span', 'wm', 'basis'\)\)/);

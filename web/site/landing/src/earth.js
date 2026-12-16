@@ -112,7 +112,11 @@ async function mount(box) {
     ['Wall perimeter', `${Math.round(r.wall_perimeter_m * FT).toLocaleString('en-US')} ft`],
     ['Siding (before windows)', `${Math.round(r.siding_m2 * SQFT).toLocaleString('en-US')} sq ft`],
   ]) { read.append(el('dt', null, k), el('dd', null, v)); }
-  stage.append(photo, shade, canvas, svg, pin, heights, read, src, credit);
+  // each wall's length, beside its side of the outline, as the step-by-step walk labels them
+  const sides = el('div', 'msr-sides');
+  sides.setAttribute('aria-hidden', 'true');
+  for (const [x, y, m] of d.sides || []) { const t = el('span', null, `${Math.round(m * FT)} ft`); t.style.left = `${(x / W) * 100}%`; t.style.top = `${(y / H) * 100}%`; sides.append(t); }
+  stage.append(photo, shade, canvas, svg, pin, heights, sides, read, src, credit);
 
   const steps = el('ol', 'msr-steps');
   steps.setAttribute('aria-hidden', 'true');
@@ -228,7 +232,7 @@ async function mount(box) {
     show(outline, !start); show(walls, !start); show(prism, false); show(profile, false);
     pin.style.visibility = 'hidden';
     note.classList.toggle('is-on', !start);
-    read.classList.toggle('is-on', !start); heights.classList.remove('is-on');
+    read.classList.toggle('is-on', !start); sides.classList.toggle('is-on', !start); heights.classList.remove('is-on');
     step(start ? null : 'all');
     if (!start) cells.forEach((li) => li.classList.add('is-done'));
     status(start ? 'wait' : 'done');
@@ -264,7 +268,7 @@ async function mount(box) {
       if (!first) {
         // the loop: the finished photo and its outline fade to the empty card, which starts again
         box.classList.add('is-hold');
-        read.classList.remove('is-on');
+        read.classList.remove('is-on'); sides.classList.remove('is-on');
         await Promise.all([photo, credit, src, ...outline.paths, ...walls.paths].map((n) => anim(n, [{ opacity: 1 }, { opacity: 0 }], { duration: 600, fill: 'forwards' })));
         live.splice(0).forEach((a) => a.cancel());
         setState(true);
@@ -299,9 +303,11 @@ async function mount(box) {
       step('outline');
       await trace(outline, 1100);
       await trace(walls, 700);
-      await wait(900, token);
+      sides.classList.add('is-on');
+      await wait(1800, token);
       // 5. from the side: the scan tips over, the walls rise, the roof's profile is drawn
       step('side');
+      sides.classList.remove('is-on');
       anim(src, [{ opacity: 0 }, { opacity: 1 }], { duration: 300 });
       await tween({ others: 1, side: 1 }, 450, token);
       show(prism, true);
@@ -320,7 +326,7 @@ async function mount(box) {
       await tween({ gone: 1, shade: 0 }, 900, token);
       status('done');
       note.classList.add('is-on');
-      read.classList.add('is-on');
+      read.classList.add('is-on'); sides.classList.add('is-on');
       await wait(5200, token);
       next(token);
     } catch { /* replaced by a newer run */ }

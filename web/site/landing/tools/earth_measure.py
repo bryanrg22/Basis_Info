@@ -435,6 +435,22 @@ def main_county() -> int:
     }
 
     # The check: the drafted roof outline against the county's surveyed outline of the building.
+    # Each wall's length (a side of the white outline of 3 m or more, as the step-by-step walk
+    # labels them), placed just inside the walls, toward the house's middle (outside, the
+    # bottom side's label would sit under the photo's credit).
+    sides = []
+    wc = walls_t.mean(axis=0)
+    for a_, b_ in zip(walls_t, np.vstack([walls_t[1:], walls_t[:1]]), strict=True):
+        length = float(math.hypot(*(b_ - a_)))
+        if length < 3.0:
+            continue
+        mid = (a_ + b_) / 2
+        normal = np.array([b_[1] - a_[1], a_[0] - b_[0]]) / length
+        if float(np.dot(normal, mid - wc)) < 0:
+            normal = -normal
+        at = mid - normal * 1.5
+        x_, y_ = pic(at[0], at[1])
+        sides.append([round(float(x_), 1), round(float(y_), 1), round(length, 3)])
     long_m, short_m, _ = min_rectangle(ring)
     check = {
         "roof_outline": {
@@ -472,6 +488,7 @@ def main_county() -> int:
         "roof": ring_px(ring_t),
         "walls": ring_px(walls_t),
         "side": side,
+        "sides": sides,
         "readings": {
             "roof_surface_m2": round(float(s.roof_area_m2), 2),
             "gutters_m": round(float(s.gutter_m), 2),
