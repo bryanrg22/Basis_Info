@@ -1286,6 +1286,24 @@ which settings. Nothing below is built; no screen was added.
   have only the two pin reasons (unchanged sentences, `BASIS-MEASURE-004`), none of the new
   ones.
 
+## 37. A pin's first point without the property pictures (EVAL_REPORT 162, December 2026)
+
+Read in `web/live/property.js`, not run in a browser. Nothing below is built.
+
+* **The gap.** The Property page gives a pin its first point only through the property
+  pictures: the address form saves an address ("Save and take pictures") and the capture's
+  search places the point. With the pictures off (`PROPERTY_CAPTURE`, the default) and public
+  records on (`PUBLIC_GEO`), a pin with an address and no point reads "No point yet: the address
+  is searched when the pictures are taken", and nothing on the page can place one, so the
+  gather has no point to look up (`POST .../property/public` answers 422 `geo-no-point`) and no
+  roof, siding or gutter row is drafted from the lidar.
+* **What the API already takes.** `PUT .../property/pin` accepts `lat` and `lon` with the
+  address (docs/api/PROPERTY_CAPTURE.md); a point sent that way is the engineer's and can be
+  confirmed in the same request. A field for the coordinates, or a map to click that needs no
+  capture, would let a deployment without the pictures measure a building from the lidar.
+* **Why it matters now.** Since section 162 a study that has asked for a gather is drafted with
+  no setting to turn on; the first point is the one step that still needs the pictures.
+
 ## 17. The traced measurement: what the API offers and the app does not use (EVAL_REPORT 97)
 
 The backend accepts a measurement the engineer **traced** instead of typed

@@ -1,5 +1,5 @@
-"""``GEO_SHELL`` (EVAL_REPORT 105): off by default, turned on by the environment, refused when
-it is not a boolean, and read into the gather's configuration."""
+"""``GEO_SHELL`` (EVAL_REPORT 105; on by default since section 162): turned off or on by the
+environment, refused when it is not a boolean, and read into the gather's configuration."""
 
 from __future__ import annotations
 
@@ -23,15 +23,17 @@ def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[pytest.Monk
     reset_settings()
 
 
-def test_off_by_default_and_in_the_gather(env: pytest.MonkeyPatch) -> None:
+def test_on_by_default_and_in_the_gather(env: pytest.MonkeyPatch) -> None:
     settings = load_settings()
-    assert settings.geo_shell is False
-    assert GatherConfig.of(settings).shell is False
+    assert settings.geo_shell is True
+    assert GatherConfig.of(settings).shell is True
+    # A configuration built bare (the unit tests' smallest gather) still reads no shell: the
+    # default that changed is the deployment's, which always comes through ``of``.
     assert GatherConfig().shell is False
 
 
 @pytest.mark.parametrize(("raw", "expected"), [("true", True), ("1", True), ("false", False)])
-def test_it_can_be_turned_on(env: pytest.MonkeyPatch, raw: str, expected: bool) -> None:
+def test_it_can_be_set_either_way(env: pytest.MonkeyPatch, raw: str, expected: bool) -> None:
     env.setenv("GEO_SHELL", raw)
     reset_settings()
     settings = load_settings()

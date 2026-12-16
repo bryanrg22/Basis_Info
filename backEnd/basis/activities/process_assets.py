@@ -501,6 +501,9 @@ class _Prepared:
     # (MEASURE_DRAFTS_EXTERIOR) or why there is none, and each room's draft
     # (MEASURE_DRAFTS_INTERIOR), by room id. Empty with the settings off. ``exterior_code``:
     # the catalogue code of the cause there is no shell, where it has one (EVAL_REPORT 161).
+    # ``exterior_on`` (EVAL_REPORT 162): whether this study's outside rows are drafted at all
+    # (``draft_inputs.exterior_on``: the setting, or unset whether the study asked for a gather).
+    exterior_on: bool = False
     exterior: md.ShellSource | None = None
     exterior_reason: str | None = None
     exterior_code: str | None = None
@@ -707,7 +710,10 @@ async def _prepare(
                 E.BUDGET_CLASSIFY,
             )
     exterior = draft_inputs.ExteriorChoice(None)
-    if settings.measure_drafts_exterior:
+    exterior_on = await draft_inputs.exterior_on(
+        session, study_id, settings.measure_drafts_exterior
+    )
+    if exterior_on:
         exterior = await draft_inputs.exterior_choice(session, study_id)
     drafted_rooms: dict[uuid.UUID, md.RoomDraft] = {}
     if settings.measure_drafts_interior:
@@ -761,6 +767,7 @@ async def _prepare(
         annotations,
         membership,
         renovations_version,
+        exterior_on=exterior_on,
         exterior=exterior.source,
         exterior_reason=exterior.reason,
         exterior_code=exterior.code,
@@ -838,6 +845,7 @@ async def _write(
         list(rooms.values()),
         intake=prepared.intake,
         values=await load_index_values(session, settings),
+        exterior_on=prepared.exterior_on,
         exterior=prepared.exterior,
         exterior_reason=prepared.exterior_reason,
         exterior_code=prepared.exterior_code,
@@ -1875,6 +1883,7 @@ class TakeoffPlan:
         intake: StudyIntake | None = None,
         values: IndexValues | None = None,
         *,
+        exterior_on: bool | None = None,
         exterior: md.ShellSource | None = None,
         exterior_reason: str | None = None,
         exterior_code: str | None = None,
@@ -1884,7 +1893,12 @@ class TakeoffPlan:
         book's alone when None (tests, and a process without a database). ``exterior`` and
         ``room_drafts``: what the drafts come from (EVAL_REPORT 110), only read with their
         settings on; ``exterior_reason`` why there is no shell, and ``exterior_code`` the
-        catalogue code of that cause where it has one."""
+        catalogue code of that cause where it has one. ``exterior_on``: whether the outside
+        rows are drafted for this study (``draft_inputs.exterior_on``, EVAL_REPORT 162); a
+        caller that did not look at the study leaves it None and the setting alone decides,
+        an unset one as off."""
+        if exterior_on is None:
+            exterior_on = bool(settings.measure_drafts_exterior)
         property_class, class_source = property_class_for(intake, settings)
         values = values or book_values()
         areas: dict[uuid.UUID, RoomArea] = {}
@@ -1942,7 +1956,7 @@ class TakeoffPlan:
         not_used: dict[str, str] = {}
         not_used_code: str | None = None
         in_force: dict[str, str] = {}
-        if settings.measure_drafts_exterior:
+        if exterior_on:
             if exterior is None:
                 not_used = dict.fromkeys(
                     md.EXTERIOR_ERROR_PCT, exterior_reason or "no building shell"

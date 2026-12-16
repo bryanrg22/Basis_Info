@@ -71,7 +71,7 @@ async def gathered(ring: Any = HOUSE, config: GatherConfig = CONFIG) -> dict[str
 def test_the_gather_is_the_products_settings_with_the_shell_and_footprint_on() -> None:
     config = lg.product_config(SETTINGS)
     assert config.shell and config.structure and config.lidar and not config.history
-    assert not SETTINGS.geo_shell  # the feature's own switch is still off by default
+    assert SETTINGS.geo_shell  # on by default since EVAL_REPORT 162
     # every other value is the setting's, so a default that changes is measured as changed
     assert config == replace(
         GatherConfig.of(SETTINGS), history=False, lidar=True, shell=True, structure=True
