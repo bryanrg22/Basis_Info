@@ -841,10 +841,23 @@ class Settings(BaseSettings):
     # 138 kept 1 moves over 10 % and none over 20 %; on the six measured houses the mean error
     # of the wall height goes from 2.3 to 2.0 %. A shell stored without re-reads drafts on its
     # one read and says so. eave: the one read, as before.
+    # MEASURE_DRAFTS_SHAPE_CHECK (off; EVAL_REPORT 173): compare the drafted roof's outline with
+    # the building footprint on record at the pin in shape and place, beyond the size check's
+    # area. The footprint is moved onto the roof by up to 4 m (it is drawn from imagery and sits
+    # off the building), and under 0.6 of the area the two cover together shared, the roof
+    # disagrees. flag: the roof, siding and gutter rows are drafted and priced as before and each
+    # is marked for the engineer (`measure:DRAFT_SHAPE_DIFFERS`, the reason on `shape_check`).
+    # refuse: none is drafted and each waits for the engineer with the reason, as a size-check
+    # refusal does. With no footprint on record the drafts stand and say they were not checked.
+    # On the 170 coverage roofs drafted today it marks 11 (33 rows): 3 of the 7 read wrong on
+    # the pictures (roofs that are not the one at the pin), 1 read as fitting and 7 unclear; no
+    # rule tried caught the strips and lobes without marking a fifth of the roofs that fit.
+    # off: nothing compared, the rows byte for byte as before. Off until Bryan decides.
     measure_drafts_exterior: bool | None = None
     measure_drafts_cut_roof: Literal["draft", "refuse"] = "refuse"
     measure_drafts_size_check: Literal["off", "refuse"] = "refuse"
     measure_drafts_wall_height: Literal["eave", "reread"] = "reread"
+    measure_drafts_shape_check: Literal["off", "flag", "refuse"] = "off"
     measure_drafts_interior: bool = False
     measure_drafts_carry: bool = True
     measure_interior_model: str = "claude-sonnet-5-5"

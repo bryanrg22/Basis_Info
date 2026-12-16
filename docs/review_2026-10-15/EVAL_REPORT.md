@@ -31615,3 +31615,290 @@ houses only; Fairfax has none.
 private run files under `$BASIS_EVAL_DATA_DIR/verification/squared_outline/v1/` (`research.md`,
 `run3.sh`, `run3/` with its record, the pictures `run3/sources/pictures/mo1222_sources.jpg` and
 six county houses, kept there because they show private houses).
+
+## 173. The lidar roof draft checked for shape and place against the footprint on record (2026-12-16)
+
+Section 159 opened all 170 roofs the product drafts on the 199 coverage houses and found 3 to 5
+wrong, every one inside the size check's 0.5 to 2 times the footprint (section 133); two more
+wrong drafts (h020, h179) were named in the brief as passing under 2 times, and h139 is refused
+though its roof fits. This section asks whether comparing the drafted roof's *outline* with the
+footprint on record's (shape and place, not area alone) catches what the size check misses,
+builds the check behind a new setting, and measures it. No paid call, no live gather, no deploy:
+the 199 houses' stored gathers and stored points only.
+
+**The answer first.** No rule on the footprint catches the wrong drafts 159 found without
+marking a large share of the drafts that fit. The footprint on record is too coarse a reference
+for a strip or a lobe: it sits off the building by metres, is drawn from other years' imagery,
+and sometimes covers two buildings. What it can see is **place**: a draft of a roof that is not
+the one at the pin. The best rule found, the footprint moved onto the roof by up to 4 m and then
+sharing under 0.6 of the area the two cover together, marks 11 of the 170 drafted roofs: 3 of
+the 7 this section reads wrong (h019 and h184, each the roof beside the pin, and h096), 1 that
+fits, 7 unclear. It misses h171, h188, h090 and h120 (a strip, a missing quarter, two lobes).
+Built behind `MEASURE_DRAFTS_SHAPE_CHECK` (`off`, `flag`, `refuse`), tested, **off**; with it
+off every row is byte for byte what `main` writes. Whether to turn on `flag` is Bryan's call
+(173.11). h139's refusal is not fixed by any candidate (173.8).
+
+| On the 170 roofs drafted today (grid outline, product settings) | marked | wrong caught (of 7, by picture) | fits marked (of 116) | unclear marked (of 46) | planted: strip / a third out / next lot (of 116) |
+|---|---|---|---|---|---|
+| Overlap at least 0.3 | 10 | 3 | 5 | 2 | 5 / 8 / 116 |
+| Overlap at least 0.5 (section 171's kind of line) | 37 | 4 | 19 | 14 | 40 / 53 / 116 |
+| Overlap at least 0.7 | 113 | 7 | 69 | 37 | 104 / 112 / 116 |
+| Overlap 0.5 and centres within 3 m | 59 | 5 | 36 | 18 | 71 / 72 / 116 |
+| Overlap 0.5 and walls within 10 degrees | 61 | 4 | 34 | 23 | 64 / 65 / 116 |
+| **Overlap at least 0.6 after moving the footprint up to 4 m (chosen)** | **11** | **3** | **1** | **7** | **32 / 37 / 116** |
+| The same at 0.75 | 67 | 6 | 30 | 30 | 97 / 111 / 116 |
+| Hausdorff at most 6 m | 24 | 4 | 11 | 9 | 71 / 63 / 116 |
+| The size check alone (0.5 to 2), today | 0 of these (5 refused before) | 0 | 0 | 0 | 1 / 1 / 0 |
+
+### 173.1 The standard
+
+Read before any candidate was scored (the table, the quotes and the links:
+`$BASIS_EVAL_DATA_DIR/verification/draft_shape_check/v1/research.md`):
+
+| Work | What it measures | What Basis takes |
+|---|---|---|
+| ISPRS urban object benchmark (Rutzinger, Rottensteiner and Pfeifer 2009; Rottensteiner et al. 2014) | per object completeness, correctness and quality; overlap classes by the share of an object its match covers | the two one-sided shares as candidates: the footprint covered by the roof (completeness) and the roof lying on the footprint (correctness) |
+| Microsoft US Building Footprints | polygon IoU 0.86 and a dominant-direction error of 2.5 degrees against hand-drawn outlines | the direction difference as a candidate; 0.86 is a good outline against a good reference |
+| Open-footprint comparisons (ICA Abstracts 12, 2026; Pix2Poly; GlobalBuildingAtlas) | IoU 0.5 for a match (AP@0.5); centroid offset; direction error; Hausdorff and PoLiS | public footprints overlap their references 45 to 62 % on average with centroid errors of 4.9 to 9.0 m: a tight line on our footprint would mark the footprint's error, not the draft's |
+| Avbelj, Mueller and Bamler 2015 (PoLiS) | Hausdorff overweights one stray corner | Hausdorff scored for comparison only |
+| 3DBAG | when the points and the national footprint disagree the model is still built and a quality flag is set false | `flag`: draft, mark for the engineer, say why |
+| USA Structures (ORNL/FEMA) | no per-building IoU published that we found | its error on our data: area 12.6 % mean (130.3), 0.7 m off at the median (154.3), 3 to 4 m off on about one house in twelve (154.6) |
+
+What was not found: a published line for "this detected roof is not the reference building"
+against a reference as coarse as USA Structures. So the lines were measured here, not adopted.
+
+### 173.2 What was built
+
+* `basis/geo/polygons.py` (new): the exact polygon intersection, IoU, centroid and boundary
+  sampling that every outline section scored with, moved from `evals/outline_eval.py`
+  (which imports them under the same names; its 127 tests pass unchanged), and two new
+  measures: the Hausdorff distance, and `aligned_iou`, the overlap once one outline is moved
+  onto the other by up to a reach (both rasterised at 0.25 m, cross-correlated by FFT, the
+  best move inside a circle of the reach, ties to the shortest move). A ring that repeats a
+  corner (every GeoJSON ring does) divided by zero in the old code; `closed` now keeps a corner
+  repeated in a row once, which changes no area. About 4 ms a house.
+* `basis/domain/measure_drafts.py`: `shape_measures` (IoU, centres apart, walls' direction
+  apart, Hausdorff, both one-sided shares, aligned IoU and its move, in ground metres on the
+  footprint's plane), `ShapeRule` (a floor or ceiling per measure, each failure in plain
+  words), `SHAPE_RULE = ShapeRule(aligned_iou_min=0.6)`, `shape_verdict`, and the setting in
+  `exterior_drafts` and `building_walls`. Its IoU equals the overlap section 159 stored on all
+  177 houses with both outlines (to 5e-5).
+* `MEASURE_DRAFTS_SHAPE_CHECK` (`config.py`, `.env.example`), default **off**:
+  * `off`: nothing compared; `MEASURE_DRAFTS_SHAPE_CHECK` is not even written on the row, so
+    the rows and their records are `main`'s byte for byte (173.9).
+  * `flag`: the roof, siding and gutter rows are drafted and priced as before; where the
+    outlines disagree each also carries `measure:DRAFT_SHAPE_DIFFERS` (new code
+    `BASIS-MEASURE-013`, `docs/api/REVIEW_RULES.md`) beside `measure:DRAFT_UNVERIFIED`. Every
+    drafted row says what was compared (`inputs.shape_check`), for example "the drafted roof
+    does not match the building footprint on record at the pin (USA Structures) in shape or
+    place: moved onto the drafted roof by up to 4 m, the footprint shares 0.15 of the area the
+    two cover together (at least 0.6 expected). It may be another building's roof, or take in
+    a neighbour's roof or a tree: check the outline on the picture".
+  * `refuse`: where they disagree no row is drafted and each waits for the engineer with that
+    sentence (`draft_not_used`, `BASIS-MEASURE-004`), unpriced as section 169's rows are: no
+    substitute value reaches dollars.
+  * No footprint outline on record: the drafts stand and say "not checked". The size check
+    runs first and keeps its own reason, and so does a part the shell refused.
+
+### 173.3 The houses, the readings, and how the candidates were set
+
+The 199 coverage houses' gathers from section 159's re-run
+(`lidar_coverage/rerun_keep_2026-12-15`), read as `process_assets` reads them under today's
+settings. For the squared outline (`GEO_LIDAR_OUTLINE=squared`, section 172) the harness reads
+each house's stored points again through the gather's own `derive_kept` with the product's
+settings and the gather's unrounded datum shift; the same read with `grid` equals the stored
+roof corner for corner on **182 of 182** houses (the code, the wall height and the kept note
+too), so the offline read is the product's. 6 houses read with a larger area and 7 from the
+second source have no stored points to read again (they keep their stored grid roof and have no
+squared one); 4 have no shell. Drafted roofs: 170 grid, 161 squared.
+
+Readings came from pictures only: section 159's two readers and its author, and this section's
+own look at all 111 houses on which any candidate disagreed with another, on pictures with the
+points moved by the gather's datum shift and with the numbers band cut off
+(`run1/pictures/sheets/look_01.png` to `look_28.png`; the readings with a reason each:
+`run1/looks_173.json`). This section's look agreed with 159 on 81 of 107 houses read by both;
+it read 16 houses 159 called fitting as unclear (sparse rows, attached roofs) and 7 the other
+way, and read **h019 and h184 wrong** where 159 had them unclear: in both the footprint at the
+pin holds no laser points and the draft is the building beside it (h019 is section 130's new
+subdivision house, whose lidar predates the house). The set read wrong is therefore h019,
+h090, h096, h120, h171, h184, h188 (7). h020 and h179, named in the brief, read as fitting and
+unclear here (their outlines follow the points; the footprint is the one that sits off). Two
+honest limits: the looks were made after the first table had been printed (the pictures carry
+no numbers, but the author knew which houses were disputed), and the squared roofs carry the
+grid reading where the two overlap 0.8 or more, which all of them did.
+
+The candidates the brief named (overlap; overlap and centres; overlap and direction, each at
+three or more lines) and each other measure alone were set before any picture was opened.
+**The aligned overlap was added after the first grid table**, because the footprint's offset
+(154.3) was visibly what marked the fitting roofs; the harness says so where it is defined.
+
+### 173.4 The candidates side by side
+
+Every row: `run1/score.md` (34 rules a outline). "Wrong caught" is out of the 7 read wrong; the
+159 columns count the readers' 3 (h090, h171, h188) and the author's 4 (h096, h120, h171, h188).
+No house drafted today lacks a footprint, so "no footprint" is 0 for every rule on both outlines.
+
+| Rule (grid) | marked | readers 159 | author 159 | read wrong here | fits | unclear |
+|---|---|---|---|---|---|---|
+| overlap >= 0.3 | 10 | 0/3 | 1/4 | 3/7 | 5/116 | 2/46 |
+| overlap >= 0.4 | 21 | 0/3 | 1/4 | 3/7 | 12/116 | 6/46 |
+| overlap >= 0.5 | 37 | 0/3 | 2/4 | 4/7 | 19/116 | 14/46 |
+| overlap >= 0.6 | 72 | 1/3 | 3/4 | 5/7 | 42/116 | 25/46 |
+| overlap >= 0.7 | 113 | 3/3 | 4/4 | 7/7 | 69/116 | 37/46 |
+| overlap >= 0.4, centres <= 4 m | 31 | 0/3 | 1/4 | 3/7 | 17/116 | 11/46 |
+| overlap >= 0.5, centres <= 3 m | 59 | 1/3 | 3/4 | 5/7 | 36/116 | 18/46 |
+| overlap >= 0.5, centres <= 2 m | 90 | 2/3 | 3/4 | 6/7 | 55/116 | 29/46 |
+| overlap >= 0.4, turn <= 15 deg | 38 | 0/3 | 1/4 | 3/7 | 23/116 | 12/46 |
+| overlap >= 0.5, turn <= 10 deg | 61 | 0/3 | 2/4 | 4/7 | 34/116 | 23/46 |
+| overlap >= 0.6, turn <= 10 deg | 87 | 1/3 | 3/4 | 5/7 | 52/116 | 30/46 |
+| **aligned overlap >= 0.6** | **11** | 0/3 | 1/4 | **3/7** | **1/116** | 7/46 |
+| aligned overlap >= 0.65 | 24 | 0/3 | 1/4 | 3/7 | 7/116 | 14/46 |
+| aligned overlap >= 0.7 | 45 | 1/3 | 2/4 | 4/7 | 19/116 | 22/46 |
+| aligned overlap >= 0.75 | 67 | 2/3 | 4/4 | 6/7 | 30/116 | 30/46 |
+| centres <= 3 m | 50 | 1/3 | 1/4 | 3/7 | 35/116 | 12/46 |
+| Hausdorff <= 6 m | 24 | 2/3 | 1/4 | 4/7 | 11/116 | 9/46 |
+| footprint covered >= 0.6 | 23 | 0/3 | 1/4 | 3/7 | 14/116 | 6/46 |
+| roof on footprint >= 0.5 | 12 | 0/3 | 1/4 | 3/7 | 6/116 | 3/46 |
+
+| Rule (squared, 161 roofs) | marked | readers 159 | author 159 | read wrong here | fits | unclear |
+|---|---|---|---|---|---|---|
+| overlap >= 0.3 | 10 | 0/3 | 1/4 | 3/7 | 5/110 | 2/44 |
+| overlap >= 0.5 | 36 | 0/3 | 2/4 | 4/7 | 19/110 | 13/44 |
+| overlap >= 0.7 | 116 | 3/3 | 4/4 | 7/7 | 70/110 | 39/44 |
+| overlap >= 0.5, centres <= 3 m | 55 | 1/3 | 3/4 | 5/7 | 35/110 | 15/44 |
+| overlap >= 0.5, turn <= 10 deg | 47 | 1/3 | 2/4 | 5/7 | 27/110 | 15/44 |
+| **aligned overlap >= 0.6** | **10** | 0/3 | 0/4 | **2/7** | **2/110** | 6/44 |
+| aligned overlap >= 0.75 | 64 | 3/3 | 3/4 | 6/7 | 28/110 | 30/44 |
+| Hausdorff <= 6 m | 19 | 2/3 | 1/4 | 4/7 | 11/110 | 4/44 |
+
+What the tables say. Every family has the same shape: the line that catches the 4 shape
+mistakes (h090, h120, h171, h188) also marks 30 to 70 of the roofs that fit, because those 4
+overlap their footprints 0.47 to 0.68, which is where a fitting roof against an offset,
+older footprint lands too (the median fitting roof overlaps 0.66). Centres and direction add
+nothing the overlap does not already do. The one rule that separates is the aligned overlap at
+its lowest line, and only for place: moved back by up to 4 m, a fitting roof's footprint
+shares at least 0.6 on 115 of 116, while the two roofs that are not the pin's share 0.15 and
+0.29 (0.14 and 0.31 squared).
+On the squared outline the same rule marks 10, catches h019 and h184 and not h096 (its squared
+roof is straighter and lines up at 0.63), and marks 2 that fit (h158, h176).
+
+### 173.5 The seven wrong drafts one by one (grid)
+
+| House | What the picture shows | Overlap / aligned | Chosen rule |
+|---|---|---|---|
+| h019 | the building south of the pin; the footprint at the pin has no points (lidar 2019, footprint imagery 2024) | 0.00 / 0.15 | marked |
+| h184 | a sparse patch among tree crowns 4 m from the pin; the footprint at the pin has no points | 0.04 / 0.29 | marked |
+| h096 | the west half of a long strip; the footprint covers the east half | 0.23 / 0.597 (just under) | marked |
+| h120 | a lobe to the north into a crown | 0.47 / 0.71 | missed |
+| h188 | a quarter of the roof under the footprint left out | 0.55 / 0.66 | missed |
+| h171 | a 3 to 4 m strip of the neighbour's roof on the west | 0.67 / 0.73 | missed |
+| h090 | a 5 by 8 m lobe to the west into crowns | 0.68 / 0.77 | missed |
+
+The four missed are the kind section 171's overhead outline caught (28 to 30 of 33 planted at
+0.7); the footprint cannot, because its own error is as large as the mistake.
+
+### 173.6 Flag or refuse, measured on the rows
+
+Through `exterior_drafts` with the product's settings and the chosen rule
+(`run1/score.json`, `product`):
+
+| | grid | squared |
+|---|---|---|
+| Houses with drafted rows / rows | 170 / 501 | 161 / 473 |
+| `flag`: rows marked (houses) | 33 (11) | 30 (10) |
+| `flag`: any quantity changed | none | none |
+| `refuse`: rows that wait for the engineer (houses) | 33 (11) | 30 (10) |
+| Not checked (no footprint outline) | 0 | 0 |
+
+Of the 11 grid houses, `refuse` would hold 3 wrong drafts and 8 that fit or are unclear, each
+then waiting for the engineer to measure by hand. `flag` costs the engineer one look at the
+outline on those 11 and changes no number. Through `process_assets` on Postgres the rows carry
+the reason and the sentence as described (173.9).
+
+### 173.7 Planted mistakes
+
+Each of the 116 fitting grid roofs made wrong three ways (section 171's `broken`): a 3.5 m
+strip of a neighbour's roof, a third of the roof left out, the outline moved onto the next lot.
+Caught by the size check or the chosen rule: strip 32, a third 37, next lot 116 of 116 (the
+size check alone: 1, 1 and 0). Overlap at least 0.5 catches 40, 53 and 116 while marking 19
+real fitting roofs. The planted numbers say the same as the real ones: the footprint sees a
+roof in the wrong place, not a roof of the wrong shape.
+
+### 173.8 The size check's limits, and h139
+
+| Size range | refused (grid) | refused (squared) |
+|---|---|---|
+| 0.5 to 2 (today) | h017, h053, h125, h139, h195 | h053, h125, h139, h195 |
+| 0.4 to 2.5 | h125, h139, h195 | h125, h139, h195 |
+| 0.6 to 1.67 | 9 (adds h086, h119, h137, h145) | 7 |
+| 0.67 to 1.5 | 14 | 16 |
+| 0.75 to 1.33 | 38 | 36 |
+
+Every house the size check refuses today is also marked by the chosen shape rule (aligned
+0.04 to 0.41), so the two do not compete: the shape check only adds houses. h125 (tree crowns,
+no roof under the pin) and h195 (a small patch inside a large empty footprint) are rightly
+refused. **h139 is not fixed by any candidate.** Its footprint is one outline drawn over
+several separate buildings (600 m2); the drafted roof is the one building at the pin (104 m2),
+lying 78 % inside that footprint and covering 13 % of it. Every candidate marks it, because by
+every measure it does not match the footprint. A rule that let a roof through when it lies
+inside a footprint far larger than it (roof on footprint over 0.75 and size under 0.5) would
+release h139, but it is one house and would equally release a roof that is a shed inside a
+large footprint; not built. Widening the range to 0.4 to 2.5 releases h017 (the second source,
+not opened) and h053 (unclear on its sparse rows), not h139.
+
+### 173.9 Tests and the check that off changes nothing
+
+* `tests/unit/geo/test_draft_shape_check.py` (21), `tests/unit/evals/test_draft_shape_check.py`
+  (8), and 4 cases in `tests/unit/activities/test_measure_drafts_pipeline.py` on Postgres
+  (34 pass): no footprint, an area without an outline, malformed rings, a footprint 30 m away,
+  one 3 m off (moved back, passes), one over two buildings (the size check lets it by at 0.5,
+  the shape check marks it), flag, refuse, off byte for byte, the size check's and the shell's
+  own reasons kept, the building's walls, a repeated corner.
+* **Off against `main`**: every stored coverage shell (195) drafted under the product's
+  settings by `origin/main` (40dbed43) and by this branch, quantity, formula, inputs, record,
+  measurement and the takeoff's inputs hashed per house: identical on all 195
+  (`run1/regression/`).
+* **Planted code mistakes**: nine, each caught by a named test (`run1/planted_code_mutations.json`):
+  never marking, refuse drafting anyway, the setting written when off, no move allowed, the
+  line at 0.5, the floor compared with `<=`, an unchecked roof marked, a repeated corner kept,
+  and `process_assets` dropping the draft's flags.
+
+### 173.10 Pictures
+
+Numbered, for someone who does not read code (private houses: kept under
+`$BASIS_EVAL_DATA_DIR/verification/draft_shape_check/v1/run1/founder/`): 01 to 03, a wrong draft
+(h019): the roof Basis drafted, the footprint on record at the pin, the footprint slid into line
+and the number the check reads; 04, the rows the engineer sees under `flag` and under `refuse`;
+05 to 07, a house that passes with its footprint 4 m off; 08 to 10, a wrong draft the check
+misses (h171's strip). Every disputed house: `run1/pictures/<house>.png` with its numbers. No
+public HABS house in the stored data has a shell and a footprint, so the pull request carries no
+picture.
+
+### 173.11 Recommendation and what is not verified
+
+* **Recommendation: keep it off, or turn on `flag`, not `refuse`.** `flag` with the chosen rule
+  marks 11 of 170 drafted roofs (6 %), catches the two drafts of a roof that is not the pin's
+  and one more, marks one fitting roof, and changes no number. It does not do what the brief
+  asked first: it does not catch the strips and lobes of 159, and no footprint rule does
+  without marking a fifth or more of the good roofs. `refuse` would make 8 houses whose roofs
+  fit or are unclear wait for hand measurement to hold 3 wrong ones. The decision is Bryan's.
+* What would catch the strips and lobes is a second outline of the roof itself, not the
+  footprint: section 171's overhead outline (28 to 30 of 33 planted at 0.7, 9 of 33 good
+  marked). That is the next thing to measure on the real wrong drafts, not built here.
+* Not verified: the readings are one person's look (this section's author), after the tables
+  were printed; 13 houses read with a larger area or the second source have no squared roof;
+  no live gather was run (none was needed: the offline read equals the stored one on 182 of
+  182); the rule's line was chosen on these 199 houses and not tested on others; the aligned
+  overlap's 4 m reach is section 154's, not re-measured; the engineer's screen does not show
+  the footprint yet (`web/FRONTEND_BACKLOG.md`).
+
+Files: `backEnd/basis/geo/polygons.py` (new), `basis/domain/measure_drafts.py`,
+`basis/activities/process_assets.py`, `basis/api/routes/property_public.py` and `decisions.py`
+(the setting passed on), `basis/config.py`, `.env.example`, `basis/errors/codes.py` and
+`catalogue.py` (`BASIS-MEASURE-013`), `docs/ERROR_CODES.md`, `docs/api/MEASURE_DRAFTS.md`,
+`docs/api/REVIEW_RULES.md`, `web/FRONTEND_BACKLOG.md`, `backEnd/evals/draft_shape_check.py`
+(new), `evals/outline_eval.py` (imports the moved functions), `backEnd/tests/LEDGER.md`,
+`tooling/client_data_exceptions.txt` (the example file re-pinned), and the private run files
+under `$BASIS_EVAL_DATA_DIR/verification/draft_shape_check/v1/` (`research.md`, `run1/` with
+`derived/`, `score.json`, `score.md`, `looks_173.json`, `pictures/`, `founder/`,
+`regression/`, `planted_code_mutations.json`).

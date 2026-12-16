@@ -1017,7 +1017,14 @@ async def test_the_intake_sets_the_cost_index_and_the_property_class(
     from datetime import date
 
     settings = deps.settings.model_copy(
-        update={"cost_table_path": str(fixture_path("cost_table.json")), "cost_year": 2026}
+        update={
+            "cost_table_path": str(fixture_path("cost_table.json")),
+            "cost_year": 2026,
+            # The roof row this test prices is the appraisal formula's (EVAL_REPORT 169): with the
+            # default (off) every roof row waits at quantity 0, and which one `max` took depended
+            # on the order the rows were read, so the test passed or failed by chance.
+            "measure_formula_fallback": True,
+        }
     )
     priced = make_deps(deps.sessionmaker, deps.storage, settings)
     await seed_extraction(

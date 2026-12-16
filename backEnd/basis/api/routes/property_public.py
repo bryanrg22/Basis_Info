@@ -211,6 +211,7 @@ async def _building_walls(
         cut_roof=settings.measure_drafts_cut_roof,
         size_check=settings.measure_drafts_size_check,
         wall_height=settings.measure_drafts_wall_height,
+        shape_check=settings.measure_drafts_shape_check,
     )
     return None if isinstance(walls, str) else walls
 
