@@ -224,6 +224,30 @@ html[data-device=phone] .entry-form [data-signin],html[data-device=phone] .entry
 .msr-note span{opacity:0;transition:opacity .4s}
 .msr-note.is-on span{opacity:1} /* the check is said once the readings are in */
 .msr.is-hold .msr-photo,.msr.is-hold .msr-src,.msr.is-hold .msr-credit{opacity:0}
+/* the overhead figure (earth.js): the picture, a shade over it, the laser dots on a canvas, the
+   outline and the side view in the svg above, the pin; under the picture, the steps as a strip */
+.msr-shade{position:absolute;inset:0;background:#0b2016;opacity:0;pointer-events:none}
+.msr-dots{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.msr-pin{position:absolute;width:22px;height:32px;translate:-50% -100%;visibility:hidden;pointer-events:none;filter:drop-shadow(0 2px 3px #0b201673)}
+.msr-pin svg{display:block;width:100%;height:100%}
+.msr-pin path{fill:#2c674b;stroke:#f5f3ec;stroke-width:1.6}
+.msr-pin circle{fill:#f5f3ec}
+.msr-dim.is-roof .msr-ink{stroke:#fff6dc;stroke-width:2.25}
+.msr-dim.is-walls .msr-halo{display:none}
+.msr-dim.is-walls .msr-ink{stroke:#c9f3da99;stroke-width:1.25}
+.msr-dim.is-profile .msr-ink{stroke:#fff6dc;stroke-width:2}
+.msr-dim path{stroke-linejoin:round}
+.msr-steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:1px solid var(--line)}
+.msr-steps li{display:grid;gap:9px;padding:12px 14px 13px;border-left:1px solid #e6e2d7;min-width:0;font-size:12.5px;color:#8a8f84;transition:color .3s}
+.msr-steps li:first-child{border-left:0}
+.msr-steps i{display:block;height:3px;border-radius:2px;background:#e6e2d7;overflow:hidden}
+.msr-steps i::after{content:"";display:block;height:100%;background:var(--accent);transform:scaleX(0);transform-origin:left;transition:transform .6s cubic-bezier(.22,.61,.36,1)}
+.msr-steps span{white-space:nowrap;overflow:hidden;text-overflow:clip}
+.msr-steps li.is-now{color:var(--ink)}
+.msr-steps li.is-done{color:var(--muted)}
+.msr-steps li.is-now i::after,.msr-steps li.is-done i::after{transform:none}
+.msr-steps li.is-done i::after{background:#8fb8a0}
+.msr-say{display:none;margin:0;padding:0 14px 12px;font-size:13px;line-height:18px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis} /* one line always, so the card keeps its height */
 @media (max-width:700px){
   .msr{margin-top:4px;border-radius:18px;box-shadow:0 0 0 1px #c9d6c8,0 20px 40px -28px #13261c59}
 }
@@ -240,4 +264,9 @@ html[data-device=phone] .entry-form [data-signin],html[data-device=phone] .entry
   .msr-src{top:8px}.msr-credit{bottom:8px}
   .msr-rows b{font-size:21px}
   .msr-rows span,.msr-note{font-size:13px}
+  /* the steps on a phone: five bars, and the playing step said once in a sentence under them */
+  .msr-steps li{padding:12px 4px 0;border-left:0}
+  .msr-steps li:first-child{padding-left:14px}.msr-steps li:last-child{padding-right:14px}
+  .msr-steps span{display:none}
+  .msr-say{display:block;padding-top:9px}
 }
