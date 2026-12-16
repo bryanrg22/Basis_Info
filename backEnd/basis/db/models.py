@@ -1356,7 +1356,15 @@ class LlmCall(Base):
             "kind IN ('chat', 'document_analysis', 'localization', 'segmentation')",
             name="kind_valid",
         ),
-        CheckConstraint("status IN ('ok', 'error')", name="status_valid"),
+        CheckConstraint("status IN ('ok', 'error', 'cancelled')", name="status_valid"),
+        # Migration 0045 (EVAL_REPORT 168): one row an attempt of a model call.
+        CheckConstraint(
+            "(logical_call_id IS NULL) = (call_attempt IS NULL)", name="attempt_names_its_call"
+        ),
+        CheckConstraint("call_attempt >= 1", name="call_attempt_positive"),
+        CheckConstraint("followed_by IN ('retry', 'fallback')", name="followed_by_valid"),
+        CheckConstraint("NOT developer_only OR cost_usd = 0", name="developer_only_costs_nothing"),
+        CheckConstraint("NOT developer_only OR status <> 'ok'", name="developer_only_failed"),
         Index(None, "study_id", "created_at", "id"),
         # Migration 0044: the firm is the study's (org_id_from_study() fills it on insert).
         ForeignKeyConstraint(["study_id", "org_id"], ["studies.id", "studies.org_id"]),
@@ -1431,6 +1439,21 @@ class LlmCall(Base):
     # for a call no request caused (a system-started run) and for every row written before.
     api_request_id: Mapped[str | None]
     user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    # One row an attempt (migration 0045, EVAL_REPORT 168; basis.llm.attempts): the logical
+    # call the attempt belongs to, its number from 1 (OpenTelemetry's
+    # ``http.request.resend_count`` + 1), what followed it (``retry`` on the same host,
+    # ``fallback`` to the other host; NULL on the attempt whose outcome the caller got), how
+    # a failed one failed (``error_kind``, basis.llm.attempts.ERROR_KINDS) and the HTTP status
+    # where one came back. ``developer_only``: a failed attempt the provider reported no usage
+    # for (cost 0, which the ledger did not record before 168); every firm-facing read leaves
+    # it out (LlmCallRepository). NULL attempt columns: a row written before 0045, with
+    # LLM_LEDGER_ATTEMPTS off, or a non-token step.
+    logical_call_id: Mapped[uuid.UUID | None]
+    call_attempt: Mapped[int | None]
+    followed_by: Mapped[str | None]
+    error_kind: Mapped[str | None]
+    http_status: Mapped[int | None]
+    developer_only: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
 class ClassificationCacheEntry(Base):

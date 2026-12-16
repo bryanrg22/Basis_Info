@@ -500,7 +500,9 @@ def ledger_rows(roots: Roots) -> list[dict[str, Any]]:
         path = root / "llm_calls.jsonl"
         if path.is_file():
             out += [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
-    return out
+    # The calls that reached a model: a failed attempt with no usage reported is a row since
+    # EVAL_REPORT 168 (developer_only, cost 0) and is not one.
+    return [row for row in out if not row.get("developer_only")]
 
 
 def ledger_total(root: Roots) -> dict[str, Any]:

@@ -28,6 +28,9 @@ second its one fallback. A ``claude-*`` request is therefore never sent to OpenA
 provider serves is :class:`ProviderNotConfigured` (a configuration error; the worker refuses
 to start when its pipeline names such a model, :func:`unserved_models`).
 
+The primary's last failed attempt is written to the ledger before the fallback is sent
+(:mod:`basis.llm.attempts`, EVAL_REPORT 168): one row an attempt, linked by the call.
+
 The semaphore bounds concurrent model calls in one worker process (the legacy
 ``HybridVisionPool`` bounded photos per provider; with per-call fallback one bound is
 enough). It is held for the whole call, including the fallback attempt.
@@ -40,6 +43,7 @@ import logging
 from collections.abc import Iterable, Sequence
 
 from basis.config import Settings
+from basis.llm import attempts
 from basis.llm.errors import (
     ProviderAccountError,
     ProviderError,
@@ -119,6 +123,8 @@ class ProviderPool:
                     secondary.name,
                 )
                 self.fallbacks += 1
+                # The primary's last attempt (EVAL_REPORT 168): the fallback swallows its error.
+                await attempts.superseded(error, then=attempts.FALLBACK, provider=primary.name)
                 return await secondary.complete(request)
 
     @classmethod

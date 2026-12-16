@@ -71,6 +71,7 @@ class Deps:
             storage=self.storage,
             bucket=self.bucket,
             build_sha=self.settings.git_sha,
+            attempts=self.settings.llm_ledger_attempts,
         )
 
     @property
