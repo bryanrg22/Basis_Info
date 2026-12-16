@@ -30887,6 +30887,9 @@ this section built a `Gatherer` without its `config` (fixed), and one Schemathes
 `POST .../objects` timed out at 10 s while other suites ran on the machine; that operation
 answers 404 for every generated case (the contract study has no photo), before any code of this
 section runs. Both files again, alone: 221 passed, the objects operation's cases 35 s in all.
+After merging main (section 168's migration 0045 first, this one renumbered 0046), all again:
+`mypy` 596 files clean; unit 9,058 passed, 16 skipped, the same 17 Docker-only errors;
+integration and slow 2,507 passed, 9 skipped, none failed (33 min).
 
 ### 170.7 What is not done
 
