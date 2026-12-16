@@ -1329,6 +1329,26 @@ pages (`web/developer/`), never a study's screens.
   prints the same document at a terminal and writes it as one JSON file (`--out`); it needs
   the database and writes nothing.
 
+## 39. Step starts and the steps of a gather or capture on the timeline (EVAL_REPORT 167, December 2026)
+
+Nothing below is built. The rows are for the developers' study trace; what changes for the
+firm's app is only that `GET .../timeline` returns more rows.
+
+* **What changed in the API.** `GET /v1/studies/{id}/timeline` now has an `activity.started`
+  row for every attempt of every workflow step (written before the attempt runs, so about as
+  many rows as the `activity.completed` ones), and a gather's and a capture's steps:
+  `geo.step_started` / `geo.step_ended` and `capture.step_started` / `capture.step_ended`
+  (one pair per source read or part taken, docs/api/TIMELINE_AND_AUDIT.md). The study
+  screen's "Recorded events" list (`web/live/live-results.js`) renders every row it is given,
+  so it now shows these rows too: "Activity started" for each step, and the gather's and the
+  capture's steps.
+* **What the app may want.** Leave these rows out of the firm's list (the API's
+  `event_type` filter names the types to keep, or the screen can drop `activity.started` and
+  any type ending `.step_started` / `.step_ended`), or fold each start into its end. The
+  steps view (`GET .../timeline/steps`) and the export's `summary.timeline.steps` do not
+  change: they read the end rows only. A step's end row's `detail.outcome` (`ok`, `none`,
+  `blank`, `failed`, `error`, `cancelled`, `paused`) is the only new member a screen would read.
+
 ## 17. The traced measurement: what the API offers and the app does not use (EVAL_REPORT 97)
 
 The backend accepts a measurement the engineer **traced** instead of typed

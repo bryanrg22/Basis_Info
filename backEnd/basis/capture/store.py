@@ -252,6 +252,13 @@ class CaptureStore(Protocol):
 
     async def complete(self, capture_id: uuid.UUID, *, views: int, now: datetime) -> None: ...
 
+    async def record_step(
+        self, study_id: uuid.UUID, event_type: str, fields: dict[str, Any]
+    ) -> None:
+        """One step row of the capture (``capture.step_started`` / ``.step_ended``,
+        :mod:`basis.worker.work_steps`, EVAL_REPORT 167), in its own transaction."""
+        ...
+
     async def worker_seen(self, now: datetime) -> None: ...
 
     async def snapshot(self, now: datetime) -> Snapshot: ...
@@ -272,6 +279,7 @@ class MemoryCaptureStore:
     )
     incidents: dict[str, IncidentRow] = field(default_factory=dict)
     events: list[dict[str, Any]] = field(default_factory=list)
+    steps: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     alerts: dict[str, dict[str, Any]] = field(default_factory=dict)
     lease_holder: str | None = None
     lease_expires_at: datetime | None = None
@@ -495,6 +503,11 @@ class MemoryCaptureStore:
             E.CAPTURE_COMPLETED,
             {"capture_id": str(capture_id), "views": views},
         )
+
+    async def record_step(
+        self, study_id: uuid.UUID, event_type: str, fields: dict[str, Any]
+    ) -> None:
+        self.steps.append((event_type, fields))
 
     async def worker_seen(self, now: datetime) -> None:
         self.worker_seen_at = now

@@ -7,6 +7,15 @@ input, bound through
 other's fields). Workflow code logs through ``workflow.logger``, which the SDK already
 enriches with the workflow id, run id and type and suppresses during replay.
 
+Step starts (EVAL_REPORT 167): before an attempt runs, the interceptor logs ``activity
+started`` and records an ``activity.started`` row (the attempt number, the worker's start, the
+origin), in its own short transaction like the end row. Temporal writes
+``ActivityTaskStarted`` only when an activity closes, and for the last attempt only, and an
+OpenTelemetry span reaches its exporter only once it ends: neither can show an attempt that
+began and never ended. ``activity_results`` shows the first attempt only (a retry does not
+reset it). The start row is what lets the study trace say "attempt N of this step started and
+has no end" for every N.
+
 Step timings (docs/api/TIMELINE_AND_AUDIT.md): the same interceptor records one
 ``study_events`` row per attempt that ends, ``activity.completed``, ``activity.failed`` (with
 the error code, docs/ERROR_CODES.md) or ``activity.cancelled``, with the attempt's start on
@@ -115,6 +124,13 @@ class _ActivityLogging(ActivityInboundInterceptor):
             **({} if origin is None else origin.log_fields()),
         ):
             started_at = datetime.now(UTC)
+            # The start of every attempt (EVAL_REPORT 167): a log line, and a row on the
+            # timeline written before the attempt runs, so an attempt that never ends (a
+            # worker killed in attempt 2 as in attempt 1) is still on the record.
+            logger.info("activity started")
+            await self._record_start(input, started_at)
+            # The duration is the attempt's own work, from after its start row was written:
+            # the end row's time less the duration then never comes before the start row's.
             clock = time.monotonic()
             try:
                 result = await self.next.execute_activity(input)
@@ -144,6 +160,33 @@ class _ActivityLogging(ActivityInboundInterceptor):
                 raise
             await self._record(input, "activity.completed", started_at, clock)
             return result
+
+    async def _record_start(self, input: ExecuteActivityInput, started_at: datetime) -> None:
+        """The ``activity.started`` row of this attempt, in its own short transaction; a
+        write that fails is logged and never stops the attempt (its end row says the
+        rest)."""
+        if self._sessionmaker is None:
+            return
+        study_id = study_id_of(input)
+        if study_id is None:
+            return
+        info = activity.info()
+        try:
+            async with session_scope(self._sessionmaker) as session:
+                await StudyEventRepository(session).record(
+                    study_id,
+                    "activity.started",
+                    actor="system",
+                    workflow_id=info.workflow_id,
+                    run_id=info.workflow_run_id,
+                    activity=info.activity_type,
+                    activity_id=info.activity_id,
+                    attempt=info.attempt,
+                    started_at=started_at,
+                    detail=origin_detail() or None,
+                )
+        except Exception:  # the attempt matters more than the bookkeeping
+            logger.warning("could not record the activity start", exc_info=True)
 
     async def _record(
         self,

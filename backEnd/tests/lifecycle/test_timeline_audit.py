@@ -119,6 +119,28 @@ async def test_the_timeline_has_every_step_with_its_duration(harness: Harness) -
     assert result.outcome == "completed"
 
     events = await events_of(harness, sid)
+    # Every attempt's start row (EVAL_REPORT 167) comes before its end row: one each, the same
+    # activity id and attempt, the start row's started_at the one its end row carries.
+    starts = {
+        (e.run_id, e.activity_id, e.attempt): e
+        for e in events
+        if e.event_type == "activity.started"
+    }
+    ends = {
+        (e.run_id, e.activity_id, e.attempt): e
+        for e in events
+        if e.event_type in ("activity.completed", "activity.failed", "activity.cancelled")
+    }
+    assert set(starts) == set(ends) and len(starts) == sum(
+        e.event_type == "activity.started" for e in events
+    )
+    for key, start in starts.items():
+        assert start.seq < ends[key].seq, key
+        assert start.started_at == ends[key].started_at, key
+        # The same origin as the end row (EVAL_REPORT 166), known before the attempt ran.
+        end_detail = {k: v for k, v in (ends[key].detail or {}).items() if k != "error"}
+        assert (start.detail or {}) == end_detail, key
+    events = [e for e in events if e.event_type != "activity.started"]
     types = [e.event_type for e in events]
     # The first activity's own event opens the timeline; the interceptor's row for the last
     # activity (record_run_end) closes it, after the activity's own ``run.ended``.

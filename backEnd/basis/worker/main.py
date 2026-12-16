@@ -586,7 +586,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 def main(argv: Sequence[str] | None = None, *, deps_factory: DepsFactory = build_deps) -> None:
     args = parse_args(argv)
     settings = load_settings()
-    configure_logging(settings.log_level, json=settings.env != "dev")
+    configure_logging(
+        settings.log_level,
+        json=settings.env != "dev",
+        http_requests=settings.log_http_requests,
+    )
 
     async def _run() -> None:
         stop = asyncio.Event()

@@ -500,7 +500,10 @@ def test_a_gather_or_capture_that_has_not_finished_is_an_open_gap(word: str, sta
     row = make(130, status=status)
     document = trace(seed)
     found = {g["code"]: g for g in document["gaps"]}
-    assert set(found) == {f"{word}_open", "worker_steps_not_recorded"}
+    # A gather still queued has not started: there are no steps between a start and an end to
+    # miss (EVAL_REPORT 167). Every row that started and recorded no step is still reported.
+    unstepped = set() if status == "queued" else {"worker_steps_not_recorded"}
+    assert set(found) == {f"{word}_open"} | unstepped
     gap = found[f"{word}_open"]
     entry = names(document, gap["items"][0])
     assert entry["status"] == "open" and entry["duration_ms"] is None

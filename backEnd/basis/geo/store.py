@@ -81,6 +81,13 @@ class GeoStore(Protocol):
         self, row: GatherRow, outcome: dict[str, Any], incident: Incident
     ) -> None: ...
     async def appraisal_site_sqft(self, study_id: uuid.UUID) -> float | None: ...
+    async def record_step(
+        self, study_id: uuid.UUID, event_type: str, fields: dict[str, Any]
+    ) -> None:
+        """One step row of the work (``<prefix>.step_started`` / ``.step_ended``,
+        :mod:`basis.worker.work_steps`, EVAL_REPORT 167), in its own transaction."""
+        ...
+
     async def site_checked(
         self, row: GatherRow, detail: dict[str, Any], code: str | None
     ) -> None: ...
@@ -115,6 +122,7 @@ class MemoryGeoStore:
     events: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     finished: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
     appraisal: dict[uuid.UUID, float] = field(default_factory=dict)
+    steps: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
 
     async def gather(self, gather_id: uuid.UUID) -> GatherRow | None:
         return self.gathers.get(gather_id)
@@ -152,6 +160,11 @@ class MemoryGeoStore:
 
     async def appraisal_site_sqft(self, study_id: uuid.UUID) -> float | None:
         return self.appraisal.get(study_id)
+
+    async def record_step(
+        self, study_id: uuid.UUID, event_type: str, fields: dict[str, Any]
+    ) -> None:
+        self.steps.append((event_type, fields))
 
     async def site_checked(self, row: GatherRow, detail: dict[str, Any], code: str | None) -> None:
         self.events.append(("geo.site_area_checked", {**detail, "code": code}))

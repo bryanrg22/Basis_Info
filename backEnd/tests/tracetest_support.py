@@ -8,6 +8,10 @@ Rows are written as the code writes them since EVAL_REPORT 166: a run names the 
 started it (``run.started`` ``request_id`` and ``detail.origin``), its steps and calls carry that
 request and its user. ``TraceSeed(legacy=True)`` writes them as before (no request on a step,
 a call or a run's start), which the trace must still report as missing.
+
+``TraceSeed(starts=True)`` also writes each attempt's ``activity.started`` row, as the worker
+has since EVAL_REPORT 167; :meth:`TraceSeed.start` writes one alone (an attempt that never
+ended), and :meth:`TraceSeed.work_step` a gather's or capture's step rows.
 """
 
 from __future__ import annotations
@@ -73,6 +77,7 @@ class TraceSeed:
         uid: str = "ada",
         t0: datetime = T0,
         legacy: bool = False,
+        starts: bool = False,
     ) -> None:
         """``study_id``, ``org_id``, ``user_id``: rows that already exist in a database (the
         API tests graft the seed onto a study the API created; :func:`persist` then leaves
@@ -80,6 +85,8 @@ class TraceSeed:
         self.existing = study_id is not None
         #: True: rows as written before EVAL_REPORT 166 (no request on steps, calls, runs).
         self.legacy = legacy
+        #: True: each attempt's start row too (EVAL_REPORT 167).
+        self.starts = starts
         #: The request each run was started for (``Run.run_id`` to the request id).
         self.run_requests: dict[str, str] = {}
         #: Offset 0. The database tests pass a moment in the real past, so that rows the
@@ -221,6 +228,8 @@ class TraceSeed:
         """One attempt of a step: its end row as the worker's interceptor writes it, and
         (first attempt) the ``activity_results`` row ``run_once`` claims."""
         detail = {**({"error": error} if error else {}), **(self.origin() or {})}
+        if self.starts:
+            self.start(run, activity_id, start, attempt=attempt)
         event = self.event(
             f"activity.{outcome}",
             start + seconds,
@@ -239,6 +248,81 @@ class TraceSeed:
             # run_once records a failure, and a cancellation leaves the claim as it was.
             self.result(run, activity_id, start, status=RESULT_STATUS[outcome])
         return event
+
+    def start(self, run: Run, activity_id: str, offset: float, *, attempt: int = 1) -> StudyEvent:
+        """An attempt's ``activity.started`` row as the interceptor writes it (EVAL_REPORT 167)."""
+        return self.event(
+            "activity.started",
+            offset,
+            workflow_id=run.workflow_id,
+            run_id=run.run_id,
+            activity=activity_id.split(":", 1)[0],
+            activity_id=activity_id,
+            attempt=attempt,
+            started_at=self.at(offset),
+            detail=self.origin(),
+            request_id=self.run_requests.get(run.run_id),
+        )
+
+    def work_step(
+        self,
+        row: GeoGather | PropertyCapture,
+        name: str,
+        start: float,
+        seconds: float | None,
+        *,
+        outcome: str = "ok",
+        code: str | None = None,
+        attempt: int = 1,
+        level: str | None = None,
+        parent: str | None = None,
+        source: str | None = None,
+        started: bool = True,
+    ) -> str:
+        """One step of a gather or capture (:mod:`basis.worker.work_steps`): its start row,
+        and its end row unless ``seconds`` is None (a step that never ended). The step id."""
+        prefix, table, key = (
+            ("geo", "geo_gather", "gather_id")
+            if isinstance(row, GeoGather)
+            else ("capture", "property_capture", "capture_id")
+        )
+        step_id = str(uuid.uuid4())
+        detail: dict[str, Any] = {"step": name, "step_id": step_id, key: str(row.id)}
+        if parent is not None:
+            detail["parent_step_id"] = parent
+        if level is not None:
+            detail["level"] = level
+        if source is not None:
+            detail["source"] = source
+        columns: dict[str, Any] = {
+            "workflow_id": f"{'public-geo' if prefix == 'geo' else 'property-capture'}-{row.id}",
+            "run_id": f"{prefix}-run",
+            "activity": "gather_public_geo" if prefix == "geo" else "capture_property",
+            "activity_id": "1",
+            "attempt": attempt,
+            "entity_type": table,
+            "entity_id": row.id,
+            "request_id": "req-work",
+        }
+        if started:
+            self.event(
+                f"{prefix}.step_started",
+                start,
+                started_at=self.at(start),
+                detail=dict(detail),
+                **columns,
+            )
+        if seconds is not None:
+            self.event(
+                f"{prefix}.step_ended",
+                start + seconds,
+                started_at=self.at(start),
+                duration_ms=int(seconds * 1000),
+                code=code,
+                detail={**detail, "outcome": outcome},
+                **columns,
+            )
+        return step_id
 
     def result(
         self, run: Run, activity_id: str, offset: float, *, status: str = "running"
@@ -615,10 +699,11 @@ class TraceSeed:
         )
 
 
-def clean_study(uid: str = "ada", *, t0: datetime = T0) -> TraceSeed:
+def clean_study(uid: str = "ada", *, t0: datetime = T0, starts: bool = False) -> TraceSeed:
     """A small study in which nothing is wrong and nothing is missing: created, one photo,
-    extraction with one step and one call, a review, an export, a signature."""
-    seed = TraceSeed(uid=uid, t0=t0)
+    extraction with one step and one call, a review, an export, a signature. ``starts``: each
+    attempt's start row too (EVAL_REPORT 167)."""
+    seed = TraceSeed(uid=uid, t0=t0, starts=starts)
     seed.action("study.created", 0)
     photo = seed.document(0.5)
     seed.action("study.started", 0.8, request_id="req-start")

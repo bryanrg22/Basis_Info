@@ -19,6 +19,10 @@ the worker runs with ``BASIS_ENV=test``), after its room row is inserted.
   Either the in-flight activity finishes inside the 8 s drain (attempt 1 completes), or
   the drain runs out, the activity is cancelled and rolled back, and the next worker runs
   it once more (attempt 2). Both cases end with the same single set of rows.
+* SIGKILL twice (EVAL_REPORT 167): a worker killed in attempt 1 and the next one killed in
+  attempt 2 each leave their ``activity started`` line and their ``activity.started`` row;
+  the study trace says both attempts started and have no end, and still says so after a third
+  worker completes the photo in attempt 3.
 """
 
 from __future__ import annotations
@@ -54,8 +58,9 @@ from temporalio.common import WorkflowIDConflictPolicy, WorkflowIDReusePolicy
 from temporalio.contrib.pydantic import pydantic_data_converter
 from temporalio.testing import WorkflowEnvironment
 
+from basis.audit import trace_console
 from basis.db.engine import create_engine
-from basis.db.models import ActivityResult, Asset, Component, PhotoRoom, Room
+from basis.db.models import ActivityResult, Asset, Component, PhotoRoom, Room, StudyEvent
 from basis.db.repositories.activity_result import COMPLETED
 from basis.db.session import create_sessionmaker, session_scope
 from basis.storage import LocalStorage
@@ -432,3 +437,94 @@ async def test_sigterm_drains_then_a_new_worker_completes_the_study(
 
     attempts = await assert_recovered(rig, study, handle, result)
     assert attempts[f"analyze_photo:{slow}:r1"] == expected_attempt
+
+
+# --------------------------------------------------------------------------- attempt starts
+
+
+async def slow_photo_rows(
+    sm: async_sessionmaker[AsyncSession], study_id: uuid.UUID, activity_id: str
+) -> list[tuple[str, int | None]]:
+    async with session_scope(sm) as session:
+        stmt = (
+            select(StudyEvent.event_type, StudyEvent.attempt)
+            .where(StudyEvent.study_id == study_id, StudyEvent.activity_id == activity_id)
+            .order_by(StudyEvent.seq)
+        )
+        return [(t, a) for t, a in (await session.execute(stmt)).all()]
+
+
+async def wait_for_start(
+    sm: async_sessionmaker[AsyncSession], study_id: uuid.UUID, activity_id: str, attempt: int
+) -> None:
+    async with asyncio.timeout(90):
+        while ("activity.started", attempt) not in await slow_photo_rows(sm, study_id, activity_id):
+            await asyncio.sleep(0.2)
+
+
+async def trace_of(rig: Rig, study_id: uuid.UUID) -> dict[str, Any]:
+    rows = await trace_console.load(rig.sessionmaker, study_id)
+    assert rows is not None
+    return await trace_console.document_for(rows, None, verify=False, payloads=False)
+
+
+def started_lines(worker: WorkerProcess, activity_id: str) -> list[int]:
+    return [
+        int(line["attempt"])
+        for line in worker.lines()
+        if line.get("message") == "activity started" and line.get("activity_id") == activity_id
+    ]
+
+
+@pytest.mark.timeout(300)
+async def test_a_worker_killed_in_attempt_two_leaves_its_start_on_the_record(rig: Rig) -> None:
+    """EVAL_REPORT 167: the slow photo's worker is killed in attempt 1, the next worker is
+    killed in attempt 2, a third completes it. Each killed attempt left its start line in its
+    worker's log and its ``activity.started`` row, and the trace says, for attempt 1 and for
+    attempt 2, that it started and has no end; before 167 only attempt 1 could be said."""
+    first = await rig.worker("worker-1")
+    study, slow, handle = await start_study(rig, sleep_seconds=8)
+    activity_id = f"analyze_photo:{slow}:r1"
+    await photo_in_flight(rig, handle)
+    await wait_for_start(rig.sessionmaker, study.study_id, activity_id, 1)
+    first.process.send_signal(signal.SIGKILL)
+    assert await first.wait(10) == -signal.SIGKILL
+    assert started_lines(first, activity_id) == [1]
+
+    second = await rig.worker("worker-2")
+    # Attempt 2 begins once attempt 1's 30 s heartbeat timeout has run out.
+    await wait_for_start(rig.sessionmaker, study.study_id, activity_id, 2)
+    await wait_for_writing_transaction(rig.sessionmaker)
+    second.process.send_signal(signal.SIGKILL)
+    assert await second.wait(10) == -signal.SIGKILL
+    await no_open_transactions(rig.sessionmaker)
+    assert started_lines(second, activity_id) == [2]
+    assert await slow_photo_rows(rig.sessionmaker, study.study_id, activity_id) == [
+        ("activity.started", 1),
+        ("activity.started", 2),
+    ]
+    document = await trace_of(rig, study.study_id)
+    gap = next(g for g in document["gaps"] if g["code"] == "step_open")
+    reasons = [i["reason"] for i in gap["items"] if activity_id in i["reason"]]
+    assert len(reasons) == 2, reasons
+    assert any(f"{activity_id} attempt 1 was started at" in r for r in reasons)
+    assert any(f"{activity_id} attempt 2 was started at" in r for r in reasons)
+
+    third = await rig.worker("worker-3")
+    result = await approve_and_finish(handle)
+    attempts = await assert_recovered(rig, study, handle, result)
+    assert attempts[activity_id] == 3
+    assert started_lines(third, activity_id) == [3]
+    rows = await slow_photo_rows(rig.sessionmaker, study.study_id, activity_id)
+    assert rows == [
+        ("activity.started", 1),
+        ("activity.started", 2),
+        ("activity.started", 3),
+        ("activity.completed", 3),
+    ]
+    # The two killed attempts stay on the record as started with no end, not as a pass.
+    document = await trace_of(rig, study.study_id)
+    gap = next(g for g in document["gaps"] if g["code"] == "step_open")
+    reasons = [i["reason"] for i in gap["items"] if activity_id in i["reason"]]
+    assert len(reasons) == 2 and all("(attempt 3 ended after it)" in r for r in reasons)
+    assert document["verdict"]["complete"] is False

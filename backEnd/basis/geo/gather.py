@@ -31,6 +31,13 @@ no record is stored (no lidar at the point, a failed read, ``GEO_LIDAR`` off), o
 ``geo.completed`` event. That event's ``detail.lidar`` says in a few words what was found
 (:func:`basis.geo.trace.lidar_trace`): used, none, failed or not asked, the source, the survey,
 the shell's first refusal and whether the footprint on record was found.
+
+**Its steps** (EVAL_REPORT 167, :mod:`basis.worker.work_steps`): each source asked (a parcel
+layer, an imagery year read, a view, each lidar source, the footprint on record, the shell) and
+each part (``lidar``, ``site check``) is a step on the study's timeline, ``geo.step_started``
+before it and ``geo.step_ended`` after it with its duration and outcome (``ok``, ``blank``,
+``none``, ``failed`` with the source's code, or ``error`` when an exception ended it), and a log
+line for each.
 """
 
 from __future__ import annotations
@@ -40,7 +47,8 @@ import hashlib
 import logging
 import time
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from typing import Any, Final, Literal
@@ -67,6 +75,7 @@ from basis.geo.registry import Source
 from basis.geo.shell import KeepWhen, OldClasses, Pieces, WallPlanes
 from basis.geo.store import GatherRow, GeoStore, Incident, ViewRecord
 from basis.storage import Storage
+from basis.worker.work_steps import FAILED, StepHandle, StepRecorder, WorkRef
 
 logger = logging.getLogger(__name__)
 
@@ -238,6 +247,21 @@ class Gatherer:
         self._sources = tuple(sources) if sources is not None else registry.load()
         self._beat = heartbeat
         self._now = clock
+        self._steps = StepRecorder.off("geo")
+
+    @asynccontextmanager
+    async def _step(
+        self, name: str, outcomes: list[dict[str, Any]] | None = None, **detail: Any
+    ) -> AsyncIterator[StepHandle]:
+        """One step (module doc). Unless the body marks how it ended, its outcome is the status
+        of the last outcome it added to ``outcomes``, else ``ok``; a source's error that ends
+        it is ``failed`` with the source's code."""
+        before = 0 if outcomes is None else len(outcomes)
+        async with self._steps.step(name, **detail) as handle:
+            yield handle
+            if handle.outcome is None and outcomes is not None and len(outcomes) > before:
+                last = outcomes[-1]
+                handle.mark(str(last.get("status")), last.get("code"))
 
     async def run(self, gather_id: uuid.UUID) -> str:
         """Run the gather; the final status (``succeeded``, or what it already was)."""
@@ -245,14 +269,25 @@ class Gatherer:
         if row is None:
             existing = await self._store.gather(gather_id)
             return "missing" if existing is None else existing.status
+        self._steps = StepRecorder(
+            self._store.record_step, WorkRef("geo", row.id, row.study_id), classify=_source_error
+        )
         outcomes: list[dict[str, Any]] = []
         found = await self._parcels(row, outcomes)
         stored = await self._store.labels(row.id)
         current, years = await self._imagery(row, outcomes, stored)
         if self._config.history:
             await self._history(row, outcomes, stored, current, years)
-        summary = await self._lidar(row, outcomes, found) if self._config.lidar else None
-        await self._site_check(row, found)
+        summary = None
+        if self._config.lidar:
+            async with self._step("lidar") as step:
+                before = len(outcomes)
+                summary = await self._lidar(row, outcomes, found)
+                if summary is None:
+                    asked = trace.lidar_outcomes(outcomes[before:])
+                    step.mark(str(asked[-1].get("status")) if asked else "none")
+        async with self._step("site check"):
+            await self._site_check(row, found)
         await self._store.finish(
             row.id,
             sources=outcomes,
@@ -329,48 +364,61 @@ class Gatherer:
         found: list[parcels.Parcel] = []
         for source in layers:
             self._beat(f"parcels {source.id}")
-            started = time.monotonic()
-            try:
-                got = await parcels.parcels_at(self._client, source, row.lat, row.lon)
-            except SourceError as exc:
-                await self._failed(row, outcomes, source.id, "parcels", exc, started)
-                continue
-            seconds = round(time.monotonic() - started, 2)
-            if not got:
-                outcomes.append(
-                    {
-                        "source": source.id,
-                        "kind": "parcels",
-                        "status": "none",
-                        "code": E.GEO_NO_PARCEL,
-                        "seconds": seconds,
-                    }
-                )
-                continue
+            async with self._step("parcels", outcomes, source=source.id):
+                got = await self._parcel_layer(row, outcomes, source, already)
+            if got:
+                found.extend(got)
+                break  # one parcel layer per point (the states' layers do not overlap)
+        return found
+
+    async def _parcel_layer(
+        self, row: GatherRow, outcomes: list[dict[str, Any]], source: Source, already: bool
+    ) -> list[parcels.Parcel] | None:
+        """One parcel layer asked: its parcels (stored unless an earlier attempt stored them),
+        an empty list when it has none at the point, None when it failed."""
+        started = time.monotonic()
+        try:
+            got = await parcels.parcels_at(self._client, source, row.lat, row.lon)
+        except SourceError as exc:
+            await self._failed(row, outcomes, source.id, "parcels", exc, started)
+            return None
+        seconds = round(time.monotonic() - started, 2)
+        if not got:
             outcomes.append(
                 {
                     "source": source.id,
                     "kind": "parcels",
-                    "status": "ok",
+                    "status": "none",
+                    "code": E.GEO_NO_PARCEL,
                     "seconds": seconds,
-                    "parcels": len(got),
                 }
             )
-            if not already:
-                await self._store.add_parcels(
-                    row, got, credit=source.credit, terms_class=source.terms_class
-                )
-            found.extend(got)
-            break  # one parcel layer per point (the states' layers do not overlap)
-        return found
+            return []
+        outcomes.append(
+            {
+                "source": source.id,
+                "kind": "parcels",
+                "status": "ok",
+                "seconds": seconds,
+                "parcels": len(got),
+            }
+        )
+        if not already:
+            await self._store.add_parcels(
+                row, got, credit=source.credit, terms_class=source.terms_class
+            )
+        return got
 
     async def _year(self, source: Source, row: GatherRow) -> int | None:
         if source.year_query is None:
             return source.year
-        try:
-            return await imagery.year_at(self._client, source, row.lat, row.lon)
-        except SourceError:
-            return source.year  # the image is still usable without the year read at the point
+        async with self._step("imagery year", source=source.id) as step:
+            try:
+                return await imagery.year_at(self._client, source, row.lat, row.lon)
+            except SourceError as exc:
+                # The image is still usable without the year read at the point.
+                step.mark(FAILED, exc.code, year_used=source.year)
+                return source.year
 
     async def _store_view(
         self, row: GatherRow, source: Source, kind: str, year: int | None, image: imagery.Image
@@ -423,6 +471,17 @@ class Gatherer:
             )
             return True
         self._beat(f"{kind} {source.id}")
+        async with self._step("imagery", outcomes, view=kind, source=source.id, year=year):
+            return await self._fetch_view(row, outcomes, source, kind, year)
+
+    async def _fetch_view(
+        self,
+        row: GatherRow,
+        outcomes: list[dict[str, Any]],
+        source: Source,
+        kind: str,
+        year: int | None,
+    ) -> bool:
         started = time.monotonic()
         try:
             image = await imagery.fetch(
@@ -531,16 +590,20 @@ class Gatherer:
         started = time.monotonic()
 
         async def summarized(area: Box) -> lidar.LidarSummary | None:
-            return await lidar.summarize(
-                self._client,
-                row.lon,
-                row.lat,
-                area,
-                max_nodes=self._config.lidar_max_nodes,
-                shift_m=shift,
-                outline=asked,
-                **self._ranking(),
-            )
+            async with self._step("lidar source", source=LIDAR_SOURCE) as step:
+                got = await lidar.summarize(
+                    self._client,
+                    row.lon,
+                    row.lat,
+                    area,
+                    max_nodes=self._config.lidar_max_nodes,
+                    shift_m=shift,
+                    outline=asked,
+                    **self._ranking(),
+                )
+                if got is None:
+                    step.mark("none", E.GEO_NO_LIDAR)
+                return got
 
         try:
             try:
@@ -696,6 +759,12 @@ class Gatherer:
         kept beside the shell for the drafts' size check. A source that fails is an incident
         like any other and leaves its code here; the shell is stored either way."""
         self._beat("structure")
+        async with self._step("structure", outcomes, source=structures.SOURCE):
+            return await self._structure_read(row, outcomes)
+
+    async def _structure_read(
+        self, row: GatherRow, outcomes: list[dict[str, Any]]
+    ) -> dict[str, Any]:
         started = time.monotonic()
         try:
             found = await structures.structure_at(self._client, row.lon, row.lat)
@@ -721,9 +790,13 @@ class Gatherer:
 
     async def _second(self, row: GatherRow, box: Box) -> shell.PointsRead | None:
         self._beat("lidar second source")
-        return await noaa.read_points(
-            self._client, row.lon, row.lat, box, max_nodes=self._config.lidar_max_nodes
-        )
+        async with self._step("lidar source", source=noaa.SOURCE) as step:
+            got = await noaa.read_points(
+                self._client, row.lon, row.lat, box, max_nodes=self._config.lidar_max_nodes
+            )
+            if got is None:
+                step.mark("none", E.GEO_NO_LIDAR)
+            return got
 
     async def _third(
         self, row: GatherRow, box: Box, outcomes: list[dict[str, Any]], started: float
@@ -736,6 +809,12 @@ class Gatherer:
         recorded as an incident too, with that status and the count, though the read
         succeeded."""
         self._beat("lidar third source")
+        async with self._step("lidar source", outcomes, source=usgs_tiles.SOURCE):
+            return await self._third_read(row, box, outcomes, started)
+
+    async def _third_read(
+        self, row: GatherRow, box: Box, outcomes: list[dict[str, Any]], started: float
+    ) -> usgs_tiles.TilesRead | None:
         more: dict[str, Any] = {}
         if self._config.lidar_tile_connections > 1:  # 1: the call it always was
             more["connections"] = self._config.lidar_tile_connections
@@ -830,6 +909,22 @@ class Gatherer:
         points, already read with them (EVAL_REPORT 137). ``on_record`` is the footprint on
         record, which ``GEO_SHELL_KEEP`` keeps a roof larger than it to (EVAL_REPORT 154)."""
         self._beat("lidar shell")
+        async with self._step("lidar shell") as step:
+            record = await self._shell_read(row, box, shift, asked, second, on_record)
+            if set(record) <= {"code", "detail"}:  # no shell: why
+                code = record.get("code")
+                step.mark("none" if code == E.GEO_NO_LIDAR else FAILED, code)
+            return record
+
+    async def _shell_read(
+        self,
+        row: GatherRow,
+        box: tuple[float, float, float, float],
+        shift: tuple[float, float],
+        asked: OutlineMethod,
+        second: shell.PointsRead | None,
+        on_record: dict[str, Any] | None,
+    ) -> dict[str, Any]:
         started = time.monotonic()
         read = second
         try:
@@ -916,7 +1011,13 @@ class Gatherer:
         appraisal = await self._store.appraisal_site_sqft(row.study_id)
         result = site_check.check(found, appraisal, tolerance_pct=self._config.tolerance_pct)
         if result.status in ("no_parcel", "no_appraisal"):
+            self._steps.mark("none", None, status=result.status)
             return
         detail = asdict(result)
         detail["parcels"] = list(result.parcels)
         await self._store.site_checked(row, detail, result.code)
+
+
+def _source_error(exc: BaseException) -> tuple[str, str | None] | None:
+    """A public source's error ends its step ``failed`` with the source's code."""
+    return (FAILED, exc.code) if isinstance(exc, SourceError) else None

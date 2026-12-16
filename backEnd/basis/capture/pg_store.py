@@ -444,6 +444,14 @@ class PgCaptureStore:
                 detail={"capture_id": str(row.id), "views": views},
             )
 
+    async def record_step(
+        self, study_id: uuid.UUID, event_type: str, fields: dict[str, Any]
+    ) -> None:
+        async with self._sm.begin() as session:
+            await StudyEventRepository(session).record(
+                study_id, event_type, actor="system", **fields
+            )
+
     async def worker_seen(self, now: datetime) -> None:
         async with self._sm.begin() as session:
             await _locked_state(session)

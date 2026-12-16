@@ -104,7 +104,7 @@ Every entry has the same envelope, whatever it is:
 | `at` | when it began (section 4.3) |
 | `recorded_at` | when its row was written |
 | `kind` | one of the kinds below |
-| `name` | an event's type (`review.decided`); a step's activity id (`analyze_photo:<document id>:r1`); a call's operation and requested model (`chat <model>`); `<table>.row` for a row no event stands for |
+| `name` | an event's type (`review.decided`); a step's activity id (`analyze_photo:<document id>:r1`), on its start row as on its end row; a gather's or capture's step: the step and what it read (`parcels <layer>`, `imagery history <source> <year>`, `view <label>`); a call's operation and requested model (`chat <model>`); `<table>.row` for a row no event stands for |
 | `actor` | `{type, user_id, display}`: `engineer`, `operator`, `model` or `system`; the person's display name (else email) when one acted. A call is the `engineer`'s whose request caused it (`llm_calls.user_id`), else `system` |
 | `org_id`, `study_id` | the firm and the study, on every entry: an event's and a call's own `org_id` (migration `0044`, held to the study's firm by a foreign key), the study's for any other row |
 | `stage`, `revision` | as the row carries them |
@@ -114,7 +114,7 @@ Every entry has the same envelope, whatever it is:
 | `status` | `ok`, `error`, `cancelled`, `open` (started, no end recorded), or null when the row says nothing about an outcome |
 | `code` | the row's `BASIS-<AREA>-<nnn>` code |
 | `request_id` | the API request (`X-Request-Id`) that wrote the row or caused it: on a step, a run's start and end and a call, the request that started the run or moved it on (section 10). Never a provider's request id, which is `detail.provider_request_id` |
-| `ids` | `source` (the table) and `id` (the row), and what it links to: `event_seq`, `entity_type`, `entity_id`, `document_id`, `review_id`, `correction_id`, `signature_id`, `client_error_id`, `gather_id`, `capture_id`, `call_id`, `parent_id`, `idempotency_key` |
+| `ids` | `source` (the table) and `id` (the row), and what it links to: `event_seq`, `entity_type`, `entity_id`, `document_id`, `review_id`, `correction_id`, `signature_id`, `client_error_id`, `gather_id`, `capture_id`, `call_id`, `parent_id`, `idempotency_key`, and on a step's start and end rows each other's row (`end_id`, `start_id`) |
 | `detail` | the row's own facts (below) |
 
 ### 4.1 Kinds, and where each comes from
@@ -127,7 +127,7 @@ one (`<table>.row`) and is a gap.
 |---|---|---|
 | `run` | `run.started`, `run.ended` | `outcome` on the end; `origin` (`api` or `system`) and `requested_by` since EVAL_REPORT 166 |
 | `stage` | `stage.entered`, `stage.failed`, `gate.opened` | on `stage.entered`: `visit` `{left_at, gate_opened_at, decided_at, decision, review_wait_ms, step_attempts}` |
-| `step` | `activity.completed`, `activity.failed`, `activity.cancelled` (one entry an attempt); an `activity_results` row with no end row (`status` `open`) | `event`, `error`, `worker_started_at`, `calls` (the attempt's calls summed), `origin` and `requested_by` (since EVAL_REPORT 166); for an open one `result_status`, `age_ms` |
+| `step` | `activity.completed`, `activity.failed`, `activity.cancelled` (one entry an attempt); `activity.started` (its own entry, before the end row; `status` null, or `open` when the attempt has no end row, EVAL_REPORT 167); an `activity_results` row with no end row and no start row (`status` `open`) | `event`, `error`, `worker_started_at`, `calls` (the attempt's calls summed), `origin` and `requested_by` (since EVAL_REPORT 166); for an open one `result_status`, `age_ms` |
 | `model_call` | an `llm_calls` row of kind `chat` | the ledger's columns (section 4.4), `files`, `attached_by` or `unattached` |
 | `external_call` | an `llm_calls` row of another kind (document analysis, localization) | as a model call, with `quantity`, `unit`, `unit_price_usd` |
 | `user_action` | an event an engineer caused (`study.created`, `review.decided`, `correction.recorded`, `entity.corrected`, ...) | the event's `detail`, `before`, `after` |
@@ -137,8 +137,8 @@ one (`<table>.row`) and is a gap.
 | `input` | `document.uploaded` | `document` `{kind, filename, content_type, bytes, sha256, uri}`, `files` |
 | `output` | `export.written` | `uri`, `sha256`, `assets_csv`, `report`, `files` |
 | `signature` | `report.signed` and the other signing events | `signature` (the `report_signatures` row), `files` |
-| `gather` | `geo.*` events | on the last one: `gather` `{status, code, reason, pin_version, sources, started_at, finished_at}` (never the coordinates) |
-| `capture` | `capture.*` events | on the last one: `capture` `{status, code, reason, views, started_at, finished_at}` |
+| `gather` | `geo.*` events, the steps (`geo.step_started`, `geo.step_ended`, EVAL_REPORT 167) included | on the terminal one (`geo.completed`, `geo.failed`; else the last event that is not a step): `gather` `{status, code, reason, pin_version, sources, started_at, finished_at}` (never the coordinates). On a step row: `event`, `step`, `step_id`, `parent_step_id`, `level` (`attempt` for the activity attempt itself), `source`, `view`, `year`, `outcome`, `error`, `worker_started_at`; `step` `{activity, activity_id, attempt}` |
+| `capture` | `capture.*` events, the steps (`capture.step_started`, `capture.step_ended`) included | on the terminal one: `capture` `{status, code, reason, views, started_at, finished_at}`; on a step row as for a gather's (`label` the view's) |
 | `alert` | an `alerts` row | `kind`, `key`, `payload` |
 | `client_error` | `client.error` and the `client_errors` row | `kind`, `screen`, `route`, `http_status`, `failed_request_id` |
 
@@ -161,9 +161,10 @@ Otherwise the call stays at the top level, `detail.unattached` says why, and it 
 
 ### 4.3 Time and order
 
-`at` and `recorded_at` are the database clock. A step attempt's and a call's `at` is its row's
-time minus its measured duration (the row is written when the work ends); the worker's own
-start is `detail.worker_started_at`. Entries are ordered by `at`, then by the rows' own order
+`at` and `recorded_at` are the database clock. A step attempt's, a gather's or capture's step's
+and a call's `at` is its end row's time minus its measured duration (the row is written when the
+work ends); a start row's `at` is when it was written; the worker's own start is
+`detail.worker_started_at`. Entries are ordered by `at`, then by the rows' own order
 (`study_events.seq` among events); a step's calls follow it directly.
 
 ### 4.4 A call's facts, and the OpenTelemetry names
@@ -238,7 +239,8 @@ checked and, last, the verdict.
 
 | Gap | |
 |---|---|
-| `step_open` | a step was started (`activity_results`) and no end is recorded: it is running now, or the worker stopped mid-attempt |
+| `step_open` | a step was started and no end is recorded: it is running now, or the worker stopped mid-attempt. Since EVAL_REPORT 167 from the attempt's own `activity.started` row, naming the attempt number (any attempt, not only the first), and from a gather's or capture's `*.step_started` row (the reason says when the gather or capture has ended since); else from `activity_results` (the first attempt only) |
+| `step_start_not_recorded` | an attempt or a work step has an end row and no start row, in a run (or a gather or capture) whose steps record their starts: the start's write failed (a row written before EVAL_REPORT 167 is not one) |
 | `step_end_not_recorded` | `activity_results` says the step ended and the timeline has no end row for it |
 | `step_attempt_missing` | a later attempt of a step is recorded and an earlier one is not |
 | `step_without_timing` | an attempt's end row has no start or no duration |
@@ -254,7 +256,7 @@ checked and, last, the verdict.
 | `file_unreadable` | a stored file could not be read |
 | `files_purged` | the retention purge deleted the study's uploads and call payloads (the exports are kept, and still checked) |
 | `event_seq_hole` | between two of the study's events, `seq` values belong to no row of any study: a write that rolled back, or a deleted row |
-| `event_out_of_order` | `seq` and the recorded time disagree about which of two events came first |
+| `event_out_of_order` | `seq` and the recorded time disagree about which of two events came first. Seen by a few milliseconds on ordinary scripted runs where several writers record at once, more often since each attempt writes its start (EVAL_REPORT 167.8) |
 | `event_without_actor` | an event is attributed to a person and names no user |
 | `action_without_request_id` | an engineer's action carries no request id |
 | `step_without_request_id` | a step attempt names no request and does not say that no request caused it (`detail.origin` `system`): written before EVAL_REPORT 166, or its request's id was lost on the way |
@@ -264,7 +266,7 @@ checked and, last, the verdict.
 | `row_without_event` | a row (document, review, correction, signature, gather, capture, browser error) has no timeline event that stands for it |
 | `event_row_missing` | an event names a row its table does not hold |
 | `gather_open`, `capture_open` | a gather or capture has not finished |
-| `worker_steps_not_recorded` | a gather or capture is recorded as requested, started and finished only: its worker writes no step events |
+| `worker_steps_not_recorded` | a gather or capture that started has no step rows: written before EVAL_REPORT 167, or every step row's write failed. One that is still queued and never started is not one |
 | `quiet_range` | nothing was recorded for more than 2 minutes while the study was in a processing stage, or is processing now |
 
 | Problem | |
@@ -272,7 +274,7 @@ checked and, last, the verdict.
 | `study_failed`, `study_stalled` | the study's state |
 | `run_not_completed` | a run ended with an outcome other than completed |
 | `stage_failed` | a stage failed |
-| `step_failed`, `step_cancelled` | a step attempt failed or was cancelled (not open once a later attempt of the step completed) |
+| `step_failed`, `step_cancelled` | a step attempt failed or was cancelled (not open once a later attempt of the step completed); and a gather's or capture's activity attempt (`level` `attempt`) that ended in an error or was cancelled (not open once a later attempt of it ended ok) |
 | `call_failed` | a paid call ended in an error (not open once its step attempt completed) |
 | `corrections_refused` | a rejection's corrections were refused |
 | `gather_failed`, `gather_source_failed` | a gather failed, or one of its public sources did |
@@ -416,11 +418,12 @@ No gap does not mean everything is fine. The document carries these statements i
   drafts.
 * The rows of each revision's outputs (rooms, components, assets): their changes appear as
   events; the rows themselves are not listed or compared.
-* The individual steps of a gather or a capture: their workers record no step events.
-* A retry that started and never ended: `activity_results` keeps one row a step and a retry
-  does not reset it, so a worker killed in attempt 2 or later leaves no row of its own (the
-  earlier failed or cancelled attempt stays an open problem). A step killed before it claimed
-  its row leaves nothing either.
+* The individual steps of a gather or a capture written before EVAL_REPORT 167: their workers
+  recorded no step events then (each such gather or capture is a gap).
+* An attempt written before EVAL_REPORT 167 that started and never ended in attempt 2 or later:
+  `activity_results` keeps one row a step and a retry does not reset it. Since 167 every attempt
+  writes its `activity.started` row before it runs. An attempt killed before that row was
+  written (between Temporal handing it to the worker and the row's commit) leaves nothing.
 * A request id is the API's `X-Request-Id`: the API makes one for each request unless the
   client sends its own (a valid one is kept, so a client that reuses an id joins two requests
   under it).

@@ -52,6 +52,12 @@ _RESERVED_KEYS: Final = frozenset(
 )
 _UVICORN_LOGGERS: Final = ("uvicorn", "uvicorn.error", "uvicorn.access")
 _HANDLER_MARK: Final = "_basis_handler"
+#: The HTTP client libraries whose per-request lines are left out unless asked for
+#: (``LOG_HTTP_REQUESTS``, EVAL_REPORT 167). httpx writes one INFO line for every request
+#: (``HTTP Request: GET ... "HTTP/1.1 200 OK"``); httpcore and urllib3 write theirs at DEBUG.
+#: Each is held at WARNING, so a library's own warning or error still reaches the log.
+HTTP_CLIENT_LOGGERS: Final = ("httpx", "httpcore", "urllib3")
+HTTP_CLIENT_LEVEL: Final = logging.WARNING
 
 
 # --------------------------------------------------------------------------- context
@@ -225,15 +231,27 @@ def build_handler(stream: TextIO | None = None, *, json: bool = True) -> logging
     return handler
 
 
+def quiet_http_clients(http_requests: bool) -> None:
+    """Hold the HTTP client libraries (:data:`HTTP_CLIENT_LOGGERS`) at WARNING, or, with
+    ``http_requests``, give them back to the root logger's level (``NOTSET``)."""
+    for name in HTTP_CLIENT_LOGGERS:
+        logging.getLogger(name).setLevel(logging.NOTSET if http_requests else HTTP_CLIENT_LEVEL)
+
+
 def configure_logging(
-    level: str | int = "INFO", json: bool = True, *, stream: TextIO | None = None
+    level: str | int = "INFO",
+    json: bool = True,
+    *,
+    stream: TextIO | None = None,
+    http_requests: bool = False,
 ) -> logging.Handler:
     """Install the Basis handler on the root logger. Idempotent.
 
     Only handlers previously installed by this function are replaced; other handlers on
     the root logger (for example pytest's capture handler) are left in place. Uvicorn's
     own handlers are removed so its records propagate to the root and are formatted the
-    same way.
+    same way. The HTTP client libraries' per-request lines are left out unless
+    ``http_requests`` (``LOG_HTTP_REQUESTS``, :func:`quiet_http_clients`).
     """
     root = logging.getLogger()
     for existing in list(root.handlers):
@@ -247,4 +265,5 @@ def configure_logging(
         uvicorn_logger = logging.getLogger(name)
         uvicorn_logger.handlers.clear()
         uvicorn_logger.propagate = True
+    quiet_http_clients(http_requests)
     return handler

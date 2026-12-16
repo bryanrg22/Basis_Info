@@ -30096,3 +30096,293 @@ clean. The client-data guard: no problems.
 `docs/api/openapi.json`; `backEnd/tests/LEDGER.md`; and the run files under
 `$BASIS_EVAL_DATA_DIR/verification/trace_ids/v1/` (the runner and its two outputs, the
 end-to-end trace, the copy's counts).
+
+## 167. Every attempt's start on the record, the HTTP noise out of the logs, and a gather's and a capture's own steps (2026-12-15)
+
+Section 164.8 listed what the study trace could not show. Section 166 closed the first two
+(the firm, the request id). This section closes three more, at Bryan's ask that every action in
+a study be traceable: a step's start was not recorded (so a worker killed in attempt 2 or later
+left nothing of its own), the worker's log was almost entirely the HTTP client's line for each
+request, and the public-records gather and the property capture wrote no step events and named
+neither the study nor the request in their log lines. For developers and operators; what a firm
+sees changes only in that its timeline has more rows (167.7).
+
+### 167.1 What the established work does, and what was taken
+
+* **Temporal's own events.** `ActivityTaskStarted` is written to the history only when the
+  activity closes, and reflects the last attempt (docs.temporal.io, Events reference: "The
+  Temporal Service doesn't write this Event to the Event History until the Activity Execution
+  closes"; a retried activity's event "reflects the last attempt"). A worker killed mid-attempt,
+  or an attempt that was retried, leaves no start in the history. **Not usable** for the start.
+* **OpenTelemetry spans.** The SDK calls a span processor's `OnStart` synchronously when a span
+  starts, but the exporters receive a span only when it ends (the simple and batch processors
+  export finished spans). A process killed mid-span loses it. **Not usable** for an attempt
+  that never ends; the start and end shape (one id, a start, an end, a status) is what was
+  taken, as in 164.1.
+* **Audit logs of long-running operations** (Google Cloud's audit logging: a first entry when
+  the operation starts and a last when it ends, linked by the operation's id; cited in 164.1).
+  **Taken:** a start row before the work and an end row after it, sharing an id; an operation
+  with a first entry and no last one is in progress or was cut off.
+* **httpx's request log.** httpx writes one INFO line per request (`HTTP Request: GET ...
+  "HTTP/1.1 200 OK"`); httpcore and urllib3 write theirs at DEBUG. The usual practice is to set
+  the library's logger to WARNING (`logging.getLogger("httpx").setLevel(logging.WARNING)`), so
+  its warnings and errors still reach the log. **Taken as is**, behind a setting.
+
+So the start of an attempt goes where the trace reads, the database: one more row on
+`study_events`, written by the same interceptor that writes the end row (`activity_results`
+covers the first attempt only, 164.8).
+
+### 167.2 What was built
+
+| Fix | What | Where |
+|---|---|---|
+| Step starts | Before each attempt runs, the study worker's interceptor logs `activity started` (the attempt number and the ids bound) and writes an `activity.started` row (`attempt`, `started_at`, the Temporal ids, the origin of 166) in its own short transaction; a write that fails is logged and never stops the attempt. The duration on the end row is timed from after that write, so an end row's start (its time less its duration) never comes before its start row. | `basis/worker/interceptors.py` |
+| The trace reads them | A start and its end are one attempt (paired by run, activity id and attempt number; they name each other's row); a start with no end is `step_open` naming its attempt number, for any attempt, said once (an `activity_results` row still `running` adds nothing); an end with no start, in a run whose attempts record their starts, is the new gap `step_start_not_recorded` (a run written before this has no start rows and gets no such gap); an attempt with no request is said once; the console marks a start row `(start)` | `basis/audit/study_trace.py`, `trace_console.py` |
+| HTTP lines | `LOG_HTTP_REQUESTS` (default false): httpx, httpcore and urllib3 are held at WARNING, so the per-request lines are left out and the libraries' warnings and errors kept; true gives them back to `LOG_LEVEL`. Every process that configures logging passes the setting (API, study worker, relay, retention, geo worker, capture worker). | `basis/obs/logging.py`, `config.py`, `.env.example` |
+| A gather's and a capture's steps | `basis/worker/work_steps.py`: `WorkStepInterceptor` on the geo and capture workers reads, for each attempt, the gather or capture its input names, its study, the study's firm, the user who asked and the API request id on the row's `geo.requested` / `capture.requested` event, and binds them into the log context (every line, and every row the attempt writes, carries them); the attempt is itself a step. `StepRecorder` writes `<prefix>.step_started` before a step and `<prefix>.step_ended` after it (sharing `detail.step_id`; an inner step names its parent), with the worker's start, the duration, the outcome and the code. The gatherer records each source it reads (`parcels`, `imagery year`, `imagery`, `lidar` and each `lidar source`, `structure`, `lidar shell`, `site check`); the capture runner each part (`locate` with the `pin check` inside it, each `view`, `history`, `street`, `terrain`). | `basis/worker/work_steps.py`, `basis/geo/gather.py`, `basis/capture/runner.py`, the two stores and workers |
+| The trace reads those | Step rows are entries of kind `gather` / `capture` named by the step and what it read (`imagery history broken 2018`); a start with no end is `step_open`, an end with no start `step_start_not_recorded`; an attempt that ended in an exception or was cancelled is `step_failed` / `step_cancelled`, resolved by a later attempt of the same activity that ended ok; `worker_steps_not_recorded` is said only of a gather or capture that started and has no step rows (one written before this, or one whose every step write failed); one still queued is not one | `basis/audit/study_trace.py` |
+
+**Why the request id is read from the database and not passed in the workflow's input.** The
+gather's and the capture's `requested` event is written by the API in the request that asked
+(`PublicGeoRepository.create_gather`, `PropertyRepository.create_capture`), with that request's
+id. Reading it back needs no change to either workflow's input, so no Temporal patch, no deploy
+order between the API and the workers, and it works for a gather already queued when the worker
+is deployed. A gather queued beside a capture (the system asked) names no request; its lines
+then claim no origin either.
+
+No migration (the rows are `study_events` rows with existing columns), no workflow change (the
+interceptors are worker-side; recorded histories replay unchanged), no new error code.
+
+### 167.3 The logs
+
+The local stack's worker log (`~/basis-eval-data/local/logs/worker.log`, read in place): at
+first read 35,927 lines, of which 35,912 were httpx's `HTTP Request` line; re-read later,
+36,199 lines, 36,184 of them httpx's (every one a `GET` to one of four hosts: the provider
+health checks), 15 others, no WARNING or ERROR line. The stack was still running, so the file
+keeps growing the same way. With the default, those 36,184 lines are not
+written. What a step writes, from `tests/unit/obs/test_http_client_logs.py` (three real httpx
+requests through `httpx.MockTransport` between a step's start and end lines, with the step's
+ids bound):
+
+| | Lines | In order |
+|---|---|---|
+| Default | 2 | `activity started` (attempt 2), `activity completed` (attempt 2) |
+| `LOG_HTTP_REQUESTS=true` | 5 | the start, three `HTTP Request: GET https://provider.example.test/health ...`, the end |
+
+A warning or an error from httpx, httpcore or urllib3 (or a child logger) is written in both.
+
+### 167.4 Tests, and the mistakes planted to prove they bite
+
+| Path | Test |
+|---|---|
+| The start line before every attempt (1, 2, 5), and an attempt that never returns has logged it | `tests/unit/worker/test_work_steps.py` |
+| On the real workflow every attempt has one start row before its end row, the same `started_at` and origin | `tests/lifecycle/test_timeline_audit.py` |
+| Attempt 2 held mid-way on PostgreSQL: start, failed, start; the trace says attempt 2 started and has no end; released, the gap closes | `tests/integration/db/test_trace_steps_rows.py` |
+| Real worker processes killed in attempt 1 and attempt 2 (167.5) | `tests/failure/test_worker_kill.py` |
+| The trace on start rows: pairing, open attempt N, said once, killed then retried, nested call, start not recorded only where starts are, a request gap once, the console mark | `tests/unit/audit/test_study_trace_steps.py` |
+| HTTP lines off by default, back with the setting, warnings kept, every process passes it | `tests/unit/obs/test_http_client_logs.py` |
+| The recorder and the geo / capture interceptor (rows, ids bound on every line, outcomes, exceptions, a failing sink, work that cannot be read) | `tests/unit/worker/test_work_steps.py` |
+| A gather's steps, a failed source's step and incident, an exception, a failing store, nesting | `tests/unit/geo/test_gather_steps.py` |
+| A capture's steps: blank, timeout, crash, each block signal | `tests/unit/capture/test_capture_steps.py` |
+| A whole gather on PostgreSQL through the interceptor: every id on every row, the resolver, the trace, an old gather still reported | `tests/integration/db/test_trace_steps_rows.py` |
+| The geo worker as built, on Temporal: the attempt's real ids; three failed attempts and the fail activity | `tests/lifecycle/test_gather_steps_workflow.py` |
+
+Two defects were found by these tests and fixed before the section was written. The geo
+worker's lifecycle test: the fail activity's attempt (it marks the gather failed and ends ok)
+resolved the gather's three failed attempts, so `step_failed` read as not open; a failed
+attempt is now resolved only by a later attempt of the same activity. The before-and-after
+console run (167.6): the start rows doubled `step_without_request_id` (12 attempts, 24 items);
+an attempt is now said once. One older test listed a retried export's rows exactly
+(`tests/lifecycle/test_request_origin.py`); it now lists the two start rows too, each with its
+attempt's request, which is what section 166 asked of every row.
+
+**Planted mistakes** (`$BASIS_EVAL_DATA_DIR/verification/trace_steps/v1/mutate.py`: one at a
+time, exact text, restored after; the tests above, fastest first, stop at the first failure):
+
+| Group | Planted | Caught |
+|---|---|---|
+| The HTTP lines: never quieted, the setting cannot bring them back, quieted at ERROR (warnings lost), httpcore left out, the setting on by default, the study worker not passing it | 6 | 5, then 6 |
+| The start: no start line, no start row, the row always attempt 1, the row without its origin | 4 | 4 |
+| The trace on start rows: paired by activity id only, `step_start_not_recorded` never raised or raised for older runs, an open attempt said twice, the later attempt misnamed, an attempt counted twice in its request, the console's mark | 7 | 7 |
+| The trace on work steps: `worker_steps_not_recorded` with steps or never, every step read as an end, a failed source read as ok, a returned failed gather counted as a failed attempt, another activity's ok resolving a failed attempt, a failed attempt never resolved | 7 | 7 |
+| The recorder: no start row, the exception swallowed, the exception not setting the outcome, the exception's message on the row, no parent, a failed write failing the work | 6 | 6 |
+| The interceptor and the resolver: no request id bound, the request read from the wrong event, no firm | 3 | 3 |
+| The workers: the geo worker or the capture worker without the interceptor | 2 | 1, then 2 |
+| The gatherer and the runner: a source's outcome not given to its step, a pause read as an error, a timeout without its code | 3 | 3 |
+| **Total** | **38** | **36 at first, 38** |
+
+The two that survived the first run: httpcore dropped from the list of quieted libraries (the
+test sent an httpx request only; httpcore and urllib3 write at DEBUG, so a test at the default
+INFO could not see them), and the capture worker built without the interceptor (only the geo
+worker was run on Temporal; the capture worker needs a browser). Two tests were added:
+each of the three libraries at `LOG_LEVEL=DEBUG` writes no request line, the names written
+in the test rather than read from the module; and the capture worker as built has the
+interceptor writing through its store and reads its capture from its input. Both mistakes
+were planted again and caught. The message mistake was planted after a review of the rows
+(167.7). Runs: `mutate_run1.txt`, `mutate_run2_survivors.txt`.
+
+### 167.5 Broken on purpose: a worker killed in attempt 2
+
+`tests/failure/test_worker_kill.py` runs real worker processes on a real Temporal test
+server and PostgreSQL. The study's photo step blocks; the test kills the first worker with
+SIGKILL in attempt 1, starts a second, which takes attempt 2 and is killed in it the same way,
+and starts a third, which completes attempt 3. What is left: the workers' logs have the
+`activity started` line for attempts 1, 2 and 3 (each process's own); the table has
+`activity.started` rows for attempts 1, 2 and 3 and one `activity.completed` row for attempt 3;
+the trace read from the database says attempts 1 and 2 started and have no end, each with
+"attempt 3 ended after it", and it says so still after the completion (a killed attempt is not
+resolved by a later one: what it did before it died is unknown). Before this change attempt 2
+left nothing of its own (164.8). Planted alone against this test, with no other test run, the
+missing start row and the missing start line are each caught (`mutate_run3_kill_only.txt`).
+The test passed with the existing kill test (2 passed, 126 s).
+
+One gather source broken on purpose: `tests/integration/db/test_trace_steps_rows.py` runs a
+whole gather through the geo interceptor and the PostgreSQL store with the history imagery
+server answering 503. The gather's `imagery` step for 2018 ends `failed` with `BASIS-GEO-005`,
+under the attempt, with the request, the firm and the user; `geo.source_failed` is written as
+before; the trace reports `gather_source_failed` and no `worker_steps_not_recorded`. On the
+geo worker as built (`tests/lifecycle/test_gather_steps_workflow.py`), a gather whose every
+attempt raises shows three `error` attempts numbered 1 to 3, the fail activity's step, the
+gather failed, and three open `step_failed` problems.
+
+### 167.6 Before and after: one study's steps and one gather in the console
+
+The same scripted lifecycle run (one study, three photos, all four gates approved; then one
+gather with one broken source) on `origin/main` before this change and on this branch; the
+views are `python -m basis.audit.study_trace`'s console (test ids, no client data; files in
+`verification/trace_steps/v1/console/`).
+
+The study's steps, before (excerpt):
+
+```
+TIME (UTC)                    +ELAPSED  KIND  NAME                        WHO     ATT  DURATION
+2026-12-16 06:53:41.418  +00:00:00.094  step  list_photos                 system    1       8ms
+2026-12-16 06:53:41.431  +00:00:00.107  step  analyze_photo:069c7cce:r1   system    1     291ms
+2026-12-16 06:53:41.431  +00:00:00.107  step  analyze_photo:47d5777d:r1   system    1     312ms
+2026-12-16 06:53:41.432  +00:00:00.107  step  analyze_photo:ffa859b4:r1   system    1     309ms
+2026-12-16 06:53:41.433  +00:00:00.108  step  ingest_appraisal:r1         system    1     325ms
+```
+
+After: each attempt's start is a line of its own, before the work, so a step that is running or
+was cut off is visible as a start with nothing after it:
+
+```
+TIME (UTC)                    +ELAPSED  KIND  NAME                                WHO     ATT  DURATION
+2026-12-16 06:54:46.326  +00:00:00.107  step  list_photos (start)                 system    1         -
+2026-12-16 06:54:46.329  +00:00:00.110  step  list_photos                         system    1      10ms
+2026-12-16 06:54:46.345  +00:00:00.125  step  ingest_appraisal:r1 (start)         system    1         -
+2026-12-16 06:54:46.350  +00:00:00.131  step  ingest_appraisal:r1                 system    1     282ms
+2026-12-16 06:54:46.351  +00:00:00.131  step  analyze_photo:c061647d:r1 (start)   system    1         -
+2026-12-16 06:54:46.351  +00:00:00.132  step  analyze_photo:ef5fe789:r1 (start)   system    1         -
+2026-12-16 06:54:46.352  +00:00:00.132  step  analyze_photo:f2587ef9:r1 (start)   system    1         -
+2026-12-16 06:54:46.586  +00:00:00.367  step  analyze_photo:f2587ef9:r1           system    1     187ms
+2026-12-16 06:54:46.586  +00:00:00.367  step  analyze_photo:ef5fe789:r1           system    1     199ms
+2026-12-16 06:54:46.587  +00:00:00.367  step  analyze_photo:c061647d:r1           system    1     187ms
+```
+
+(The console places an end line at its row's time less its duration, that is when the attempt
+began, as section 164 did; so a start line and its end line show nearly the same time, and the
+end line's duration says when it ended.)
+
+The gather, before: four lines and a gap.
+
+```
+2026-12-16 06:53:42.780  +00:00:00.000  gather  geo.requested       uid-1903989c27b7..
+2026-12-16 06:53:42.807  +00:00:00.027  gather  geo.started         system
+2026-12-16 06:53:42.823  +00:00:00.042  gather  geo.source_failed   system
+2026-12-16 06:53:42.828  +00:00:00.047  gather  geo.completed       system        22ms
+
+GAPS: worker_steps_not_recorded: gather 5a3bf91a: no step events between its start and its end
+```
+
+After: the attempt, each source read and the site check, with the failed source's code; the
+request (`req-geo-7`) on all twelve entries; no gap.
+
+```
+06:54:47.723  +00:00:00.000  gather  geo.requested                          uid-e2934e9d31a2..  -
+06:54:47.758  +00:00:00.035  gather  gather_public_geo (start)              system              1
+06:54:47.761  +00:00:00.038  gather  gather_public_geo                      system              1   34ms  ok
+06:54:47.761  +00:00:00.038  gather  geo.started                            system              -
+06:54:47.767  +00:00:00.044  gather  imagery current good 2020 (start)      system              1
+06:54:47.770  +00:00:00.047  gather  imagery current good 2020              system              1    5ms  ok
+06:54:47.777  +00:00:00.053  gather  imagery history broken 2018 (start)    system              1
+06:54:47.779  +00:00:00.056  gather  imagery history broken 2018            system              1    4ms  error BASIS-GEO-005
+06:54:47.780  +00:00:00.056  gather  geo.source_failed                      system              -         error BASIS-GEO-005
+06:54:47.785  +00:00:00.061  gather  site check (start)                     system              1
+06:54:47.787  +00:00:00.064  gather  site check                             system              1    2ms  ok
+06:54:47.791  +00:00:00.068  gather  geo.completed                          system              -   30ms  ok
+
+GAPS: none
+```
+
+(The attempt's end line is placed at when it began, as above, so the sources read inside it
+follow it.)
+
+The study's totals: entries 53 before, 78 after (25 start rows, one per attempt); steps 25 and
+attempts 25 both times; the gaps were the same except `event_out_of_order` (167.8). From the
+same run, a start row was written a median of 1.6 ms after the worker began the attempt
+(at most 6.3 ms, 25 attempts).
+
+### 167.7 Deploying, and what a reader should know
+
+* Nothing to migrate and no deploy order: the rows use existing columns; the workers can be
+  deployed before or after the API.
+* The firm's timeline (`GET .../timeline`) has more rows: an `activity.started` row for every
+  attempt, and the gathers' and captures' step rows. The steps view and the export's
+  `summary.timeline.steps` read end rows only and do not change; the export's
+  `summary.timeline.events` has the start rows too (without the export step's own, as before).
+  The study screen's "Recorded events" list shows every row it is given
+  (`web/FRONTEND_BACKLOG.md` section 39).
+* A step row's `detail.error` holds the exception's type only; its message (which can name a
+  page or a host) is in the worker's log line, for operators.
+* `LOG_HTTP_REQUESTS=true` brings every request line back, which on the local worker is about
+  99.96 % of its lines.
+
+### 167.8 What is not verified
+
+* **Not run on the local stack or on a copy of a real study.** The worker log figures (167.3)
+  are from the log as it was written before this change; the quieting was shown in tests, not
+  in a running worker's file. An old study's trace on the private copy was not re-read;
+  that older rows keep `worker_steps_not_recorded` and get no `step_start_not_recorded` is
+  shown on synthetic rows and on PostgreSQL.
+* **The capture worker was not run** (it needs a browser): its parts were tested with the
+  scripted browser (`locate`, `pin check`, `view`, the block signals), its construction on
+  Temporal. The `history`, `street` and `terrain` steps, and the gather's `structure` and
+  `lidar shell` steps, are written by the same helper and were read, not asserted by a test.
+* **`event_out_of_order` is more frequent.** The check of section 164 (an event whose
+  `created_at` is earlier than the one before it by `seq`) fired in 4 of 8 runs of the same
+  lifecycle study before this change and in 7 of 8 after (once or twice a run, a few
+  milliseconds). `created_at` is the time the writing transaction began; with more short
+  writers (a start row per attempt) more of them commit in a different order from the one
+  they began in. That is the suspected cause, not a proven one; the pairs were not each
+  identified. Nothing was changed: the check reads correctly what the rows say.
+* **An end row's time is not the attempt's end.** From the same run, the end row's
+  `created_at` came 1.9 to 229 ms (median 3.6 ms) after its start row plus its duration; the
+  slowest was not explained.
+* **Volume.** The firm's timeline has about one more row per attempt (78 entries for 53 on
+  the lifecycle study); size and the timeline route's speed on a large study were not
+  measured. Neither was the extra write's cost under load.
+* **One more request per attempt** for the geo and capture workers (the resolver's read);
+  not measured.
+* A start row that cannot be written is logged and the attempt runs; then the end has no
+  start and the trace reports `step_start_not_recorded`. Shown with a failing sink in the
+  unit tests, not by breaking the database under a running worker.
+
+### 167.9 The gates
+
+From `backEnd/`, with the provider keys unset and `BASIS_ENV=test`:
+
+| Gate | Result |
+|---|---|
+| `ruff check .`, `ruff format --check .` | clean (1,263 files) |
+| `mypy` (no path) | no issues, 585 files |
+| `python -m basis.errors.catalogue --check`, `python -m basis.api.openapi --check`, `python -m evals.freeze_rule_fingerprints --check` | up to date (no new code, route or rule) |
+| Unit suite (`not integration and not slow`, with the test PostgreSQL) | 8,960 passed, 16 skipped |
+| `(integration or slow) and not eval_data` | 2,490 passed, 9 skipped, 1 failed: the Schemathesis case `GET /v1/studies?q=%00` (the document does not carry the route's NUL pattern; a gap already on `main`, unrelated, it passed when run again alone). The two worker-kill tests are in this run |
+| `python3 tooling/check_no_client_data.py --ci` (repo root, after `git add`) | clean; `backEnd/.env.example` re-pinned |
+
+**Records.** This section, `docs/api/STUDY_TRACE.md`, `docs/api/TIMELINE_AND_AUDIT.md`,
+`docs/api/PUBLIC_GEO.md`, `docs/api/PROPERTY_CAPTURE.md`, `backEnd/tests/LEDGER.md`,
+`web/FRONTEND_BACKLOG.md` section 39, and the private run files under
+`$BASIS_EVAL_DATA_DIR/verification/trace_steps/v1/` (the planted-mistake runner and its runs,
+the console views before and after).

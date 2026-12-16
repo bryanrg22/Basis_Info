@@ -185,6 +185,14 @@ class PgGeoStore:
                 detail={"gather_id": str(row.id), **outcome},
             )
 
+    async def record_step(
+        self, study_id: uuid.UUID, event_type: str, fields: dict[str, Any]
+    ) -> None:
+        async with session_scope(self._sessions) as session:
+            await StudyEventRepository(session).record(
+                study_id, event_type, actor="system", **fields
+            )
+
     async def appraisal_site_sqft(self, study_id: uuid.UUID) -> float | None:
         from basis.db.repositories.public_geo import PublicGeoRepository
 

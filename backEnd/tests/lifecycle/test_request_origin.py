@@ -278,8 +278,11 @@ async def test_a_retry_and_a_cancel_carry_their_own_request(harness: Harness) ->
         await harness.result(started.handle)
     events = await events_of(harness, study.study_id)
     exports = [e for e in events if e.activity == "export_report"]
+    # Each attempt's start row (EVAL_REPORT 167) carries the same request as its end.
     assert [(e.event_type, e.request_id) for e in exports] == [
+        ("activity.started", request("assets_review")),
         ("activity.failed", request("assets_review")),
+        ("activity.started", "req-retry"),
         ("activity.completed", "req-retry"),
     ]
     assert exports[-1].detail["requested_by"] == owner

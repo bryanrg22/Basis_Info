@@ -22,6 +22,10 @@ Event vocabulary (``event_type``; the actor in brackets):
   first, the workflow's ``transition`` converges);
 * ``gate.opened`` [system]: the workflow opened a review gate (the study is
   ``waiting_review`` at ``stage``);
+* ``activity.started`` [system]: one attempt of an activity began, written by the worker's
+  interceptor before the attempt runs (``started_at``, ``attempt``, the Temporal ids and
+  ``detail.origin``; no ``duration_ms``); an attempt with this row and no end row started and
+  never ended (EVAL_REPORT 167);
 * ``activity.completed`` / ``activity.failed`` / ``activity.cancelled`` [system]: one
   attempt of an activity ended; ``started_at``, ``duration_ms``, ``attempt``, ``code`` and
   ``detail.error`` on a failure;
@@ -108,7 +112,9 @@ Event vocabulary (``event_type``; the actor in brackets):
   signal, its HTTP status and the evidence prefix (migration ``0036``); ``capture.part_failed``
   [system]: a part of the capture did not work while it went on (history, street level, an
   unread date; ``code`` 018 to 021, ``detail`` the engineer's sentence, ``part`` and the
-  evidence; EVAL_REPORT 99);
+  evidence; EVAL_REPORT 99); ``capture.step_started`` / ``capture.step_ended`` [system]: one
+  step of the capture (the worker's attempt, ``locate``, ``pin check``, each ``view``, the
+  ``history``, ``street`` and ``terrain`` parts) began or ended, as a gather's steps below;
 * ``geo.requested`` [engineer, or system beside a capture]: a gather of the public records
   queued (``entity_id`` the gather, ``detail.pin_version``); ``geo.started`` [system]: the geo
   worker began it; ``geo.completed`` [system]: it finished (``code`` ``E.GEO_COMPLETED``;
@@ -125,7 +131,15 @@ Event vocabulary (``event_type``; the actor in brackets):
   [system]: the parcel checked against the appraisal's site area (``code`` a flag or an
   adjacent-parcels match, none when they agree; ``detail`` the check); ``geo.failed``
   [system]: the gather
-  failed (``code``, ``detail.reason``) (migration ``0038``, docs/api/PUBLIC_GEO.md).
+  failed (``code``, ``detail.reason``) (migration ``0038``, docs/api/PUBLIC_GEO.md);
+  ``geo.step_started`` / ``geo.step_ended`` [system]: one step of the gather (the worker's
+  attempt, ``detail.level`` ``attempt``; each source read: ``parcels``, ``imagery year``,
+  ``imagery``, ``lidar`` and each ``lidar source``, ``structure``, ``lidar shell``, ``site
+  check``) began or ended: ``entity_id`` the gather, the attempt's Temporal ids, ``started_at``;
+  on the end ``duration_ms`` and ``code``; ``detail``: ``step``, ``step_id`` (shared by the two
+  rows), ``parent_step_id``, ``source``, ``view``, ``year``, ``gather_id``, and on the end
+  ``outcome`` (``ok``, ``none``, ``blank``, ``failed``, ``error``, ``cancelled``, ``paused``)
+  and ``error`` (:mod:`basis.worker.work_steps`, EVAL_REPORT 167).
 
 Durations: an ``activity.*`` end row carries ``started_at`` (the attempt's start on the
 worker's clock) and ``duration_ms`` (monotonic on the worker), so a step's duration never
