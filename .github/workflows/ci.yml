@@ -166,6 +166,27 @@ jobs:
           enable-cache: true
           cache-dependency-glob: "backEnd/uv.lock"
 
+      # Docker Hub refused the hosted runner's built-in Docker Hub sign-in on 2026-12-16
+      # ("authentication required - incorrect username or password"), and a pull sends that
+      # sign-in even for a public image, so every pull failed (main included). Drop the stored
+      # sign-in and pull Docker Hub images through Google's public Docker Hub mirror
+      # (mirror.gcr.io): it needs no sign-in and has no Docker Hub pull limit, and an image it
+      # lacks still comes from Docker Hub itself, anonymously.
+      - name: Pull Docker Hub images through Google's public mirror
+        if: env.BACKEND_CHANGED == 'true'
+        run: |
+          # What the runner had stored: the registry names only, never a value.
+          if [ -f "$HOME/.docker/config.json" ]; then
+            jq -c '{auths: ((.auths // {}) | keys), credsStore, credHelpers: ((.credHelpers // {}) | keys)}' "$HOME/.docker/config.json"
+          else
+            echo "No ~/.docker/config.json on this runner."
+          fi
+          docker logout
+          if sudo test -s /etc/docker/daemon.json; then base="$(sudo cat /etc/docker/daemon.json)"; else base='{}'; fi
+          echo "$base" | jq '. + {"registry-mirrors": ["https://mirror.gcr.io"]}' | sudo tee /etc/docker/daemon.json >/dev/null
+          sudo systemctl restart docker
+          docker info --format 'Registry mirrors: {{json .RegistryConfig.Mirrors}}'
+
       - name: Install Python (backEnd/.python-version)
         if: env.BACKEND_CHANGED == 'true'
         run: uv python install
@@ -321,8 +342,35 @@ jobs:
             echo "backEnd/Dockerfile not found; image build skipped."
           fi
 
+      # Docker Hub refused the hosted runner's built-in Docker Hub sign-in on 2026-12-16
+      # ("authentication required - incorrect username or password"), and a pull sends that
+      # sign-in even for a public image, so every pull failed (main included). Drop the stored
+      # sign-in and pull Docker Hub images through Google's public Docker Hub mirror
+      # (mirror.gcr.io): it needs no sign-in and has no Docker Hub pull limit, and an image it
+      # lacks still comes from Docker Hub itself, anonymously.
+      - name: Pull Docker Hub images through Google's public mirror
+        if: steps.dockerfile.outputs.present == 'true'
+        run: |
+          # What the runner had stored: the registry names only, never a value.
+          if [ -f "$HOME/.docker/config.json" ]; then
+            jq -c '{auths: ((.auths // {}) | keys), credsStore, credHelpers: ((.credHelpers // {}) | keys)}' "$HOME/.docker/config.json"
+          else
+            echo "No ~/.docker/config.json on this runner."
+          fi
+          docker logout
+          if sudo test -s /etc/docker/daemon.json; then base="$(sudo cat /etc/docker/daemon.json)"; else base='{}'; fi
+          echo "$base" | jq '. + {"registry-mirrors": ["https://mirror.gcr.io"]}' | sudo tee /etc/docker/daemon.json >/dev/null
+          sudo systemctl restart docker
+          docker info --format 'Registry mirrors: {{json .RegistryConfig.Mirrors}}'
+
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         if: steps.dockerfile.outputs.present == 'true'
+        with:
+          # BuildKit runs in its own container and pulls the Dockerfiles' base images itself,
+          # anonymously: send those through the same mirror.
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
 
       - name: Build backend image
         id: build
