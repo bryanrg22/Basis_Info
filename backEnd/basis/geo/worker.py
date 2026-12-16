@@ -70,6 +70,13 @@ async def run_geo_worker(settings: Settings, stop: asyncio.Event) -> None:
         retries=settings.geo_retries,
     )
     config = GatherConfig.of(settings)
+    # MEASURE_DRAFTS_OVERHEAD_CHECK (EVAL_REPORT 175): the local Mask2Former, loaded on the first
+    # outline (about 20 s and 0.9 GB once), only when the check is on.
+    segmenter = None
+    if config.overhead:
+        from basis.vision.surface_segmenter import LocalMask2Former
+
+        segmenter = LocalMask2Former()
 
     def gatherer(heartbeat: Callable[[str], None]) -> Gatherer:
         return Gatherer(
@@ -81,6 +88,7 @@ async def run_geo_worker(settings: Settings, stop: asyncio.Event) -> None:
             heartbeat=heartbeat,
             pictures=pictures,
             keep_points=settings.step_pictures_lidar_points,
+            segmenter=segmenter,
         )
 
     worker = build_geo_worker(client, settings, store, gatherer, resolve=pg_resolver(sessionmaker))

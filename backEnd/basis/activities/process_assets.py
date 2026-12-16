@@ -1014,7 +1014,9 @@ async def _write(
         if draft is not None:
             draft_record = draft.record
             # MEASURE_DRAFTS_SHAPE_CHECK=flag (EVAL_REPORT 173): a roof that does not match the
-            # footprint on record in shape or place is marked for the engineer.
+            # footprint on record in shape or place is marked for the engineer;
+            # MEASURE_DRAFTS_OVERHEAD_CHECK=flag (EVAL_REPORT 175) one that does not match the
+            # overhead picture's roof.
             measure_reasons = [md.DRAFT_UNVERIFIED, *draft.flags]
             if draft.measurement is not None and draft.shape is not None:
                 extra_inputs = {**extra_inputs, traced.MEASUREMENT: draft.measurement}
@@ -2028,6 +2030,7 @@ class TakeoffPlan:
                     settings.measure_drafts_size_check,
                     settings.measure_drafts_wall_height,
                     settings.measure_drafts_shape_check,
+                    settings.measure_drafts_overhead_check,
                 )
                 drafts, not_used = md.exterior_drafts(
                     exterior,
@@ -2037,6 +2040,7 @@ class TakeoffPlan:
                     size_check=settings.measure_drafts_size_check,
                     wall_height=settings.measure_drafts_wall_height,
                     shape_check=settings.measure_drafts_shape_check,
+                    overhead_check=settings.measure_drafts_overhead_check,
                 )
                 # A drafted row is the draft's: today's formula is kept on its record only.
                 quantities = {k: v for k, v in quantities.items() if k not in drafts}

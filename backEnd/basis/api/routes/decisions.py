@@ -316,6 +316,7 @@ async def check_measurement_buildings(
             size_check=settings.measure_drafts_size_check,
             wall_height=settings.measure_drafts_wall_height,
             shape_check=settings.measure_drafts_shape_check,
+            overhead_check=settings.measure_drafts_overhead_check,
         )
     errors: list[dict[str, Any]] = []
     where = "measurement.facade.building"
