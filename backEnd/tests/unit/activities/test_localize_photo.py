@@ -9,6 +9,7 @@ answers per phrase; its scripted instances carry run-length masks. Rows are real
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 from typing import Any
 
 import numpy as np
@@ -25,7 +26,7 @@ from basis.activities.localize_photo import (
     NO_LOCALIZER,
     LocalizePhoto,
 )
-from basis.db.models import PhotoLocalization, PhotoObject
+from basis.db.models import Document, PhotoLocalization, PhotoObject, StepPicture
 from basis.db.session import session_scope
 from basis.errors.codes import E, tag
 from basis.vision.localize import (
@@ -183,6 +184,46 @@ async def test_a_second_execution_returns_the_stored_outcome(
         0.0,
     )
     assert len(await stored(deps, PhotoObject)) == first.instances
+
+
+async def test_the_marks_are_drawn_once_with_the_upload_as_their_original(
+    deps: Deps, seeded: SeededStudy, activity_env: Env
+) -> None:
+    """EVAL_REPORT 170: the localizer's counted marks drawn on the photo, kept beside the
+    upload (indexed where it is, never copied); a repeat that finds them written draws
+    nothing more."""
+    await analyzed(deps, seeded, activity_env)
+    activity = LocalizePhoto(dataclasses.replace(deps, localizer=FakeLocalizer(script=script())))
+    await activity_env.run(activity.run, localize_input(seeded))
+    await activity_env.run(
+        activity.run, localize_input(seeded).model_copy(update={"idempotency_key": "other"})
+    )
+    rows = await stored(deps, StepPicture)
+    assert [(r.source, r.step, r.status) for r in rows] == [
+        ("photo", "original", "saved"),
+        ("photo", "marks drawn", "saved"),
+    ]
+    original, marks = rows
+    [document] = [d for d in await stored(deps, Document) if d.id == seeded.photo_ids[0]]
+    assert (original.uri, original.sha256) == (document.gcs_uri, document.sha256)
+    assert marks.work_id == document.id and marks.revision == 1
+    assert marks.detail["counted"] == 2 and marks.detail["candidates"] == 2
+    data = await deps.storage.read(marks.uri)
+    assert hashlib.sha256(data).hexdigest() == marks.sha256
+    assert marks.uri.startswith(f"gs://{deps.bucket}/studies/{seeded.study_id}/pictures/photos/")
+
+
+async def test_pictures_off_draw_nothing(
+    deps: Deps, seeded: SeededStudy, activity_env: Env
+) -> None:
+    await analyzed(deps, seeded, activity_env)
+    off = dataclasses.replace(
+        deps,
+        localizer=FakeLocalizer(script=script()),
+        settings=deps.settings.model_copy(update={"step_pictures": False}),
+    )
+    output = await activity_env.run(LocalizePhoto(off).run, localize_input(seeded))
+    assert output.status == "done" and await stored(deps, StepPicture) == []
 
 
 async def test_without_a_localizer_the_photo_is_skipped(

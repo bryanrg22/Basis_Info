@@ -30489,3 +30489,196 @@ late during a one-off trace read is still only a seq hole.
 `web/FRONTEND_BACKLOG.md` section 39, and the private run files under
 `$BASIS_EVAL_DATA_DIR/verification/trace_steps/v1/` (the planted-mistake runner and its runs,
 the console views before and after).
+
+## 170. A picture of every measuring step, kept with the study: the lidar walk, the viewer's full screen and ruler, the photo's marks (2026-12-16)
+
+Bryan's rule of 2026-12-16, in his words: "We have to essentially save everything", "not only
+the full screenshots, including the ruler line and Google panels, but this applies anywhere,
+including when it comes to LiDAR. I would like to see a picture at every single step." Before
+this section, the measuring sources kept their outputs as numbers and a few files: nobody could
+open a study afterwards and see what the lidar read, what the viewer showed around a view, or
+what the localizer marked on a photo. For Basis developers and operators only: the pictures are
+listed on the developers' study trace and on nothing a firm reads.
+
+### 170.1 What the established work does, and what was taken
+
+* **Evidence and provenance practice** (the W3C PROV model, cited in 161): an output names the
+  input and the activity it came from. A step's picture is an output of its own; it names its
+  study, its source, its gather, capture or photo, its step and its place in the walk.
+* **Write once, hash on write** (as the trace's stored files since 164): every picture's sha256
+  is taken from exactly the bytes the storage accepted, and its row is never updated
+  (`forbid_mutation()`), so a file changed later reads `mismatch` on the trace.
+* **Explainer pictures already in use.** The lidar walk the founder was shown (EVAL_REPORT 159,
+  the seven numbered pictures from pin to photo) is the shape taken: the same seven steps, drawn
+  by the product from the same arrays the shell used, not by a separate script.
+* **Indexing beats copying.** A file the source already stored (a capture's view, a photo's
+  upload) is indexed where it is, with its recorded hash, not stored twice.
+
+### 170.2 Inventory, before and after
+
+One row a source and step. "Input kept": the step's original input is in storage after the
+study. "Picture kept": a picture of what the step produced is in storage. "Indexed": a
+`step_pictures` row lists it, so the trace shows it.
+
+| Source | Step | Before: input kept | Before: picture kept | After |
+|---|---|---|---|---|
+| Google Earth capture | each view | the clean crop only (`<view>.png`) | the crop; the full screenshot it was cut from (panels, status bar) was thrown away | the full screenshot kept as `<view>.full.png`; the crop indexed (not copied); a view that was not cropped is indexed once and says so |
+| Google Earth capture | the imagery date | the status strip (`<view>.status.png`) | the strip | indexed |
+| Google Earth capture | the terrain reading (the ruler) | nothing: the number only | nothing | `ruler/terrain.png`, taken while the line and its reading are on screen, before the tool is closed; no screenshot is a `missing` row (`BASIS-PICTURE-003`) |
+| Google Earth capture | a failure's page | `evidence/<when>-<code>/page.png` | the page | indexed |
+| Lidar | the points read | nothing: tiles read in memory, the shell's numbers only | none | `lidar/points.npz` (every point read: x, y, z, class, echo) |
+| Lidar | 1 the pin | the aerial view (stored by the gather) | none | `01-pin.jpg` |
+| Lidar | 2 the area read | none | none | `02-area-read.jpg` (box and pin on the aerial; plain ground when no aerial) |
+| Lidar | 3 every dot | none | none | `03-all-dots.jpg` (by height above ground) |
+| Lidar | 4 the roof dots | none | none | `04-roof-dots.jpg` (this building orange, other roofs brown) |
+| Lidar | 5 the outline and walls | the outline's coordinates in the shell record | none | `05-outline.jpg` (roof edge blue, walls white, each side's length) |
+| Lidar | 6 the heights | the numbers | none | `06-side-slice.jpg` (a 2 m slice across the ridge; ground, wall top, ridge) |
+| Lidar | 7 the drafts | the numbers | none | `07-on-the-photo.jpg` (outline on the aerial; roof, gutters, wall height, perimeter, siding) |
+| Photos | the upload | the upload | the upload | indexed as the marks' `original` |
+| Photos | the localizer's marks | the masks as rows (`photo_objects`) | none | `pictures/photos/<doc>/r<rev>-drawn-<id>.jpg`: every counted mark outlined and numbered, counts by label in the caption |
+| Photos | an engineer's change (add, delete, Not counted, counted again) | the rows | none | `r<rev>-changed-<id>.jpg` after each change, drawn from the rows as committed |
+| Street View (the browser panel, 126) | a saved view | the panorama id and direction only (the provider's terms: nothing downloaded) | none | not changed: the panel runs in the browser, the server never receives a picture, and keeping one would need a paid server-side load; the capture's own `street-front` view (a stored view) is covered by the capture rows above |
+| Traced measurements, sketch reader | | | | not changed (no picture of these yet; 170.7) |
+
+### 170.3 What was built
+
+| Piece | What | Where |
+|---|---|---|
+| One index | `step_pictures` (migration 0045): `study_id`, `source` (`capture`, `lidar`, `photo`), `work_id`, `step`, `label`, `position`, `revision`, `status` (`saved` or `missing`), `uri`, `sha256`, `bytes`, `content_type`, `width`, `height`, `code`, `detail`, `created_at`; checks that a saved row has its file and a missing row its code; updates refused | `basis/db/models.py`, `basis/db/alembic/versions/0045_step_pictures.py` |
+| Saving | `Pictures.save` draws on a thread, stores, hashes exactly the stored bytes, writes the row; `keep` stores bytes the source has; `refer` and `refer_stored` index files already stored; `missing` records why there is none. Nothing raises into the step; a row that cannot be written is a log line `BASIS-PICTURE-004` | `basis/pictures/record.py`, `pg_store.py` |
+| Codes | `BASIS-PICTURE-001` render failed, `-002` store failed, `-003` input missing, `-004` row not recorded | `basis/errors/codes.py`, `catalogue.py` |
+| The lidar walk | the shell's read records what it saw (`shell.Seen`: the points in the square, the roof masks, the ground) without changing a number it returns (ffx24, ffx07, ffx01, ffx16 identical with and without); the seven pictures are drawn from those arrays; a step that cannot be drawn is `missing`, the others are still drawn | `basis/geo/shell.py`, `basis/geo/step_pictures.py`, `basis/geo/gather.py` |
+| The capture | the full screenshot and the ruler screenshot (the browser takes it after the line is drawn and before the tool closes, and hands it over once) | `basis/capture/runner.py`, `browser.py`, `playwright_browser.py` |
+| The photos | the marks drawn after the localizer's run and after each engineer change (after the response, from the rows as committed) | `basis/pictures/photo_marks.py`, `basis/activities/localize_photo.py`, `basis/api/routes/objects.py` |
+| The trace | kind `picture`, one entry a row, its file checked like every stored file; a missing row is the gap `picture_not_saved`; `pictures` totals by source; the command's `--save-pictures DIR` copies every picture whose sha256 matches | `basis/audit/study_trace.py`, `trace_files.py`, `trace_console.py`, `docs/api/STUDY_TRACE.md` section 11 |
+| Settings | `STEP_PICTURES` (true), `STEP_PICTURES_LIDAR_POINTS` (true) | `basis/config.py`, `.env.example` |
+| The workers in Compose | `geo-worker` (the backend image with the `geo` group, `python -m basis.geo`, queue `basis-geo`) and `capture-worker` (its Chromium image, `python -m basis.capture`, queue `basis-capture`, no longer behind a profile) start with `docker compose up` and wait | `docker-compose.yml`, `backEnd/Dockerfile` (`EXTRA_GROUPS`) |
+
+No workflow change (the pictures are drawn inside existing activities; recorded histories replay
+unchanged). Not on the event loop: `tests/unit/test_event_loop_image_work.py` now refuses
+`draw_marks`, `points_npz`, `captioned`, `sheet`, `facts` and the walk in an `async def`, and
+catches a call through a module (`step_pictures.walk(...)`), which it could not before.
+
+**One design change found by looking.** The side slice was first cut square to the longest
+wall. On ffx07 (a hip roof whose ridge runs across the longest wall) the slice ran along the
+ridge and showed a flat band, no pitch. It now takes whichever of the two square cuts crosses
+the most rise in this building's roof dots; on the four houses the roof rises and falls in
+every slice (`slices.jpg` in the run files), and a test proves both ridge directions.
+
+### 170.4 Bytes a study adds (measured)
+
+| Source | Per | Added | How measured |
+|---|---|---|---|
+| Lidar pictures | gather | 1.16 to 1.47 MB (seven JPEGs, 800 px wide) | four houses through the product's own path (170.5) |
+| Lidar points | gather | 0.40 MB (49,785 points) to 1.33 MB (176,505) | the same |
+| Capture full screenshots | view | about 2.6 MB (PNG, 1440 x 1240; mean of the six stored views of mo1222, re-encoded at the full size; 2.0 to 3.0 MB) | the six stored views of 2026-12-13, padded to the full frame |
+| Capture ruler | capture | about 2.6 MB (one full screenshot) | the same estimate |
+| Capture indexed views, status strips, evidence | | 0 (indexed, not copied) | |
+| Photo marks | photo, each drawing | median 114 KB (71 to 234 KB) on the 52 photos of the eval study (800 x 600 uploads, 2.6 MB in all); 6.4 MB for one drawing of each | `draw_marks` on each photo with three marks |
+| Photo originals | | 0 (indexed) | |
+
+So a study with one gather, one six-view capture (history off) and 52 photos adds about
+2 to 3 MB (lidar) + 18 MB (capture: six full screenshots and the ruler) + 6.4 MB (marks, once)
+= about 27 MB, plus about 0.1 MB a marks change; with imagery history on (up to six more views)
+about 16 MB more. The capture's full screenshots are most of it; they are PNG as the views are
+(lossless, as the evidence is). That is ten times the eval study's own photo uploads (2.6 MB).
+
+**One choice changed by measuring.** The marks were first drawn at 1600 px, the size the review
+screen's marks use; the uploads are 800 x 600, so that enlarged each photo four times in pixels
+for no detail: a 191 KB median picture, 10.6 MB for the study. They are now drawn at 1024 px,
+the size of the prepared photo the localizer itself was shown (`basis.vision.prep.MAX_SIDE`):
+114 KB median, 6.4 MB. The caption first listed each label's mark numbers as `window: 2`, which
+read as a count; it now says `window: 1 (mark 2)`. The retention
+purge deletes everything under `studies/<id>/` but the exports, so the pictures go with the
+study (a purged picture reads `purged` on the trace, tested).
+
+### 170.5 Offline runs on stored real data
+
+No network, no paid call. The run calls `Gatherer._shell_read` (the gather's own read: `derive_kept`,
+then the walk, then `Pictures` into local storage) with the stored points and aerial views of
+three Fairfax houses (`site_truth/lidar/<id>/points.npz`, the county aerial of 2026-12-10) and
+mo1222 (`measure_truth/geo/mo1222/`: its points and its gather's current view).
+
+| House | Points | Saved | Missing | Pictures | Points file | Seconds (shell and pictures) |
+|---|---|---|---|---|---|---|
+| mo1222 | 49,785 | 8 | 0 | 1,157,450 B | 395,584 B | 1.9 |
+| ffx24 | 88,830 | 8 | 0 | 1,371,251 B | 649,125 B | 1.2 |
+| ffx07 | 176,505 | 8 | 0 | 1,364,791 B | 1,329,928 B | 3.7 |
+| ffx16 | 86,433 | 8 | 0 | 1,465,456 B | 682,596 B | 1.2 |
+
+Opened and checked against the data: mo1222's picture 5 prints sides of 11, 29, 56, 28 and 20 ft
+on the outline, and picture 7 prints the shell's own numbers (wall perimeter 175.4 ft = 53.46 m,
+wall height 13.4 ft = 4.09 m, pitch 31 degrees = 30.97); picture 6's wall top and ridge lines
+are at the shell's eave and ridge heights; picture 4's orange dots are on the house the pin is
+on. ffx07's slice now crosses the ridge (170.3). A photo marks picture drawn on a synthetic
+kitchen with five instances (three counted, one Not counted, one candidate) shows the three, in
+reading order, and the caption counts them and the two not drawn.
+
+The run files (private, under `$BASIS_EVAL_DATA_DIR/verification/save_every_picture/v1/`): the
+script, one record of every row (`lidar_walks.json`), the sheets of mo1222, ffx24 and ffx07,
+the four side slices together, and the photo marks example.
+
+Not run: a live capture (it needs the capture worker against the viewer; the ruler screenshot
+is tested on real Chromium against a page with a measure panel, not against the viewer).
+
+### 170.6 Tests, and the mistakes planted to prove they bite
+
+| Path | Test |
+|---|---|
+| The lidar walk through the gatherer: one row a step, files match rows, points kept and equal, off unchanged, no aerial, a failed step, the whole walk failing, storage refusing, the index failing, a refused shell, the slice across the ridge (13 tests) | `tests/unit/geo/test_step_pictures.py` |
+| The capture through `CaptureRunner` with the fake browser: the full screenshot, an uncropped view indexed once, the ruler kept, no ruler missing, a ruler that raises, the evidence page, off unchanged (7) | `tests/unit/capture/test_capture_pictures.py` |
+| The ruler on real Chromium: taken with the line on screen, handed out once, none without the tool | `tests/unit/capture/test_terrain.py` |
+| The photo's marks: only counted, in reading order, pixels where the marks are, the size, each change its own file, the original indexed, the hash of exactly the bytes, failures missing, off (11) | `tests/unit/vision/test_photo_marks_pictures.py` |
+| After the localizer, and after each engineer change through the API (Postgres) | `tests/unit/activities/test_localize_photo.py`, `tests/api/test_objects.py` |
+| The trace: entries, gaps, a deleted or changed file, a stray file never listed, purged, not checked, counts by source (8) | `tests/unit/audit/test_study_trace_pictures.py` |
+| On Postgres: rows, the trace's checks, a refused row, `--save-pictures` (4); the migration | `tests/integration/db/test_step_pictures_rows.py`, `tests/integration/db/test_migrations.py` |
+| The built geo worker on the Temporal test server | `tests/lifecycle/test_gather_steps_workflow.py` |
+| No picture work on the event loop, a call through a module included | `tests/unit/test_event_loop_image_work.py` |
+
+Each mistake planted alone in the code, the six unit test files above run, the file put back byte
+for byte (`plant170.py` in the run files):
+
+| Mistake planted | Caught by |
+|---|---|
+| capture: the full screenshot is not kept | caught: `tests/unit/capture/test_capture_pictures.py::test_a_cropped_capture_keeps_each_full_screenshot_and_indexes_the_crop` |
+| capture: the stored view is kept as the full screenshot | caught: `tests/unit/capture/test_capture_pictures.py::test_a_cropped_capture_keeps_each_full_screenshot_and_indexes_the_crop` |
+| capture: the ruler is never asked for | caught: `tests/unit/capture/test_capture_pictures.py::test_the_ruler_screenshot_is_kept_with_its_reading` |
+| capture: no ruler screenshot is not recorded as missing | caught: `tests/unit/capture/test_capture_pictures.py::test_no_ruler_screenshot_is_a_missing_row_never_a_saved_one` |
+| browser: the ruler is taken after the line is closed | caught: `tests/unit/capture/test_terrain.py::test_the_real_browser_draws_the_line_reads_and_closes_the_tool[ok-310.4]` |
+| browser: the ruler is handed out twice | caught: `tests/unit/capture/test_terrain.py::test_the_real_browser_draws_the_line_reads_and_closes_the_tool[ok-310.4]` |
+| lidar: the walk is drawn on the event loop | caught: `tests/unit/test_event_loop_image_work.py::test_no_async_function_does_image_work_on_the_event_loop` |
+| lidar: the raw points are not kept | caught: `tests/unit/geo/test_step_pictures.py::test_every_step_leaves_one_saved_picture_whose_file_matches_its_row` |
+| lidar: a failed step drops out of the walk | caught: `tests/unit/geo/test_step_pictures.py::test_a_step_that_cannot_be_drawn_is_missing_and_the_gather_succeeds` |
+| lidar: a step failure fails the walk | caught: `tests/unit/geo/test_step_pictures.py::test_a_step_that_cannot_be_drawn_is_missing_and_the_gather_succeeds` |
+| lidar: the slice ignores the ridge | caught: `tests/unit/geo/test_step_pictures.py::test_the_side_slice_crosses_the_ridge[north-90.0]` |
+| record: a refused store is written as saved | caught: `tests/unit/geo/test_step_pictures.py::test_storage_refusing_a_picture_is_missing_not_saved` |
+| record: the off setting is ignored | caught: `tests/unit/capture/test_capture_pictures.py::test_off_the_capture_is_the_one_before` |
+| record: a failed row write raises into the step | caught: `tests/unit/geo/test_step_pictures.py::test_the_index_failing_never_fails_the_gather` |
+| photo: Not counted marks are drawn | caught: `tests/unit/vision/test_photo_marks_pictures.py::test_only_counted_instances_are_drawn_in_reading_order` |
+| trace: a missing picture is not a gap | caught: `tests/unit/audit/test_study_trace_pictures.py::test_a_missing_picture_is_a_gap_that_names_its_code_and_why` |
+| trace: a saved picture's file is not checked | caught: `tests/unit/audit/test_study_trace_pictures.py::test_every_saved_picture_is_one_entry_with_its_file_checked` |
+
+17 of 17 caught.
+
+### 170.7 What is not done
+
+* **No live capture was run** for this section: the full screenshot and the ruler are tested
+  with the fake browser and the ruler on real Chromium against a test page. The ruler's
+  screenshot against the viewer itself is not verified.
+* **The Docker images were not built** (Docker was not running): `docker compose config`
+  passes, and the `geo` group resolves; the geo worker's image and the capture worker starting
+  under Compose are not verified.
+* **The geo worker has no health beat** (the capture worker's is `property_capture` on
+  `GET /v1/ops/health`); not built here.
+* **Street View**: the browser panel stores no picture by the provider's terms (126); not changed.
+* **A gather that read no lidar** draws no walk and writes no row; the trace cannot tell a
+  missing walk from one that was never due (said in `not_checked`).
+* **Traced measurements and the sketch reader** have no pictures yet.
+* **A firm sees none of this**: the pictures are on the developers' trace only. Whether to show
+  the walk to engineers is Bryan's (`web/FRONTEND_BACKLOG.md`).
+* Migration 0045 collides with open PR #268 (`0045_llm_call_attempts`): the second to land
+  renumbers.
+
+**Records.** This section, `docs/api/STUDY_TRACE.md` section 11, `docs/api/PUBLIC_GEO.md`,
+`docs/api/PROPERTY_CAPTURE.md`, `README.md` (Compose), `docs/ERROR_CODES.md`,
+`backEnd/tests/LEDGER.md`, and the private run files above.

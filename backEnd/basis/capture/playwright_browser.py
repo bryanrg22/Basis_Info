@@ -19,8 +19,9 @@ Playwright (``playwright==1.64.1``, the release whose Chromium build is 1248; EV
   panel's own Close would end history). After every click the pointer goes back to the
   view's centre, so no tooltip hangs over the view.
 * The terrain height (EVAL_REPORT 129.3): the "Measure distance and area" switch, two clicks
-  40 pixels apart across the view's centre, the tool's "Elevation estimate" read from the
-  accessible texts, then the tool's Done and Close, so no line is left on the view.
+  40 pixels apart across the view's centre, a screenshot with the line and its reading on
+  screen (EVAL_REPORT 170), the tool's "Elevation estimate" read from the accessible texts, then
+  the tool's Done and Close, so no line is left on the view.
 * The viewport is the capture's :class:`~basis.capture.frame.Layout`: taller than the stored
   view by its margins when the views are cropped clean (``CAPTURE_CLEAN_VIEWS``).
 """
@@ -89,6 +90,7 @@ class PlaywrightBrowser:
         self._history = False
         self._lookups: dict[str, bytes] = {}
         self._reading: set[asyncio.Task[None]] = set()
+        self._ruler: bytes | None = None
         page.on("response", self._on_response)
         page.on("crash", self._on_crash)
 
@@ -199,6 +201,7 @@ class PlaywrightBrowser:
         return await self._record(None)
 
     async def terrain_m(self) -> float | None:
+        self._ruler = None
         if not await self._press("switch", MEASURE_SWITCH, enabled=False):
             return None
         size = self._page.viewport_size or VIEWPORT
@@ -210,6 +213,13 @@ class PlaywrightBrowser:
                 await self._guard(self._page.mouse.click(x, cy))
                 await asyncio.sleep(0.7)
             await asyncio.sleep(1.2)
+            try:
+                # EVAL_REPORT 170: the line and its reading as the viewer drew them.
+                self._ruler = bytes(
+                    await self._page.screenshot(type="png", timeout=self._timeout_ms)
+                )
+            except Exception:  # the reading below does not depend on the picture
+                self._ruler = None
             return parse_elevation(await self.texts())
         finally:
             # Always close the tool, read or not: a line left drawn would be in every view.
@@ -222,6 +232,10 @@ class PlaywrightBrowser:
                 except Exception:  # the next view's blank and block checks still run
                     pass
             await self._centre_pointer()
+
+    async def ruler_screenshot(self) -> bytes | None:
+        taken, self._ruler = self._ruler, None
+        return taken
 
     async def _remember_place(self) -> None:
         """The place panel a search opens names the match; read it before it is closed."""

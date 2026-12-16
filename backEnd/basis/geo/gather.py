@@ -49,7 +49,7 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from typing import Any, Final, Literal
 
@@ -64,6 +64,7 @@ from basis.geo import (
     registry,
     shell,
     site_check,
+    step_pictures,
     structures,
     trace,
     usgs_tiles,
@@ -74,6 +75,7 @@ from basis.geo.lidar import OutlineMethod
 from basis.geo.registry import Source
 from basis.geo.shell import KeepWhen, OldClasses, Pieces, WallPlanes
 from basis.geo.store import GatherRow, GeoStore, Incident, ViewRecord
+from basis.pictures import SOURCE_LIDAR, Drawn, Pictures, Where
 from basis.storage import Storage
 from basis.worker.work_steps import FAILED, StepHandle, StepRecorder, WorkRef
 
@@ -238,6 +240,8 @@ class Gatherer:
         sources: Sequence[Source] | None = None,
         heartbeat: Callable[[str], None] = lambda _step: None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        pictures: Pictures | None = None,
+        keep_points: bool = True,
     ) -> None:
         self._store = store
         self._storage = storage
@@ -248,6 +252,11 @@ class Gatherer:
         self._beat = heartbeat
         self._now = clock
         self._steps = StepRecorder.off("geo")
+        # EVAL_REPORT 170 (STEP_PICTURES): the lidar walk's pictures, and the points it was
+        # drawn from (STEP_PICTURES_LIDAR_POINTS).
+        self._pictures = pictures or Pictures.off()
+        self._keep_points = keep_points
+        self._aerial: step_pictures.Aerial | None = None
 
     @asynccontextmanager
     async def _step(
@@ -508,6 +517,10 @@ class Gatherer:
             )
             return False
         await self._store_view(row, source, kind, year, image)
+        if kind == "current":
+            self._aerial = step_pictures.Aerial(
+                image.data, *image.box.bbox, view_label(kind, source.id, year)
+            )
         outcomes.append(
             {
                 "source": source.id,
@@ -950,6 +963,7 @@ class Gatherer:
             "old_classes": self._config.shell_old_classes,
             "wall_planes": self._config.shell_wall_planes,
         }
+        seen = shell.Seen()
         kept = await asyncio.to_thread(
             shell.derive_kept,
             read.points,
@@ -958,6 +972,7 @@ class Gatherer:
             (x0, y0, x1, y1),
             on_record,
             when=self._config.shell_keep,
+            seen=seen,
             **how,
         )
         # A roof kept to the footprint is re-read below as it was read here.
@@ -1005,7 +1020,83 @@ class Gatherer:
             bytes=read.bytes,
             seconds=round(time.monotonic() - started, 2),
         )
+        if self._pictures.enabled:
+            await self._walk_pictures(row, box, read, got, seen)
         return record
+
+    # ------------------------------------------------------------------ step pictures
+    async def _walk_pictures(
+        self,
+        row: GatherRow,
+        box: tuple[float, float, float, float],
+        read: shell.PointsRead,
+        got: shell.Shell,
+        seen: shell.Seen,
+    ) -> None:
+        """EVAL_REPORT 170: the lidar walk, one picture a step (:mod:`basis.geo.step_pictures`),
+        and the points it was drawn from, under ``.../public/<gather>/lidar/``. Drawn on a
+        thread; a step that cannot be drawn is a ``missing`` row, and nothing here fails the
+        gather."""
+        self._beat("lidar pictures")
+        prefix = f"{gather_prefix(self._bucket, row.study_id, row.id)}lidar/"
+        where = Where(row.study_id, SOURCE_LIDAR, row.id, "points", "points")
+        if self._keep_points:
+            try:
+                data = await asyncio.to_thread(step_pictures.points_npz, read.points)
+            except Exception as exc:  # the walk is still drawn
+                await self._pictures.missing(
+                    where, E.PICTURE_RENDER_FAILED, f"{type(exc).__name__}: {exc}"
+                )
+            else:
+                await self._pictures.keep(
+                    replace(where, position=0),
+                    f"{prefix}points.npz",
+                    Drawn(
+                        data,
+                        "application/x-npz",
+                        {
+                            "points": int(len(read.points.x)),
+                            "project": read.project,
+                            "nodes": read.nodes,
+                            "bytes_read": read.bytes,
+                            "columns": "x y (Web Mercator m) z cls return_number number_of_returns",
+                        },
+                    ),
+                )
+        aerial = self._aerial or await self._stored_aerial(row)
+        walk_input = step_pictures.WalkInput(
+            row.lon, row.lat, box, got, seen, aerial, read.project, read.nodes, read.bytes
+        )
+        try:
+            steps = await asyncio.to_thread(step_pictures.walk, walk_input)
+        except Exception as exc:
+            await self._pictures.missing(
+                replace(where, step="walk", label="walk"),
+                E.PICTURE_RENDER_FAILED,
+                f"{type(exc).__name__}: {exc}",
+            )
+            return
+        for step in steps:
+            at = replace(where, step=step.step, label=step.slug, position=step.position)
+            if step.drawn is not None:
+                await self._pictures.keep(at, f"{prefix}{step.slug}.jpg", step.drawn)
+            elif step.missing is not None:
+                await self._pictures.missing(at, step.missing[0], step.missing[1])
+
+    async def _stored_aerial(self, row: GatherRow) -> step_pictures.Aerial | None:
+        """The current view an earlier attempt of this gather stored, read back (a retried
+        gather keeps its views); None when there is none or it cannot be read."""
+        try:
+            view = await self._store.current_view(row.id)
+            if view is None:
+                return None
+            data = await self._storage.read(view.uri)
+        except Exception:
+            logger.warning(
+                "the stored aerial view could not be read for the lidar walk", exc_info=True
+            )
+            return None
+        return step_pictures.Aerial(data, *view.bbox, view.label)
 
     async def _site_check(self, row: GatherRow, found: Sequence[parcels.Parcel]) -> None:
         appraisal = await self._store.appraisal_site_sqft(row.study_id)

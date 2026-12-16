@@ -81,12 +81,18 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Annotated, Any, Final, Literal
 
-from fastapi import Depends, Path, Query, Request, Response, status
+from fastapi import BackgroundTasks, Depends, Path, Query, Request, Response, status
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from basis.api.errors import Conflict, NotFound, Unprocessable
-from basis.api.routes.common import get_storage, problems, read_router, write_router
+from basis.api.routes.common import (
+    get_storage,
+    get_storage_bucket,
+    problems,
+    read_router,
+    write_router,
+)
 from basis.api.schemas.common import MAX_REVISION
 from basis.api.schemas.objects import (
     BoxOut,
@@ -124,6 +130,7 @@ from basis.errors.codes import E, tag
 from basis.llm.call import CallContext, step_entry
 from basis.llm.provider import Budget
 from basis.llm.recorder import KIND_LOCALIZATION, STATUS_ERROR, STATUS_OK, LlmCallRecorder
+from basis.pictures import photo_marks
 from basis.storage import ObjectNotFound, Storage
 from basis.vision.localize import (
     DEFAULT_PHRASE_SET,
@@ -638,6 +645,7 @@ async def add_object(
     storage: StorageDep,
     localizer: LocalizerDep,
     response: Response,
+    background: BackgroundTasks,
 ) -> ManualSelectionOut:
     settings: Settings = request.app.state.settings
     # 1. Read: does the selection need SAM 3? No locks, no transaction left open.
@@ -737,7 +745,8 @@ async def add_object(
             after=_object_fields(row),
             detail={"document_id": str(document_id), "prompt_id": _id(prompt_id)},
         )
-        return ManualSelectionOut(object=object_out(row), created=True)
+    marks_changed(request, background, study_id, document_id, revision, f"{row.label} added")
+    return ManualSelectionOut(object=object_out(row), created=True)
 
 
 @writes.delete(
@@ -756,6 +765,8 @@ async def delete_object(
     object_id: ObjectIdPath,
     user: CurrentUserDep,
     session: SessionDep,
+    request: Request,
+    background: BackgroundTasks,
 ) -> PhotoObjectOut:
     study_id = access.study.id
     await photo_of(session, study_id, document_id)
@@ -787,7 +798,34 @@ async def delete_object(
         before=_object_fields(row),
         detail={"document_id": str(document_id)},
     )
+    marks_changed(request, background, study_id, document_id, revision, f"{row.label} deleted")
     return object_out(deleted, names)
+
+
+def marks_changed(
+    request: Request,
+    background: BackgroundTasks,
+    study_id: uuid.UUID,
+    document_id: uuid.UUID,
+    revision: int,
+    why: str,
+) -> None:
+    """EVAL_REPORT 170 (``STEP_PICTURES``): draw the photo's marks as committed, after the
+    response (:func:`basis.pictures.photo_marks.save_after_change`)."""
+    settings: Settings = request.app.state.settings
+    if not settings.step_pictures:
+        return
+    background.add_task(
+        photo_marks.save_after_change,
+        get_sessionmaker(request),
+        get_storage(request),
+        get_storage_bucket(request),
+        enabled=settings.step_pictures,
+        study_id=study_id,
+        document_id=document_id,
+        revision=revision,
+        why=why,
+    )
 
 
 def _exclusion_record(row: PhotoObject) -> dict[str, Any] | None:
@@ -834,6 +872,7 @@ async def set_counted(
     object_id: ObjectIdPath,
     user: CurrentUserDep,
     session: SessionDep,
+    background: BackgroundTasks,
 ) -> PhotoObjectOut:
     reason = _reason_of(body)
     settings: Settings = request.app.state.settings
@@ -898,5 +937,13 @@ async def set_counted(
             "source": row.source,
             "reason": reason,
         },
+    )
+    marks_changed(
+        request,
+        background,
+        study_id,
+        document_id,
+        revision,
+        f"{row.label} {'counted again' if body.counted else 'marked Not counted'}",
     )
     return object_out(row, await exclusion_names(session, [row]))

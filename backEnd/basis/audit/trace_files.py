@@ -3,8 +3,9 @@
 
 A trace names files by URI with the sha256 recorded when they were written: each paid call's
 stored request and response (``llm_calls``), each export and its report files
-(``export.written``), each signed report (``report_signatures``) and each confirmed upload
-(``documents``). :func:`referenced_files` lists them from the rows (pure);
+(``export.written``), each signed report (``report_signatures``), each confirmed upload
+(``documents``) and each saved step picture (``step_pictures``, EVAL_REPORT 170).
+:func:`referenced_files` lists them from the rows (pure);
 :func:`read_files` opens each one through the storage abstraction and returns what it found:
 whether the object exists, its size and the sha256 of its bytes (hashed on a thread, never on
 the event loop), and its bytes where the caller asked to keep them (a call's request and
@@ -30,6 +31,8 @@ ROLE_REPORT: Final = "report"
 ROLE_ASSETS_CSV: Final = "assets_csv"
 ROLE_SIGNED_REPORT: Final = "signed_report"
 ROLE_UPLOAD: Final = "upload"
+#: A step picture (EVAL_REPORT 170); the role carries the source and step after a colon.
+ROLE_PICTURE: Final = "picture"
 #: The roles whose bytes are a model call's prompt or answer (what ``payloads`` inlines).
 PAYLOAD_ROLES: Final = frozenset({ROLE_REQUEST, ROLE_RESPONSE})
 
@@ -110,6 +113,17 @@ def referenced_files(rows: TraceRows) -> list[FileRef]:
             refs.append(
                 FileRef(
                     document.gcs_uri, document.sha256, ROLE_UPLOAD, "documents", str(document.id)
+                )
+            )
+    for picture in rows.pictures:
+        if picture.status == "saved" and picture.uri:
+            refs.append(
+                FileRef(
+                    picture.uri,
+                    picture.sha256,
+                    f"{ROLE_PICTURE}:{picture.source}:{picture.step}",
+                    "step_pictures",
+                    str(picture.id),
                 )
             )
     return refs

@@ -127,6 +127,10 @@
   firm for every row is caught), a row written after it gets its firm from the database, a
   row naming another firm is refused, the timeline stays append-only; ``llm_calls`` gains
   ``api_request_id`` and ``user_id``, NULL before it; it downgrades back to ``0043`` exactly;
+* ``0045_step_pictures`` (EVAL_REPORT 170) adds ``step_pictures``: a saved row names its file
+  with its sha256 and size and a missing row has a code and no file (either half alone is
+  refused), the source and status are from their lists, a row is never updated, and it
+  downgrades back to ``0044`` exactly;
 * upgrading at head is a no-op; offline (``--sql``) rendering works.
 
 Each test that changes the schema gets its own throwaway database in the shared
@@ -171,8 +175,8 @@ pytestmark = pytest.mark.integration
 # 0025_invitation_email lands after 0022 (user activity), 0023 (rate-limit hits) and 0024
 # (review drafts); 0026 (retention and alerts) revises 0025, and 0027_signature_input_versions
 # revises 0026 (it was 0024, then 0026, until the branches before it landed).
-HEAD = "0044"
-HISTORY = [f"{n:04d}" for n in range(44, 0, -1)]  # "0044" .. "0001"
+HEAD = "0045"
+HISTORY = [f"{n:04d}" for n in range(45, 0, -1)]  # "0045" .. "0001"
 EXPECTED_TRIGGERS = (
     {(f"{table}_set_updated_at", table) for table in UPDATED_AT_TABLES}
     | {(f"{table}_append_only", table) for table in APPEND_ONLY_TABLES}
@@ -2598,3 +2602,57 @@ async def test_0044_trace_ids_backfill_each_row_with_its_own_firm_and_an_exact_d
         assert await connection.fetchval("SELECT count(*) FROM llm_calls") == 2
     finally:
         await connection.close()
+
+
+async def test_0045_step_pictures_keeps_what_each_row_says_and_downgrades_exactly(
+    empty_database_url: str,
+) -> None:
+    url = empty_database_url
+    await upgrade(url, "0044")
+    at_0044 = await snapshot(url)
+    await upgrade(url, "0045")
+    connection = await asyncpg.connect(plain_dsn(url))
+    try:
+        user = await connection.fetchval(
+            "INSERT INTO users (firebase_uid, email) VALUES ('u1', 'u1@example.test') RETURNING id"
+        )
+        org = await connection.fetchval("INSERT INTO orgs (name) VALUES ('Acme') RETURNING id")
+        study = await connection.fetchval(
+            "INSERT INTO studies (org_id, created_by, property_name) VALUES ($1, $2, 'x') "
+            "RETURNING id",
+            org,
+            user,
+        )
+        insert = (
+            "INSERT INTO step_pictures (study_id, source, step, label, status, uri, sha256, "
+            "bytes, code) VALUES ($1, $2, 'all dots', '03-all-dots', $3, $4, $5, $6, $7) "
+            "RETURNING id"
+        )
+        sha = "a" * 64
+        saved = await connection.fetchval(
+            insert, study, "lidar", "saved", "gs://b/studies/x/p.jpg", sha, 10, None
+        )
+        await connection.fetchval(
+            insert, study, "capture", "missing", None, None, None, "BASIS-PICTURE-003"
+        )
+        refused = (
+            ("lidar", "saved", None, sha, 10, None),  # saved without its file
+            ("lidar", "saved", "gs://b/p.jpg", None, 10, None),  # saved without its hash
+            ("lidar", "missing", "gs://b/p.jpg", sha, 10, "c"),  # missing with a file
+            ("lidar", "missing", None, None, None, None),  # missing without a code
+            ("satellite", "saved", "gs://b/p.jpg", sha, 10, None),  # not a source
+            ("lidar", "drawn", "gs://b/p.jpg", sha, 10, None),  # not a status
+            ("lidar", "saved", "gs://b/p.jpg", sha, -1, None),  # negative size
+        )
+        for source, status, uri, digest, size, code in refused:
+            with pytest.raises(asyncpg.CheckViolationError):
+                await connection.fetchval(insert, study, source, status, uri, digest, size, code)
+        with pytest.raises(asyncpg.RestrictViolationError):
+            await connection.execute(
+                "UPDATE step_pictures SET label = 'changed' WHERE id = $1", saved
+            )
+        assert await connection.fetchval("SELECT count(*) FROM step_pictures") == 2
+    finally:
+        await connection.close()
+    await downgrade(url, "0044")
+    assert await snapshot(url) == at_0044

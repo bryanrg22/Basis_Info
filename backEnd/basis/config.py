@@ -1247,6 +1247,23 @@ class Settings(BaseSettings):
     geo_site_tolerance_pct: float = Field(default=5.0, gt=0, le=100)
     geo_recent_hours: float = Field(default=12.0, ge=0, le=720)
 
+    # STEP_PICTURES (true; EVAL_REPORT 170, the founder's rule of 2026-12-16: "a picture at every
+    # single step"): keep, with the study, the original input and a picture of every measuring
+    # step's output, each indexed in `step_pictures` and listed by the developer study trace
+    # (basis.pictures). The capture keeps each view's full screenshot (the viewer's panels and
+    # status bar) beside the clean crop, and a screenshot with the measure tool's line and reading
+    # on screen; the gather draws the lidar walk (the pin, the box read, every dot by height, the
+    # roof dots, the outline and walls, a side slice, the outline on the photo); a photo's marks
+    # are drawn on it when the localizer produces them and whenever an engineer changes them.
+    # A picture that cannot be drawn or stored never fails the step: its row says `missing` with
+    # the code. Section 170.4 measured the bytes a study adds. false: nothing is drawn or indexed
+    # (the files kept before section 170 are kept as they were).
+    # STEP_PICTURES_LIDAR_POINTS (true; section 170.4): with STEP_PICTURES, also keep the lidar
+    # points the shell was drawn from (compressed, 0.4 to 1.3 MB on four houses), the step's
+    # original input; the tiles themselves are not kept.
+    step_pictures: bool = True
+    step_pictures_lidar_points: bool = True
+
     @property
     def sketch_tolerance(self) -> Decimal | None:
         """What ``measurements_from_fields`` takes: the GLA tolerance with

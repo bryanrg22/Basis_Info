@@ -25,6 +25,8 @@ from basis.geo.http import PoliteClient
 from basis.geo.pg_store import PgGeoStore
 from basis.geo.workflow import PublicGeoWorkflow
 from basis.obs.logging import configure_logging
+from basis.pictures import Pictures
+from basis.pictures.pg_store import pg_picture_sink
 from basis.temporal.client import connect
 from basis.worker.work_steps import Resolver, WorkStepInterceptor, pg_resolver
 
@@ -61,6 +63,7 @@ async def run_geo_worker(settings: Settings, stop: asyncio.Event) -> None:
     sessionmaker = create_sessionmaker(engine)
     store = PgGeoStore(sessionmaker)
     storage, bucket = default_storage(settings)
+    pictures = Pictures(storage, pg_picture_sink(sessionmaker), enabled=settings.step_pictures)
     http = PoliteClient(
         host_interval_s=settings.geo_host_interval_s,
         timeout_s=settings.geo_request_timeout_s,
@@ -69,7 +72,16 @@ async def run_geo_worker(settings: Settings, stop: asyncio.Event) -> None:
     config = GatherConfig.of(settings)
 
     def gatherer(heartbeat: Callable[[str], None]) -> Gatherer:
-        return Gatherer(store, storage, bucket, http, config=config, heartbeat=heartbeat)
+        return Gatherer(
+            store,
+            storage,
+            bucket,
+            http,
+            config=config,
+            heartbeat=heartbeat,
+            pictures=pictures,
+            keep_points=settings.step_pictures_lidar_points,
+        )
 
     worker = build_geo_worker(client, settings, store, gatherer, resolve=pg_resolver(sessionmaker))
     polling = asyncio.create_task(worker.run())

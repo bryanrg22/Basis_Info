@@ -79,6 +79,8 @@ AREA_TITLES: Final[dict[str, str]] = {
     "MEASURE": "AI-drafted measurements: the drafts in the priced path (the lidar shell, room "
     "photos, the verify rule; EVAL_REPORT 110) and the measure tool's routes (`POST "
     "/v1/studies/{id}/property/site-drafts`; EVAL_REPORT 111); docs/api/MEASURE_DRAFTS.md",
+    "PICTURE": "Step pictures: a picture of every measuring step kept with the study "
+    "(basis.pictures, EVAL_REPORT 170; docs/api/STUDY_TRACE.md section 11)",
 }
 
 
@@ -5212,6 +5214,59 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         "Raise the budget; the next reopen measures the rooms.",
         "no",
         temporal_type="BudgetExceededError",
+    ),
+    # ------------------------------------------------------------------ PICTURE
+    _e(
+        E.PICTURE_RENDER_FAILED,
+        "outcome",
+        "a step picture (`basis.pictures`, `STEP_PICTURES`)",
+        "basis.pictures.record",
+        "Drawing the picture of a measuring step raised (a lidar step, a photo's marks): the "
+        "data it is drawn from did not hold what the drawing needs. The step itself, its "
+        "numbers and the study go on; only the picture is not kept.",
+        "A `step_pictures` row with `status` `missing`, this code and the error in `detail`; "
+        "the study trace lists it under the gap `picture_not_saved`; the worker's log line "
+        "with `error_code`.",
+        "A developer reads the error and the step's data; the next gather, capture or change "
+        "draws it again.",
+        "no",
+    ),
+    _e(
+        E.PICTURE_STORE_FAILED,
+        "outcome",
+        "a step picture (`basis.pictures`, `STEP_PICTURES`)",
+        "basis.pictures.record",
+        "The picture was drawn but writing it to storage failed. The step and the study go "
+        "on; only the picture is not kept.",
+        "A `step_pictures` row with `status` `missing`, this code and the storage error in "
+        "`detail`; the trace's gap `picture_not_saved`; a log line with `error_code`.",
+        "Check the storage the worker writes to; the next run of the step saves it again.",
+        "no",
+    ),
+    _e(
+        E.PICTURE_INPUT_MISSING,
+        "outcome",
+        "a step picture (`basis.pictures`, `STEP_PICTURES`)",
+        "basis.pictures.record",
+        "What the picture is drawn on is not there: no aerial view was gathered to put the "
+        "lidar's pin and outline on, a photo's file could not be read, or the step produced "
+        "nothing to draw. Nothing is drawn in its place.",
+        "A `step_pictures` row with `status` `missing`, this code and the reason in "
+        "`detail`; the trace's gap `picture_not_saved`.",
+        "None needed when the input is truly absent (no imagery at the point); otherwise "
+        "find why the input is missing.",
+        "no",
+    ),
+    _e(
+        E.PICTURE_NOT_RECORDED,
+        "outcome",
+        "a step picture (`basis.pictures`, `STEP_PICTURES`)",
+        "basis.pictures.pg_store",
+        "The picture's `step_pictures` row could not be written. The file may be in storage, "
+        "but the trace does not list it (the trace lists rows, never guesses from storage).",
+        "Only the worker's or the API's log line with `error_code`, the study and the URI.",
+        "Check the database the worker writes to.",
+        "no",
     ),
 )
 

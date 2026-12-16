@@ -28,6 +28,7 @@ python -m basis.audit.study_trace <study id> --verify              # and open ev
 python -m basis.audit.study_trace <study id> --verify --out t.json # and write the document
 python -m basis.audit.study_trace <study id> --payloads --out t.json   # with prompts and answers
 python -m basis.audit.study_trace <study id> --follow              # watch a running study
+python -m basis.audit.study_trace <study id> --save-pictures pics  # and copy every step picture out
 ```
 
 | Option | |
@@ -37,6 +38,7 @@ python -m basis.audit.study_trace <study id> --follow              # watch a run
 | `--max-payload-bytes N`, `--max-total-payload-bytes N` | the caps on inlined content: 256 KiB a file and 32 MiB in all by default |
 | `--out FILE` | write the whole document as one JSON file |
 | `--follow` | print each new entry once as it appears, reading again every `--interval` seconds (2 by default, by `study_events.seq` and new `llm_calls`; each read also counts the rows below what it has read, so a row that commits late is read and shown, not passed over: `event_out_of_order`), until the study waits at a review gate or ends and a read brings nothing new; then the totals, problems, gaps and verdict |
+| `--save-pictures DIR` | copy every step picture the trace lists (section 11) into `DIR`, named `<seq>-<source>-<label>`, after checking its sha256; a picture whose bytes do not match is not copied (implies `--verify`) |
 | `--storage-dir DIR` | a local storage root (the folder that holds the bucket folders) instead of the configured storage |
 | `--every-finding` | print every entry of every finding (the first 5 of each code otherwise) |
 | `--quiet` | no entry lines: the head and the ending only |
@@ -90,6 +92,7 @@ ran it is not recorded (section 9).
 | `entries` | the one time-ordered list (section 4) |
 | `totals` | `study` (entries, events, event types, first and last time, span, runs, files named, and the sums below), `by_kind`, `by_event`, `by_stage`, `by_step` (section 5) |
 | `requests` | every API request id on the trace and what it reached (section 10) |
+| `pictures` | `saved`, `missing`, `bytes`, and `by_source` (`capture`, `lidar`, `photo`) each `{saved, missing, bytes}`: the step pictures the `step_pictures` table lists (section 11) |
 | `problems`, `gaps` | findings (section 6) |
 | `not_checked`, `known_limits` | what a trace with no gap still does not prove (section 9) |
 | `matching`, `clock` | the rule that nests a call under a step, and how times are read (sections 4.2, 4.3) |
@@ -144,6 +147,7 @@ one (`<table>.row`) and is a gap.
 | `capture` | `capture.*` events, the steps (`capture.step_started`, `capture.step_ended`) included | on the terminal one: `capture` `{status, code, reason, views, started_at, finished_at}`; on a step row as for a gather's (`label` the view's) |
 | `alert` | an `alerts` row | `kind`, `key`, `payload` |
 | `client_error` | `client.error` and the `client_errors` row | `kind`, `screen`, `route`, `http_status`, `failed_request_id` |
+| `picture` | a `step_pictures` row (section 11) | `picture` `{source, step, label, position, status, content_type, bytes, width, height, what}` (`what` the row's own detail: what was drawn, the counts and the figures the picture shows); `gather_id`, `capture_id` or `document_id` by source; `files` for a saved one (role `picture:<source>:<step>`); `code` for a missing one |
 
 An event type the builder has never seen still gets its entry, with the kind its actor gives it.
 
@@ -198,7 +202,7 @@ stored: a study is one trace (its id), and an entry's `ids.id` is its span.
 
 An entry that names stored files lists them in `detail.files`: `{role, uri, sha256, check}`,
 with `bytes` and, on a mismatch, `actual_sha256`. `role` is `request`, `response`, `export`,
-`assets_csv`, `report:<name>`, `signed_report` or `upload`. `check`:
+`assets_csv`, `report:<name>`, `signed_report`, `upload` or `picture:<source>:<step>`. `check`:
 
 | | |
 |---|---|
@@ -270,6 +274,7 @@ checked and, last, the verdict.
 | `event_row_missing` | an event names a row its table does not hold |
 | `gather_open`, `capture_open` | a gather or capture has not finished |
 | `worker_steps_not_recorded` | a gather or capture that started has no step rows: written before EVAL_REPORT 167, or every step row's write failed. One that is still queued and never started is not one |
+| `picture_not_saved` | a step's picture was not kept: the step ran, and drawing it, reading its input or storing it failed. The row says which step and why (`BASIS-PICTURE-001` to `003`); the study itself went on |
 | `quiet_range` | nothing was recorded for more than 2 minutes while the study was in a processing stage, or is processing now |
 
 | Problem | |
@@ -419,6 +424,10 @@ No gap does not mean everything is fine. The document carries these statements i
   unchanged since they were written, not that they are what the provider received.
 * The firm's own history (`org_events`: invitations, roles, the report profile) and the gate
   drafts.
+* A step picture that was never recorded: a step whose `step_pictures` row could not be written
+  (`BASIS-PICTURE-004`, in the worker's log only), a gather or capture that ran before
+  EVAL_REPORT 170, a gather that read no lidar (no walk), or `STEP_PICTURES` off. The trace lists
+  the rows there are; it does not know which pictures there should have been.
 * The rows of each revision's outputs (rooms, components, assets): their changes appear as
   events; the rows themselves are not listed or compared.
 * The individual steps of a gather or a capture written before EVAL_REPORT 167: their workers
@@ -493,4 +502,31 @@ The run's version (`runs.workflow_version`, `run_version_unknown`) is the `GIT_S
 given. A local stack started from a checkout without `GIT_SHA` now reads it from the checkout
 (`<sha>`, or `<sha>-dirty` when `basis/` has uncommitted changes); a run recorded before still
 reads `unknown`.
+
+## 11. A picture of every step (`step_pictures`, EVAL_REPORT 170)
+
+Every measuring step keeps its original input and a picture of what it produced, as evidence
+for Basis developers and operators (never shown to a firm; provider names only here). One table,
+`step_pictures`, indexes them all; a row is written once and never changed.
+
+| Source | Step (`step`) and label | What is kept |
+|---|---|---|
+| `lidar` | `pin`, `area read`, `all dots`, `roof dots`, `outline`, `side slice`, `on the photo` (labels `01-pin` to `07-on-the-photo`) | the gather's lidar walk, one JPEG a step: the pin on the aerial, the box read, every dot by height, the roof dots, the outline and the walls with each side's length, a side slice across the ridge with the heights, and the drafts on the photo |
+| `lidar` | `points` | the raw dots read, every one with its height, class and echo (`.npz`; `STEP_PICTURES_LIDAR_POINTS`) |
+| `capture` | the view's kind (`aerial`, `oblique`, `history`, `street`); labels `<view>`, `<view>.full`, `<view>.status` | each stored view (indexed, not copied); when the view is the clean crop, the full screenshot before the crop, with the viewer's panels (`<view>.full.png`); the status strip each view's date was read from (indexed) |
+| `capture` | `ruler`, label `terrain` | the terrain reading's screenshot, with the measuring line and its panel on it (`ruler/terrain.png`) |
+| `capture` | `evidence`, label the code | the page a failed capture left (indexed) |
+| `photo` | `original` | the photo the marks were drawn on (the upload, indexed) |
+| `photo` | `marks drawn`, `marks changed` | the photo with every counted mark and its number, the counts by label in the caption: when the localizer drew them, and after each engineer change (add, delete, Not counted, counted again) |
+
+A row is `saved` (its `uri`, `sha256`, `bytes`, and the size in pixels for an image) or
+`missing` (its `code` and why in `detail.error`): a picture whose drawing failed
+(`BASIS-PICTURE-001`), whose store failed (`-002`) or whose input was not there (`-003`, for
+example the capture's ruler when the viewer gave no reading). A missing picture never fails the
+study, the gather or the capture: it is a `picture_not_saved` gap on the trace. A picture's own
+file is checked like any stored file (section 4.5): a file deleted or changed after it was
+written is `missing` or `mismatch`; the retention purge's deletion is `purged`.
+
+Pictures are drawn on a worker thread, never on the event loop. `STEP_PICTURES` (on) keeps
+them; off, nothing is drawn or stored and the steps run as before.
 
