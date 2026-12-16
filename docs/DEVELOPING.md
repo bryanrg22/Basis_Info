@@ -312,9 +312,16 @@ and is what CI runs), every runner prints its cost, and the tests never call a p
   repository variable enables it (it does not). `main` requires lint, test, the Docker
   build, the gitleaks scan and the client-data guard; a red check is fixed in the branch,
   never bypassed.
-- **The pull request body** follows `.github/PULL_REQUEST_TEMPLATE.md`: what changed, what was
-  measured (section numbers and headline numbers), the tests and the invariants they
-  protect, what is not verified and open, the gates with their results. The maintainer
+- **The pull request body** follows `.github/PULL_REQUEST_TEMPLATE.md`, written for the
+  maintainer to understand in a minute without reading code (his rule since 2026-12-16):
+  one plain sentence of what changes; a before/after he can see (a screenshot, a short excerpt
+  of real output, or a Mermaid chart, which GitHub renders); what was measured as a chart and
+  three to five one-number bullets; "is it safe" (what the tests and the planted mistakes
+  prove, CI, any deploy order) and "not checked" as short bullets. The technical part (what
+  changed by area, settings, codes, migration, EVAL_REPORT section, test files and their
+  invariants, the gates with their results) goes in the folded "Details for reviewers" block.
+  No jargon above the fold, numbers over adjectives, and never a private picture or a client's
+  figure. The maintainer
   reviews and merges; when two pull requests claim the same EVAL_REPORT section number or
   migration number, the second to land renumbers.
 - **After a merge** that changes behaviour a running stack depends on, rebuild the worker
