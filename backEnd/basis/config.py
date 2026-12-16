@@ -864,11 +864,25 @@ class Settings(BaseSettings):
     # section 176 measured; a part the surface cannot measure waits for the engineer with the
     # reason. Needs MEASURE_DRAFTS_EXTERIOR on (or unset with a gather asked). off: as before.
     measure_drafts_earth: Literal["off", "no_lidar", "no_shell"] = "off"
+    # MEASURE_DRAFTS_OVERHEAD_CHECK (off; EVAL_REPORT 175): compare the drafted roof's outline with
+    # the roof outline the gather's own straight-down picture shows at the pin. When on, the
+    # gather outlines the roof at the pin on its current public view with the worker's local
+    # Mask2Former (its building segments, the part under the pin; no paid call; a view coarser
+    # than 0.16 m a pixel is not read) and stores it beside the shell (`lidar.overhead`).
+    # Where more than 20 % of the drafted roof lies where the picture shows no roof (a
+    # neighbour's strip, a lobe into a tree), the roof disagrees. flag: the rows are drafted and
+    # priced as before and each is marked (`measure:DRAFT_OVERHEAD_DIFFERS`, the reason on
+    # `overhead_check`); refuse: none is drafted and each waits for the engineer with the
+    # reason. No outline (no sharp picture, no roof at the pin in it, a gather made with the
+    # setting off): the drafts stand and say they were not checked. See EVAL_REPORT 175 for what
+    # it caught and missed on the coverage houses. off: no outline made, nothing compared, the
+    # rows and the gather's record byte for byte as before. Off until Bryan decides.
     measure_drafts_exterior: bool | None = None
     measure_drafts_cut_roof: Literal["draft", "refuse"] = "refuse"
     measure_drafts_size_check: Literal["off", "refuse"] = "refuse"
     measure_drafts_wall_height: Literal["eave", "reread"] = "reread"
     measure_drafts_shape_check: Literal["off", "flag", "refuse"] = "off"
+    measure_drafts_overhead_check: Literal["off", "flag", "refuse"] = "off"
     measure_drafts_interior: bool = False
     measure_drafts_carry: bool = True
     measure_interior_model: str = "claude-sonnet-5-5"

@@ -487,6 +487,7 @@ class E:
     GEO_PIN_OFF_BUILDING = "BASIS-GEO-030"
     GEO_PIN_UNCHECKED = "BASIS-GEO-031"
     GEO_SOURCE_TOO_LARGE = "BASIS-GEO-032"
+    GEO_NO_OVERHEAD_OUTLINE = "BASIS-GEO-033"
 
     # SITE: AI-drafted site-item outlines on a top-down view (basis.vision.site_items)
     SITE_NOT_TOP_DOWN = "BASIS-SITE-001"
@@ -514,6 +515,8 @@ class E:
     MEASURE_DRAFTS_RATE_LIMITED = "BASIS-MEASURE-012"
     # MEASURE: the lidar roof draft against the footprint on record (EVAL_REPORT 173)
     MEASURE_DRAFT_SHAPE_DIFFERS = "BASIS-MEASURE-013"
+    # MEASURE: the lidar roof draft against the overhead picture's roof outline (EVAL_REPORT 175)
+    MEASURE_DRAFT_OVERHEAD_DIFFERS = "BASIS-MEASURE-014"
 
     # EARTH: the outside read from Google Earth's 3D surface where there is no lidar
     # (EVAL_REPORT 176; basis.geo.earth_surface, CAPTURE_EARTH_SURFACE, MEASURE_DRAFTS_EARTH)

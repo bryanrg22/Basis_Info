@@ -261,9 +261,11 @@ def shell_source(
     gather_id: str, lidar: Mapping[str, Any], shell: Mapping[str, Any]
 ) -> md.ShellSource:
     """The source a gather's stored lidar record gives the exterior drafts: the survey, its
-    year, the shell, the footprint on record and the name of a second lidar source. Pure."""
+    year, the shell, the footprint on record, the name of a second lidar source and the
+    overhead picture's roof outline (EVAL_REPORT 175). Pure."""
     year, project = lidar.get("year"), lidar.get("project")
     structure, named = lidar.get("structure"), lidar.get("source_name")
+    overhead = lidar.get("overhead")
     return md.ShellSource(
         gather_id,
         project if isinstance(project, str) else None,
@@ -271,6 +273,7 @@ def shell_source(
         shell,
         structure if isinstance(structure, dict) else None,
         named if isinstance(named, str) and named else None,
+        overhead if isinstance(overhead, dict) else None,
     )
 
 
