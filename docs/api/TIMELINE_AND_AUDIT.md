@@ -112,7 +112,7 @@ GET /v1/studies/{id}/timeline?limit=200&cursor=<next_cursor>&event_type=activity
 | `capture.part_failed` | system | A part did not work while the capture went on: history, street level, an unread date (EVAL_REPORT 99) | `code` 018 to 021; `detail`: `reason` (the engineer's sentence), `part`, `signal`, `evidence` where a page was involved |
 | `geo.requested` | engineer, or system | A gather of the public records was queued (`POST .../property/public`, or beside a capture) | `entity_id` the gather; `detail.pin_version` (docs/api/PUBLIC_GEO.md) |
 | `geo.started`, `geo.completed` | system | The geo worker began or finished the gather | `entity_id` the gather; `code` `BASIS-GEO-014` on completion, `detail.views`, `detail.failed`, and since EVAL_REPORT 161 `detail.lidar`: which lidar the gather used or why none (below) |
-| `geo.source_failed` | system | One public source failed; the others went on | `code` the `BASIS-GEO-<nnn>`; `detail`: `source`, `kind`, `detail`, `seconds` |
+| `geo.source_failed` | system | One public source failed; the others went on. Also, with `detail.status` `throttled` (EVAL_REPORT 163): the lidar tile server refused a further connection (HTTP 429 or 503) and the tiles were read over fewer; that read did not fail and its outcome in the gather's `sources` is `ok` | `code` the `BASIS-GEO-<nnn>`; `detail`: `source`, `kind`, `status` (`failed` or `throttled`), `detail`, `seconds` |
 | `geo.site_area_checked` | system | The parcel was checked against the appraisal's site area | `code` `BASIS-GEO-012` (flag) or `-013` (adjacent parcels match), none when they agree; `detail` the check |
 | `geo.failed` | system | The gather failed (the step after its retries, or the workflow did not start) | `code`; `detail.reason` |
 
@@ -129,7 +129,7 @@ from one that was not, and why.
 | `shell` | with `used`: `drafted` (a building shell with no part refused), `refused` (a part was refused), `unread` (its points could not be read) or `off` (`GEO_SHELL` off); null otherwise |
 | `shell_code` | the first part the shell refused (`refused`) or why it could not be read (`unread`); null otherwise |
 | `footprint_on_record` | whether the building footprint on record was found at the pin (`GEO_STRUCTURE`); null when the gather did not ask or stored no lidar |
-| `settings` | **only when the gather stored no lidar record** (`none`, `failed`, `off`): the seventeen lidar settings in force, by setting name (`GEO_LIDAR`, `GEO_LIDAR_FALLBACK`, `GEO_SHELL` and the rest, docs/api/PUBLIC_GEO.md). A gather that stored a record keeps them on the record (`geo_gathers.lidar.settings`), not here |
+| `settings` | **only when the gather stored no lidar record** (`none`, `failed`, `off`): the eighteen lidar settings in force, by setting name (`GEO_LIDAR`, `GEO_LIDAR_FALLBACK`, `GEO_SHELL` and the rest, docs/api/PUBLIC_GEO.md). A gather that stored a record keeps them on the record (`geo_gathers.lidar.settings`), not here |
 
 An event written before section 161 has no `detail.lidar`; the gather's own row still says
 what it found (`GET .../property/public`).

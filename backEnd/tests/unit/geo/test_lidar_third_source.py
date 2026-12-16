@@ -5,6 +5,7 @@ Scripted sources and stub readers; no network."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -63,6 +64,8 @@ class Readers:
         federal: bool = False,
         second: str = "none",
         third: str = "points",
+        served: int = 1,
+        throttled: int | None = None,
     ):
         self.federal: list[tuple[float, ...]] = []
         self.second: list[tuple[float, ...]] = []
@@ -102,7 +105,17 @@ class Readers:
             read = shell.PointsRead(
                 shell_points(lon, lat), UNIT.label, UNIT.link, 2, 150_000_000, ("X: none",)
             )
-            return usgs_tiles.TilesRead(read, UNIT, "vpc", ("a.laz", "b.laz"), 600.0, 9.0)
+            return usgs_tiles.TilesRead(
+                read,
+                UNIT,
+                "vpc",
+                ("a.laz", "b.laz"),
+                600.0,
+                9.0,
+                connections=served,
+                throttled=throttled,
+                throttled_url=None if throttled is None else f"{UNIT.link}/LAZ/b.laz",
+            )
 
         monkeypatch.setattr(lidar, "summarize", found)
         monkeypatch.setattr(shell, "read_points", read)
@@ -131,6 +144,9 @@ async def test_with_neither_federal_nor_noaa_lidar_the_tiles_are_read_and_named(
     assert metres(box) == pytest.approx((40,) * 4, abs=0.1)
     (kw,) = readers.third_kw
     assert kw["deadline_s"] == 77.0 and kw["max_bytes"] == 123_000_000
+    # one connection a tile (BOTH): the reader is called as it was before EVAL_REPORT 163
+    assert set(kw) == {"deadline_s", "max_bytes", "progress"}
+    assert stored["tile_connections"] == 1
     made = stored["shell"]
     assert made["method"] is not None and made["project"] == UNIT.label and made["nodes"] == 2
     assert made["wall_height"]["reads"] == 3 and stored["structure"]["area_m2"] > 0
@@ -140,6 +156,60 @@ async def test_with_neither_federal_nor_noaa_lidar_the_tiles_are_read_and_named(
         (usgs_tiles.SOURCE, "ok"),
     ]
     assert outcomes[2]["bytes"] == 150_000_000 and not store.incidents
+
+
+IN_PARTS = replace(BOTH, lidar_tile_connections=4)
+
+
+async def test_the_tiles_are_read_over_the_connections_set_and_the_record_says_how_many(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``GEO_LIDAR_TILE_CONNECTIONS`` (EVAL_REPORT 163)."""
+    readers = Readers(monkeypatch, served=3)
+    stored, outcomes, store = await run(tmp_path, IN_PARTS)
+    (kw,) = readers.third_kw
+    assert kw["connections"] == 4 and kw["deadline_s"] == 77.0
+    assert stored["tile_connections"] == 3  # what the tiles were read over, not what was asked
+    assert stored[trace.SETTINGS]["GEO_LIDAR_TILE_CONNECTIONS"] == 4
+    assert pairs(outcomes)[-1] == (usgs_tiles.SOURCE, "ok") and not store.incidents
+    # the same record as one connection's, but for the two things that say how it was read
+    Readers(monkeypatch)
+    plain, _, _ = await run(tmp_path, BOTH)
+    for record in (stored, plain):
+        record["shell"].pop("seconds")
+    assert plain.pop("tile_connections") == 1 and stored.pop("tile_connections") == 3
+    lidar_differs_only_in(plain, stored, GEO_LIDAR_TILE_CONNECTIONS=(1, 4))
+
+
+@pytest.mark.parametrize("status", [429, 503])
+async def test_a_download_the_server_limited_is_an_incident_and_the_read_stands(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    Readers(monkeypatch, served=2, throttled=status)
+    stored, outcomes, store = await run(tmp_path, IN_PARTS)
+    assert stored["source"] == usgs_tiles.SOURCE and stored["tile_connections"] == 2
+    assert stored["shell"]["method"] is not None
+    # the read is the tiles' outcome, ok; the limit is not one of the gather's sources
+    assert pairs(outcomes) == [
+        (g.LIDAR_SOURCE, "none"),
+        (noaa.SOURCE, "none"),
+        (usgs_tiles.SOURCE, "ok"),
+    ]
+    assert trace.lidar_trace(outcomes, stored)["outcome"] == "used"
+    (incident,) = store.incidents
+    assert (incident.source_id, incident.code, incident.http_status) == (
+        usgs_tiles.SOURCE,
+        E.GEO_SOURCE_HTTP,
+        status,
+    )
+    assert incident.url == f"{UNIT.link}/LAZ/b.laz"
+    assert incident.detail is not None and "2 of 4 connections" in incident.detail
+    (event,) = [d for kind, d in store.events if kind == "geo.source_failed"]
+    assert (event["source"], event["status"], event["code"]) == (
+        usgs_tiles.SOURCE,
+        "throttled",
+        E.GEO_SOURCE_HTTP,
+    )
 
 
 async def test_noaa_failing_is_its_incident_and_the_tiles_are_read_still(
@@ -308,6 +378,10 @@ def test_the_setting_its_values_and_the_caps() -> None:
     plain = Settings(_env_file=None, env="test")
     config = GatherConfig.of(plain)
     assert plain.geo_lidar_fallback == config.lidar_fallback == "noaa"
+    # EVAL_REPORT 163: one connection a tile unless a deployment asks for more, and the third
+    # source still off, because the server refused a connection in the measurement
+    assert plain.geo_lidar_tile_connections == config.lidar_tile_connections == 1
+    assert GatherConfig().lidar_tile_connections == 1
     assert config.lidar_tile_max_bytes == plain.geo_lidar_tile_max_mb * 1_000_000
     assert config.lidar_tile_deadline_s == plain.geo_lidar_tile_deadline_s
     both = Settings(
@@ -320,15 +394,27 @@ def test_the_setting_its_values_and_the_caps() -> None:
     got = GatherConfig.of(both)
     assert got.lidar_fallback == "noaa+usgs" and got.lidar_tile_max_bytes == 250_000_000
     assert got.lidar_tile_deadline_s == 300
+    # GEO_LIDAR_TILE_CONNECTIONS (EVAL_REPORT 163): 1 to 8, the deployment's value the gather's
+    for connections in (1, 3, 8):
+        one = Settings(_env_file=None, env="test", geo_lidar_tile_connections=connections)
+        assert GatherConfig.of(one).lidar_tile_connections == connections
+        assert GatherConfig.of(one).lidar_settings()["GEO_LIDAR_TILE_CONNECTIONS"] == connections
     for bad in (
         {"geo_lidar_fallback": "usgs"},
         {"geo_lidar_tile_max_mb": 0},
         {"geo_lidar_tile_deadline_s": 1800},  # past the gather's own 30 minutes
+        {"geo_lidar_tile_connections": 0},
+        {"geo_lidar_tile_connections": 9},  # more than a public server is asked for
     ):
         with pytest.raises(ValueError):
             Settings(_env_file=None, env="test", **bad)  # type: ignore[arg-type]
     text = (Path(__file__).parents[3] / ".env.example").read_text(encoding="utf-8")
-    for line in ("GEO_LIDAR_FALLBACK=", "GEO_LIDAR_TILE_MAX_MB=", "GEO_LIDAR_TILE_DEADLINE_S="):
+    for line in (
+        "GEO_LIDAR_FALLBACK=",
+        "GEO_LIDAR_TILE_MAX_MB=",
+        "GEO_LIDAR_TILE_DEADLINE_S=",
+        "GEO_LIDAR_TILE_CONNECTIONS=",
+    ):
         assert f"\n{line}\n" in text
     assert GatherConfig().lidar_fallback == "off"
 

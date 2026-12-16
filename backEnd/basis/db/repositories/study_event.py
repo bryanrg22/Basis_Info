@@ -119,7 +119,9 @@ Event vocabulary (``event_type``; the actor in brackets):
   ``settings`` only where no lidar record was stored to carry them;
   :func:`basis.geo.trace.lidar_trace`, EVAL_REPORT 161); ``geo.source_failed`` [system]: one
   public source failed and the others went on (``code`` the ``BASIS-GEO-<nnn>``; ``detail``:
-  ``source``, ``kind``, ``detail``, ``seconds``); ``geo.site_area_checked`` [system]: the
+  ``source``, ``kind``, ``status``, ``detail``, ``seconds``; ``status`` ``throttled`` is the
+  lidar tile server refusing a further connection while the tiles were read all the same,
+  EVAL_REPORT 163); ``geo.site_area_checked`` [system]: the
   parcel checked against the appraisal's site area (``code`` a flag or an adjacent-parcels
   match, none when they agree; ``detail`` the check); ``geo.failed`` [system]: the gather
   failed (``code``, ``detail.reason``) (migration ``0038``, docs/api/PUBLIC_GEO.md).
