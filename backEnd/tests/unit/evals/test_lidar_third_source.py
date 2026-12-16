@@ -413,6 +413,7 @@ async def test_without_a_tile_cache_nothing_of_a_tile_is_written_to_disk(
             "NAD83(2011) / Montana",
             connections=4,
             throttled=429 if len(asked) == 2 else None,
+            refusals=2 if len(asked) == 2 else 0,
         )
 
     router = Router()
@@ -438,6 +439,7 @@ async def test_without_a_tile_cache_nothing_of_a_tile_is_written_to_disk(
     assert got["g1"]["connections"] == 4 and got["g1"]["throttled"] is None
     assert got["g1"]["download_seconds"] == 150.0  # this read's own: there is no cache log
     assert got["g2"]["throttled"] == 429 and got["g1"]["deadline_s"] == 600.0
+    assert (got["g1"]["refusals"], got["g2"]["refusals"]) == (0, 2)
     assert paused.count(90.0) == 2  # between the houses, not before the first
     for name in ("g1", "g2", "g3"):  # each house's own requests, and only its own
         (noted,) = json.loads((out / "houses" / name / "requests.json").read_text())

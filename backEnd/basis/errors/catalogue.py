@@ -4674,7 +4674,7 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         "error",
         "the geo worker (`python -m basis.geo`)",
         "basis.geo.http",
-        "A public source answered an HTTP error (after the retries for 429 and 5xx) or the connection failed. Also recorded, with the status, when the lidar tile server refuses a further connection (429 or 503) while a tile is read over several (`GEO_LIDAR_TILE_CONNECTIONS`): the tile is then read over fewer connections and that read does not fail.",
+        "A public source answered an HTTP error (after the retries for 429 and 5xx) or the connection failed. Also recorded, with the status and the count, when the lidar tile server refuses a further connection (429 or 503) while a tile is read over several (`GEO_LIDAR_TILE_CONNECTIONS`): the connection is asked for again after a wait, up to three refusals a tile, and that read does not fail.",
         "The source's outcome in the gather's `sources` with this `code`; a `geo.source_failed` timeline event; the `geo_incidents` row for the code and the source; the worker's log line with `error_code`.",
         "Nothing for the engineer: the other sources go on. Operators read the incident; a source failing for days is marked unavailable in `basis/geo/sources.json`.",
         "automatic",

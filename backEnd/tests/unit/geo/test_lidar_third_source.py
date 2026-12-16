@@ -381,10 +381,12 @@ async def test_a_long_download_heartbeats(tmp_path: Path, monkeypatch: pytest.Mo
 def test_the_setting_its_values_and_the_caps() -> None:
     plain = Settings(_env_file=None, env="test")
     config = GatherConfig.of(plain)
-    assert plain.geo_lidar_fallback == config.lidar_fallback == "noaa"
-    # EVAL_REPORT 163: one connection a tile unless a deployment asks for more, and the third
-    # source still off, because the server refused a connection in the measurement
-    assert plain.geo_lidar_tile_connections == config.lidar_tile_connections == 1
+    # EVAL_REPORT 165: the third source on and eight connections a tile, by the rule written
+    # before the reads (11 of 15 houses inside the deadline, none wrong, one refusal that cost
+    # speed only, peak memory inside the worker's 2 GiB); GatherConfig's own default stays the
+    # gather before (off, one stream), as for every other source
+    assert plain.geo_lidar_fallback == config.lidar_fallback == "noaa+usgs"
+    assert plain.geo_lidar_tile_connections == config.lidar_tile_connections == 8
     assert GatherConfig().lidar_tile_connections == 1
     assert config.lidar_tile_max_bytes == plain.geo_lidar_tile_max_mb * 1_000_000
     assert config.lidar_tile_deadline_s == plain.geo_lidar_tile_deadline_s

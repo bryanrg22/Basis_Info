@@ -678,6 +678,17 @@ async def test_the_wait_after_a_refusal_doubles_and_is_spread_at_random() -> Non
     assert h.refusal_wait(h.MAX_PART_REFUSALS, None, 20.0, 0.0) is None
 
 
+async def test_the_first_refusals_status_is_the_one_reported_and_every_one_counted() -> None:
+    body = body_of(40_000)
+    server = Server(body)
+    server.answers[1] = refuse(429)
+    server.answers[2] = refuse(503)
+    slept: list[float] = []
+    got = await read_noting(server, 2, slept)
+    assert got.content == body and (got.throttled, got.refusals) == (429, 2)
+    assert "HTTP 503 to a further connection (2)" in got.note
+
+
 @pytest.mark.parametrize("status", [429, 503])
 async def test_refused_up_to_the_cap_no_more_are_opened_and_the_body_is_whole(
     status: int,
