@@ -227,8 +227,11 @@ def test_the_summary_is_measured_as_the_federal_one_is() -> None:
 
 def test_the_setting_and_its_default() -> None:
     plain = Settings(_env_file=None, env="test")
-    assert plain.geo_lidar_fallback == "noaa"
-    assert GatherConfig.of(plain).lidar_fallback == "noaa"
+    # noaa from EVAL_REPORT 137; noaa+usgs (NOAA first, then the USGS tiles) since 165
+    assert plain.geo_lidar_fallback == "noaa+usgs"
+    assert GatherConfig.of(plain).lidar_fallback == "noaa+usgs"
+    noaa_only = Settings(_env_file=None, env="test", geo_lidar_fallback="noaa")
+    assert GatherConfig.of(noaa_only).lidar_fallback == "noaa"
     off = Settings(_env_file=None, env="test", geo_lidar_fallback="off")
     assert GatherConfig.of(off).lidar_fallback == "off"
     with pytest.raises(ValueError):

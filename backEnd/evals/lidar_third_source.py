@@ -12,7 +12,12 @@ Four stages over one directory, every one free (public sources, no key, no model
     is started past ``--budget-mb`` in all. Without ``--tiles`` no tile is written to disk:
     each is held in memory for its read and dropped (:class:`WatchingTransport` logs it).
     ``--connections`` reads each tile over that many connections (EVAL_REPORT 163) and
-    ``--deadline-s`` stops a house's read there, as the gather does.
+    ``--deadline-s`` stops a house's read there, as the gather does. A refused connection is
+    the client's to wait out (EVAL_REPORT 165); the run stops itself (``stopped.json``) when
+    the plain first request of a tile is refused twice in a row, when refusals in the run
+    (every house in ``--out``) reach ``--max-refusals``, or when the tile server answers 401,
+    403 or 451 (it may be blocking the address): no request is sent to it after that.
+    ``--pause-s`` waits between houses.
 
 ``speed``
     One tile at a time, whole, in memory, over 1, 2, 4 and 8 connections (``--connections``)
@@ -149,32 +154,109 @@ class CachingTransport(httpx.AsyncBaseTransport):
         await self.inner.aclose()
 
 
+class RunStopped(RuntimeError):
+    """The run's stop rule (EVAL_REPORT 165): nothing more is asked of the tile server. Not an
+    ``httpx`` error, so the client does not retry it: it ends the read and the run."""
+
+
+#: Answers that may mean the address is being blocked rather than slowed: stop at once.
+BLOCKED_STATUSES: Final = frozenset({401, 403, 451})
+
+
+class _NotedStream(httpx.AsyncByteStream):
+    """An answer's body passed through untouched, its end noted (seconds, bytes) in ``row``."""
+
+    def __init__(self, inner: Any, row: dict[str, Any], started: float) -> None:
+        self.inner, self.row, self.started = inner, row, started
+        self.row["bytes"] = 0
+
+    def _end(self, how: str) -> None:
+        if "ended_s" not in self.row:
+            self.row["ended_s"] = round(time.monotonic() - self.started, 2)
+            self.row["ended"] = how
+
+    async def __aiter__(self) -> Any:
+        try:
+            async for chunk in self.inner:
+                self.row["bytes"] += len(chunk)
+                yield chunk
+        except BaseException:
+            self._end("broken")
+            raise
+        self._end("whole")
+
+    async def aclose(self) -> None:
+        self._end("closed")
+        await self.inner.aclose()
+
+
 class WatchingTransport(httpx.AsyncBaseTransport):
     """The network untouched, and every answer noted: seconds since the transport was made,
-    status, the range asked and the range answered. Nothing is kept of a body and nothing is
-    written to disk. ``budget_hit`` and ``fetched`` are :class:`CachingTransport`'s, never
-    reached: a run without a tile cache has no download budget."""
+    status, the range asked and the range answered, ``Retry-After``, and when and how its
+    body ended (read whole, closed at a cut, broken) with its bytes. Nothing is kept of a body
+    and nothing is written to disk. ``budget_hit`` and ``fetched`` are
+    :class:`CachingTransport`'s, never reached: a run without a tile cache has no download
+    budget.
+
+    With ``guard_host``, the run's stop rule for that host (EVAL_REPORT 165): once its plain
+    first request (no ``Range``) has been refused (429, 503) twice in a row, refusals reach
+    ``max_refusals`` (``prior`` counted from earlier houses), or it answers 401, 403 or 451,
+    ``stop`` says why and every later request to it raises :class:`RunStopped` unsent."""
 
     budget_hit = False
 
-    def __init__(self, inner: Any = None) -> None:
+    def __init__(
+        self,
+        inner: Any = None,
+        *,
+        guard_host: str | None = None,
+        max_refusals: int | None = None,
+        prior: int = 0,
+    ) -> None:
         self.inner = inner if inner is not None else httpx.AsyncHTTPTransport()
         self.started = time.monotonic()
         self.seen: list[dict[str, Any]] = []
         self.fetched = 0
+        self.guard_host = guard_host
+        self.max_refusals = max_refusals
+        self.refusals = prior
+        self.plain_refused = 0  # plain first requests refused in a row
+        self.stop: str | None = None
+
+    def _judge(self, row: Mapping[str, Any]) -> None:
+        status = int(row["status"])
+        if status in BLOCKED_STATUSES:
+            self.stop = f"HTTP {status} from the tile server: it may be blocking the address"
+        elif status in THROTTLE_STATUSES:
+            self.refusals += 1
+            if row["range"] is None:
+                self.plain_refused += 1
+                if self.plain_refused >= 2:
+                    self.stop = "the plain first request of a tile was refused twice in a row"
+            if self.max_refusals is not None and self.refusals >= self.max_refusals:
+                limit = self.max_refusals
+                self.stop = f"{self.refusals} refusals in the run (the limit is {limit})"
+        elif row["range"] is None:
+            self.plain_refused = 0
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        guarded = self.guard_host is not None and request.url.host == self.guard_host
+        if guarded and self.stop is not None:
+            raise RunStopped(self.stop)
         response = await self.inner.handle_async_request(request)
-        self.seen.append(
-            {
-                "at_s": round(time.monotonic() - self.started, 2),
-                "host": request.url.host,
-                "file": request.url.path.rsplit("/", 1)[-1],
-                "status": response.status_code,
-                "range": request.headers.get("range"),
-                "content_range": response.headers.get("content-range"),
-            }
-        )
+        row: dict[str, Any] = {
+            "at_s": round(time.monotonic() - self.started, 2),
+            "host": request.url.host,
+            "file": request.url.path.rsplit("/", 1)[-1],
+            "status": response.status_code,
+            "range": request.headers.get("range"),
+            "content_range": response.headers.get("content-range"),
+            "retry_after": response.headers.get("retry-after"),
+        }
+        self.seen.append(row)
+        if guarded:
+            self._judge(row)
+        response.stream = _NotedStream(response.stream, row, self.started)
         return response
 
     def throttled(self) -> list[dict[str, Any]]:
@@ -205,6 +287,27 @@ def download_seconds(logs: Sequence[Path], urls: Sequence[str]) -> float | None:
     if not urls or any(u not in seen for u in urls):
         return None
     return round(sum(seen[u] for u in urls), 1)
+
+
+#: The USGS download server the tiles come from (EVAL_REPORT 155): the host the run's stop
+#: rule watches.
+TILE_HOST: Final = "rockyweb.usgs.gov"
+
+
+async def pause_between(seconds: float) -> None:
+    """The wait between two houses of ``collect`` (``--pause-s``)."""
+    await asyncio.sleep(seconds)
+
+
+def refusals_so_far(houses: Path) -> int:
+    """The refusals the tile server gave in the houses of this run already read (their
+    ``requests.json``): the run's stop rule counts across processes."""
+    total = 0
+    for noted in houses.glob("*/requests.json"):
+        for row in lc._read(noted):
+            if row.get("host") == TILE_HOST and row.get("status") in THROTTLE_STATUSES:
+                total += 1
+    return total
 
 
 def max_rss_mb() -> float:
@@ -270,6 +373,14 @@ async def read_house(
             code=exc.code,
             detail=str(exc.detail)[:200],
             lidar_seconds=round(time.monotonic() - started, 2),
+            max_rss_mb=max_rss_mb(),
+        )
+        return
+    except RunStopped as exc:
+        res.update(
+            outcome="stopped",
+            detail=str(exc)[:200],
+            lidar_seconds=round(time.monotonic() - started, 2),
         )
         return
     res.update(
@@ -312,6 +423,8 @@ async def read_house(
         download_seconds=download_seconds(logs, got.tiles),
         connections=got.connections,
         throttled=got.throttled,
+        refusals=got.refusals,
+        deadline_s=deadline_s,
     )
     if res["download_seconds"] is None and isinstance(transport, WatchingTransport):
         res["download_seconds"] = round(got.seconds_download, 1)  # no cache: this read's own
@@ -326,12 +439,20 @@ async def run_collect(args: argparse.Namespace) -> int:
     )
     log = out / "downloads.jsonl"
     logs = [log, *args.prefetch_log]
+    stop_file = out / "stopped.json"
+    if stop_file.is_file():
+        print(f"not started: the run stopped before ({lc._read(stop_file)['why']})", flush=True)
+        rec.finish({"houses": 0, "stopped": lc._read(stop_file)["why"]})
+        return 0
     transport: CachingTransport | WatchingTransport = (
-        WatchingTransport()
+        WatchingTransport(
+            guard_host=TILE_HOST, max_refusals=args.max_refusals, prior=refusals_so_far(houses)
+        )
         if args.tiles is None
         else CachingTransport(args.tiles, log, int(args.budget_mb * 1_000_000))
     )
     client = PoliteClient(host_interval_s=args.interval_s, transport=transport)
+    started_houses = 0
     try:
         for old in sorted((args.second / "houses").iterdir()):
             was = lc._read(old / "result.json") if (old / "result.json").is_file() else {}
@@ -353,6 +474,9 @@ async def run_collect(args: argparse.Namespace) -> int:
             if free_gb(out) < args.min_free_gb:
                 print(f"stopped before {old.name}: under {args.min_free_gb} GB free", flush=True)
                 break
+            if started_houses and args.pause_s > 0:
+                await pause_between(args.pause_s)
+            started_houses += 1
             await read_house(
                 client,
                 transport,
@@ -367,8 +491,9 @@ async def run_collect(args: argparse.Namespace) -> int:
             print(old.name, res["outcome"], res.get("project"), res.get("bytes"), flush=True)
             if isinstance(transport, WatchingTransport):
                 lc._write(done.with_name("requests.json"), transport.seen)
-                if transport.throttled() or res.get("throttled") is not None:
-                    print(f"stopped after {old.name}: the server limited a download", flush=True)
+                if transport.stop is not None:
+                    lc._write(stop_file, {"after": old.name, "why": transport.stop})
+                    print(f"stopped after {old.name}: {transport.stop}", flush=True)
                     break
                 transport.seen = []
     finally:
@@ -419,6 +544,8 @@ async def download_once(
             seconds=round(seconds, 2),
             kb_s=round(len(got.content) / KB / seconds, 1) if seconds > 0 else None,
             served=got.connections,
+            opened=got.opened,
+            refusals=got.refusals,
             attempts=got.attempts,
             throttled=got.throttled,
             note=got.note,
@@ -694,6 +821,8 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     collect.add_argument("--connections", type=int, default=1)
     collect.add_argument("--deadline-s", type=float, dest="deadline_s")
     collect.add_argument("--min-free-gb", type=float, default=1.0, dest="min_free_gb")
+    collect.add_argument("--max-refusals", type=int, default=10, dest="max_refusals")
+    collect.add_argument("--pause-s", type=float, default=0.0, dest="pause_s")
     speed = sub.add_parser("speed")
     speed.add_argument("--out", type=Path, required=True)
     speed.add_argument("--url", nargs="+", required=True, help="tiles, read one at a time")

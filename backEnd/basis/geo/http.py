@@ -29,8 +29,17 @@ care a public server is owed:
   exactly the range asked, of the same total length, with the same ``ETag``. Anything else (a
   ``200``: the server does not honour ranges; another range; a coded body) is dropped unread
   and the connections already reading go on as they were: with one, that is the plain download;
-* a ``429`` or ``503`` to a further connection is the server saying it has enough of them: no
-  more are opened for that body, and the answer says so (``Fetched.throttled``);
+* a ``429`` or ``503`` to a further connection is the server saying "not now" (EVAL_REPORT
+  165): the connection is asked for again after the ``Retry-After`` the server sent (never
+  sooner than ``connect_interval_s``; a ``Retry-After`` past :data:`MAX_RETRY_AFTER_S` ends the
+  opening instead of being cut short), or with none after a wait that doubles from twice
+  ``connect_interval_s``; after :data:`MAX_PART_REFUSALS` refusals no more are opened for that
+  body. Every refusal is counted and the answer says so (``Fetched.throttled``,
+  ``Fetched.refusals``);
+* at most ``connections`` read at once: a connection that has read its stretch frees its
+  place, and another may open (still ``connect_interval_s`` after the last one) for the second
+  half of the largest stretch left; no body costs more than
+  :data:`MAX_PART_REQUESTS_PER_CONNECTION` further requests a connection asked;
 * an answer that shows the file changed while it was read (another ``ETag``; a ``200`` to a
   conditional range after a ``206`` was accepted) refuses the body
   (:data:`~basis.errors.codes.E.GEO_SOURCE_BAD_RESPONSE`): parts of two files are never joined;
@@ -62,8 +71,14 @@ USER_AGENT: Final = "Basis-public-geo/1.0 (property records; polite client)"
 MAX_RETRY_AFTER_S: Final = 120.0
 RETRY_STATUSES: Final = frozenset({429, 500, 502, 503, 504})
 #: What a server answers a connection it will not serve yet (RFC 6585 section 4; RFC 9110
-#: section 15.6.4). To a further connection of a body read in parts: open no more.
+#: section 15.6.4). To a further connection of a body read in parts: wait, then ask again.
 THROTTLE_STATUSES: Final = frozenset({429, 503})
+#: The refusals of further connections one body takes before it opens no more (EVAL_REPORT
+#: 165): the read goes on over the connections it has.
+MAX_PART_REFUSALS: Final = 3
+#: The further requests one body may send, a connection asked: a bound on what the server is
+#: asked whatever the speeds (EVAL_REPORT 165's model sends at most one more than asked).
+MAX_PART_REQUESTS_PER_CONNECTION: Final = 2
 #: The least time between two connections opened for one body (EVAL_REPORT 163.3: USGS's
 #: download server refused the third of three requests 5 s apart and accepted six of six 15 s
 #: apart).
@@ -98,13 +113,22 @@ class Fetched:
     content: bytes
     seconds: float
     attempts: int
-    #: The connections the body was read over (EVAL_REPORT 163); 1: one stream, as always.
+    #: The most connections that read the body at one time (EVAL_REPORT 163); 1: one stream,
+    #: as always.
     connections: int = 1
-    #: The status (429 or 503) the server refused a connection with while this body was read
-    #: over more than one, where it did: the body was read over fewer than asked.
+    #: The status (429 or 503) the server first refused a further connection with while this
+    #: body was read in parts, where it did (EVAL_REPORT 165: the connection was asked for again
+    #: after a wait, up to :data:`MAX_PART_REFUSALS` refusals).
     throttled: int | None = None
     #: Why a further connection was not used, in words; empty when every one asked for was.
     note: str = ""
+    #: How many times the server answered 429 or 503 while this body was asked for over more
+    #: than one connection (EVAL_REPORT 165): further connections refused, and the first
+    #: request of an attempt refused, over every attempt. 0 with one connection.
+    refusals: int = 0
+    #: The connections that carried bytes of the body in all, a freed place taken again
+    #: included (EVAL_REPORT 165); never fewer than ``connections``.
+    opened: int = 1
 
     def json(self) -> Any:
         import json
@@ -210,9 +234,31 @@ class _Stretch:
 class _Parts:
     """How one body was read (what :class:`Fetched` reports)."""
 
-    connections: int = 1
+    connections: int = 1  # the most reading at once
     throttled: int | None = None
     note: str = ""
+    refusals: int = 0
+    opened: int = 1  # every connection that carried bytes
+
+
+def refusal_wait(
+    refusals: int, retry_after: float | None, connect_interval_s: float, jitter: float
+) -> float | None:
+    """How long to wait before a further connection is asked for again after the server
+    refused it for the ``refusals``-th time (EVAL_REPORT 165), or ``None``: ask no more.
+
+    The ``Retry-After`` the server sent is honoured (RFC 6585 section 4, RFC 9110 section
+    10.2.3: how long the client "ought to wait before making a follow-up request"), never
+    shorter than ``connect_interval_s``; one past :data:`MAX_RETRY_AFTER_S` ends the opening,
+    since asking sooner would disregard it. With none, the wait doubles from twice the interval
+    (curl's ``--retry`` doubles its wait; aria2's ``--retry-wait`` is a fixed one), times 1 to
+    1.5 at random (``jitter`` in 0 to 1) so that two clients refused together do not ask again
+    together. After :data:`MAX_PART_REFUSALS` refusals: none."""
+    if refusals >= MAX_PART_REFUSALS:
+        return None
+    if retry_after is not None:
+        return None if retry_after > MAX_RETRY_AFTER_S else max(retry_after, connect_interval_s)
+    return connect_interval_s * 2.0**refusals * (1.0 + 0.5 * jitter)
 
 
 @dataclass
@@ -272,8 +318,10 @@ class PoliteClient:
         download's heartbeat). With neither, the request is the plain one it always was.
         ``connections`` above 1 (EVAL_REPORT 163) reads the body over up to that many
         connections where the server proves it serves ranges of it (the module docstring); 1 is
-        the request it always was. Once the server has answered 429 or 503, a retry is one
-        stream. ``connect_interval_s`` and ``min_part_bytes`` default to
+        the request it always was. A further connection refused with 429 or 503 is asked for
+        again after a wait (:func:`refusal_wait`); once the server has answered 429 or 503, a
+        retry of the whole request is one stream. ``connect_interval_s`` and ``min_part_bytes``
+        default to
         :data:`CONNECT_INTERVAL_S` and :data:`MIN_PART_BYTES`."""
         interval = CONNECT_INTERVAL_S if connect_interval_s is None else connect_interval_s
         least = MIN_PART_BYTES if min_part_bytes is None else min_part_bytes
@@ -282,6 +330,7 @@ class PoliteClient:
         attempt = 0
         started = self.clock()
         throttled: int | None = None
+        refused = 0  # refusals of the attempts before this one (connections above 1)
         while True:
             attempt += 1
             async with lock:
@@ -307,6 +356,7 @@ class PoliteClient:
                         response = await self._streamed(url, params, headers, max_bytes, progress)
                 except httpx.TimeoutException as exc:
                     throttled = parts.throttled if throttled is None else throttled
+                    refused += parts.refusals
                     error: SourceError | None = SourceError(
                         E.GEO_SOURCE_TIMEOUT, f"no answer within {self.timeout_s:g} s", url=url
                     )
@@ -314,6 +364,7 @@ class PoliteClient:
                     cause: Exception = exc
                 except httpx.HTTPError as exc:
                     throttled = parts.throttled if throttled is None else throttled
+                    refused += parts.refusals
                     error = SourceError(
                         E.GEO_SOURCE_HTTP, f"connection failed: {type(exc).__name__}", url=url
                     )
@@ -331,6 +382,8 @@ class PoliteClient:
                             connections=parts.connections,
                             throttled=parts.throttled if throttled is None else throttled,
                             note=parts.note,
+                            refusals=refused + parts.refusals,
+                            opened=parts.opened,
                         )
                     error = SourceError(
                         E.GEO_SOURCE_HTTP,
@@ -342,7 +395,8 @@ class PoliteClient:
                     if response.status_code not in RETRY_STATUSES:
                         raise error
                     if connections > 1 and response.status_code in THROTTLE_STATUSES:
-                        throttled = response.status_code
+                        throttled = response.status_code if throttled is None else throttled
+                        refused += 1
                     retry_after = _retry_after(response.headers.get("retry-after"))
             assert error is not None
             if attempt > self.retries:
@@ -442,26 +496,34 @@ class PoliteClient:
             first = _Stretch(0, total - 1, 0, total - 1)
             stretches = [first]
             received = 0
+            # The connections reading now, and an event set whenever one has finished (read
+            # its stretch, been closed at its cut, or failed): its place is free.
+            live = 1
+            freed = asyncio.Event()
 
             async def read(source: httpx.Response, stretch: _Stretch) -> None:
-                nonlocal received
-                async for chunk in source.aiter_bytes():
-                    take = min(len(chunk), stretch.left())
-                    if take > 0:
-                        view[stretch.cursor : stretch.cursor + take] = chunk[:take]
-                        stretch.cursor += take
-                        received += take
-                        if progress is not None:
-                            progress(received)
-                    if stretch.left() <= 0 and stretch.end != stretch.asked_end:
-                        # Cut short: the rest of this answer is another connection's, so the
-                        # server is not left sending it.
-                        await source.aclose()
-                        return
-                if stretch.left() > 0:
-                    raise httpx.RemoteProtocolError(
-                        f"the body ended {stretch.left()} bytes early", request=source.request
-                    )
+                nonlocal received, live
+                try:
+                    async for chunk in source.aiter_bytes():
+                        take = min(len(chunk), stretch.left())
+                        if take > 0:
+                            view[stretch.cursor : stretch.cursor + take] = chunk[:take]
+                            stretch.cursor += take
+                            received += take
+                            if progress is not None:
+                                progress(received)
+                        if stretch.left() <= 0 and stretch.end != stretch.asked_end:
+                            # Cut short: the rest of this answer is another connection's, so
+                            # the server is not left sending it.
+                            await source.aclose()
+                            return
+                    if stretch.left() > 0:
+                        raise httpx.RemoteProtocolError(
+                            f"the body ended {stretch.left()} bytes early", request=source.request
+                        )
+                finally:
+                    live -= 1
+                    freed.set()
 
             async def read_part(
                 held: contextlib.AsyncExitStack, source: httpx.Response, stretch: _Stretch
@@ -472,14 +534,29 @@ class PoliteClient:
             running: set[asyncio.Task[None]] = set()
 
             async def open_more() -> None:
-                """One further connection at a time, each for the second half of the largest
-                stretch still unread, until there are ``connections`` or one is not usable."""
-                while parts.connections < connections:
-                    await self.sleep(connect_interval_s)
+                """One further connection at a time, ``connect_interval_s`` or more apart, each
+                for the second half of the largest stretch still unread, whenever fewer than
+                ``connections`` are reading (a connection that has read its stretch frees its
+                place). A refused one is asked for again after :func:`refusal_wait`. It stops
+                when the largest stretch is too small to split, the refusals or the further
+                requests a body may send run out, or an answer is not usable."""
+                nonlocal live
+                wait = connect_interval_s
+                asks = 0
+                while True:
+                    await self.sleep(wait)
+                    wait = connect_interval_s
+                    while live >= connections:
+                        freed.clear()
+                        await freed.wait()
                     await self._turn(host)
                     largest = max(stretches, key=_Stretch.left)
                     if largest.left() < 2 * min_part_bytes:
                         return
+                    if asks >= MAX_PART_REQUESTS_PER_CONNECTION * connections:
+                        parts.note = f"{asks} further requests sent for this body: no more"
+                        return
+                    asks += 1
                     start, last = largest.cursor + largest.left() // 2, largest.end
                     asked = {
                         **(headers or {}),
@@ -498,9 +575,22 @@ class PoliteClient:
                             return
                         status = answer.status_code
                         if status in THROTTLE_STATUSES:
-                            parts.throttled = status
-                            parts.note = f"HTTP {status} to a further connection"
-                            return
+                            if parts.throttled is None:
+                                parts.throttled = status
+                            parts.refusals += 1
+                            then = refusal_wait(
+                                parts.refusals,
+                                _retry_after(answer.headers.get("retry-after")),
+                                connect_interval_s,
+                                self.jitter(),
+                            )
+                            times = f"HTTP {status} to a further connection ({parts.refusals})"
+                            if then is None:
+                                parts.note = f"{times}: no more opened"
+                                return
+                            parts.note = f"{times}: asked again after {then:.0f} s"
+                            wait = then
+                            continue
                         changed = SourceError(
                             E.GEO_SOURCE_BAD_RESPONSE,
                             "the file changed while it was read in parts",
@@ -531,7 +621,9 @@ class PoliteClient:
                         largest.end = start - 1
                         stretch = _Stretch(start, last, start, last)
                         stretches.append(stretch)
-                        parts.connections += 1
+                        parts.opened += 1
+                        live += 1
+                        parts.connections = max(parts.connections, live)
                         running.add(asyncio.create_task(read_part(held.pop_all(), answer, stretch)))
 
             opening = asyncio.create_task(open_more())
