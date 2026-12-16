@@ -528,3 +528,5 @@ async def test_a_worker_killed_in_attempt_two_leaves_its_start_on_the_record(rig
     reasons = [i["reason"] for i in gap["items"] if activity_id in i["reason"]]
     assert len(reasons) == 2 and all("(attempt 3 ended after it)" in r for r in reasons)
     assert document["verdict"]["complete"] is False
+    # Three workers wrote at once, and no time-against-seq alarm (EVAL_REPORT 167).
+    assert "event_out_of_order" not in {g["code"] for g in document["gaps"]}

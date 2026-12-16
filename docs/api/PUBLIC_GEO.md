@@ -291,7 +291,8 @@ Timeline events: `geo.requested` (engineer, or system when the capture queued it
 `geo.source_failed`, `geo.site_area_checked` (the check's result, `code` 012 or 013 when it is
 not `agree`), `geo.completed` (`BASIS-GEO-014`, views and failures counted), `geo.failed`.
 
-**Its steps (EVAL_REPORT 167).** Each source read is a step on the study's timeline: a
+**Its steps (EVAL_REPORT 167; for Basis developers only).** Each source read is a step on
+the developers' study trace, never on the firm's timeline: a
 `geo.step_started` row before it and a `geo.step_ended` row after it (the two share
 `detail.step_id`), with the worker's start, the duration, the `outcome` (`ok`, `none`, `blank`,
 `failed`, `error`, `cancelled`) and the code. The steps are `parcels`, `imagery year`, `imagery`

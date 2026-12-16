@@ -7,7 +7,9 @@ activity interceptor (``basis.worker.interceptors``) in their own short transact
 activity's own transaction may never commit. The route ``GET /v1/studies/{id}/timeline`` and
 the export's ``summary.timeline`` read it by study; ``GET /v1/me/activity`` reads one user's
 own rows across their studies (:meth:`StudyEventRepository.list_for_actor`)
-(docs/api/TIMELINE_AND_AUDIT.md).
+(docs/api/TIMELINE_AND_AUDIT.md). Some rows are for Basis developers only
+(:data:`OPERATOR_ONLY_EVENTS`): none of these reads returns them; the developers' study trace
+reads them.
 
 Event vocabulary (``event_type``; the actor in brackets):
 
@@ -22,10 +24,10 @@ Event vocabulary (``event_type``; the actor in brackets):
   first, the workflow's ``transition`` converges);
 * ``gate.opened`` [system]: the workflow opened a review gate (the study is
   ``waiting_review`` at ``stage``);
-* ``activity.started`` [system]: one attempt of an activity began, written by the worker's
-  interceptor before the attempt runs (``started_at``, ``attempt``, the Temporal ids and
-  ``detail.origin``; no ``duration_ms``); an attempt with this row and no end row started and
-  never ended (EVAL_REPORT 167);
+* ``activity.started`` [system; developers only, :data:`OPERATOR_ONLY_EVENTS`]: one attempt of an
+  activity began, written by the worker's interceptor before the attempt runs (``started_at``,
+  ``attempt``, the Temporal ids and ``detail.origin``; no ``duration_ms``); an attempt with this row
+  and no end row started and never ended (EVAL_REPORT 167);
 * ``activity.completed`` / ``activity.failed`` / ``activity.cancelled`` [system]: one
   attempt of an activity ended; ``started_at``, ``duration_ms``, ``attempt``, ``code`` and
   ``detail.error`` on a failure;
@@ -105,41 +107,39 @@ Event vocabulary (``event_type``; the actor in brackets):
   view saved or removed, on the Property page or for an outside row at the assets review
   (``entity_id`` the view, ``after``/``before`` its panorama id, direction, zoom, note and the
   row's component ``label`` or null; migrations ``0041`` and ``0042``, EVAL_REPORT 126, 127);
-* ``capture.requested`` [engineer], ``capture.started`` / ``capture.completed`` [system]: a
-  capture of the property (``entity_id`` the capture; ``code`` ``E.CAPTURE_COMPLETED`` on
-  completion); ``capture.paused`` / ``capture.failed`` [system]: ``code`` the
-  ``BASIS-CAPTURE-<nnn>``, ``detail`` the engineer's sentence (``reason``), ``resume_at``, the
-  signal, its HTTP status and the evidence prefix (migration ``0036``); ``capture.part_failed``
-  [system]: a part of the capture did not work while it went on (history, street level, an
-  unread date; ``code`` 018 to 021, ``detail`` the engineer's sentence, ``part`` and the
-  evidence; EVAL_REPORT 99); ``capture.step_started`` / ``capture.step_ended`` [system]: one
-  step of the capture (the worker's attempt, ``locate``, ``pin check``, each ``view``, the
-  ``history``, ``street`` and ``terrain`` parts) began or ended, as a gather's steps below;
-* ``geo.requested`` [engineer, or system beside a capture]: a gather of the public records
-  queued (``entity_id`` the gather, ``detail.pin_version``); ``geo.started`` [system]: the geo
-  worker began it; ``geo.completed`` [system]: it finished (``code`` ``E.GEO_COMPLETED``;
-  ``detail``: ``gather_id``, ``views``, ``failed`` the count of sources that failed, and
-  ``lidar``, which lidar the gather used or why none: ``outcome`` ``used`` / ``none`` /
-  ``failed`` / ``off``, ``source``, ``project``, ``year``, ``code``, ``shell`` ``drafted`` /
-  ``refused`` / ``unread`` / ``off``, ``shell_code``, ``footprint_on_record``, and
-  ``settings`` only where no lidar record was stored to carry them;
-  :func:`basis.geo.trace.lidar_trace`, EVAL_REPORT 161); ``geo.source_failed`` [system]: one
-  public source failed and the others went on (``code`` the ``BASIS-GEO-<nnn>``; ``detail``:
-  ``source``, ``kind``, ``status``, ``detail``, ``seconds``; ``status`` ``throttled`` is the
-  lidar tile server refusing a further connection while the tiles were read all the same,
-  EVAL_REPORT 163, with ``refusals`` the count, EVAL_REPORT 165); ``geo.site_area_checked``
-  [system]: the parcel checked against the appraisal's site area (``code`` a flag or an
-  adjacent-parcels match, none when they agree; ``detail`` the check); ``geo.failed``
-  [system]: the gather
-  failed (``code``, ``detail.reason``) (migration ``0038``, docs/api/PUBLIC_GEO.md);
-  ``geo.step_started`` / ``geo.step_ended`` [system]: one step of the gather (the worker's
-  attempt, ``detail.level`` ``attempt``; each source read: ``parcels``, ``imagery year``,
-  ``imagery``, ``lidar`` and each ``lidar source``, ``structure``, ``lidar shell``, ``site
-  check``) began or ended: ``entity_id`` the gather, the attempt's Temporal ids, ``started_at``;
-  on the end ``duration_ms`` and ``code``; ``detail``: ``step``, ``step_id`` (shared by the two
-  rows), ``parent_step_id``, ``source``, ``view``, ``year``, ``gather_id``, and on the end
-  ``outcome`` (``ok``, ``none``, ``blank``, ``failed``, ``error``, ``cancelled``, ``paused``)
-  and ``error`` (:mod:`basis.worker.work_steps`, EVAL_REPORT 167).
+* ``capture.requested`` [engineer], ``capture.started`` / ``capture.completed`` [system]: a capture
+  of the property (``entity_id`` the capture; ``code`` ``E.CAPTURE_COMPLETED`` on completion);
+  ``capture.paused`` / ``capture.failed`` [system]: ``code`` the ``BASIS-CAPTURE-<nnn>``, ``detail``
+  the engineer's sentence (``reason``), ``resume_at``, the signal, its HTTP status and the evidence
+  prefix (migration ``0036``); ``capture.part_failed`` [system]: a part of the capture did not work
+  while it went on (history, street level, an unread date; ``code`` 018 to 021, ``detail`` the
+  engineer's sentence, ``part`` and the evidence; EVAL_REPORT 99); ``capture.step_started`` /
+  ``capture.step_ended`` [system; developers only]: one step of the capture (the worker's attempt,
+  ``locate``, ``pin check``, each ``view``, the ``history``, ``street`` and ``terrain`` parts) began
+  or ended, as a gather's steps below;
+* ``geo.requested`` [engineer, or system beside a capture]: a gather of the public records queued
+  (``entity_id`` the gather, ``detail.pin_version``); ``geo.started`` [system]: the geo worker began
+  it; ``geo.completed`` [system]: it finished (``code`` ``E.GEO_COMPLETED``; ``detail``:
+  ``gather_id``, ``views``, ``failed`` the count of sources that failed, and ``lidar``, which lidar
+  the gather used or why none: ``outcome`` ``used`` / ``none`` / ``failed`` / ``off``, ``source``,
+  ``project``, ``year``, ``code``, ``shell`` ``drafted`` / ``refused`` / ``unread`` / ``off``,
+  ``shell_code``, ``footprint_on_record``, and ``settings`` only where no lidar record was stored to
+  carry them; :func:`basis.geo.trace.lidar_trace`, EVAL_REPORT 161); ``geo.source_failed`` [system]:
+  one public source failed and the others went on (``code`` the ``BASIS-GEO-<nnn>``; ``detail``:
+  ``source``, ``kind``, ``status``, ``detail``, ``seconds``; ``status`` ``throttled`` is the lidar
+  tile server refusing a further connection while the tiles were read all the same, EVAL_REPORT 163,
+  with ``refusals`` the count, EVAL_REPORT 165); ``geo.site_area_checked`` [system]: the parcel
+  checked against the appraisal's site area (``code`` a flag or an adjacent-parcels match, none when
+  they agree; ``detail`` the check); ``geo.failed`` [system]: the gather failed (``code``,
+  ``detail.reason``) (migration ``0038``, docs/api/PUBLIC_GEO.md); ``geo.step_started`` /
+  ``geo.step_ended`` [system; developers only]: one step of the gather (the worker's attempt,
+  ``detail.level`` ``attempt``; each source read: ``parcels``, ``imagery year``, ``imagery``,
+  ``lidar`` and each ``lidar source``, ``structure``, ``lidar shell``, ``site check``) began or
+  ended: ``entity_id`` the gather, the attempt's Temporal ids, ``started_at``; on the end
+  ``duration_ms`` and ``code``; ``detail``: ``step``, ``step_id`` (shared by the two rows),
+  ``parent_step_id``, ``source``, ``view``, ``year``, ``gather_id``, and on the end ``outcome``
+  (``ok``, ``none``, ``blank``, ``failed``, ``error``, ``cancelled``, ``paused``) and ``error``
+  (:mod:`basis.worker.work_steps`, EVAL_REPORT 167).
 
 Durations: an ``activity.*`` end row carries ``started_at`` (the attempt's start on the
 worker's clock) and ``duration_ms`` (monotonic on the worker), so a step's duration never
@@ -225,6 +225,24 @@ class ActorEventPage:
 
 MAX_ACTIVITY_PAGE: Final = 200
 
+#: Rows for Basis developers only (EVAL_REPORT 167): every attempt's start, and a public-records
+#: gather's and a property capture's own steps. They are read by the developers' study trace
+#: (``GET /v1/ops/studies/{id}/trace`` and ``python -m basis.audit.study_trace``, through
+#: :class:`~basis.db.repositories.study_trace.StudyTraceRepository`), never by a firm: every
+#: read on this repository leaves them out, so the timeline, its steps, the audit, a user's
+#: activity and the export's ``summary.timeline`` are what they were before the rows existed.
+#: A new reader of ``study_events`` outside this repository is refused by
+#: ``tests/unit/db/test_operator_only_events.py`` until it says how it treats them.
+OPERATOR_ONLY_EVENTS: Final = frozenset(
+    {
+        "activity.started",
+        "geo.step_started",
+        "geo.step_ended",
+        "capture.step_started",
+        "capture.step_ended",
+    }
+)
+
 
 class StudyEventRepository:
     def __init__(self, session: AsyncSession) -> None:
@@ -289,8 +307,12 @@ class StudyEventRepository:
         event_types: Sequence[str] | None = None,
     ) -> EventPage:
         """The study's events in ``seq`` order, optionally after ``after_seq`` (keyset) and
-        limited; ``next_seq`` is the cursor for the next page (None on the last)."""
-        stmt = select(StudyEvent).where(StudyEvent.study_id == study_id)
+        limited; ``next_seq`` is the cursor for the next page (None on the last). Never the
+        developer-only rows (:data:`OPERATOR_ONLY_EVENTS`), whatever ``event_types`` names."""
+        stmt = select(StudyEvent).where(
+            StudyEvent.study_id == study_id,
+            StudyEvent.event_type.not_in(OPERATOR_ONLY_EVENTS),
+        )
         if after_seq is not None:
             stmt = stmt.where(StudyEvent.seq > after_seq)
         if event_types:
@@ -318,7 +340,8 @@ class StudyEventRepository:
         ``before_seq`` (keyset), between ``since`` and ``until`` (inclusive, on
         ``created_at``) and of ``event_types``; each with the study's id and property name.
         ``next_seq`` is the cursor for the next page (None on the last). Served by
-        ``ix_study_events_actor_id_seq`` (migration ``0022``)."""
+        ``ix_study_events_actor_id_seq`` (migration ``0022``). Never the developer-only rows
+        (:data:`OPERATOR_ONLY_EVENTS`)."""
         if not 1 <= limit <= MAX_ACTIVITY_PAGE:
             raise ValueError(f"limit must be between 1 and {MAX_ACTIVITY_PAGE}")
         stmt = (
@@ -328,7 +351,10 @@ class StudyEventRepository:
                 OrgMember,
                 and_(OrgMember.org_id == Study.org_id, OrgMember.user_id == user_id),
             )
-            .where(StudyEvent.actor_id == user_id)
+            .where(
+                StudyEvent.actor_id == user_id,
+                StudyEvent.event_type.not_in(OPERATOR_ONLY_EVENTS),
+            )
         )
         if before_seq is not None:
             stmt = stmt.where(StudyEvent.seq < before_seq)

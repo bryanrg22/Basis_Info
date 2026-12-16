@@ -168,7 +168,8 @@ next to the capture's files: `evidence/<time>-<code>/page.png`, `page.html`, `pa
 018 to 021 and 026 leave a `capture.part_failed` event (code, the engineer's sentence, `part`,
 and the evidence for 018 to 020 and 026) instead of `capture.failed`.
 
-**Its steps (EVAL_REPORT 167).** Each part of a capture is a step on the study's timeline: a
+**Its steps (EVAL_REPORT 167; for Basis developers only).** Each part of a capture is a step
+on the developers' study trace, never on the firm's timeline: a
 `capture.step_started` row before it and a `capture.step_ended` row after it (sharing
 `detail.step_id`), with the worker's start, the duration, the `outcome` and the code: `locate`
 (the page load or search, with the `pin check` inside it), each `view` (`detail.label`),

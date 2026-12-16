@@ -11,7 +11,10 @@ app: the route is under `/v1/ops` (platform operators) and the command needs the
 
 The same facts, one table at a time, are on the firm's own routes: `GET .../timeline`,
 `.../timeline/steps`, `.../audit` (docs/api/TIMELINE_AND_AUDIT.md) and `.../spend`, `.../calls`
-(docs/api/STUDY_RESULT.md). Those are unchanged.
+(docs/api/STUDY_RESULT.md). Those are unchanged. The rows written for developers only (every
+attempt's `activity.started`, a gather's and a capture's `*.step_started` / `*.step_ended`,
+EVAL_REPORT 167) are on this trace and on none of those routes
+(docs/api/TIMELINE_AND_AUDIT.md "Rows for Basis developers only").
 
 ## 1. Two ways to read it
 
@@ -33,7 +36,7 @@ python -m basis.audit.study_trace <study id> --follow              # watch a run
 | `--payloads` | inline each call's stored request and response in the document (implies `--verify`) |
 | `--max-payload-bytes N`, `--max-total-payload-bytes N` | the caps on inlined content: 256 KiB a file and 32 MiB in all by default |
 | `--out FILE` | write the whole document as one JSON file |
-| `--follow` | print each new entry once as it appears, reading again every `--interval` seconds (2 by default, by `study_events.seq` and new `llm_calls`), until the study waits at a review gate or ends and a read brings nothing new; then the totals, problems, gaps and verdict |
+| `--follow` | print each new entry once as it appears, reading again every `--interval` seconds (2 by default, by `study_events.seq` and new `llm_calls`; each read also counts the rows below what it has read, so a row that commits late is read and shown, not passed over: `event_out_of_order`), until the study waits at a review gate or ends and a read brings nothing new; then the totals, problems, gaps and verdict |
 | `--storage-dir DIR` | a local storage root (the folder that holds the bucket folders) instead of the configured storage |
 | `--every-finding` | print every entry of every finding (the first 5 of each code otherwise) |
 | `--quiet` | no entry lines: the head and the ending only |
@@ -256,7 +259,7 @@ checked and, last, the verdict.
 | `file_unreadable` | a stored file could not be read |
 | `files_purged` | the retention purge deleted the study's uploads and call payloads (the exports are kept, and still checked) |
 | `event_seq_hole` | between two of the study's events, `seq` values belong to no row of any study: a write that rolled back, or a deleted row |
-| `event_out_of_order` | `seq` and the recorded time disagree about which of two events came first. Seen by a few milliseconds on ordinary scripted runs where several writers record at once, more often since each attempt writes its start (EVAL_REPORT 167.8) |
+| `event_out_of_order` | a row committed after a row with a higher `seq` (for a call, a later recorded time) had already been read, so a reader paging by that order alone would never see it. Found by `--follow`, which reads it on its next poll and shows it: said as resolved. Since EVAL_REPORT 167; before, it compared `created_at` with `seq`, which healthy concurrent writers disagree on (`created_at` is when the row's transaction began, `seq` when the row was inserted), and fired on 8 of 10 healthy lifecycle runs |
 | `event_without_actor` | an event is attributed to a person and names no user |
 | `action_without_request_id` | an engineer's action carries no request id |
 | `step_without_request_id` | a step attempt names no request and does not say that no request caused it (`detail.origin` `system`): written before EVAL_REPORT 166, or its request's id was lost on the way |

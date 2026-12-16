@@ -11,6 +11,7 @@ test_study_trace_rows.py``.
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
@@ -21,7 +22,7 @@ from basis.audit.study_trace import MAX_ITEMS_PER_CODE, build_trace
 from basis.audit.trace_files import FileRead
 from basis.db.enums import Stage, StudyStatus
 from basis.db.models import Alert, ClientError
-from basis.db.repositories.study_trace import SeqHoles
+from basis.db.repositories.study_trace import LateRow, SeqHoles
 
 
 def trace(
@@ -631,7 +632,10 @@ def test_holes_past_the_listed_ones_are_still_counted() -> None:
     assert gap["items"][1]["entry"] is None and "300 more seq values" in gap["items"][1]["reason"]
 
 
-def test_events_whose_seq_and_time_disagree_are_a_gap() -> None:
+def test_events_whose_seq_and_time_disagree_are_no_gap() -> None:
+    """``created_at`` is when the row's transaction began and ``seq`` when it was inserted:
+    a writer that began first and inserted second disagrees with no fault (EVAL_REPORT 167;
+    section 164 reported it, and every healthy lifecycle run then had one)."""
     seed = clean_study()
     seed.rows()
     seed.renumber = False
@@ -639,14 +643,24 @@ def test_events_whose_seq_and_time_disagree_are_a_gap() -> None:
     first, second = ordered[3], ordered[4]
     first.seq, second.seq = second.seq, first.seq  # the later row got the lower seq
     document = trace(seed)
-    gap = only(document, "gaps", "event_out_of_order")
-    entry = names(document, gap["items"][0])
-    assert entry["ids"]["event_seq"] == first.seq
-    assert (
-        f"event seq {first.seq} follows seq {second.seq} and was recorded"
-        in gap["items"][0]["reason"]
+    assert document["gaps"] == [] and document["verdict"]["complete"] is True
+
+
+def test_a_row_read_again_below_what_was_read_is_said_resolved() -> None:
+    """A re-read that found a row committed below the last ``seq`` read (``--follow``):
+    the trace has it, and says a reader by ``seq`` alone would not."""
+    seed = clean_study()
+    rows = seed.rows()
+    late = sorted(rows.events, key=lambda e: e.seq)[2]
+    rows = replace(rows, late=(LateRow("study_events", str(late.id), late.seq, "seq 99"),))
+    document = build_trace(rows, files=seed.files())
+    [gap] = document["gaps"]
+    assert gap["code"] == "event_out_of_order" and gap["open"] == 0
+    assert document["verdict"]["complete"] is True and document["problems"] == []
+    assert gap["items"][0]["reason"].startswith(
+        f"event seq {late.seq} became visible after seq 99 had been read"
     )
-    assert "ms before it" in gap["items"][0]["reason"]
+    assert names(document, gap["items"][0])["ids"]["event_seq"] == late.seq
 
 
 def test_an_engineers_event_with_no_user_or_no_request_id_is_a_gap() -> None:

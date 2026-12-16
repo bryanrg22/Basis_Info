@@ -30104,8 +30104,9 @@ Section 164.8 listed what the study trace could not show. Section 166 closed the
 a study be traceable: a step's start was not recorded (so a worker killed in attempt 2 or later
 left nothing of its own), the worker's log was almost entirely the HTTP client's line for each
 request, and the public-records gather and the property capture wrote no step events and named
-neither the study nor the request in their log lines. For developers and operators; what a firm
-sees changes only in that its timeline has more rows (167.7).
+neither the study nor the request in their log lines. For Basis developers only: the new rows
+are on the developers' study trace and on nothing a firm reads (167.10); a firm's view of a run
+is what it was before.
 
 ### 167.1 What the established work does, and what was taken
 
@@ -30319,7 +30320,7 @@ GAPS: none
 follow it.)
 
 The study's totals: entries 53 before, 78 after (25 start rows, one per attempt); steps 25 and
-attempts 25 both times; the gaps were the same except `event_out_of_order` (167.8). From the
+attempts 25 both times; the gaps were the same except `event_out_of_order` (167.11). From the
 same run, a start row was written a median of 1.6 ms after the worker began the attempt
 (at most 6.3 ms, 25 attempts).
 
@@ -30327,12 +30328,8 @@ same run, a start row was written a median of 1.6 ms after the worker began the 
 
 * Nothing to migrate and no deploy order: the rows use existing columns; the workers can be
   deployed before or after the API.
-* The firm's timeline (`GET .../timeline`) has more rows: an `activity.started` row for every
-  attempt, and the gathers' and captures' step rows. The steps view and the export's
-  `summary.timeline.steps` read end rows only and do not change; the export's
-  `summary.timeline.events` has the start rows too (without the export step's own, as before).
-  The study screen's "Recorded events" list shows every row it is given
-  (`web/FRONTEND_BACKLOG.md` section 39).
+* A firm sees nothing new: the new rows are left out of every read a firm reaches (167.10).
+  `web/FRONTEND_BACKLOG.md` section 39 says so.
 * A step row's `detail.error` holds the exception's type only; its message (which can name a
   page or a host) is in the worker's log line, for operators.
 * `LOG_HTTP_REQUESTS=true` brings every request line back, which on the local worker is about
@@ -30349,19 +30346,13 @@ same run, a start row was written a median of 1.6 ms after the worker began the 
   scripted browser (`locate`, `pin check`, `view`, the block signals), its construction on
   Temporal. The `history`, `street` and `terrain` steps, and the gather's `structure` and
   `lidar shell` steps, are written by the same helper and were read, not asserted by a test.
-* **`event_out_of_order` is more frequent.** The check of section 164 (an event whose
-  `created_at` is earlier than the one before it by `seq`) fired in 4 of 8 runs of the same
-  lifecycle study before this change and in 7 of 8 after (once or twice a run, a few
-  milliseconds). `created_at` is the time the writing transaction began; with more short
-  writers (a start row per attempt) more of them commit in a different order from the one
-  they began in. That is the suspected cause, not a proven one; the pairs were not each
-  identified. Nothing was changed: the check reads correctly what the rows say.
+* **`event_out_of_order`**: found, explained and changed after review (167.11).
 * **An end row's time is not the attempt's end.** From the same run, the end row's
   `created_at` came 1.9 to 229 ms (median 3.6 ms) after its start row plus its duration; the
   slowest was not explained.
-* **Volume.** The firm's timeline has about one more row per attempt (78 entries for 53 on
-  the lifecycle study); size and the timeline route's speed on a large study were not
-  measured. Neither was the extra write's cost under load.
+* **Volume.** The table has about one more row per attempt (78 trace entries for 53 on the
+  lifecycle study; a firm's reads skip them in the query); size and the reads' speed on a
+  large study were not measured. Neither was the extra write's cost under load.
 * **One more request per attempt** for the geo and capture workers (the resolver's read);
   not measured.
 * A start row that cannot be written is logged and the attempt runs; then the end has no
@@ -30374,12 +30365,124 @@ From `backEnd/`, with the provider keys unset and `BASIS_ENV=test`:
 
 | Gate | Result |
 |---|---|
-| `ruff check .`, `ruff format --check .` | clean (1,263 files) |
+| `ruff check .`, `ruff format --check .` | clean (1,265 files) |
 | `mypy` (no path) | no issues, 585 files |
 | `python -m basis.errors.catalogue --check`, `python -m basis.api.openapi --check`, `python -m evals.freeze_rule_fingerprints --check` | up to date (no new code, route or rule) |
-| Unit suite (`not integration and not slow`, with the test PostgreSQL) | 8,960 passed, 16 skipped |
-| `(integration or slow) and not eval_data` | 2,490 passed, 9 skipped, 1 failed: the Schemathesis case `GET /v1/studies?q=%00` (the document does not carry the route's NUL pattern; a gap already on `main`, unrelated, it passed when run again alone). The two worker-kill tests are in this run |
+| Unit suite (`not integration and not slow`, with the test PostgreSQL) | 8,966 passed, 16 skipped (after the review's fixes; 8,960 before them) |
+| `(integration or slow) and not eval_data` | after the review's fixes 2,493 passed, 9 skipped, none failed (the worker-kill tests included; they also passed three more times on their own). Before them, one run had 1 failure: the Schemathesis case `GET /v1/studies?q=%00` (the document does not carry the route's NUL pattern; a gap already on `main`, unrelated; it passed when run again alone) |
 | `python3 tooling/check_no_client_data.py --ci` (repo root, after `git add`) | clean; `backEnd/.env.example` re-pinned |
+
+### 167.10 After review: the new rows are for Basis developers only
+
+Bryan's rule: the trace and the step detail are for Basis developers only. As first built, the
+new rows reached the firm: `GET .../timeline` returned them (and so the study screen's
+"Recorded events"), and the export's `summary.timeline.events` had the start rows.
+
+**There was no pattern for this in the repository.** Every `study_events` row was a firm's to
+read; the `operator.*` rows are a firm's on purpose (they tell the firm that support opened
+its files). Three ways were weighed:
+
+| Way | For | Against |
+|---|---|---|
+| A separate table for developer rows | the firm's reads cannot reach it | a migration; the writers and the trace change; a step's start and its end in two tables |
+| A `visibility` column | the row says it | a migration and a backfill for five types the code already knows |
+| A named set of types, left out by the repository's reads | no migration; one place; a reader that goes through the repository gets the firm's view without asking | a reader that queries the table itself could forget it |
+
+Taken: the named set (`OPERATOR_ONLY_EVENTS` in `basis/db/repositories/study_event.py`:
+`activity.started`, `geo.step_started`, `geo.step_ended`, `capture.step_started`,
+`capture.step_ended`), left out in the query by `list_for_study` and `list_for_actor` whatever
+`event_types` asks for. Its weakness is closed by a test: every module that queries the table
+or names the model is listed with what it does (the repository, the trace's repository, the
+audit and revision readers, which ask for named types none of which is developer-only, the
+conventions reader and the geo/capture resolver, which ask for one type each, the models module,
+and three modules that only type with the model). A new reader, under any import name, fails it.
+
+Every reader a firm reaches, found by searching for the repository's reads, the model and the
+table name: `GET .../timeline` (also by `event_type`), `.../timeline/steps`, `.../audit`,
+`GET /v1/me/activity`, the report route's exports read, the export's `summary.timeline` and
+its approvals read (`export_report`), the revision history; the web app reads the timeline
+route. The trace reads through its own repository and keeps every row.
+
+**Proof that a firm's view is unchanged.**
+
+* The same scripted lifecycle study, run four times on `origin/main` and four times on this
+  branch: the firm's timeline (41 rows), its steps (25), its stage visits (9), the audit and
+  the export's `summary.timeline` (35 events, 22 steps), compared with ids taken out, are
+  identical between main and the branch (and between runs). On the branch the trace of the
+  same study has 78 entries, the 25 start rows among them.
+* `tests/api/test_timeline_operator_only.py`: two studies get the same rows, the second also
+  every new kind (a killed attempt's start, a start written with the engineer's id, a gather's
+  and a capture's steps). Every route a firm reads answers the same for both (the timeline
+  whole and a page at a time, each developer-only type asked for by name, its steps, the audit,
+  the user's activity); the trace of the second has the rows and says the killed attempt is
+  open.
+* `tests/lifecycle/test_timeline_audit.py`: on the real workflow the firm's rows are exactly
+  the table's rows less the start rows, and the export has none.
+
+Planted (one at a time): the timeline returning every row; the rows returned when asked for by
+type; a user's activity returning them; a type missing from the set; the steps route reading
+the table itself under another import name. 5 of 5 caught. The last first survived the API
+test: the steps view reads end rows only, so its answer to a firm did not change (the mistake
+could not be seen by a firm); it was caught once the guard counted every module that names the
+model, not only those whose query it recognised.
+
+### 167.11 After review: `event_out_of_order` fired on healthy runs
+
+The check of section 164 compared each event's `created_at` with the one before it by `seq`.
+It fired on 8 of 10 runs of the healthy scripted lifecycle study with this change (1 to 3
+pairs a run) and on 4 of 8 runs on `main` before it, which makes a healthy study's verdict "not
+complete".
+
+**The cause, with the evidence.** `created_at` defaults to `now()`, which in PostgreSQL is the
+time the transaction began; `seq` is an identity, its value taken when the row is inserted;
+neither is when the row commits. SQLAlchemy's asyncpg dialect (2.1.8) begins a transaction with
+its own awaited round trip (`_start_transaction`, `BEGIN`) before the first statement, so in a
+worker whose event loop runs several activities, one writer's `BEGIN` and its `INSERT` can have
+another writer's whole transaction between them. Every pair found in four runs (listed with each
+row's transaction, `xmin`) was exactly that: two single-row transactions of the worker's
+interceptor (an `activity.started` after an `activity.completed`, or two starts), 0.2 to 8.1 ms
+apart, the later `seq` with the earlier begin. No pair involved a long transaction (the only
+multi-row transactions were the gate's `stage.entered` with `gate.opened`). Section 164's own
+integration test built the same case and called it a fault: the slow transaction began first,
+inserted second and committed second, so its row got the higher `seq` and commits came in `seq`
+order. Nothing was wrong.
+
+**The fault that does exist.** A row can commit after a row with a higher `seq` has been
+committed and read (insert first, commit last). A reader that pages by `seq` (`--follow`, which
+read on from its last `seq`; the timeline's `next_cursor`) then never sees it. `--follow` paged
+its calls by `created_at` the same way. The time comparison never saw this: in that case the two
+times can agree with `seq`.
+
+**What changed.**
+
+* `--follow` (`StudyTraceRepository.refresh`) counts the study's rows up to the last `seq` it
+  read on every poll, and reads them again when the count grew: a row that commits late is read
+  and printed once, however late (the table is append-only, so the count only grows; no timer,
+  unlike the gap timeouts of event-store readers such as Axon's gap-aware tracking token, because
+  one study's rows can be counted). Its calls the same way, by recorded time.
+* `event_out_of_order` now means that: a row a later read found below what had been read,
+  said as resolved (the trace has it). The time comparison is gone. A row still uncommitted when
+  a one-off trace is read is, as before, an `event_seq_hole`.
+* The timeline's `next_cursor` is not changed; docs/api/TIMELINE_AND_AUDIT.md says that a
+  client paging while a study runs can pass over a late row, and that reading again from the
+  start shows it.
+
+| Runs of a healthy study | Before (`main`) | With the step starts, old check | After |
+|---|---|---|---|
+| Scripted lifecycle study | 4 of 8 | 8 of 10 (1 to 3 a run) | 0 of 10 |
+| Worker-kill tests (three workers, real processes) | not counted | not counted | 0 of 3 (asserted) |
+
+The lifecycle timeline test also asserts it on every run (3 runs, 0). The real fault is caught:
+`tests/integration/db/test_study_trace_rows.py` holds one transaction open after its insert,
+commits another's higher-`seq` row, starts `--follow`, and commits the first between two polls:
+the row is printed once, the reader by `seq` alone is shown to return nothing for it, and the
+trace says `event_out_of_order` (resolved). The same for a call. Planted: the re-read not
+counting (the row is never printed), late calls not read, the finding never said, said as open,
+and the time comparison put back; 5 of 5 caught (`mutate_run4_review.txt`).
+
+Not verified: the timeline's cursor for a running study (documented, not changed); the count
+query's cost on a study with many thousand events (one indexed count a poll); a row that commits
+late during a one-off trace read is still only a seq hole.
 
 **Records.** This section, `docs/api/STUDY_TRACE.md`, `docs/api/TIMELINE_AND_AUDIT.md`,
 `docs/api/PUBLIC_GEO.md`, `docs/api/PROPERTY_CAPTURE.md`, `backEnd/tests/LEDGER.md`,

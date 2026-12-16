@@ -82,7 +82,6 @@ study's firm); the developer trace does (docs/api/STUDY_TRACE.md).
 | `run.started`, `run.ended` | system | the Temporal execution | `detail.outcome` on the end; since patch `request-origin-v1`: `detail.origin` (`api` or `system`, what started the run or, on the end, the latest request it acted on) and for `api` `detail.requested_by` (the user), with the request in `request_id` |
 | `stage.entered` | engineer or system | the study row moved (a decision moves it first; the workflow's `transition` converges) | `before`/`after` stage and revision |
 | `gate.opened` | system | the workflow opened a review gate (the study is `waiting_review` there) | |
-| `activity.started` | system | One attempt of an activity began: written by the worker's interceptor before the attempt runs, in its own transaction (EVAL_REPORT 167). An attempt with this row and no end row started and never ended (its worker was killed, or it is running now) | `attempt`, `started_at`, the Temporal ids, `detail.origin` and `detail.requested_by`, the request in `request_id`; no `duration_ms` |
 | `activity.completed`, `activity.failed`, `activity.cancelled` | system | one attempt of an activity ended | `attempt`, `started_at`, `duration_ms`; `code` and `detail.error` on a failure; since patch `request-origin-v1` `detail.origin` and `detail.requested_by` as on `run.started`, the request in `request_id` |
 | `review.decided` | engineer | a decision was recorded | `entity_id` the review; `detail` decision, comment, corrections, the stage it moved to |
 | `correction.recorded` | engineer | each correction the decision carried | `entity_type`/`entity_id` the row of the decided revision; `before`/`after`; `detail.correction_id` |
@@ -116,13 +115,11 @@ study's firm); the developer trace does (docs/api/STUDY_TRACE.md).
 | `capture.paused` | system | A block signal, an open breaker or a spent cap paused the capture; it resumes on its own | `code` the `BASIS-CAPTURE-<nnn>`; `detail`: `reason` (the engineer's sentence), `resume_at`, `signal`, `http_status`, `evidence` (the prefix of the screenshot, HTML and page record) |
 | `capture.failed` | system | The capture failed (blank view, no place, timeout, crash, gave up, could not start) | `code`; `detail` as for `capture.paused`, without `resume_at` |
 | `capture.part_failed` | system | A part did not work while the capture went on: history, street level, an unread date (EVAL_REPORT 99) | `code` 018 to 021; `detail`: `reason` (the engineer's sentence), `part`, `signal`, `evidence` where a page was involved |
-| `capture.step_started`, `capture.step_ended` | system | One step of the capture began or ended (EVAL_REPORT 167): the worker's attempt (`detail.level` `attempt`), `locate` (the page load, the `pin check` inside it), each `view` (`detail.label`), `history`, `street`, `terrain` | as for `geo.step_started` / `geo.step_ended`; `outcome` `paused` when a block signal or a cap paused the capture in it |
 | `geo.requested` | engineer, or system | A gather of the public records was queued (`POST .../property/public`, or beside a capture) | `entity_id` the gather; `detail.pin_version` (docs/api/PUBLIC_GEO.md) |
 | `geo.started`, `geo.completed` | system | The geo worker began or finished the gather | `entity_id` the gather; `code` `BASIS-GEO-014` on completion, `detail.views`, `detail.failed`, and since EVAL_REPORT 161 `detail.lidar`: which lidar the gather used or why none (below) |
 | `geo.source_failed` | system | One public source failed; the others went on. Also, with `detail.status` `throttled` (EVAL_REPORT 163): the lidar tile server refused a further connection (HTTP 429 or 503) and the tiles were read over fewer; that read did not fail and its outcome in the gather's `sources` is `ok` | `code` the `BASIS-GEO-<nnn>`; `detail`: `source`, `kind`, `status` (`failed` or `throttled`), `detail`, `seconds` |
 | `geo.site_area_checked` | system | The parcel was checked against the appraisal's site area | `code` `BASIS-GEO-012` (flag) or `-013` (adjacent parcels match), none when they agree; `detail` the check |
 | `geo.failed` | system | The gather failed (the step after its retries, or the workflow did not start) | `code`; `detail.reason` |
-| `geo.step_started`, `geo.step_ended` | system | One step of the gather began or ended (EVAL_REPORT 167): the worker's attempt (`detail.level` `attempt`) and, inside it, each source read: `parcels`, `imagery year`, `imagery` (`detail.view` `current` or `history`), `lidar` with each `lidar source` inside it, `structure`, `lidar shell`, `site check` | `entity_id` the gather; the attempt's Temporal ids; `started_at`; on the end `duration_ms` and `code`; `detail`: `step`, `step_id` (the two rows share it), `parent_step_id`, `source`, `view`, `year`, `gather_id`, and on the end `outcome` (`ok`, `none`, `blank`, `failed`, `error`, `cancelled`, `paused`) and `error`. The request that asked for the gather in `request_id` |
 
 **The lidar on `geo.completed`** (`detail.lidar`, EVAL_REPORT 161; `basis.geo.trace`): always
 the same eight members, so a reader of the timeline can tell a house measured from the lidar
@@ -187,16 +184,40 @@ visit of the study to a stage at a revision: entered when the row moved, left wh
 move happened (open while the study is there), and for a review stage when the workflow
 opened the gate and when the engineer decided, so the review wait is separable from the
 processing time. Temporal's history cannot give per-attempt timing (`ActivityTaskStarted` is
-written only when the attempts end), which is why the worker records it. The steps view reads
-the end rows only: an attempt's `activity.started` row (EVAL_REPORT 167) adds nothing to it,
-and an attempt that started and never ended is shown by the timeline and the operators' study
-trace (docs/api/STUDY_TRACE.md), not here.
+written only when the attempts end), which is why the worker records it. An attempt
+that started and never ended is shown by the developers' study trace
+(docs/api/STUDY_TRACE.md), not here (see "Rows for Basis developers only" below).
 
 The export's `summary.timeline` is `{"events": [...], "steps": [...], "stages": [...]}` with
 the same members, as of the export, without the export step's own events (`export_report`
-attempts, their start rows included, `export.written`): exporting the same revision twice yields byte-identical files,
+attempts, `export.written`): exporting the same revision twice yields byte-identical files,
 which a retried export's record of its earlier attempt would break. The API's timeline has
 them.
+
+### Rows for Basis developers only (EVAL_REPORT 167)
+
+Five event types are written for Basis developers and are never returned to a firm:
+
+| `event_type` | What it records |
+|---|---|
+| `activity.started` | One attempt of an activity began: written by the worker's interceptor before the attempt runs, in its own transaction. An attempt with this row and no end row started and never ended (its worker was killed, or it is running now). `attempt`, `started_at`, the Temporal ids, `detail.origin` and `detail.requested_by`, the request in `request_id`; no `duration_ms` |
+| `geo.step_started`, `geo.step_ended` | One step of a public-records gather began or ended: the worker's attempt (`detail.level` `attempt`) and, inside it, each source read: `parcels`, `imagery year`, `imagery` (`detail.view` `current` or `history`), `lidar` with each `lidar source` inside it, `structure`, `lidar shell`, `site check`. `entity_id` the gather; the attempt's Temporal ids; `started_at`; on the end `duration_ms` and `code`; `detail`: `step`, `step_id` (the two rows share it), `parent_step_id`, `source`, `view`, `year`, `gather_id`, and on the end `outcome` (`ok`, `none`, `blank`, `failed`, `error`, `cancelled`, `paused`) and `error` (the exception's type only; its message is on the worker's log line). The request that asked for the gather in `request_id` |
+| `capture.step_started`, `capture.step_ended` | One step of a property capture: the worker's attempt, `locate` (the page load, the `pin check` inside it), each `view` (`detail.label`), `history`, `street`, `terrain`; as for the gather's, `outcome` `paused` when a block signal or a cap paused the capture in it |
+
+They are read by the developers' study trace (`GET /v1/ops/studies/{id}/trace`, `python -m
+basis.audit.study_trace`; docs/api/STUDY_TRACE.md). Every read a firm reaches leaves them out:
+`GET .../timeline` (asked for by `event_type` too: the answer is an empty page), its steps,
+the audit, `GET /v1/me/activity` and the export's `summary.timeline` are what they were before
+the rows existed (`StudyEventRepository`, `OPERATOR_ONLY_EVENTS`; a firm's view of the same run
+with and without them is compared in `tests/api/test_timeline_operator_only.py`). The web app's
+"Recorded events" list reads the timeline, so it shows none of them either.
+
+**Paging by `seq` while a study runs.** A row's `seq` is taken when it is inserted, and it
+becomes visible when its transaction commits, so a row can become visible after a row with a
+higher `seq` (EVAL_REPORT 167). A client that pages on with `next_cursor` while the study is
+running can therefore pass over a row that commits late; reading the timeline again from the
+start shows it. The developers' `--follow` reads such rows (it counts what it has read); the
+timeline's cursor does not, and is not changed here.
 
 ## The audit listing
 
@@ -423,7 +444,8 @@ absent. A page cap alone lets a client walk the whole history; a window alone st
 one large page. The response says which window it applied (`since`, `until`); a client that
 pages passes that `since` back, since the default is evaluated per request and would drift
 by the time between pages (nothing is skipped or repeated either way, the cursor is `seq`;
-only the oldest rows would fall out of a drifted window).
+only the oldest rows would fall out of a drifted window; a row that commits after a page has
+passed its `seq` is the exception, as for the timeline: "Paging by `seq` while a study runs").
 
 Served by `ix_study_events_actor_id_seq` (migration `0022`); the join to `org_members`
 applies the caller's current memberships.

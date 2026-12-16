@@ -58,6 +58,19 @@ class SeqHoles:
 
 
 @dataclass(frozen=True, slots=True)
+class LateRow:
+    """A row a re-read found below what had already been read (EVAL_REPORT 167): it committed
+    after a row with a higher ``seq`` (or a later ``created_at``, for a call) was visible. A
+    reader that pages by that order alone never sees it; :meth:`StudyTraceRepository.refresh`
+    does, by counting."""
+
+    table: str  # "study_events" or "llm_calls"
+    row_id: str
+    seq: int | None  # the event's seq; None for a call
+    read_through: str  # what had been read when it was not there yet
+
+
+@dataclass(frozen=True, slots=True)
 class TraceRows:
     """One study's rows, as read. Every list is in the table's own order (``seq`` for the
     events, ``created_at`` then ``id`` for the rest)."""
@@ -78,6 +91,8 @@ class TraceRows:
     gathers: list[GeoGather]
     captures: list[PropertyCapture]
     seq_holes: SeqHoles = field(default_factory=SeqHoles)
+    #: Rows a later read found below what an earlier one had read (``--follow``).
+    late: tuple[LateRow, ...] = ()
     #: The database's clock when the rows were read (an open step's age is measured to it).
     read_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
@@ -90,6 +105,10 @@ async def read_only(
     async with sessionmaker() as session, session.begin():
         await session.execute(text("SET TRANSACTION READ ONLY"))
         yield session
+
+
+def _iso(value: datetime) -> str:
+    return value.isoformat()
 
 
 def _user_ids(rows: Iterable[Any], *columns: str) -> set[uuid.UUID]:
@@ -241,14 +260,30 @@ class StudyTraceRepository:
 
     async def refresh(self, rows: TraceRows) -> TraceRows:
         """``rows`` with what was written since: the events after its last ``seq``, the calls
-        after its last one, and the study row and the small tables read again."""
+        after its last one, and the study row and the small tables read again.
+
+        A row's ``seq`` is taken when it is inserted and its ``created_at`` when its
+        transaction began; neither is when it commits. A row can therefore become visible
+        after one with a higher ``seq`` has been read (EVAL_REPORT 167). Reading on from the
+        last ``seq`` alone would miss it for good, so each read also counts the study's rows
+        up to what was already read, and reads them again when the count grew: no row of the
+        study is missed, however late it commits, and each one found this way is listed in
+        ``late`` (the trace says so, ``event_out_of_order``). The table is append-only, so the
+        count only grows."""
         study_id = rows.study.id
         study = await self._session.get(Study, study_id, populate_existing=True)
         assert study is not None  # a study row is never deleted
-        events = rows.events + await self._events(
-            study_id, rows.events[-1].seq if rows.events else None
+        late = list(rows.late)
+        events, found = await self._late_events(study_id, rows.events)
+        late += found
+        events = sorted(
+            events + await self._events(study_id, rows.events[-1].seq if rows.events else None),
+            key=lambda e: e.seq,
         )
-        calls = rows.calls + await self._calls(study_id, rows.calls[-1] if rows.calls else None)
+        calls, found = await self._late_calls(study_id, rows.calls)
+        late += found
+        calls = calls + await self._calls(study_id, rows.calls[-1] if rows.calls else None)
+        calls.sort(key=lambda c: (c.created_at, c.id))
         small = await self._small(study_id)
         return replace(
             rows,
@@ -257,9 +292,63 @@ class StudyTraceRepository:
             events=events,
             calls=calls,
             seq_holes=await self._seq_holes(events),
+            late=tuple(late),
             read_at=await self._now(),
             **small,
         )
+
+    async def _late_events(
+        self, study_id: uuid.UUID, read: list[StudyEvent]
+    ) -> tuple[list[StudyEvent], list[LateRow]]:
+        """``read`` with the study's rows that committed below its last ``seq`` since it was
+        read (one count; the rows are read again only when it grew)."""
+        if not read:
+            return list(read), []
+        last = read[-1].seq
+        below = [StudyEvent.study_id == study_id, StudyEvent.seq <= last]
+        count = await self._session.scalar(
+            select(func.count()).select_from(StudyEvent).where(*below)
+        )
+        if int(count or 0) <= len(read):
+            return list(read), []
+        known = {e.seq for e in read}
+        found = [
+            e
+            for e in await self._all(StudyEvent, *below, order=(StudyEvent.seq,))
+            if e.seq not in known
+        ]
+        late = [LateRow("study_events", str(e.id), e.seq, f"seq {last}") for e in found]
+        return [*read, *found], late
+
+    async def _late_calls(
+        self, study_id: uuid.UUID, read: list[LlmCall]
+    ) -> tuple[list[LlmCall], list[LateRow]]:
+        """``read`` with the study's ledger rows that committed at or before its last row's
+        time since it was read (paged by ``created_at``, the transaction's start)."""
+        if not read:
+            return list(read), []
+        last = read[-1]
+        below = [
+            LlmCall.study_id == study_id,
+            or_(
+                LlmCall.created_at < last.created_at,
+                and_(LlmCall.created_at == last.created_at, LlmCall.id <= last.id),
+            ),
+        ]
+        count = await self._session.scalar(select(func.count()).select_from(LlmCall).where(*below))
+        if int(count or 0) <= len(read):
+            return list(read), []
+        known = {c.id for c in read}
+        found = [
+            c
+            for c in await self._all(LlmCall, *below, order=(LlmCall.created_at, LlmCall.id))
+            if c.id not in known
+        ]
+        late = [
+            LateRow("llm_calls", str(c.id), None, f"the call recorded at {_iso(last.created_at)}")
+            for c in found
+        ]
+        return [*read, *found], late
 
     async def _now(self) -> datetime:
         value = await self._session.scalar(select(func.clock_timestamp()))
@@ -267,4 +356,11 @@ class StudyTraceRepository:
         return value
 
 
-__all__ = ["MAX_HOLES_LISTED", "SeqHoles", "StudyTraceRepository", "TraceRows", "read_only"]
+__all__ = [
+    "MAX_HOLES_LISTED",
+    "LateRow",
+    "SeqHoles",
+    "StudyTraceRepository",
+    "TraceRows",
+    "read_only",
+]

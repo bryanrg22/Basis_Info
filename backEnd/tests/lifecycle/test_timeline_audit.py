@@ -28,15 +28,24 @@ from sqlalchemy import select
 from temporalio.api.enums.v1 import EventType
 
 from basis.activities._support import failure_text
+from basis.audit import trace_console
 from basis.audit.timeline import stages, steps
 from basis.db.enums import Decision as DecisionKind
 from basis.db.enums import Stage
-from basis.db.models import Asset, Component, Extraction, ExtractionField, PhotoRoom, Room
+from basis.db.models import (
+    Asset,
+    Component,
+    Extraction,
+    ExtractionField,
+    PhotoRoom,
+    Room,
+    StudyEvent,
+)
 from basis.db.repositories import CorrectionInput as RepoCorrection
 from basis.db.repositories import ReviewRepository
 from basis.db.repositories.audit import AuditRepository
 from basis.db.repositories.provenance import ProvenanceResolver
-from basis.db.repositories.study_event import StudyEventRepository
+from basis.db.repositories.study_event import OPERATOR_ONLY_EVENTS, StudyEventRepository
 from basis.db.session import session_scope
 from basis.workflow.contracts import CorrectionInput, Decision, ReviewStage
 from basis.workflow.study_workflow import StudyWorkflow
@@ -81,8 +90,16 @@ def dump_for_the_report(name: str, timeline: dict[str, Any], audit: list[Any]) -
 
 
 async def events_of(harness: Harness, study_id: uuid.UUID) -> list[Any]:
+    """The study's events as a firm reads them (no developer-only rows)."""
     async with session_scope(harness.sessionmaker) as session:
         return (await StudyEventRepository(session).list_for_study(study_id)).items
+
+
+async def all_events_of(harness: Harness, study_id: uuid.UUID) -> list[Any]:
+    """Every row the table has for the study, the developer-only ones included."""
+    async with session_scope(harness.sessionmaker) as session:
+        stmt = select(StudyEvent).where(StudyEvent.study_id == study_id)
+        return list((await session.scalars(stmt.order_by(StudyEvent.seq))).all())
 
 
 async def rows(harness: Harness, model: Any, study_id: uuid.UUID, **where: Any) -> list[Any]:
@@ -118,7 +135,7 @@ async def test_the_timeline_has_every_step_with_its_duration(harness: Harness) -
         history = (await handle.fetch_history()).events
     assert result.outcome == "completed"
 
-    events = await events_of(harness, sid)
+    events = await all_events_of(harness, sid)
     # Every attempt's start row (EVAL_REPORT 167) comes before its end row: one each, the same
     # activity id and attempt, the start row's started_at the one its end row carries.
     starts = {
@@ -140,7 +157,15 @@ async def test_the_timeline_has_every_step_with_its_duration(harness: Harness) -
         # The same origin as the end row (EVAL_REPORT 166), known before the attempt ran.
         end_detail = {k: v for k, v in (ends[key].detail or {}).items() if k != "error"}
         assert (start.detail or {}) == end_detail, key
-    events = [e for e in events if e.event_type != "activity.started"]
+    # A healthy run: no time-against-seq alarm on its trace (EVAL_REPORT 167).
+    traced = await trace_console.load(harness.sessionmaker, sid)
+    assert traced is not None
+    document = await trace_console.document_for(traced, None, verify=False, payloads=False)
+    assert "event_out_of_order" not in {g["code"] for g in document["gaps"]}
+    # A firm reads the same rows without them (EVAL_REPORT 167): developers only.
+    firm = await events_of(harness, sid)
+    assert [e.seq for e in firm] == [e.seq for e in events if e.event_type != "activity.started"]
+    events = firm
     types = [e.event_type for e in events]
     # The first activity's own event opens the timeline; the interceptor's row for the last
     # activity (record_run_end) closes it, after the activity's own ``run.ended``.
@@ -205,6 +230,7 @@ async def test_the_timeline_has_every_step_with_its_duration(harness: Harness) -
     timeline = exported["summary"]["timeline"]
     dump_for_the_report("happy_path", timeline, [])
     assert set(timeline) == {"events", "steps", "stages"}
+    assert not {e["event_type"] for e in timeline["events"]} & OPERATOR_ONLY_EVENTS
     assert [s["stage"] for s in timeline["stages"]] == [v.stage for v in visits][:-1]
     exported_steps = {s["activity_id"] for s in timeline["steps"]}
     assert "export_report:r1" not in exported_steps  # it had not ended when the export was built

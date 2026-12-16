@@ -284,8 +284,10 @@ GAPS: Final = {
     "they cannot be read again.",
     "event_seq_hole": "Between two of the study's events, seq values belong to no row of "
     "any study: a write that rolled back, or a deleted row (the table cannot tell which).",
-    "event_out_of_order": "seq and the recorded time disagree about which of two events "
-    "came first.",
+    "event_out_of_order": "A row committed after a row with a higher seq (or, for a call, a "
+    "later recorded time) had already been read, so a reader that pages by that order alone "
+    "would never see it. Found by --follow's re-read, which reads it and shows it (EVAL_REPORT "
+    "167).",
     "event_without_actor": "An event is attributed to a person and names no user.",
     "action_without_request_id": "An engineer's action carries no request id: the API "
     "request that caused it cannot be found from the row.",
@@ -1906,15 +1908,11 @@ class _Builder:
                     f"{event.activity_id or event.activity} attempt {event.attempt} "
                     f"(event seq {event.seq}) names no request and no system origin",
                 )
+            # ``created_at`` is not compared with ``seq`` (EVAL_REPORT 167): it is when the
+            # row's transaction began and ``seq`` when the row was inserted, so two healthy
+            # writers disagree whenever one began first and inserted second.
             if previous is not None:
                 before, before_entry = previous
-                if event.created_at < before.created_at:
-                    self.gaps.add(
-                        "event_out_of_order",
-                        entry,
-                        f"event seq {event.seq} follows seq {before.seq} and was recorded "
-                        f"{_ms(before.created_at - event.created_at)} ms before it",
-                    )
                 lost = sorted(s for s in missing if before.seq < s < event.seq)
                 if lost:
                     self.gaps.add(
@@ -1932,6 +1930,22 @@ class _Builder:
                 None,
                 f"{unlisted} more seq values in the study's range belong to no row "
                 f"(only the first {len(holes.values)} are listed one by one)",
+            )
+
+    def late_rows(self, ordered: list[dict[str, Any]]) -> None:
+        """Rows a later read found below what an earlier read had already read: they
+        committed after a row with a higher ``seq`` was visible. The trace has them (the
+        re-read counts, :meth:`StudyTraceRepository.refresh`); a reader paging by ``seq``
+        alone would not. Said as resolved: nothing is missing from this trace."""
+        entries = {(entry["ids"]["source"], str(entry["ids"]["id"])): entry for entry in ordered}
+        for row in self.rows.late:
+            what = f"event seq {row.seq}" if row.seq is not None else f"call {row.row_id}"
+            self.gaps.add(
+                "event_out_of_order",
+                entries.get((row.table, row.row_id)),
+                f"{what} became visible after {row.read_through} had been read: it "
+                "committed after a later row; read again and shown",
+                open=False,
             )
 
     def requests(self, ordered: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -2117,6 +2131,7 @@ class _Builder:
         ordered = self.number()
         by_stage = self.stages()
         self.events_checks()
+        self.late_rows(ordered)
         self.quiet(ordered)
         self.study_checks(ordered)
 
