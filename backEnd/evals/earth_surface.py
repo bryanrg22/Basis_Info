@@ -78,6 +78,9 @@ SETUPS: Final[dict[str, dict[str, Any]]] = {
     "squared outline": {"how": "squared"},
 }
 PRODUCT: Final = "product"
+#: The houses the derivation was changed on, each fix made on its picture (section 176.5);
+#: every other house was read after the method was frozen and is held out.
+DEVELOPMENT: Final = frozenset({"mo1222", "h010", "il0491", "h007", "mo1223", "h016"})
 HOWS: Final = tuple(SETUPS)
 #: The quantities scored, with their unit (metres or square metres) and the HABS truth key.
 QUANTITIES: Final[dict[str, tuple[str, str | None]]] = {
@@ -404,6 +407,14 @@ def markdown(res: Mapping[str, Any]) -> str:
     if "summary_common" in res:
         lines += ["## Every setup, on the houses all setups were scored on", ""]
         lines += compare_table(res["summary_common"]) + [""]
+    if "summary_held_out" in res:
+        lines += [
+            f"## Held out (read after the method was frozen): {', '.join(res['held_out'])}",
+            "",
+        ]
+        lines += compare_table(res["summary_held_out"]) + [""]
+        lines += ["## Held out, on the houses all setups were scored on", ""]
+        lines += compare_table(res["summary_held_out_common"]) + [""]
     for how in HOWS:
         s = res["summary"][how]
         lines += [f"## Setup: {how}", ""]
@@ -466,7 +477,15 @@ def run(args: argparse.Namespace) -> int:
         scored = score_house(hid, grid, pins[hid], gathers.get(hid) or {}, truths.get(hid))
         houses.append(scored)
         rec.case(hid, "passed", detail={"code": scored[PRODUCT]["code"]})
-    res = {"houses": houses, "summary": summary(houses), "summary_common": summary(common(houses))}
+    held = [h for h in houses if h["house"] not in DEVELOPMENT]
+    res = {
+        "houses": houses,
+        "summary": summary(houses),
+        "summary_common": summary(common(houses)),
+        "summary_held_out": summary(held),
+        "summary_held_out_common": summary(common(held)),
+        "held_out": [h["house"] for h in held],
+    }
     (args.out / "earth_surface.json").write_text(json.dumps(res, indent=1) + "\n", encoding="utf-8")
     text = markdown(res)
     (args.out / "earth_surface.md").write_text(text, encoding="utf-8")
