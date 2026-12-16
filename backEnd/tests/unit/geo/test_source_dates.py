@@ -631,11 +631,21 @@ async def test_off_no_request_is_made_and_the_record_is_as_before(
     assert {"captured", "dates", "flown"}.isdisjoint(rec)
     assert "captured" not in rec["structure"] and "GEO_SOURCE_DATES" not in rec["settings"]
     assert all("captured" not in o for o in done["sources"])
-    # with it on, only the dates are added: every other member is the same
+    # with it on, only the dates are added: every other member is the same (a step's measured
+    # `seconds` is wall-clock time, which differs between any two runs, so it is left out)
     drop = {"captured", "dates", "settings"}
     same = {k: v for k, v in on["lidar"].items() if k not in drop}
     same["structure"] = {k: v for k, v in same["structure"].items() if k != "captured"}
-    assert same == {k: v for k, v in rec.items() if k != "settings"}
+    assert _untimed(same) == _untimed({k: v for k, v in rec.items() if k != "settings"})
+
+
+def _untimed(value: Any) -> Any:
+    """``value`` with every ``seconds`` member removed, at any depth."""
+    if isinstance(value, dict):
+        return {k: _untimed(v) for k, v in value.items() if k != "seconds"}
+    if isinstance(value, list):
+        return [_untimed(v) for v in value]
+    return value
 
 
 def test_a_summary_made_before_the_dates_were_read_loads() -> None:
