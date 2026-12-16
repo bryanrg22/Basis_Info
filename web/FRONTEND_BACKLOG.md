@@ -1392,6 +1392,42 @@ could show them as a strip per gather, capture or photo; no route serves a pictu
 Whether engineers should see the lidar walk on the Property page (it explains where a drafted
 measurement came from) is Bryan's to decide; the API offers no firm route for the pictures yet.
 
+## 41. When each source was captured: what the API offers and the app does not use (EVAL_REPORT 178, December 2026)
+
+* **The dates, one list.** `GET /v1/studies/{id}/property/public` returns `source_dates`:
+  `sources`, one entry per source the outside measurements stand on (the lidar survey, the
+  current overhead picture, the footprint on record, the parcel, the newest Google Earth
+  capture), each with `start`, `end`, `precision` (`day`, `range`, `year`, `unknown`), `how`
+  (`data`, `published`, `name`, `unknown`) and a `note`; and `spread`, words where they were
+  captured in different years. Show the list beside the property's measurements ("Lidar: flown
+  9 April 2018 (from the points)", "Overhead picture: 2 April 2020", "Google Earth: 2 June 2024",
+  "Parcel: no date"), and the `spread` sentence as a note when it is not null. Nothing reads it
+  yet. docs/api/PUBLIC_GEO.md.
+* **How it is known matters.** `how` `data` is the strongest (read from the lidar's own points),
+  `published` the source's metadata, `name` only the year in its name (which is wrong by a year or
+  more for many surveys: EVAL_REPORT 178.4); show `name` dates as "about", and `unknown` with
+  its `note`.
+* **The lidar's own disagreement.** `lidar.dates.disagrees` says where the points fall outside the
+  published window or the name's year is not the year flown. An engineer comparing a survey by
+  its name with a building permit should see it.
+* **On each row.** A drafted roof, siding or gutter row carries `takeoff.inputs.source_dates` (one
+  line: each source, its date, how known, and the years-apart warning). Show it under the
+  quantity's source text on the asset screen.
+* **Each picture.** `current.taken` / `history[].taken` is when the picture was taken;
+  `captured_at` is only when Basis fetched it. Label the overhead picture with `taken`.
+* **Google Earth with no date.** A capture view whose `imagery_date_note` is "the viewer showed no
+  imagery date on this view (its date slot is empty)" was not misread: Google showed none for it
+  (wide views, and some places at every zoom). Say "Google shows no date for this view", not
+  "unreadable".
+* **Street View is not dated (to build).** The panel can read the panorama's month from the Maps
+  JavaScript API (`StreetViewPanoramaData.imageDate`, "YYYY-MM") when the engineer saves a view;
+  the saved-views route takes no date and the table has no column for one yet. Send it with the
+  save once the API takes it (a migration and a field; not built in section 178).
+* **Parcels and the geocoder.** The parcel layers give no per-parcel date Basis reads (some give a
+  layer edit date, which is not when the boundary was drawn): the parcel is listed as unknown
+  with that reason. The Census geocoder (EVAL_REPORT 177) asks the current address-range
+  benchmark (`Public_AR_Current`) and stores no release date; it is not in the list yet.
+
 ## 17. The traced measurement: what the API offers and the app does not use (EVAL_REPORT 97)
 
 The backend accepts a measurement the engineer **traced** instead of typed

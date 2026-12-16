@@ -60,6 +60,15 @@ T0 = datetime(2026, 12, 1, 12, tzinfo=UTC)
 SETTINGS = GatherConfig().lidar_settings()
 NO_LIDAR = "the newest public records gather found no lidar at this address (BASIS-GEO-010)"
 UNCONFIRMED = "the pin is not confirmed (nothing is measured before it)"
+DATED = {
+    "source": "us-3dep-lidar",
+    "what": "lidar survey",
+    "start": "2018-04-09",
+    "end": "2018-04-09",
+    "precision": "day",
+    "how": "data",
+    "note": "flown",
+}
 
 
 @pytest.fixture
@@ -299,6 +308,7 @@ async def test_a_study_drafted_from_the_lidar(ops: Api, rows: Rows, seed: Seed) 
         "shell": "refused",
         "shell_code": E.GEO_LIDAR_FOOTPRINT_UNCERTAIN,
         "footprint_on_record": False,
+        "captured": None,
         "settings": json.loads(json.dumps(SETTINGS)),
     }
     assert (item["captures"], item["captures_succeeded"], item["saved_street_views"]) == (3, 2, 2)
@@ -358,6 +368,16 @@ async def test_a_study_drafted_from_the_lidar(ops: Api, rows: Rows, seed: Seed) 
             {"project": "P_2018", "shell": {"code": E.GEO_LIDAR_UNREADABLE}},
             {"outcome": "used", "shell": "unread", "shell_code": E.GEO_LIDAR_UNREADABLE},
         ),
+        (  # GEO_SOURCE_DATES (EVAL_REPORT 178): the survey's date as stored
+            [lidar_outcome("ok")],
+            {"project": "P_2018", "captured": DATED},
+            {"outcome": "used", "shell": "off", "captured": DATED},
+        ),
+        (  # a malformed stored date is not shown
+            [lidar_outcome("ok")],
+            {"project": "P_2018", "captured": {**DATED, "precision": "exactly"}},
+            {"outcome": "used", "shell": "off"},
+        ),
     ],
 )
 async def test_the_newest_gathers_lidar_outcome_case_by_case(
@@ -367,7 +387,16 @@ async def test_the_newest_gathers_lidar_outcome_case_by_case(
     await rows.gather(sid, sources=sources, lidar=lidar)
     got = (await one(ops, sid))["gather"]["lidar"]
     blank = dict.fromkeys(
-        ("source", "project", "year", "code", "shell", "shell_code", "footprint_on_record")
+        (
+            "source",
+            "project",
+            "year",
+            "code",
+            "shell",
+            "shell_code",
+            "footprint_on_record",
+            "captured",
+        )
     )
     used = {"source": trace.FEDERAL_LIDAR_SOURCE, "project": "P_2018"}
     base = {**blank, **(used if expected["outcome"] == "used" else {})}

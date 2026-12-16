@@ -17191,6 +17191,85 @@
         ],
         "title": "CaptureOut"
       },
+      "CapturedOut": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "description": "The source's id (`us-3dep-lidar`, a registry entry, ...)."
+          },
+          "what": {
+            "type": "string",
+            "title": "What",
+            "description": "What was captured, in words: `lidar survey`, `overhead picture`, `footprint on record`, `Google Earth imagery`, `parcel record`."
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start",
+            "description": "The first day; null when unknown."
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End",
+            "description": "The last day (`start` for one day); null when unknown."
+          },
+          "precision": {
+            "type": "string",
+            "enum": [
+              "day",
+              "range",
+              "year",
+              "unknown"
+            ],
+            "title": "Precision",
+            "description": "`day`: one day. `range`: from `start` to `end` (a survey flown over weeks, the days the points over the house were flown). `year`: only the year is known (`start` January 1, `end` December 31). `unknown`."
+          },
+          "how": {
+            "type": "string",
+            "enum": [
+              "data",
+              "published",
+              "name",
+              "unknown"
+            ],
+            "title": "How",
+            "description": "How it was known: `data`, read from the data itself (the GPS time of the lidar points over the building); `published`, the source's own metadata for the place (the 3DEP work unit's collection dates, NOAA's catalogue, the image catalogue's acquisition date, the footprint layer's picture date, the viewer's status bar); `name`, a year in the survey's name; `unknown`."
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "description": "How it was known, or why it is not, in words."
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "what",
+          "start",
+          "end",
+          "precision",
+          "how",
+          "note"
+        ],
+        "title": "CapturedOut",
+        "description": "When one outside source was captured (`GEO_SOURCE_DATES`, EVAL_REPORT 178): as precisely\nas the source allows, and how it was known. Never guessed: what cannot be known is\n`unknown` with the reason in `note`."
+      },
       "CauseOut": {
         "properties": {
           "code": {
@@ -25518,6 +25597,77 @@
         ],
         "title": "LidarBuildingOut"
       },
+      "LidarDatesOut": {
+        "properties": {
+          "points": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapturedOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The days the points over the building (else the area read) were flown, from their GPS time."
+          },
+          "published": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapturedOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The survey's published collection window: the federal index's 3DEP work unit (WESM `collect_start` to `collect_end`), NOAA's catalogue or the USGS work unit read. Null where the source publishes none Basis reads."
+          },
+          "name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapturedOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The year in the survey's name."
+          },
+          "work_unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Unit",
+            "description": "The 3DEP work unit matched, where one was."
+          },
+          "disagrees": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disagrees",
+            "description": "Where these disagree, in words (the days flown outside the published window, the name's year not the year flown); null when they agree."
+          }
+        },
+        "type": "object",
+        "required": [
+          "points",
+          "published",
+          "name",
+          "work_unit",
+          "disagrees"
+        ],
+        "title": "LidarDatesOut",
+        "description": "Every way the lidar survey's date was known, beside the one `captured` shows."
+      },
       "LidarOut": {
         "properties": {
           "project": {
@@ -25584,6 +25734,28 @@
           "terms_url": {
             "type": "string",
             "title": "Terms Url"
+          },
+          "captured": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapturedOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the survey was flown, the most direct way known (`GEO_SOURCE_DATES`, EVAL_REPORT 178): the days its points over the building were flown, else its published collection window, else the year in its name. Null for a gather made without it."
+          },
+          "dates": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LidarDatesOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every way the survey's date was known, and where they disagree."
           },
           "shell": {
             "anyOf": [
@@ -26038,6 +26210,17 @@
             ],
             "title": "Footprint On Record",
             "description": "Whether the building footprint on record was found at the pin (`GEO_STRUCTURE`); null when the gather did not ask."
+          },
+          "captured": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapturedOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `used`, when the survey was flown, as the gather stored it (`GEO_SOURCE_DATES`, EVAL_REPORT 178); null for a gather made without it."
           },
           "settings": {
             "anyOf": [
@@ -28980,6 +29163,17 @@
                 "type": "null"
               }
             ]
+          },
+          "source_dates": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceDatesOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When each source was captured, side by side, and whether they are years apart (EVAL_REPORT 178). Null without a succeeded gather."
           }
         },
         "type": "object",
@@ -29147,6 +29341,17 @@
             "type": "boolean",
             "title": "Stale",
             "description": "Taken around another point than the pin's current one (more than 1 m away); confirming the pin or editing its address does not make a view stale."
+          },
+          "taken": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapturedOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the picture was taken (`GEO_SOURCE_DATES`): the current view's from its image catalogue where the source has one, else the year the source gives; a history view's year. Null for a gather made without it."
           }
         },
         "type": "object",
@@ -32459,6 +32664,36 @@
           "refusal"
         ],
         "title": "SiteDraftOut"
+      },
+      "SourceDatesOut": {
+        "properties": {
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/CapturedOut"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "spread": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spread",
+            "description": "Where the known dates fall in different years, in words (`captured 6 years apart (lidar survey 2017, footprint on record 2023)...`): a building changed between them would make the sources disagree. Null when they share a year or fewer than two are known."
+          }
+        },
+        "type": "object",
+        "required": [
+          "sources",
+          "spread"
+        ],
+        "title": "SourceDatesOut",
+        "description": "When each source the property's outside measurements stand on was captured, side by\nside (EVAL_REPORT 178): the lidar, the current overhead picture, the footprint on record,\nthe parcel and the newest Google Earth capture."
       },
       "SourceIn": {
         "properties": {

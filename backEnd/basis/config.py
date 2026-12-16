@@ -1327,6 +1327,17 @@ class Settings(BaseSettings):
     geo_lidar_tile_deadline_s: float = Field(default=600.0, gt=0, le=1500)
     geo_lidar_tile_connections: int = Field(default=8, ge=1, le=8)
     geo_structure: bool = True
+    # GEO_SOURCE_DATES (true; EVAL_REPORT 178): record when each outside source a measurement
+    # stands on was captured, how precisely and how it was known: the lidar's days flown, read
+    # from the GPS time of the points over the building (no extra download), the 3DEP work
+    # unit's published collection dates (one request to the 3DEP index a gather), NOAA's
+    # survey dates (packaged noaa_dates.json), the current overhead picture's acquisition date
+    # (one image-catalogue request a gather), the footprint on record's picture date. Stored on
+    # the gather's lidar record (`captured`, `dates`), its outcomes and the drafted rows; no
+    # quantity changes (178.5: every draft of the stored studies hashes the same). A date that
+    # cannot be known is stored as unknown with the reason; a source that cannot be asked never
+    # fails the gather. false: no request made, the records as before.
+    geo_source_dates: bool = True
     geo_facade: bool = False
     geo_site_tolerance_pct: float = Field(default=5.0, gt=0, le=100)
     geo_recent_hours: float = Field(default=12.0, ge=0, le=720)

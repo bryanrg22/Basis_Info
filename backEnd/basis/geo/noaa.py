@@ -314,6 +314,7 @@ def to_product_frame(
         points.return_number,
         points.number_of_returns,
         name,
+        points.t,
     )
     return moved.within(box_mercator)
 
@@ -400,6 +401,7 @@ def summarize(
         bytes=read.bytes,
         skipped=read.skipped,
         outline_method=drawn_as,
+        flown=lidar.flown_of(got.x, got.y, got.t, (x0, y0, x1, y1), building, lon),
     )
 
 
@@ -438,7 +440,30 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--write", action="store_true", help="fetch the catalogue and rewrite")
     parser.add_argument("--from-files", nargs=2, type=Path, metavar=("COLLECTION", "CATALOG"))
     parser.add_argument("--on", help="the date the catalogue was fetched (YYYY-MM-DD)")
+    parser.add_argument(
+        "--write-dates",
+        type=Path,
+        metavar="COLLECTION",
+        help="rewrite noaa_dates.json (EVAL_REPORT 178) from a downloaded item collection",
+    )
     args = parser.parse_args(argv)
+    if args.write_dates is not None:
+        if args.on is None:
+            parser.error("--write-dates needs --on YYYY-MM-DD, the day the catalogue was fetched")
+        from basis.geo import source_dates
+
+        dates = source_dates.noaa_dates_of(
+            json.loads(args.write_dates.read_text(encoding="utf-8")), fetched_on=args.on
+        )
+        if len(dates["surveys"]) < 100:
+            print(f"only {len(dates['surveys'])} surveys dated: not written", file=sys.stderr)
+            return 1
+        head = {k: v for k, v in dates.items() if k != "surveys"}
+        rows = [f'  "{k}":{json.dumps(v)}' for k, v in dates["surveys"].items()]
+        body = json.dumps(head, indent=1)[:-2] + ',\n "surveys": {\n' + ",\n".join(rows)
+        source_dates.NOAA_DATES_PATH.write_text(body + "\n }\n}\n", encoding="utf-8")
+        print(f"wrote {len(dates['surveys'])} survey dates to {source_dates.NOAA_DATES_PATH}")
+        return 0
     if not args.write:
         surveys = load_index()
         dated = sum(1 for s in surveys if s.year is not None)

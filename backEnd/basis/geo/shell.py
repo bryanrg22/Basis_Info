@@ -215,6 +215,9 @@ class ShellPoints:
     return_number: NDArray[np.int64]
     number_of_returns: NDArray[np.int64]
     project: str = ""
+    #: Each point's GPS time (EVAL_REPORT 178), None where a tile has none: read only to date
+    #: the survey (:func:`basis.geo.lidar.flown_of`); the shell never uses it.
+    t: NDArray[np.float64] | None = None
 
     @staticmethod
     def concat(parts: Sequence[ShellPoints], project: str = "") -> ShellPoints:
@@ -222,6 +225,7 @@ class ShellPoints:
             e = np.zeros(0)
             i = np.zeros(0, dtype=np.int64)
             return ShellPoints(e, e, e, i, i, i, project)
+        times = [p.t for p in parts]
         return ShellPoints(
             np.concatenate([p.x for p in parts]),
             np.concatenate([p.y for p in parts]),
@@ -230,6 +234,9 @@ class ShellPoints:
             np.concatenate([p.return_number for p in parts]),
             np.concatenate([p.number_of_returns for p in parts]),
             project,
+            None
+            if any(t is None for t in times)
+            else np.concatenate([t for t in times if t is not None]),
         )
 
     def within(self, box: Sequence[float]) -> ShellPoints:
@@ -243,6 +250,7 @@ class ShellPoints:
             self.return_number[k],
             self.number_of_returns[k],
             self.project,
+            None if self.t is None else self.t[k],
         )
 
 
@@ -261,6 +269,7 @@ def decode_laz_returns(data: bytes) -> ShellPoints:
         np.asarray(las.classification, dtype=np.int64),
         np.asarray(las.return_number, dtype=np.int64),
         np.asarray(las.number_of_returns, dtype=np.int64),
+        t=lidar.gps_time(las),
     )
 
 

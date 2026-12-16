@@ -22,10 +22,11 @@ from __future__ import annotations
 import asyncio
 import io
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final
 
 from basis.errors.codes import E
+from basis.geo import source_dates
 from basis.geo.geometry import EARTH_RADIUS_M, ViewBox, view_box
 from basis.geo.http import PoliteClient, SourceError
 from basis.geo.registry import Source
@@ -311,3 +312,49 @@ async def year_at(client: PoliteClient, source: Source, lat: float, lon: float) 
         if (y := _year_in((f.get("attributes") or {}).get(query.field))) is not None
     ]
     return max(years) if years else source.year
+
+
+async def acquired_at(
+    client: PoliteClient, source: Source, lat: float, lon: float, year: int | None
+) -> source_dates.Captured:
+    """When the picture at the point was taken (EVAL_REPORT 178): for an image service, the
+    catalogue items at the point (``<url>/query``, primary items only) and their acquisition
+    day (a date field, or NAIP's file name; :func:`basis.geo.source_dates.catalogue_dates`),
+    kept to the view's ``year`` where the items span several; else the year the registry
+    gives the source. One request, for an image service only. Never raises: a catalogue that
+    cannot be read leaves the registry's year, and says so."""
+    fallback = source_dates.registry_year(source.id, year, source.year_label)
+    if source.protocol != "arcgis-imageserver":
+        return fallback
+    params: dict[str, str | int | float] = {
+        "geometry": f"{lon},{lat}",
+        "geometryType": "esriGeometryPoint",
+        "inSR": "4326",
+        "spatialRel": "esriSpatialRelIntersects",
+        "where": "Category=1",
+        "outFields": "*",
+        "returnGeometry": "false",
+        "f": "json",
+    }
+    try:
+        answer = (await client.get(f"{source.url.rstrip('/')}/query", params)).json()
+    except (SourceError, ValueError) as exc:
+        why = exc.code if isinstance(exc, SourceError) else "not JSON"
+        return replace(fallback, note=f"{fallback.note}; its catalogue could not be read ({why})")
+    features = answer.get("features") if isinstance(answer, dict) else None
+    if not isinstance(features, list):
+        return replace(fallback, note=f"{fallback.note}; its catalogue gave no items")
+    days, field = source_dates.catalogue_dates(features)
+    if year is not None and any(d.year == year for d in days):
+        days = [d for d in days if d.year == year]
+    if not days:
+        return replace(fallback, note=f"{fallback.note}; its catalogue gives no day at the point")
+    items = "the catalogue item" if len(days) == 1 else f"the {len(days)} catalogue items"
+    return source_dates.span(
+        source.id,
+        source_dates.OVERHEAD,
+        min(days),
+        max(days),
+        "published",
+        f"the acquisition date of {items} at the point ({field})",
+    )

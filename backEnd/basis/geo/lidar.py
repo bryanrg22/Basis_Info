@@ -64,12 +64,14 @@ import re
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from typing import Any, Final, Literal
 
 import numpy as np
 from numpy.typing import NDArray
 
 from basis.errors.codes import E
+from basis.geo import source_dates
 from basis.geo.geometry import from_mercator, point_in_geojson, to_mercator
 from basis.geo.http import PoliteClient, SourceError
 
@@ -257,17 +259,24 @@ class Points:
     y: NDArray[np.float64]
     z: NDArray[np.float64]
     cls: NDArray[np.int64]
+    #: Each point's GPS time as the tile carries it (EVAL_REPORT 178); None where a tile has
+    #: none. Read only to date the survey: nothing is measured from it.
+    t: NDArray[np.float64] | None = None
 
     @staticmethod
     def concat(parts: Sequence[Points]) -> Points:
         if not parts:
             empty = np.zeros(0)
             return Points(empty, empty, empty, np.zeros(0, dtype=np.int64))
+        times = [p.t for p in parts]
         return Points(
             np.concatenate([p.x for p in parts]),
             np.concatenate([p.y for p in parts]),
             np.concatenate([p.z for p in parts]),
             np.concatenate([p.cls for p in parts]),
+            None
+            if any(t is None for t in times)
+            else np.concatenate([t for t in times if t is not None]),
         )
 
 
@@ -284,7 +293,33 @@ def decode_laz(data: bytes) -> Points:
         np.asarray(las.y, dtype=np.float64),
         np.asarray(las.z, dtype=np.float64),
         np.asarray(las.classification, dtype=np.int64),
+        gps_time(las),
     )
+
+
+def gps_time(las: Any) -> NDArray[np.float64] | None:
+    """A decoded tile's GPS times (``laspy``), or None for a point format without them."""
+    if "gps_time" not in las.point_format.dimension_names:
+        return None
+    return np.asarray(las.gps_time, dtype=np.float64)
+
+
+def flown_of(
+    x: NDArray[np.float64],
+    y: NDArray[np.float64],
+    t: NDArray[np.float64] | None,
+    box: Sequence[float],
+    building: Building | None,
+    lon: float,
+) -> source_dates.Flown:
+    """The days the points over the building (else over the area read) were flown, from
+    their GPS time (:func:`basis.geo.source_dates.flown_days`, EVAL_REPORT 178)."""
+    outline = [to_mercator(a, b) for a, b in building.outline] if building is not None else None
+    today = datetime.now(UTC).date()
+    if t is None:
+        return source_dates.flown_days(None, lon=lon, today=today)
+    mask, over = source_dates.points_over(x, y, box, outline)
+    return source_dates.flown_days(t[mask], lon=lon, today=today, over=over)
 
 
 @dataclass(frozen=True, slots=True)
@@ -325,6 +360,10 @@ class LidarSummary:
     # How the building's outline was drawn (EVAL_REPORT 129.2): "grid" also where the alpha
     # shape was asked for and could not be drawn.
     outline_method: str = "grid"
+    # The days the points over the building were flown, read from their GPS time
+    # (EVAL_REPORT 178); None for a summary made before it was read. The gather stores it
+    # as the record's dates (GEO_SOURCE_DATES), never as itself.
+    flown: source_dates.Flown | None = None
 
 
 Vertex = tuple[int, int]
@@ -737,6 +776,7 @@ async def _read_project(
         nodes=len(nodes),
         bytes=size,
         outline_method=drawn_as,
+        flown=await asyncio.to_thread(flown_of, points.x, points.y, points.t, box, building, lon),
     )
 
 
