@@ -233,6 +233,7 @@ from basis.domain import (
     row_order,
     site_items,
     traced,
+    unmeasured,
 )
 from basis.domain import measure_drafts as md
 from basis.domain.cost_table import CostTable, cost_table_for
@@ -1233,6 +1234,12 @@ async def _write(
         if stable:
             # What the row is across revisions: every reader orders by it (EVAL_REPORT 118).
             takeoff_inputs[row_order.LINEAGE] = str(prepared.roots.get(component.id, component.id))
+        if (
+            not settings.measure_formula_fallback
+            and with_item is None
+            and takeoff_key(takeoff.component) in unmeasured.CODES
+        ):
+            _measure_source(takeoff_inputs, written)
         source_row = _source_row(takeoff, cost, not_priced)
         quantity = quantity_block(takeoff, takeoff_inputs)
         table_cost, table_per, table_not = table_priced
@@ -1921,6 +1928,9 @@ class TakeoffPlan:
     # no rule ran).
     drafts_not_used_code: str | None = None
     draft_settings: dict[str, str] = field(default_factory=dict)
+    # Whether the outside rows were drafted for this study (``draft_inputs.exterior_on``): with
+    # MEASURE_FORMULA_FALLBACK off a row waiting for the engineer says why there is no draft.
+    exterior_on: bool = False
 
     @classmethod
     def build(
@@ -2027,6 +2037,14 @@ class TakeoffPlan:
                 # A drafted row is the draft's: today's formula is kept on its record only.
                 quantities = {k: v for k, v in quantities.items() if k not in drafts}
                 missing_property = {k: v for k, v in missing_property.items() if k not in drafts}
+        if not settings.measure_formula_fallback:
+            # EVAL_REPORT 169: no formula stands in for an outside measurement. A quantity no
+            # draft gives waits for the engineer, whatever the appraisal prints (with the GLA
+            # or the stories missing too, the engineer's measurement is still what it needs).
+            for label in unmeasured.CODES:
+                if label not in drafts:
+                    quantities.pop(label, None)
+                    missing_property[label] = unmeasured.code_for(label)
         return cls(
             areas,
             quantities,
@@ -2041,6 +2059,7 @@ class TakeoffPlan:
             dict(room_drafts or {}) if settings.measure_drafts_interior else {},
             not_used_code,
             in_force,
+            exterior_on,
         )
 
 
@@ -2079,6 +2098,12 @@ def _draft_takeoff(
     elif derived is not None:
         takeoff = _not_used(_property_takeoff(key, derived, count or 1), plan, key)
         scope = "property"
+    elif unmeasured.is_waiting_code(plan.property_missing.get(key)):
+        # EVAL_REPORT 169: no measurement and no formula. The quantity is the property's, so
+        # one row waits for the engineer and the others are measured with it (below).
+        why = plan.drafts_not_used.get(key) or unmeasured.default_why(key, plan.exterior_on)
+        takeoff = _not_used(unmeasured.waiting(key, count or 1, why), plan, key)
+        scope = "property"
     elif key in plan.property_missing:
         room_takeoff, _ = _room_takeoff(component, room, key, plan)
         missing_takeoff = with_missing_input(room_takeoff, plan.property_missing[key])
@@ -2086,7 +2111,8 @@ def _draft_takeoff(
     else:
         takeoff, draft = _room_takeoff(component, room, key, plan)
         scope = f"room:{component.room_id}"
-    if takeoff.inputs.get(MISSING_INPUT):
+    waits = unmeasured.is_waiting_code(takeoff.inputs.get(MISSING_INPUT))
+    if takeoff.inputs.get(MISSING_INPUT) and not waits:
         return takeoff, None
     if not takeoff.is_measured:
         # A counted item prices on its count: a component with none is not counted as 1
@@ -2096,7 +2122,9 @@ def _draft_takeoff(
     if first == asset_id:
         return takeoff, draft
     inputs: dict[str, str | int | bool | None] = {
-        **takeoff.inputs,
+        # A row measured with the one waiting for the engineer does not wait itself: the
+        # engineer measures the property's quantity once, on that row.
+        **{k: v for k, v in takeoff.inputs.items() if not (waits and k == MISSING_INPUT)},
         "measured_with_asset": str(first),
     }
     where = "property" if scope == "property" else "room"
@@ -2447,6 +2475,30 @@ def _item_takeoff(
         },
         method=host.takeoff.method,
     )
+
+
+def _measure_source(inputs: dict[str, Any], written: Mapping[uuid.UUID, _Written]) -> None:
+    """Write where an outside row's quantity came from (EVAL_REPORT 169,
+    :func:`basis.domain.unmeasured.source_of`) on its final takeoff inputs. A row measured with
+    the one that waited for the engineer takes that row's source as it was written, so a
+    second roof row reads "the engineer's" once the engineer has measured the roof."""
+    waited = inputs.get(unmeasured.SOURCE) == "waiting"
+    found = unmeasured.source_of(inputs)
+    if found is None:
+        return
+    kind, text = found
+    named = inputs.get(MEASURED_WITH)
+    carrier = written.get(uuid.UUID(named)) if isinstance(named, str) else None
+    if kind == "with_row" and waited and carrier is not None:
+        theirs = carrier.inputs
+        if isinstance(theirs.get("quantity_source"), str):
+            inputs["quantity_source"] = theirs["quantity_source"]
+        else:
+            inputs.pop("quantity_source", None)
+        if isinstance(theirs.get(unmeasured.SOURCE_TEXT), str):
+            text = f"{text} ({theirs[unmeasured.SOURCE_TEXT]})"
+    inputs[unmeasured.SOURCE] = kind
+    inputs[unmeasured.SOURCE_TEXT] = text
 
 
 def _not_used(takeoff: Takeoff, plan: TakeoffPlan, key: str) -> Takeoff:

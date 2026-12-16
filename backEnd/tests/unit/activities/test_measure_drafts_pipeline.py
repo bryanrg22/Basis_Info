@@ -83,10 +83,16 @@ KITCHEN_ANSWER = {
 
 
 def settings_for(deps: Deps, **update: Any) -> Deps:
+    """The synthetic cost table, and the formulas from the appraisal on for the rows no draft
+    sizes (``MEASURE_FORMULA_FALLBACK``, EVAL_REPORT 169): the tests that use this are about the
+    drafts, the row order and the site items, written when "today's row" was the formula; with
+    the default (off) such a row waits for the engineer, which
+    ``test_no_formula_fallback_pipeline.py`` tests by passing ``measure_formula_fallback``."""
     settings = deps.settings.model_copy(
         update={
             "cost_table_path": str(fixture_path("cost_table.json")),
             "cost_year": 2026,
+            "measure_formula_fallback": True,
             **update,
         }
     )

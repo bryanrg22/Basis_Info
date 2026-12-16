@@ -311,11 +311,12 @@ route follows a later intake change.
   | `code` | when | where it is fixed |
   |---|---|---|
   | `input:gla` | no living area: no room has a floor area | appraisal review: `improvements.gla_sqft` |
-  | `input:stories` | no story count: the footprint (roof, siding, gutters, landscaping), the smoke alarms and the building model's type | appraisal review: `improvements.stories`, or `structure_model` at the assets review |
+  | `input:stories` | no story count: the smoke alarms and the building model's type (and, with `MEASURE_FORMULA_FALLBACK=true`, the footprint formulas of the roof, siding, gutters and landscaping) | appraisal review: `improvements.stories`, or `structure_model` at the assets review |
   | `input:garage_area` | a garage room with no garage SF and no car count | appraisal review: `cost_approach.garage_sqft` or `improvements.garage_cars` |
   | `input:basement_area` | a basement room with no printed basement area | appraisal review: `improvements.basement_area_sqft` |
   | `input:basement_finish` | the basement's finished share is not printed | appraisal review: `improvements.basement_finish_percent` |
-  | `input:site_area` | no site area for landscaping | appraisal review: `site.area_sqft` or `site.area_acres` |
+  | `input:site_area` | no site area for landscaping (only with `MEASURE_FORMULA_FALLBACK=true`) | appraisal review: `site.area_sqft` or `site.area_acres` |
+  | `input:roof_area`, `input:siding_area`, `input:gutter_length`, `input:landscaping_area` | no measurement of the roof, the walls (siding), the eaves (gutters) or the lawn: no lidar draft at the address, the lidar's draft refused (the row's `draft_not_used` says why), or no public records gather asked for; Basis does not estimate these from the appraisal's area and stories (EVAL_REPORT 169, `MEASURE_FORMULA_FALLBACK` false, the default). One blocker per quantity: the first row of the label waits, its other rows are measured with it | assets review, on that row: trace it in the measure tool (a traced `measurement`) or type the quantity (an `asset` correction's `quantity`, `quantity_unit`, `quantity_source`: docs/api/OVERRIDES.md section 4) |
   | `input:exterior_area`, `input:room` | a measured item in an exterior room, or in no room | assets review: the measured quantity (an `asset` correction's `quantity`, `quantity_unit`, `quantity_source`, or a traced `measurement`: docs/api/OVERRIDES.md section 4) |
   | `input:room_type` | a measured item in a room of unknown type | rooms review: the room's type |
   | `input:count` | a counted item with no count | components review: the count |
@@ -334,7 +335,11 @@ route follows a later intake change.
 
   A row held by a missing input is written with quantity 0, no cost, the review reason
   `input:<code>` and its cost row reading `missing input: <what>`: no typical area, default
-  count, assumed story or placeholder price is ever recorded as if measured. Depreciation is
+  count, assumed story or placeholder price is ever recorded as if measured. The roof, siding,
+  gutter and landscaping rows also say where their quantity came from (EVAL_REPORT 169): the
+  takeoff inputs `measure_source` (`lidar_draft`, `engineer`, `waiting`, `with_row`) and
+  `measure_source_text` (for example "no measurement: entered by the engineer (roofer's
+  report)", or "waiting for the engineer: no lidar was read for this study ..."). Depreciation is
   the appraisal's physical depreciation, else the age-life ratio of its printed ages; the total
   depreciation never stands in for physical.
 

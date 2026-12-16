@@ -1512,6 +1512,23 @@ these; the app shows none of them yet. No screen is designed here.
 * **Not offered by the API yet**: an appraisal's room update status as a suggested age, a
   photograph's EXIF date as a suggested tag (RENOVATIONS.md section 7).
 
+## 21. No formula for an outside measurement: what the API offers and the app does not use (EVAL_REPORT 169)
+
+* **The rows that wait.** With `MEASURE_FORMULA_FALLBACK` false (the default) a roof, siding,
+  gutter or landscaping row that no lidar draft and no engineer sized is unpriced with
+  `input:roof_area`, `input:siding_area`, `input:gutter_length` or `input:landscaping_area`, and
+  the result's `blockers` name each with its fix (docs/api/STUDY_RESULT.md). The assets review
+  offers Measure on these rows already (`property-model.js` `needsMeasurement` `offer`: an
+  outside row with an area or a length), but does not mark them as needing it: add the four codes
+  to `MEASURE_REASONS` so the row reads as waiting for a measurement, not as an ordinary flag.
+* **Where the quantity came from.** Each of these rows carries `takeoff.inputs.measure_source`
+  (`lidar_draft`, `engineer`, `waiting`, `with_row`) and `measure_source_text` (for example
+  "no measurement: entered by the engineer (roofer's report)"). Show the text beside the
+  quantity on the asset screen; nothing reads it yet.
+* **The second row of a label.** Only the first row of the label waits (one blocker per
+  quantity); the others are measured with it (`measured_with_asset`, $0). Entering the value on
+  either row prices the property's quantity once.
+
 ## Testing
 
 `web/tests/firm-pages.test.cjs` renders the firm pages (Home, Library, Activity, Team,
