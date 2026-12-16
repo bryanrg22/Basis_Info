@@ -6175,6 +6175,33 @@
    "status": "available",
    "checked_on": "2026-12-15",
    "notes": "Read by the placement check (basis.geo.pin_check, CAPTURE_PIN_CHECK, EVAL_REPORT 140): one point per address, asked within 1 km of the search's point for the typed house number (where=1=1 is required; a street-name query alone runs about a minute and fails). Coverage is uneven: 38 states named state-wide in the layer's credits, some counties in 8 more, none in the rest (section 140 counts it on the sample). The layer states it is not for use as a mailing list. Not re-tested by python -m basis.geo.retest; the evaluation's harness (evals.address_pins) is its test."
+  },
+  {
+   "kind": "geocoder",
+   "id": "us-census-geocoder",
+   "name": "US Census Bureau Geocoder: one-line address, current address ranges",
+   "protocol": "census-geocoder",
+   "url": "https://geocoding.geo.census.gov/geocoder/locations/onelineaddress",
+   "params": {
+    "benchmark": "Public_AR_Current",
+    "format": "json"
+   },
+   "credit": "U.S. Census Bureau, Census Geocoder (TIGER/Line address ranges)",
+   "terms_class": "no-terms-stated",
+   "terms_quote": "The Census Geocoder (https://geocoding.geo.census.gov/) allows customers the ability to submit one or many addresses (10,000 addresses is the limit) to determine their geocode (interpolated latitude and longitude) if they fall within a census address range.",
+   "terms_url": "https://www2.census.gov/geo/pdfs/maps-data/data/FAQ_for_Census_Bureau_Public_Geocoder.pdf",
+   "states": [
+    "US"
+   ],
+   "bbox": [
+    -179.2,
+    17.6,
+    -64.5,
+    71.5
+   ],
+   "status": "available",
+   "checked_on": "2026-12-16",
+   "notes": "Read by the placement check's geocoder tier (basis.geo.pin_geocode, CAPTURE_PIN_GEOCODER, off; EVAL_REPORT 177): one request per refused check, with only the typed address line. Its point is interpolated along a street's address range (the FAQ), so it only says where to read the address points and footprints again; it never places the pin. No terms page or numeric rate limit was found for the geocoder itself; it is federal work (17 U.S.C. 105). Not re-tested by python -m basis.geo.retest; evals.pin_geocoder is its test."
   }
  ]
 }

@@ -428,6 +428,21 @@ def test_the_recorded_address_names_the_building_when_no_point_does() -> None:
     assert split.status == "refused" and split.footprint is None  # two records: not guessed
 
 
+def test_several_footprints_carrying_the_address_are_named_as_the_reason() -> None:
+    """EVAL_REPORT 177 (fl1): three footprints recorded the typed address and the refusal read
+    "nothing on record ties": the reason now says the records disagree; the code is unchanged."""
+    two = keyed(60, -5, 12, "805 Example Dr")
+    on = pc.decide(at(25, 0), [HOUSE, two], KEY, None, radius_m=0, margin_m=3, use_pin=False)
+    assert on.status == "refused" and on.code == E.GEO_PIN_NO_ADDRESS_POINT
+    assert on.why == "2 buildings on record carry the typed address and nothing says which"
+    off = pc.decide(at(0, 0), [HOUSE, two], KEY, None, radius_m=0, margin_m=3, use_pin=False)
+    assert off.code == E.GEO_PIN_OFF_BUILDING and off.why is not None
+    assert off.why.startswith("2 buildings on record carry")
+    # One footprint carrying it ties; none carrying it keeps the old reason.
+    lone = pc.decide(at(25, 0), [HOUSE], None, None, radius_m=0, margin_m=3, use_pin=False)
+    assert lone.why == "nothing on record ties the typed address to a building near the point"
+
+
 def test_an_address_point_off_every_building_falls_to_the_record_then_the_pin() -> None:
     lot = point_at(50, 40)  # a "Site" point in the yard, far from any footprint
     got = pc.decide(at(0, 0), [HOUSE, NEIGHBOUR], KEY, lot, radius_m=10, margin_m=3)
