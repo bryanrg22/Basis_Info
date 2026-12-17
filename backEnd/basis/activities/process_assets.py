@@ -235,6 +235,7 @@ from basis.domain import (
     traced,
     unmeasured,
 )
+from basis.domain import earth_drafts as ed
 from basis.domain import measure_drafts as md
 from basis.domain.cost_table import CostTable, cost_table_for
 from basis.domain.cost_trail import (
@@ -509,6 +510,9 @@ class _Prepared:
     exterior: md.ShellSource | None = None
     exterior_reason: str | None = None
     exterior_code: str | None = None
+    # EVAL_REPORT 176 (MEASURE_DRAFTS_EARTH): the aerial surface the outside rows are drafted
+    # from where there is no shell, or None.
+    earth: ed.EarthSource | None = None
     room_drafts: dict[uuid.UUID, md.RoomDraft] = field(default_factory=dict)
     # EVAL_REPORT 119 (basis.activities.item_links): the engineer's links between rows (the
     # same item as another row, or its own item), carried and corrected.
@@ -715,8 +719,17 @@ async def _prepare(
     exterior_on = await draft_inputs.exterior_on(
         session, study_id, settings.measure_drafts_exterior
     )
+    earth: ed.EarthSource | None = None
     if exterior_on:
         exterior = await draft_inputs.exterior_choice(session, study_id)
+        if exterior.source is None and draft_inputs.earth_allowed(
+            settings.measure_drafts_earth, exterior.cause
+        ):
+            # EVAL_REPORT 176: no shell, for a cause the setting covers; a lidar shell wins.
+            chosen = await draft_inputs.earth_choice(session, study_id)
+            earth = chosen.source
+            if earth is None:
+                exterior = replace(exterior, reason=f"{exterior.reason}; {chosen.reason}")
     drafted_rooms: dict[uuid.UUID, md.RoomDraft] = {}
     if settings.measure_drafts_interior:
         drafted_rooms = await draft_inputs.room_drafts(
@@ -773,6 +786,7 @@ async def _prepare(
         exterior=exterior.source,
         exterior_reason=exterior.reason,
         exterior_code=exterior.code,
+        earth=earth,
         room_drafts=drafted_rooms,
         links=links,
         roots=roots,
@@ -851,11 +865,13 @@ async def _write(
         exterior=prepared.exterior,
         exterior_reason=prepared.exterior_reason,
         exterior_code=prepared.exterior_code,
+        earth=prepared.earth,
         room_drafts=prepared.room_drafts,
     )
     # The shell's drafts measure its outlines (geometry, as an engineer's trace: off the event
     # loop; about 0.2 ms on the client's 24-corner shell, EVAL_REPORT 110.5).
-    plan = await asyncio.to_thread(build) if prepared.exterior is not None else build()
+    shaped = prepared.exterior is not None or prepared.earth is not None
+    plan = await asyncio.to_thread(build) if shaped else build()
     context = TrailContext(prepared.intake_version, property_class, pricing_method(settings))
     measured: dict[tuple[str, str], uuid.UUID] = {}
     # Each row as built, by asset id, and the rows whose engineer's material is not the
@@ -1949,6 +1965,7 @@ class TakeoffPlan:
         exterior: md.ShellSource | None = None,
         exterior_reason: str | None = None,
         exterior_code: str | None = None,
+        earth: ed.EarthSource | None = None,
         room_drafts: dict[uuid.UUID, md.RoomDraft] | None = None,
     ) -> TakeoffPlan:
         """``values``: the store's index values (:func:`load_index_values`); the released
@@ -1958,7 +1975,8 @@ class TakeoffPlan:
         catalogue code of that cause where it has one. ``exterior_on``: whether the outside
         rows are drafted for this study (``draft_inputs.exterior_on``, EVAL_REPORT 162); a
         caller that did not look at the study leaves it None and the setting alone decides,
-        an unset one as off."""
+        an unset one as off. ``earth``: the aerial surface the outside rows are drafted from
+        where there is no shell (EVAL_REPORT 176, ``MEASURE_DRAFTS_EARTH``); a shell wins."""
         if exterior_on is None:
             exterior_on = bool(settings.measure_drafts_exterior)
         property_class, class_source = property_class_for(intake, settings)
@@ -2019,7 +2037,25 @@ class TakeoffPlan:
         not_used_code: str | None = None
         in_force: dict[str, str] = {}
         if exterior_on:
-            if exterior is None:
+            if exterior is None and earth is not None and settings.measure_drafts_earth != "off":
+                drafts, not_used, in_force = ed.earth_drafts(
+                    earth,
+                    quantities,
+                    missing_property,
+                    mode=settings.measure_drafts_earth,
+                    size_check=settings.measure_drafts_size_check,
+                    shape_check=settings.measure_drafts_shape_check,
+                )
+                # A row the surface did not draft says why there is no shell, then why the
+                # surface did not draft it.
+                not_used = {
+                    k: f"{exterior_reason or 'no building shell'}; the aerial 3D surface: {why}"
+                    for k, why in not_used.items()
+                }
+                not_used_code = exterior_code
+                quantities = {k: v for k, v in quantities.items() if k not in drafts}
+                missing_property = {k: v for k, v in missing_property.items() if k not in drafts}
+            elif exterior is None:
                 not_used = dict.fromkeys(
                     md.EXTERIOR_ERROR_PCT, exterior_reason or "no building shell"
                 )

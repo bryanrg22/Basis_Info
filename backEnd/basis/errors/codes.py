@@ -8,7 +8,8 @@ the cost index store, ``REPORT`` for the study report, ``RETENTION`` for the cli
 purge, ``ALERT`` for the operator alerts, ``CLIENT`` for the browser error capture, ``DEMO``
 for the public site's demo requests, ``CAPTURE`` for the property pictures, ``GEO`` for the
 public geographic sources, ``SITE`` for the AI-drafted site-item outlines, ``MEASURE`` for
-the measure tool's routes, ``PICTURE`` for the step pictures kept with a study) and the
+the measure tool's routes, ``PICTURE`` for the step pictures kept with a study, ``AERIAL`` for
+the outside read from the aerial 3D surface where there is no lidar) and the
 number is stable once published: a code is never renumbered or reused, a retired one is
 marked retired in the catalogue.
 
@@ -516,6 +517,14 @@ class E:
     MEASURE_DRAFT_SHAPE_DIFFERS = "BASIS-MEASURE-013"
     # MEASURE: the lidar roof draft against the overhead picture's roof outline (EVAL_REPORT 175)
     MEASURE_DRAFT_OVERHEAD_DIFFERS = "BASIS-MEASURE-014"
+
+    # EARTH: the outside read from Google Earth's 3D surface where there is no lidar
+    # (EVAL_REPORT 176; basis.geo.earth_surface, CAPTURE_EARTH_SURFACE, MEASURE_DRAFTS_EARTH)
+    AERIAL_SURFACE_UNREAD = "BASIS-AERIAL-001"
+    AERIAL_NO_BUILDING = "BASIS-AERIAL-002"
+    AERIAL_CUT = "BASIS-AERIAL-003"
+    AERIAL_ROOF_UNFIT = "BASIS-AERIAL-004"
+    AERIAL_NO_SURFACE = "BASIS-AERIAL-005"
 
     # PICTURE: the pictures of every measuring step kept with the study (EVAL_REPORT 170)
     PICTURE_RENDER_FAILED = "BASIS-PICTURE-001"

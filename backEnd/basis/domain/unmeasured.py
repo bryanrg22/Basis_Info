@@ -64,7 +64,13 @@ NO_GATHER: Final = "no lidar was read for this study (no public records gather w
 NOTHING_MEASURES_IT: Final = "nothing in Basis measures it from the lidar"
 NOT_ESTIMATED: Final = "Basis does not estimate it from the appraisal"
 
-Kind = Literal["lidar_draft", "engineer", "waiting", "with_row"]
+Kind = Literal["lidar_draft", "earth_draft", "engineer", "waiting", "with_row"]
+# Who drew a draft, in the words a row carries (EVAL_REPORT 176: the aerial 3D surface's drafts
+# where there is no lidar, ``basis.domain.earth_drafts``).
+_DRAWN: Final[dict[str, tuple[Kind, str]]] = {
+    md.SHELL_DRAWN_BY: ("lidar_draft", "the lidar"),
+    "model:earth-surface@v1": ("earth_draft", "the aerial 3D surface"),
+}
 
 
 def code_for(label: str) -> str:
@@ -116,23 +122,25 @@ def source_of(inputs: Mapping[str, Any]) -> tuple[Kind, str] | None:
     a row whose quantity came from somewhere this module does not name (a formula with
     ``MEASURE_FORMULA_FALLBACK`` on)."""
     record = inputs.get(md.DRAFT)
-    lidar = isinstance(record, Mapping) and record.get("drawn_by") == md.SHELL_DRAWN_BY
+    drawn = record.get("drawn_by") if isinstance(record, Mapping) else None
+    found = _DRAWN.get(drawn) if isinstance(drawn, str) else None
     with_row = inputs.get("measured_with_asset")
     if isinstance(with_row, str):
         return "with_row", f"measured once for the property: see asset {with_row}"
     if inputs.get("quantity_source") == "engineer":
         by = inputs.get("measured_by_engineer")
         where = f" ({by})" if isinstance(by, str) and by else ""
-        if lidar and isinstance(record, Mapping) and record.get("verified") is True:
+        if found and isinstance(record, Mapping) and record.get("verified") is True:
             return (
-                "lidar_draft",
-                f"drafted by Basis from the lidar, verified by the engineer{where}",
+                found[0],
+                f"drafted by Basis from {found[1]}, verified by the engineer{where}",
             )
-        if lidar:
-            return "engineer", f"entered by the engineer in place of Basis's lidar draft{where}"
+        if found:
+            short = "lidar" if found[0] == "lidar_draft" else "aerial surface"
+            return "engineer", f"entered by the engineer in place of Basis's {short} draft{where}"
         return "engineer", f"no measurement: entered by the engineer{where}"
-    if lidar and inputs.get("quantity_source") == md.QUANTITY_SOURCE:
-        return "lidar_draft", "drafted by Basis from the lidar, not verified"
+    if found and inputs.get("quantity_source") == md.QUANTITY_SOURCE:
+        return found[0], f"drafted by Basis from {found[1]}, not verified"
     if is_waiting_code(inputs.get(MISSING_INPUT)):
         text = inputs.get(SOURCE_TEXT)
         return "waiting", text if isinstance(text, str) else "waiting for the engineer"

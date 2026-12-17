@@ -26,7 +26,10 @@ capture exactly; :meth:`CaptureOptions.of` reads the settings):
   leaf-off label (:mod:`basis.capture.leaf`) on every dated view;
 * history: the dated history of the straight-down view, walked with the viewer's arrow, and
   the dates :func:`basis.capture.history.select` keeps;
-* street level (:mod:`basis.capture.street`), one more page load.
+* street level (:mod:`basis.capture.street`), one more page load;
+* the surface's heights (EVAL_REPORT 176, :mod:`basis.capture.surface`): one more camera move,
+  straight down over the pin, and the pointer moved over a grid while the status bar's height
+  is kept at each point; the record on the capture (``property_captures.surface``).
 
 A part that does not work (no history, no street-level picture, an unread date) leaves a
 note on the capture, an incident and a ``capture.part_failed`` event, with evidence where a
@@ -34,7 +37,7 @@ page was involved, and the capture goes on: it never fails the capture or opens 
 
 **Its steps** (EVAL_REPORT 167, :mod:`basis.worker.work_steps`): finding the place
 (``locate``, with ``pin check`` and ``terrain`` inside it), each planned ``view``, the
-``history`` walk and the ``street`` view are steps on the study's timeline,
+``surface`` read, the ``history`` walk and the ``street`` view are steps on the study's timeline,
 ``capture.step_started`` before and ``capture.step_ended`` after with the duration and the
 outcome: ``ok``; ``failed`` with the part's code where a part did not work and the capture went
 on; ``paused`` or ``failed`` where the capture stopped there (the code of the pause or the
@@ -44,6 +47,7 @@ failure); ``error`` for a timeout or a crashed browser.
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 import json
 import logging
@@ -58,6 +62,7 @@ from basis.capture import governor as gov
 from basis.capture import history as hist
 from basis.capture import leaf as leafs
 from basis.capture import messages, street, terrain
+from basis.capture import surface as surfaces
 from basis.capture.browser import BrowserCrashed, BrowserFactory, CaptureBrowser
 from basis.capture.camera import (
     ORIGIN,
@@ -78,7 +83,15 @@ from basis.capture.imagery_date import (
 )
 from basis.capture.plan import PlannedView, plan
 from basis.capture.signals import Frame, PageRecord, Signal, detect, frame_stats
-from basis.capture.store import CaptureRow, CaptureStore, Incident, NewView, Note, PinRow
+from basis.capture.store import (
+    CaptureRow,
+    CaptureStore,
+    Incident,
+    NewView,
+    Note,
+    PinRow,
+    footprint_of,
+)
 from basis.config import Settings
 from basis.errors.codes import E
 from basis.pictures import SOURCE_CAPTURE, Drawn, Pictures, Where
@@ -128,6 +141,8 @@ class CaptureOptions:
     # check; ``record``: store it beside the pin; ``move``: also put the pin on the building
     # the typed address names when the check found one).
     pin_check: str = "off"
+    # EVAL_REPORT 176 (CAPTURE_EARTH_SURFACE): read the surface's heights round the pin.
+    earth_surface: bool = False
 
     @classmethod
     def of(cls, settings: Settings) -> CaptureOptions:
@@ -148,6 +163,7 @@ class CaptureOptions:
             street_lookup=settings.capture_street_lookup,
             terrain_altitude=settings.capture_terrain_altitude,
             pin_check=settings.capture_pin_check,
+            earth_surface=settings.capture_earth_surface,
         )
 
 
@@ -223,6 +239,7 @@ class CaptureRunner:
         options: CaptureOptions | None = None,
         pin_checker: PinChecker | None = None,
         pictures: Pictures | None = None,
+        read_heights: Callable[[list[bytes]], list[float | None]] | None = None,
     ) -> None:
         self._store = store
         self._storage = storage
@@ -239,9 +256,13 @@ class CaptureRunner:
         self._heartbeat = heartbeat or (lambda _step: None)
         self._options = options or CaptureOptions()
         self._pin_checker = pin_checker
+        self._footprint: tuple[tuple[float, float], ...] | None = None
         # EVAL_REPORT 170 (STEP_PICTURES): every view's full screenshot, the measure tool's
         # line on screen, and the index of every picture the capture keeps.
         self._pictures = pictures or Pictures.off()
+        # EVAL_REPORT 176: reads the status bar's height off each kept strip (blocking; the
+        # runner calls it on a thread). Default: the text reader the dates use, when installed.
+        self._read_heights = read_heights
         self._undated_noted = False
         self._steps = StepRecorder.off("capture")
 
@@ -276,6 +297,9 @@ class CaptureRunner:
 
     # ------------------------------------------------------------------ the capture
     async def _capture(self, row: CaptureRow, pin: PinRow) -> Outcome:
+        # The footprint on record the pin is tied to (EVAL_REPORT 176): the stored check's,
+        # replaced by this capture's own check when it runs one.
+        self._footprint = pin.footprint
         await self._admit(row, "load")
         await self._store.start(row.id, self._clock())
         have = await self._store.labels(row.id)
@@ -295,7 +319,15 @@ class CaptureRunner:
                     await self._progress(view.label)
                 # A resumed capture does not repeat a part already done or already noted as
                 # not working: the walk stored its dates, or there was nothing to walk.
-                noted = {n.get("code") for n in (await self._current(row)).notes}
+                current = await self._current(row)
+                noted = {n.get("code") for n in current.notes}
+                if (
+                    self._options.earth_surface
+                    and not current.surface
+                    and E.AERIAL_SURFACE_UNREAD not in noted
+                ):
+                    async with self._steps.step("surface"):
+                        await self._surface(row, browser, centre)
                 if self._options.history and not (
                     any(label.startswith(hist.LABEL_PREFIX) for label in have)
                     or E.CAPTURE_HISTORY_UNAVAILABLE in noted
@@ -369,6 +401,7 @@ class CaptureRunner:
             if check is not None and check.get("applied"):
                 lon, lat = check["point"]
             await self._store.place_pin(row.id, lat, lon, label, self._clock(), check=check)
+            self._footprint = footprint_of(check)
             centre = Camera(lat, lon, camera.alt_m, START_RANGE_M, camera.fov_deg)
         if self._options.terrain_altitude:
             async with self._steps.step("terrain"):
@@ -624,6 +657,91 @@ class CaptureRunner:
             return
         uri = f"{capture_prefix(self._bucket, row.study_id, row.id)}ruler/terrain.png"
         await self._pictures.keep(where, uri, Drawn(png, "image/png", detail))
+
+    async def _surface(self, row: CaptureRow, browser: CaptureBrowser, centre: Camera) -> None:
+        """EVAL_REPORT 176 (``CAPTURE_EARTH_SURFACE``): the surface's heights on a grid round
+        the footprint on record at the pin, else the pin (:mod:`basis.capture.surface`). One
+        camera move, counted and spaced as every move and checked for a block after; then the
+        pointer over the grid, no click and no navigation. Where the building found runs to a
+        side of the grid, a 3 m band beyond that side is read too, out to 21 m, the camera
+        unmoved (section 176.5). The heights are read on a thread. Nothing read (no text
+        reader, or under the share :func:`basis.geo.earth_surface.derive` needs) leaves a note
+        and no record: the outside rows then wait for the engineer as before; a record is kept
+        even when some points were not read (they are null, and the derivation decides)."""
+        lat, lon, how = surfaces.centred(centre.lat, centre.lon, self._footprint)
+        cam = surfaces.camera(centre, (lat, lon))
+        layout = self._options.layout
+        started = self._clock()
+        await self._navigate(row, browser, "move", cam.address(self._options.origin))
+        await browser.settle(self._settle_s)
+        page = await browser.current()
+        await self._check(row, browser, page)
+        reader = self._read_heights
+        if reader is None:
+            tesseract = self._options.tesseract
+            if tesseract is None:
+                await self._part_failed(
+                    row, "surface", E.AERIAL_SURFACE_UNREAD, "no text reader (tesseract) installed"
+                )
+                return
+            reader = functools.partial(surfaces.read_strips, tesseract=tesseract)
+        from basis.geo.earth_surface import MIN_READ_SHARE, cut_sides
+
+        pin = (centre.lat, centre.lon)
+        points: list[surfaces.Point] = []
+        heights: list[float | None] = []
+        todo = surfaces.grid(layout, cam)
+        while todo:
+            strips = await browser.pointer_strips(
+                [(p.x, p.y) for p in todo], surfaces.strip_box(layout), surfaces.PAUSE_S
+            )
+            await self._progress("surface")
+            points += todo
+            heights += await asyncio.to_thread(reader, strips)
+            seconds = (self._clock() - started).total_seconds()
+            rec = surfaces.record(
+                cam,
+                layout,
+                points,
+                heights,
+                seconds=seconds,
+                pin=pin,
+                how=how,
+                footprint=self._footprint,
+            )
+            if rec["read"] < MIN_READ_SHARE * rec["points"]:
+                break
+            # The building runs to the grid's edge: read a band beyond it (section 176.5).
+            sides = await asyncio.to_thread(cut_sides, rec, pin)
+            todo = surfaces.at(layout, cam, surfaces.band(rec["readings"], sides))
+
+        if rec["read"] < MIN_READ_SHARE * rec["points"]:
+            await self._part_failed(
+                row,
+                "surface",
+                E.AERIAL_SURFACE_UNREAD,
+                f"the height was read at {rec['read']} of {rec['points']} points",
+                browser=browser,
+                page=page,
+            )
+            return
+        await self._store.set_surface(row.id, rec)
+        if self._pictures.enabled:
+            where = Where(row.study_id, SOURCE_CAPTURE, row.id, "surface", "heights")
+            prefix = capture_prefix(self._bucket, row.study_id, row.id)
+            detail = {
+                "what": "the surface's height under the pointer on a grid round the pin: grey "
+                "darker the higher above the lowest tenth, red where it was not read",
+                "points": rec["points"],
+                "read": rec["read"],
+                "step_m": rec["step_m"],
+                "range_m": rec["range_m"],
+            }
+            await self._pictures.save(
+                where,
+                f"{prefix}surface/heights.jpg",
+                lambda: Drawn(surfaces.heights_picture(rec), "image/jpeg", detail),
+            )
 
     async def _undated(self, row: CaptureRow, label: str, why: str) -> None:
         """One note and incident per capture for unread dates; a log line for each view."""

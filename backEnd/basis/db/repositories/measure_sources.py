@@ -32,6 +32,7 @@ from basis.db.models import (
     Study,
     Takeoff,
 )
+from basis.domain import earth_drafts as ed
 from basis.domain import measure_drafts as md
 from basis.geo import trace
 
@@ -81,6 +82,9 @@ class ExteriorRows:
     drafts_unverified: int = 0
     not_drafted: int = 0
     reasons: tuple[Reason, ...] = ()
+    # EVAL_REPORT 176: rows drafted from the aerial 3D surface where there was no lidar (last,
+    # so the fields before keep their places).
+    from_earth_draft: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,18 +175,24 @@ def exterior_rows(inputs: Sequence[Any]) -> ExteriorRows:
 
     A row *stands on a lidar draft* when its inputs keep a draft's record drawn from the lidar
     shell (still pending, verified, or replaced by the engineer's own measurement: the record
-    stays either way); ``drafts_unverified`` counts the pending ones. A row the lidar *did not
+    stays either way); on the aerial 3D surface's the same way (``from_earth_draft``, EVAL_REPORT
+    176); ``drafts_unverified`` counts the pending ones of both. A row the lidar *did not
     draft* carries ``draft_not_used``; the reasons are grouped as written, most rows first. A
     second row of a quantity measured once (quantity 0, naming the first) is not counted."""
-    rows = drafted = pending = 0
+    rows = drafted = earth = pending = 0
     reasons: dict[tuple[str, str | None], int] = {}
     for item in inputs:
         if not isinstance(item, Mapping) or MEASURED_WITH in item:
             continue
         rows += 1
         record = item.get(md.DRAFT)
-        if isinstance(record, Mapping) and record.get("drawn_by") == md.SHELL_DRAWN_BY:
-            drafted += 1
+        drawn = record.get("drawn_by") if isinstance(record, Mapping) else None
+        if drawn in (md.SHELL_DRAWN_BY, ed.DRAWN_BY):
+            assert isinstance(record, Mapping)
+            if drawn == md.SHELL_DRAWN_BY:
+                drafted += 1
+            else:
+                earth += 1
             pending += 1 if md.pending(record) else 0
             continue
         why = item.get(NOT_USED)
@@ -194,6 +204,7 @@ def exterior_rows(inputs: Sequence[Any]) -> ExteriorRows:
     return ExteriorRows(
         rows=rows,
         from_lidar_draft=drafted,
+        from_earth_draft=earth,
         drafts_unverified=pending,
         not_drafted=sum(reasons.values()),
         reasons=tuple(Reason(why, code, n) for (why, code), n in ordered),

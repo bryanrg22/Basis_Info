@@ -43,6 +43,9 @@ class PinRow:
     version: int
     place_label: str | None = None
     confirmed: bool = False
+    # The footprint on record the placement check tied the pin to (``[[lon, lat], ...]``),
+    # where the grid of the surface's heights is centred (EVAL_REPORT 176); None without one.
+    footprint: tuple[tuple[float, float], ...] | None = None
 
     @property
     def has_point(self) -> bool:
@@ -62,6 +65,8 @@ class CaptureRow:
     finished_at: datetime | None = None
     views: int = 0
     notes: tuple[dict[str, Any], ...] = ()
+    # EVAL_REPORT 176: whether the capture has stored the surface's heights (migration 0047).
+    surface: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,6 +154,25 @@ class Snapshot:
     worker_seen_at: datetime | None
     lease_holder: str | None
     lease_expires_at: datetime | None
+
+
+def footprint_of(check: Any) -> tuple[tuple[float, float], ...] | None:
+    """The building outline a placement check record names (``check.building.outline``,
+    ``[[lon, lat], ...]``), or None: no check, no building, or not an outline (EVAL_REPORT 176)."""
+    building = check.get("building") if isinstance(check, dict) else None
+    outline = building.get("outline") if isinstance(building, dict) else None
+    if not isinstance(outline, list):
+        return None
+    ring: list[tuple[float, float]] = []
+    for point in outline:
+        if (
+            not isinstance(point, list | tuple)
+            or len(point) < 2
+            or not all(isinstance(v, int | float) and not isinstance(v, bool) for v in point[:2])
+        ):
+            return None
+        ring.append((float(point[0]), float(point[1])))
+    return tuple(ring) if len(ring) >= 3 else None
 
 
 def event_detail(incident: Incident, reason: str, resume_at: datetime | None) -> dict[str, Any]:
@@ -252,6 +276,10 @@ class CaptureStore(Protocol):
 
     async def complete(self, capture_id: uuid.UUID, *, views: int, now: datetime) -> None: ...
 
+    async def set_surface(self, capture_id: uuid.UUID, record: dict[str, Any]) -> None:
+        """The surface's heights the capture read (EVAL_REPORT 176), on the capture."""
+        ...
+
     async def record_step(
         self, study_id: uuid.UUID, event_type: str, fields: dict[str, Any]
     ) -> None:
@@ -286,6 +314,7 @@ class MemoryCaptureStore:
     worker_seen_at: datetime | None = None
     references: dict[uuid.UUID, tuple[date, str]] = field(default_factory=dict)
     placement_checks: dict[uuid.UUID, dict[str, Any] | None] = field(default_factory=dict)
+    surfaces: dict[uuid.UUID, dict[str, Any]] = field(default_factory=dict)
 
     # -------------------------------------------------------------- helpers for the tests
     def add_capture(
@@ -402,6 +431,7 @@ class MemoryCaptureStore:
             place_label=label,
             confirmed=False,
             version=pin.version + 1,
+            footprint=footprint_of(check),
         )
         self.pins[row.study_id] = pin
         self.placement_checks[row.study_id] = None if check is None else dict(check)
@@ -486,6 +516,10 @@ class MemoryCaptureStore:
             incident.code,
             {**event_detail(incident, note.message, None), "part": note.part},
         )
+
+    async def set_surface(self, capture_id: uuid.UUID, record: dict[str, Any]) -> None:
+        self.surfaces[capture_id] = record
+        self._set(capture_id, surface=True)
 
     async def complete(self, capture_id: uuid.UUID, *, views: int, now: datetime) -> None:
         row = self._set(

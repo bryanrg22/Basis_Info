@@ -853,6 +853,17 @@ class Settings(BaseSettings):
     # the pictures (roofs that are not the one at the pin), 1 read as fitting and 7 unclear; no
     # rule tried caught the strips and lobes without marking a fifth of the roofs that fit.
     # off: nothing compared, the rows byte for byte as before. Off until Bryan decides.
+    # MEASURE_DRAFTS_EARTH (off; EVAL_REPORT 176): where the study has no lidar shell, draft the
+    # roof, siding and gutter rows from the aerial 3D surface's heights the capture read round
+    # the pin (CAPTURE_EARTH_SURFACE; basis.geo.earth_surface): the raised surface under the pin
+    # traced to the roof's outline, a flat, gable or hip roof fitted to its heights for the eave
+    # and the pitch. no_lidar: only where the newest gather found no lidar at the address;
+    # no_shell: also where the lidar could not be read or no shell was stored. A lidar shell
+    # always wins: a study that has one drafts from it exactly as before. Each row says it came
+    # from the aerial surface (`drawn_by` model:earth-surface@v1) and carries the expected error
+    # section 176 measured; a part the surface cannot measure waits for the engineer with the
+    # reason. Needs MEASURE_DRAFTS_EXTERIOR on (or unset with a gather asked). off: as before.
+    measure_drafts_earth: Literal["off", "no_lidar", "no_shell"] = "off"
     # MEASURE_DRAFTS_OVERHEAD_CHECK (off; EVAL_REPORT 175): compare the drafted roof's outline with
     # the roof outline the gather's own straight-down picture shows at the pin. When on, the
     # gather outlines the roof at the pin on its current public view with the worker's local
@@ -1077,6 +1088,16 @@ class Settings(BaseSettings):
     capture_terrain_altitude: bool = True
     capture_pin_check: Literal["off", "record", "move"] = "move"
     capture_pin_parcel: bool = False
+    # CAPTURE_EARTH_SURFACE (false; EVAL_REPORT 176): after the views, one more camera move
+    # straight down at 120 m over the footprint on record at the pin (else the pin), and the
+    # pointer moved over a 51 x 51 grid 0.6 m apart round it (grown by 3 m bands where the
+    # building runs to its edge, out to 21 m) while the status bar's height of the surface
+    # under the pointer is kept (basis.capture.surface): the heights on the capture
+    # (property_captures.surface, migration 0047) for MEASURE_DRAFTS_EARTH. About 6.5 minutes
+    # of a capture's browser; no page load, no click. Needs the text reader (CAPTURE_TESSERACT).
+    # The measure tool's elevation profile was tried first and reads the terrain, not the roof
+    # (29 of 30 houses). false: as before.
+    capture_earth_surface: bool = False
     capture_pin_geocoder: bool = False
     capture_clean_views: bool = True
     capture_frame_margin_px: int = Field(default=170, ge=0, le=600)

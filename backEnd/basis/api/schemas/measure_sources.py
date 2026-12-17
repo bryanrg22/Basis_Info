@@ -100,7 +100,14 @@ class MeasureExteriorOut(ResponseModel):
         description="Rows whose inputs keep a draft drawn from the lidar shell: still "
         "unverified, verified, or replaced by the engineer's own measurement."
     )
-    drafts_unverified: int = Field(description="Of those, the ones nobody has verified.")
+    from_earth_draft: int = Field(
+        default=0,
+        description="Rows whose inputs keep a draft drawn from the aerial 3D surface where "
+        "there was no lidar (`MEASURE_DRAFTS_EARTH`, EVAL_REPORT 176), counted the same way.",
+    )
+    drafts_unverified: int = Field(
+        description="Of the drafted rows (lidar and aerial surface), the ones nobody has verified."
+    )
     not_drafted: int = Field(
         description="Rows the lidar did not draft (`MEASURE_DRAFTS_EXTERIOR` on): they keep "
         "the appraisal's formula, with the reason."

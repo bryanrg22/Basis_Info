@@ -241,6 +241,7 @@ async def test_a_study_with_nothing_says_so(ops: Api, seed: Seed) -> None:
         "exterior": {
             "rows": 0,
             "from_lidar_draft": 0,
+            "from_earth_draft": 0,
             "drafts_unverified": 0,
             "not_drafted": 0,
             "reasons": [],
@@ -315,6 +316,7 @@ async def test_a_study_drafted_from_the_lidar(ops: Api, rows: Rows, seed: Seed) 
     assert item["exterior"] == {
         "rows": 4,
         "from_lidar_draft": 3,
+        "from_earth_draft": 0,
         "drafts_unverified": 1,
         "not_drafted": 1,
         "reasons": [{"reason": refused, "code": E.MEASURE_EXTERIOR_NOT_DRAFTED, "rows": 1}],
@@ -419,6 +421,7 @@ async def test_a_study_whose_newest_gather_found_no_lidar_and_kept_the_formula(
     assert item["exterior"] == {
         "rows": 4,
         "from_lidar_draft": 0,
+        "from_earth_draft": 0,
         "drafts_unverified": 0,
         "not_drafted": 4,
         "reasons": [

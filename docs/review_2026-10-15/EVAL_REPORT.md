@@ -32415,6 +32415,361 @@ wrong draft from the picture at the pin to the sentence the engineer reads; `h00
 `h004_6`, the same walk with section 171's strip planted on a roof that fits (step 2's caption says the strip
 was planted on purpose).
 
+## 176. The outside from the aerial 3D surface alone, where there is no lidar (2026-12-16)
+
+About 2 % of US addresses have no lidar even after the second and third sources (sections 130,
+155, 163). Since section 169 (`MEASURE_FORMULA_FALLBACK=false`) their roof, siding and gutter
+rows wait for the engineer: nothing stands in. Every study that has a pin also has a property
+capture: Google Earth Web, signed out, headless (sections 98, 99, 129). This section asks what
+that capture alone can measure of a house, builds it behind two settings (both off), and
+measures it on houses where the truth is known, pretending their lidar is not there.
+
+**In short.** The viewer's ruler gives no roof height: its elevation profile follows the bare
+ground (176.2). The status bar does: with the pointer over a point of a straight-down view it
+shows the height of the 3D surface there, in whole metres. The capture now hovers the pointer
+over a grid round the building (2,601 points 0.6 m apart, 30 m across, centred on the footprint
+on record and grown where the house runs past it; no click, one camera move, about six and a
+half minutes) and keeps the heights (`CAPTURE_EARTH_SURFACE`, off). From those heights
+`basis.geo.earth_surface` finds the ground (a plane, so a sloping lot is not a building), the
+building under the pin, its outline (squared to its main direction), and fits a flat, gable or
+hip roof, or one to each wing of an L or a T: the eave, the ridge, the pitch, the roof surface,
+the wall face and the gutters. Where a study has no lidar shell, those draft the
+roof, siding and gutter rows (`MEASURE_DRAFTS_EARTH`, off), each saying it came from the aerial
+3D surface, flagged unverified, with the measured error below. On 12 real houses read signed out (11 with drawings or lidar to check against, 6 of them read after the method was frozen), it drafts 7 and refuses 5 with their reasons; the outline is within 7.7 % in plan, the walls 14.5 % (18.1 % on the two held-out houses it drafted). Both settings stay off (176.10).
+
+### 176.1 The standard
+
+* **The measure tool is an estimate.** Google's own help says the measurements in Earth are
+  estimates and the elevation it reports is the terrain's (support.google.com/earth/answer/148134;
+  developers.google.com/maps/documentation/earth/measure-distances). The status bar shows the
+  height under the cursor; on a 3D building that is the mesh's height.
+* **Aerial roof measurement, the industry's.** EagleView measures roofs from oblique aerial
+  photographs at about 5 cm a pixel and publishes its reports against tape-measured roofs
+  (a vendor test of 98.77 %; eagleview.com/blog/eagleview-roof-measurements-confirmed/;
+  roofingcontractor.com/articles/100905). Hover builds the house from ground photographs
+  (hover.to/blog/aerial-roof-measurements-vs-hover-accurate). Both are paid services with their
+  own capture; neither reads a free viewer.
+* **Google's 3D surface.** Photogrammetric meshes, not survey grade; Google publishes no
+  accuracy for the photorealistic 3D tiles (mapsplatform.google.com 3D tiles FAQ;
+  community.cesium.com threads comparing heights by hand), and no study was found measuring
+  them against lidar on houses. The reference survey is lidar (USGS 3DEP), which this section
+  uses as the reference where the drawings are missing.
+* **Roofs from heights.** Fitting flat, gable and hip primitives to a building's heights inside
+  its outline, chosen by fit, is the established way to model a house roof from a height model
+  (Maas and Vosselman 1999; Huang, Brenner and Sester 2013, generative statistical roof models);
+  the lidar shell (section 101) does the same on lidar returns. The outline squared to the
+  building's main direction is section 172's regularisation (min-area rectangle direction).
+
+### 176.2 What the viewer's own tools give: the ruler, the search, the readout
+
+Read on the 30 typed-address houses of section 174 (their captures, no new page load):
+
+* **The ruler's elevation profile** (the capture's terrain ruler, section 129.3), drawn across
+  the roof, reads the terrain, not the house: flat across the roof (slope 0 to 4 degrees, under
+  0.5 m of change) on 29 of 30 houses. The one exception, h004, read a 28-degree slope 4.07 m
+  above the lidar's ground: the capture's terrain aim had landed on the roof there (a defect of
+  the terrain reading, noted in 176.8). **The ruler cannot give an eave or a ridge.**
+* **The search's altitude** (where an address search leaves the camera, section 128.1) is one
+  point of the 3D surface, and not the roof's height: from 3.3 m below to 6.4 m above the
+  terrain the ruler read, mostly between the ground and the eave, at the terrain on h003, h009,
+  h014 and h019.
+* **The terrain against the lidar's ground**: from -2.83 to +4.07 m (the viewer's datum and
+  ground model against the lidar's; not separated here). A height above the ground is read
+  from one source's ground and roof alike; the two grounds are never mixed.
+* **The status bar's right-hand readout** gives the 3D surface's height under the pointer, in
+  whole metres. On mo1222, 49 strips read 49 times by tesseract (4x enlarged, one line): the
+  ground 310 to 311 m, the roof 315 to 317 m. This is the reading the rest of the section uses.
+
+### 176.3 The reading: a grid under the pointer
+
+`basis.capture.surface` with `CAPTURE_EARTH_SURFACE` on: after the views, one camera move puts
+the view straight down at 120 m over the centre of the footprint on record at the pin (else the
+pin; 176.5 says why), aimed at the terrain's height when the terrain ruler read it; the pointer
+moves over 51 x 51 points 0.6 m apart (30 m across; a 3 m band more beyond any side the house
+runs to, out to 21 m, 176.5), waits 0.09 s,
+and the status strip (380 x 28 pixels at the bottom right) is kept and read. The record stores
+every point's height or null, the camera and the step; under 90 % read, nothing is stored and
+`BASIS-AERIAL-001` is noted. A point at height h above the target is seen at its true offset
+times R / (R - h) (perspective), so every outline is brought back by (R - h) / R at its own
+height: 4 % at a 5 m eave from 120 m.
+
+### 176.4 From heights to quantities, and the outline compared on synthetic houses
+
+`basis.geo.earth_surface.derive`: the ground is a plane, first under the lowest readings (fitted
+again to those not above it until they stop changing: the progressive filters of Zhang et al.
+2003 and Axelsson 2000, one plane being enough on 30 m), then its slope from all the ground away
+from the building and its level from a ring 1 to 2.5 m outside it (a lot falling over one in three
+is refused); the building is the 4-connected
+raised area within 3 m of the pin, opened with a 3 x 3 square and grown back into itself (so a
+fence or hedge along the house is not its wall, 176.5), kept to the footprint on record by the
+lidar's rule where it runs to the grid's edge or holds over 1.5 times that footprint (section
+154; 176.5), and refused at the grid's edge still, under 40 m2, or with nothing raised there; its outline is traced and squared; the roof is the flat, gable or hip primitive
+on the outline's rectangle with the lowest BIC, a gable with its ridge either way (refused over
+0.9 m RMS, an eave outside 2 to 15 m, a pitch over 55 degrees); where no one primitive fits, or
+two or three wings fit better by BIC, the squared outline is cut into rectangles through its
+corners (the cell decomposition of Kada and McKinley 2009) and each wing is fitted alone, wings
+under 25 m2 not tried (176.5). The walls are the outline 18 inches in (section 105's overhang);
+the gutters are the eave edges (a gable's two long sides, a hip's four; none on a flat roof).
+
+Three outlines, on 60 synthetic houses (gable or hip, 10 to 18 by 7 to 11 m, eave 2.6 to 6.5 m,
+pitch 18 to 40 degrees, turned at random), whole-metre readings as the viewer gives them. Each
+cell: mean absolute % / mean % / worst %, against the house's true dimensions (pitch in
+degrees). `tests/unit/geo/test_earth_surface.py` holds the generator.
+
+| Outline | Houses drafted | Refused | Kind right | Roof plan | Wall perimeter | Gutters | Eave | Pitch (deg) | Roof surface | Wall face | Time |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| regular | 60 | 0 | 60 | 0.8 / +0.5 / +2.6 | 0.5 / +0.3 / +1.6 | 0.7 / +0.6 / +3.3 | 1.9 / +0.3 / -7.9 | 1.3 / +0.3 / +6.3 | 1.7 / +0.8 / +6.8 | 1.9 / +0.6 / -7.0 | 14 ms |
+| cells | 60 | 0 | 60 | 2.3 / +1.0 / +6.5 | 0.9 / -0.2 / -2.4 | 1.7 / -1.0 / -10.7 | 2.3 / -0.6 / -8.2 | 1.4 / -0.2 / -6.0 | 2.7 / +0.7 / +7.8 | 2.1 / -0.8 / -7.7 | 7 ms |
+| squared | 60 | 0 | 60 | 3.9 / +3.8 / +9.6 | 2.1 / +2.0 / +4.6 | 2.0 / +2.0 / +5.1 | 2.0 / -0.8 / -10.0 | 1.3 / +0.3 / +6.3 | 4.4 / +4.1 / +14.5 | 2.2 / +1.2 / -5.9 | 10 ms |
+
+**`regular`** (the trace squared to the min-area rectangle's direction, edges under 1.5 m
+dropped) is the default: the lowest error on every quantity but pitch, where all three tie.
+`cells` (the lidar's tracer at the cell diagonal) cuts notched corners; `squared` (section 172's
+squaring on the traced cells) grows every outline by half a cell (+3.7 % plan). The synthetic
+houses have no trees, no neighbours and an exact mesh: these errors are the method's floor.
+
+### 176.5 Real houses: what each first read taught, and the fix it got
+
+Each fix was made on one house's picture and then checked on every house read before it and
+after it. All of them are in the product, all on the synthetic houses of 176.4 (unchanged to
+the decimal by each), each with its own test:
+
+| House | What the picture showed | Fix | Test |
+|---|---|---|---|
+| mo1222 | Read 13 m round the pin (the address point), the house, 19.5 m long with the pin 6 m from its north end, ran past the grid: `BASIS-AERIAL-003` | The grid is centred on the footprint on record the placement check tied the pin to (when within 15 m of the pin) and reaches 15 m | `test_a_long_house_off_the_pin_is_read_whole_round_its_footprint` |
+| h010 (no lidar) | On a lot falling 17 %, one level ground made the high side of the lot "raised", joined to the house and to the grid's edge | The ground is a plane (lower envelope, then refitted: slope from the ground away from the house, level from the ring round it); a lot over one in three is refused | `test_a_house_on_a_sloping_lot_stands_on_its_own_slope`, `test_a_lot_steeper_than_one_in_three_is_refused` |
+| h010 | An L of two gables: no one primitive fits (RMS 1.67 m, over 0.9) and the roof, siding and gutters waited | The squared outline cut into rectangles through its corners both ways (Kada and McKinley 2009), a primitive fitted to each wing alone (cells far off a wing's first fit, the other wing's roof running into the valley, left out and the wing refitted), the cut kept where every wing fits and BIC prefers it | `test_an_l_shaped_house_is_read_as_two_wings`, `test_the_slabs_cut_an_l_both_ways_and_refuse_a_u` |
+| h010 | The slice across the main wing looked lopsided | A gable is fitted with its ridge either way. It did not change h010 (its ridges run along its wings, the heights picture shows it), and it is kept for cross-gables | `test_a_gable_whose_ridge_runs_across_the_house_is_read_that_way` |
+| il0491 | A 15 m2 low corner was cut off as a flat wing and the hip's gutters lost 11 m (-22 % against the drawings) | No wing under 25 m2 is tried; il0491 reads as one hip, gutters -2.8 % | `test_a_porch_at_a_corner_is_not_a_wing` |
+| h007 | The footprint on record sits about 4 m north-west of the house (as section 173 found footprints drawn from imagery do), so 15 m round it the house ran past the grid's south edge | Where the building runs to an edge, the capture reads a 3 m band beyond that side, out to 21 m, the camera unmoved; the probe read 21 m from here on so both can be scored on the same reads | `test_a_house_past_the_grids_edge_is_read_on_by_bands_beyond_it`, `test_the_grid_grows_no_further_than_its_limit` |
+| mo1223 | A large tree crown joined to the north of the roof and another to its west ran to the grid's edge, even at 21 m | The building is kept to the footprint on record by the lidar's own rule (EVAL_REPORT 154: the footprint moved onto the raised surface up to 4 m where that covers a tenth more of it, the cells within 2 m of it kept), where the raised area runs to an edge or holds over 1.5 times the footprint. The rows say so, in the surface's words | `test_a_tree_joined_to_the_roof_is_left_out_by_the_footprint_on_record`, `test_a_roof_over_half_again_the_footprint_is_kept_and_a_footprint_off_it_is_moved`, `test_a_building_kept_to_the_footprint_says_so_in_the_surfaces_words` |
+| h016 | A 1 m strip standing over 2 m (the fence along the yard) joined the house's corner and ran on as a tail of the outline: the walls 10 % over the lidar's, the roof refused at 0.92 m RMS (just over 0.9) | The building's cells are opened with a 3 x 3 square (strips under 1.8 m wide come off) and grown back by the same into its own cells (a geodesic dilation), so a turned house's stepped edges are as before (the 60 synthetic houses unchanged to the decimal). h016 then reads as three wings: walls +2.6 %, eave +3.6 %, roof -1.9 % against the lidar | `test_a_fence_along_the_house_is_not_its_wall` |
+
+Two development houses were read again at 21 m after the method was frozen, so every setup
+could be scored on them: mo1222 is now one hip within 1 % of the lidar on the walls and the eave
+(its drawings count 44 m of wall where the lidar's outline and the surface's both run 55 m: the
+drawings' footprint, not the surface, is the outlier); h007, grown past the edge the 15 m grid cut
+it at, now has its outline (IoU 0.86 with the lidar's), and its roof of several hips is refused.
+
+The 0.9 m limit on the roof's residual was set before any real house was read and was not moved
+for h016; h016 passed after the fence came off, with the limit where it was.
+
+What the fixes do not fix, seen on the pictures:
+
+* **The 2 m margin keeps crown.** On mo1223 the cells of the west crown within 2 m of the
+  footprint stay with the roof: the outline is about 1.5 m wide of the lidar's on that side, the
+  plan 16 % over the lidar's. The margin is the lidar's (measured on lidar points, section 154),
+  not one measured for this surface; it was not tuned on one house.
+* **A terrace step looks like a building.** A raised area covering most of the grid (a terrace,
+  a wood) tilts the ground plane under it: the heights alone cannot tell a 4 m step of ground
+  from a roof. Seen on a synthetic grid only (the test was redrawn as a row of houses).
+
+### 176.6 Held out: the houses read after the method was frozen
+
+The derivation was frozen at the commit that opened the building's cells (176.5, h016); every
+house below was read after it and nothing was changed for it. What each picture shows:
+
+* **h013 (hip, drafted; reference the lidar).** The outline is the lidar's (IoU 0.82, plan
+  -3.1 %, perimeter +0.3 %) and the ridge within 0.4 m, but the eave reads 1.0 m low (-16.8 %) and
+  the pitch 11 degrees steep: the heights picture shows the mesh sloping down over the last metre
+  or two of the roof to the ground, so the fitted planes start lower and rise steeper than the
+  roof's. The walls follow the eave (-16.6 %). A known trait of photogrammetric meshes (edges
+  smoothed); not corrected here, held out.
+* **h011 (refused, `BASIS-AERIAL-004`).** A cross-hipped house with a lower garage wing: no one
+  primitive and no two or three rectangular wings fit (1.40 m RMS). The outline was right (IoU
+  0.90, plan +3.7 %, perimeter +1.4 %), but the rows wait: the siding needs the eave the roof fit
+  gives.
+* **mo1224 (refused, `BASIS-AERIAL-003`; HABS).** No footprint on record (the placement check
+  refused, nothing ties the address to a building), and crowns over 12 m joined to the house on
+  two sides run to the 21 m edge. Nothing to keep it to: refused, which is right.
+* **h023 (refused, `BASIS-AERIAL-004`).** A hip roof of several ridges and jogs: 1.04 m RMS, over
+  0.9. Outline IoU with the lidar 0.86, plan +2.8 %, perimeter -6.8 % (the squared outline drops
+  the jogs).
+* **h020 (two wings, drafted; reference the lidar; IoU 0.73).** A low one-storey house (the lidar's eave
+  2.5 m): the strip of roof along its east side stands under 2 m above the ground in the
+  surface's whole metres, below the raised threshold, and is left out, so the plan reads -23 %,
+  the walls -20 %, the eave -8.6 %. **The surface's 2 m threshold on whole-metre heights loses a
+  low roof's edges**; this is the worst drafted house and the reason the expected error below is
+  wide.
+* **h024 (refused, `BASIS-AERIAL-004`).** A tree crown on the west and the start of the
+  neighbour's roof to the south are joined on, inside 1.5 times the footprint, so not kept to it:
+  the outline is 16 % over the lidar's plan, and no roof fits (1.32 m RMS). Refused, so nothing
+  wrong is drafted; the outline alone would have been wrong.
+
+### 176.7 Every setup side by side
+
+`python -m evals.earth_surface` on the probes' reads (each a 21 m grid read once, signed out,
+under the capture's limits: five page loads an hour, ten minutes apart, none blocked), every
+setup derived from the same readings. "fixed 15 m grid" and "fixed 21 m grid" are the grid cut
+to that reach; "product" is the 15 m grid grown as the capture grows it. Each cell is mean
+absolute % / mean % against the reference (the drawings where HABS has them, else the lidar
+shell), over the houses that setup drafted; "drafted" counts the houses with a roof.
+
+**Every house** (12: 11 with a reference, h010 with none; a setup that needs a reach the
+probe did not read is left out, so "fixed 21 m grid" counts 11). Each error cell is mean absolute
+% (houses scored):
+
+| Setup | Houses | Points read (mean) | Roof / siding / gutter drafted | roof_plan | perimeter | eave | roof_area | wall_face | gutter | pitch (deg) | Refusals |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| product | 12 | 2766 | 7 / 7 / 7 | 7.7 (9) | 7.17 (10) | 6.65 (6) | 8.8 (5) | 14.51 (6) | 8.47 (5) | 4.43 (3) | BASIS-AERIAL-003 x1, BASIS-AERIAL-004 x4 |
+| fixed 15 m grid | 12 | 2601 | 7 / 7 / 7 | 7.98 (8) | 7.72 (9) | 6.65 (6) | 8.8 (5) | 14.51 (6) | 8.47 (5) | 4.43 (3) | BASIS-AERIAL-003 x2, BASIS-AERIAL-004 x3 |
+| fixed 21 m grid | 11 | 5041 | 7 / 7 / 7 | 9.59 (8) | 8.21 (9) | 12.29 (6) | 12.81 (5) | 19.65 (6) | 12.79 (5) | 6.52 (4) | BASIS-AERIAL-003 x1, BASIS-AERIAL-004 x3 |
+| not kept to the footprint | 12 | 2766 | 5 / 5 / 5 | 10.06 (6) | 10.33 (6) | 4.4 (4) | 8.05 (4) | 13.43 (4) | 8.74 (4) | 1.04 (2) | BASIS-AERIAL-003 x5, BASIS-AERIAL-004 x2 |
+| level ground | 12 | 2766 | 6 / 6 / 6 | 7.51 (9) | 6.64 (10) | 14.33 (6) | 6.43 (5) | 17.14 (6) | 11.21 (5) | 4.37 (3) | BASIS-AERIAL-003 x2, BASIS-AERIAL-004 x4 |
+| one roof shape | 12 | 2766 | 4 / 4 / 3 | 7.74 (9) | 7.25 (10) | 11.84 (4) | 11.66 (4) | 13.38 (4) | 5.06 (3) | 13.56 (2) | BASIS-AERIAL-003 x1, BASIS-AERIAL-004 x8 |
+| cells outline | 12 | 2766 | 4 / 4 / 3 | 8.66 (9) | 8.17 (10) | 11.86 (4) | 10.7 (4) | 14.86 (4) | 4.63 (3) | 10.8 (2) | BASIS-AERIAL-003 x1, BASIS-AERIAL-004 x8 |
+| squared outline | 12 | 2766 | 4 / 4 / 3 | 9.75 (9) | 8.91 (10) | 12.3 (4) | 14.08 (4) | 13.55 (4) | 7.15 (3) | 13.17 (2) | BASIS-AERIAL-003 x1, BASIS-AERIAL-004 x8 |
+
+**Held out** (h011, h013, h020, h023, h024, mo1224: read after the method was frozen):
+
+| Setup | Houses | Points read (mean) | Roof / siding / gutter drafted | roof_plan | perimeter | eave | roof_area | wall_face | gutter | pitch (deg) | Refusals |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| product | 6 | 2889 | 2 / 2 / 2 | 9.8 (5) | 5.96 (5) | 12.69 (2) | 17.4 (2) | 18.1 (2) | 11.34 (2) | 6.24 (2) | BASIS-AERIAL-003 x1, BASIS-AERIAL-004 x3 |
+| fixed 15 m grid | 6 | 2601 | 2 / 2 / 2 | 9.8 (5) | 5.96 (5) | 12.69 (2) | 17.4 (2) | 18.1 (2) | 11.34 (2) | 6.24 (2) | BASIS-AERIAL-003 x1, BASIS-AERIAL-004 x3 |
+| fixed 21 m grid | 6 | 5041 | 3 / 3 / 3 | 11.13 (5) | 6.31 (5) | 13.57 (3) | 17.8 (3) | 17.64 (3) | 15.65 (3) | 8.41 (3) | BASIS-AERIAL-003 x1, BASIS-AERIAL-004 x2 |
+| not kept to the footprint | 6 | 2889 | 1 / 1 / 1 | 20.03 (2) | 15.36 (2) | 8.59 (1) | 22.99 (1) | 19.64 (1) | 15.31 (1) | 1.27 (1) | BASIS-AERIAL-003 x4, BASIS-AERIAL-004 x1 |
+| level ground | 6 | 2889 | 2 / 2 / 2 | 8.2 (5) | 4.13 (5) | 13.97 (2) | 8.17 (2) | 14.0 (2) | 17.36 (2) | 6.07 (2) | BASIS-AERIAL-003 x1, BASIS-AERIAL-004 x3 |
+| one roof shape | 6 | 2889 | 2 / 2 / 1 | 10.02 (5) | 6.09 (5) | 20.99 (2) | 19.66 (2) | 12.9 (2) | 7.38 (1) | 13.56 (2) | BASIS-AERIAL-003 x1, BASIS-AERIAL-004 x4 |
+| cells outline | 6 | 2889 | 2 / 2 / 1 | 10.44 (5) | 8.16 (5) | 20.21 (2) | 15.82 (2) | 15.38 (2) | 3.35 (1) | 10.8 (2) | BASIS-AERIAL-003 x1, BASIS-AERIAL-004 x4 |
+| squared outline | 6 | 2889 | 2 / 2 / 1 | 12.95 (5) | 8.32 (5) | 21.73 (2) | 22.34 (2) | 12.66 (2) | 11.38 (1) | 13.17 (2) | BASIS-AERIAL-003 x1, BASIS-AERIAL-004 x4 |
+
+**Per house, the product** (signed %, against the reference; IoU of the roof outline with the
+lidar's):
+
+| House | Ref | Code | Kind | IoU | Plan | Perim | Eave | Pitch | Roof | Face | Gutter |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| h007 | lidar |  |  | 0.8629 | -5.5 | -2.2 |  |  |  |  |  |
+| h010 | none |  | compound |  |  |  |  |  |  |  |  |
+| h011 | lidar |  |  | 0.8953 | +3.7 | +1.4 |  |  |  |  |  |
+| h013 | lidar |  | hip | 0.8194 | -3.1 | +0.3 | -16.8 | +11.2 | +11.8 | -16.6 | +7.4 |
+| h016 | lidar |  | compound | 0.9024 | -0.9 | +2.6 | +3.6 | -0.8 | -1.9 | +6.4 | -11.9 |
+| h020 | lidar |  | compound | 0.7314 | -23.2 | -12.1 | -8.6 | +1.3 | -23.0 | -19.6 | +15.3 |
+| h023 | lidar |  |  | 0.857 | +2.8 | -6.8 |  |  |  |  |  |
+| h024 | lidar |  |  | 0.6602 | +16.1 | +9.2 |  |  |  |  |  |
+| il0491 | drawings |  | hip | 0.8535 | -3.6 | -0.3 | -3.6 |  | -2.1 | -3.8 | -2.8 |
+| mo1222 | drawings |  | hip | 0.8414 | +10.3 | +26.2 | -1.8 |  | +5.2 | +23.9 | +5.0 |
+| mo1223 | drawings |  | compound | 0.805 |  | +10.7 | +5.5 |  |  | +16.8 |  |
+| mo1224 | drawings | BASIS-AERIAL-003 |  |  |  |  |  |  |  |  |  |
+
+How to read it:
+
+* **The product drafts 7 of 12 houses** (6 with a reference) and refuses 5, each with its code:
+  four roofs no primitive or set of wings fits (`BASIS-AERIAL-004`: h007, h011, h023, h024, all
+  multi-ridge hips or a house joined to a neighbour) and one building joined to trees with no
+  footprint to keep it to (`BASIS-AERIAL-003`, mo1224). Where only the roof was
+  refused the outline was still read (IoU 0.66 to 0.90), but nothing is drafted from it.
+* **The outline is the surface's strength**: plan 7.7 %, perimeter 7.2 % mean absolute over 9
+  and 10 houses; IoU with the lidar's outline 0.73 to 0.90 on the drafted houses.
+* **Heights are its weakness**: the eave 6.7 % (6), the wall face 14.5 % (6), held out 12.7 %
+  and 18.1 % (2). The mesh rounds a roof's edge down (h013) and a low eave can fall under the
+  2 m raised threshold in whole metres (h020).
+* **Growing the grid only where the building is cut beats reading 21 m everywhere**: 21 m
+  drafts 7 houses too (h011 as two wings, where the product refuses it; il0491 was not read that
+  far), with the eave 12.3 % against 6.7 % and the wall face 19.7 % against 14.5 %: a wider grid
+  joins more crowns and neighbours to the building. The fixed 15 m grid refuses h007 (cut)
+  where the product grows past it.
+* **Keeping to the footprint** drafts 2 more houses (mo1223, and h013 held out); without it
+  the edge refuses 5 houses, not 1.
+* **Wings**: "one roof shape" drafts 4 houses against the product's 7: h010, h016 and mo1223
+  are refused, and h020 is read as one flat roof.
+* **The ground plane against level ground**: level ground refuses h010 (the lot falls 17 %,
+  176.5); on all houses the plane is better on the eave
+  (6.7 % against 14.3 %) and the wall face (14.5 % against 17.1 %); on the two held-out drafted
+  houses level ground reads the walls better (14.0 % against 18.1 %) and the roof (8.2 % against
+  17.4 %). Two houses; recorded, not acted on.
+* **Seconds**: 0.14 s a point (704 to 737 s for 5,041 points, the pointer's wait and the strip's
+  screenshot); the product read 2,766 points on average, about 6.5 minutes a capture. The
+  derivation itself takes under a second.
+* **The surface is the same on a second read**: h010 read twice, three hours apart, gave the
+  same height at all 2,601 common points.
+
+### 176.8 A defect found on the way: the terrain aim on h004
+
+The capture's terrain ruler (section 129.3) aims at the ground in front of the camera; on h004
+its aim landed on the roof (4.07 m above the lidar's ground, a 28 degree "slope"). The surface
+step aims its camera at that terrain height, so on h004 the grid would be read from 4 m lower
+than meant (a 3 % scale error in its perspective correction). Not fixed here: noted for the
+terrain reading's own owner, and the derivation finds its own ground from the grid in any case.
+
+### 176.9 What the aerial surface alone can and cannot draft
+
+It **can** draft, from a signed-out capture and nothing else:
+
+* **The roof's outline and plan** on most houses, refused or not (plan 7.7 %, perimeter 7.2 %
+  mean absolute; IoU with the lidar's outline 0.66 to 0.90 on the 10 houses with both).
+* **A simple roof's height, pitch and surface**: one gable or hip, or an L or a T of them, on a
+  house standing clear of trees and neighbours: il0491 (hip, every quantity within 4 % of the
+  drawings), mo1222 (hip, within 1 % of the lidar on the walls and the eave), h016 (three wings,
+  walls +6.4 %, roof -1.9 %).
+* **The roof, siding and gutter rows** on 7 of 12 houses, each saying it came from the aerial 3D
+  surface and when its imagery was taken, flagged unverified with the error below.
+
+It **cannot**:
+
+* **Read a roof of several ridges and hips** (h007, h011, h023, h024): refused, the rows wait.
+* **Tell a building from a crown or a neighbour joined to it without a footprint on record**
+  (mo1224): refused.
+* **Give an eave to better than about a metre where the mesh rounds the roof's edge** (h013,
+  -1.0 m) **or where a low eave falls under 2 m** in whole metres (h020, the east strip lost).
+* **Use its own ruler for heights**: the measure tool's elevation profile is the terrain's (29 of
+  30 houses, 176.2).
+* **Give anything at all without the text reader** (tesseract) on the worker, or where the
+  viewer blocks a signed-out browser.
+
+### 176.10 The recommendation
+
+* **Keep both settings off** (`CAPTURE_EARTH_SURFACE=false`, `MEASURE_DRAFTS_EARTH=off`) for
+  now. The outline is good enough to draft from, the heights are not yet measured on enough
+  houses: six drafted houses with a reference, two of them held out, and the held-out walls
+  18 % off. Turning it on costs nothing paid and about 6.5 minutes of a capture's browser; the
+  rows it drafts are flagged and carry the expected error below, so above $250 of exposure the
+  report waits for the engineer's check (`MEASURE_DRAFT_VERIFY_USD`) on nearly every house.
+* **The expected error the rows carry** (`EARTH_ERROR_PCT`, `basis/domain/earth_drafts.py`):
+  the larger of the mean absolute error on all drafted houses with a reference and on the
+  held-out ones: **siding 18.1 %** (wall face; held out 2 houses, all 6: 14.5 %), **roof 17.4 %**
+  (roof surface; held out 2, all 5: 8.8 %), **gutter 11.3 %** (held out 2, all 5: 8.5 %).
+  Against the lidar's 6.4, 10.4 and 6.2 % (section 105.1).
+* **Next, in order:** run the product's capture step live once on a no-lidar house (h010) with
+  both settings on, end to end, and look at the rows; read 20 more held-out houses (four page
+  loads an hour; about five hours) before the error is trusted; then measure an eave read from
+  the mesh's edge (the outermost ring of raised cells) against the fitted planes' (h013), and a
+  raised threshold of 1.5 m on whole metres (h020), on those houses, not on the ones here.
+
+### 176.11 What was not verified
+
+* **The product's capture step was never run end to end against the live viewer.** Every real
+  grid here was read by the probe (`probe.py`, the same camera, strip box and reader as
+  `basis.capture.surface`, driven outside the capture runner); the runner's step, its growth
+  bands and its record are tested on a scripted browser only. The first live capture with
+  `CAPTURE_EARTH_SURFACE=true` is the check still owed.
+* **h010's pitch (50.8 degrees on one wing).** h010 has no lidar and no drawings; the ridge
+  direction matches the heights picture, the pitch is unchecked and looks steep.
+* **The 2 m margin of the keep rule on this surface.** It is the lidar's margin (section 154),
+  used as is; on mo1223 it keeps about 1.5 m of crown on the west. Not tuned on one house.
+* **A terrace or wood over most of the grid.** The ground plane can tilt under it and a step of
+  ground can read as a building; seen on a synthetic grid only.
+* **The error the rows carry is measured on few houses.** Six drafted houses with a reference,
+  two of them held out (h013, h020); the published expected error (176.10) is the larger of the
+  all-house and held-out means, and moves with every house added.
+* **Heights in feet.** The parser reads feet and converts (a test), but every real read here was
+  in metres; a viewer set to feet was not read live.
+* **Signed-out reading at scale.** 20 page loads on 2026-12-16, never more than five in an hour (the product's cap is six), none blocked; what
+  the viewer does at a firm's volume is not known.
+
+### 176.12 Files
+
+Code: `basis/geo/earth_surface.py` (the derivation), `basis/capture/surface.py` (the grid,
+the readout, the growth bands), `basis/capture/runner.py` (the capture step),
+`basis/domain/earth_drafts.py` (the rows, the expected error), `basis/activities/draft_inputs.py`
+(`earth_choice`, `earth_dates`), `evals/earth_surface.py` (the harness); migration
+`0047_capture_surface`; codes `BASIS-AERIAL-001` to `005`. Tests: `tests/unit/geo/test_earth_surface.py`,
+`tests/unit/capture/test_surface.py`, `tests/unit/domain/test_earth_drafts.py`,
+`tests/unit/activities/test_earth_drafts_pipeline.py`, `tests/unit/evals/test_earth_surface_eval.py`
+(18 planted mistakes, each caught). Run: `$BASIS_EVAL_DATA_DIR/verification/earth_surface/v1/run_2026-12-16/`
+(`earth_surface.json` and `.md`, the record, `planted.json`, and `founder/h010/` and
+`founder/il0491/`: seven numbered pictures each, from the aerial view to the drafted rows, and
+`sheet.jpg`); its inputs (the reads, the pins) in `.../v1/inputs/`, private.
+
 ## 177. A second source for a refused pin: the Census Geocoder, and the parcel tier live (2026-12-16)
 
 Section 174 ran 30 typed addresses through the product: the placement check never put a pin on

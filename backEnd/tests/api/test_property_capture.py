@@ -426,9 +426,10 @@ async def test_every_part_a_capture_can_note_is_returned(
     on: Api,
     sessionmaker: async_sessionmaker[AsyncSession],
 ) -> None:
-    """A note of each part the runner writes (history, street, date, and the terrain height of
-    EVAL_REPORT 129.3) comes back with the engineer's sentence: a part the response model did
-    not know would make the whole property unreadable."""
+    """A note of each part the runner writes (history, street, date, the terrain height of
+    EVAL_REPORT 129.3 and the surface's heights of 176) comes back with the engineer's
+    sentence: a part the response model did not know would make the whole property
+    unreadable."""
     from basis.capture import messages
 
     sid = (await on.create_study("alice"))["id"]
@@ -441,6 +442,7 @@ async def test_every_part_a_capture_can_note_is_returned(
             ("street", E.CAPTURE_STREET_REFUSED),
             ("date", E.CAPTURE_DATE_UNREAD),
             ("terrain", E.CAPTURE_TERRAIN_UNREAD),
+            ("surface", E.AERIAL_SURFACE_UNREAD),  # EVAL_REPORT 176
         )
     ]
     assert {n["code"] for n in notes} >= set(messages.PART) - {E.CAPTURE_STREET_NO_COVERAGE}

@@ -124,7 +124,7 @@ A capture (`CaptureOut`):
 | `resume_at` | While `waiting`: when it runs again. Show it in the engineer's own time. |
 | `pin_version` | The pin it was taken around. |
 | `views` | The stored views. |
-| `notes` | Parts that did not work while the capture went on: `[{part, code, message}]`, `part` one of `history`, `street`, `date`, `terrain`. The capture still succeeded; `message` is the engineer's sentence. |
+| `notes` | Parts that did not work while the capture went on: `[{part, code, message}]`, `part` one of `history`, `street`, `date`, `terrain`, `surface` (`BASIS-AERIAL-001`, section 6). The capture still succeeded; `message` is the engineer's sentence. |
 | `measure_on` | The id of the view suggested for measuring paved areas: the newest leaf-off top-down view, else the newest dated top-down view, else null. The engineer may pick another. |
 
 `message` by state: queued "Property pictures are queued."; running "Taking property
@@ -202,7 +202,7 @@ on the developers' study trace, never on the firm's timeline: a
 `capture.step_started` row before it and a `capture.step_ended` row after it (sharing
 `detail.step_id`), with the worker's start, the duration, the `outcome` and the code: `locate`
 (the page load or search, with the `pin check` inside it), each `view` (`detail.label`),
-`history`, `street` and `terrain`, all inside the worker's attempt (`detail.level` `attempt`).
+`history`, `street`, `terrain` and `surface`, all inside the worker's attempt (`detail.level` `attempt`).
 A blank view ends its step `failed` with 005; a timeout or a crash ends it `error` with 007 or
 008; a block signal or a spent cap ends it `paused` with the pause's code; a part that did not
 work (018 to 021, 026) ends `failed` with its code, except an unread date, which is a note on a
@@ -249,6 +249,28 @@ per consecutive trip up to a day, and closes on the next success. Every number i
   about 5 s for the tool; no page load. A reading that is absent, or more than 5 m above or 200 m below the search's altitude,
   is not used: 026 is noted and the capture is the one the setting off takes. Checked live,
   headless, on one house (310.43 m, against 310.4 m read by hand three days before).
+- **The surface's heights** (`CAPTURE_EARTH_SURFACE`, **off**; EVAL_REPORT 176): after the
+  views, one camera move puts the view straight down from 120 m (aimed at the terrain's height
+  when `CAPTURE_TERRAIN_ALTITUDE` read it) over the centre of the footprint on record the
+  placement check tied the pin to, when there is one within 15 m of the pin, else over the pin
+  (section 176.5: round the pin alone the grid cut a long house), and the pointer is moved over
+  a grid 30 m across, a point every 0.6 m (51 x 51 = 2,601 points). Where the building under
+  the pin runs to the grid's edge (the footprint on record can sit several metres off the
+  house; section 176.5), a band 3 m wide is read beyond each side it reaches, up to 21 m from
+  the centre, the camera unmoved. At each point the viewer's
+  status bar shows the height of the 3D surface under the pointer, in whole metres; its strip
+  is read with the date reader (tesseract). No page load and no click: one camera move, then
+  pointer moves only, which the governor does not count (they change nothing the imagery
+  host sees but the tiles already loaded). About 6.5 minutes a capture, about a minute more
+  for each band. The grid is stored on
+  the capture (`property_captures.surface`, migration 0047: every point's height or null, the
+  camera, the step, what it is centred on, the footprint on record it centred on and the pin it
+  was read for) with a picture of the heights (`surface/heights.jpg`, a step picture).
+  Under 90 % of the points read, nothing is stored and `BASIS-AERIAL-001` is noted (part
+  `surface`); so is a worker with no text reader. The record is read by
+  `MEASURE_DRAFTS_EARTH` (docs/api/MEASURE_DRAFTS.md part three), where there is no lidar.
+  The viewer's own ruler cannot do this: its elevation profile follows the terrain, not the
+  buildings (section 176.2).
 - **Street level** (`CAPTURE_STREET_VIEW`, **off**): one more page load of the panorama nearest
   the pin, the camera aimed at the house, stored as `street-front`. EVAL_REPORT 99 found the
   service refuses a headless browser (lookup 500, tiles 403); 99.1 found it renders in a headed

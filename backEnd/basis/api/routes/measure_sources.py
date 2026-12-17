@@ -78,6 +78,7 @@ def _out(row: MeasureSource) -> MeasureSourceOut:
         exterior=MeasureExteriorOut(
             rows=row.exterior.rows,
             from_lidar_draft=row.exterior.from_lidar_draft,
+            from_earth_draft=row.exterior.from_earth_draft,
             drafts_unverified=row.exterior.drafts_unverified,
             not_drafted=row.exterior.not_drafted,
             reasons=[MeasureReasonOut.model_validate(r) for r in row.exterior.reasons],

@@ -253,6 +253,10 @@ async def test_the_placement_check_is_stored_with_the_pin_and_cleared_by_a_hand_
         "building": {"outline": [[-93.6, 41.6], [-93.59, 41.6], [-93.59, 41.61]]},
     }
     assert await store.place_pin(capture_id, 41.60, -93.60, "1 Main St, IA", NOW, check=check) == 2
+    # The surface's grid is centred on the building the check names (EVAL_REPORT 176).
+    pin_row = await store.pin(study_id)
+    assert pin_row is not None
+    assert pin_row.footprint == ((-93.6, 41.6), (-93.59, 41.6), (-93.59, 41.61))
     async with session_scope(committed) as session:
         pin = await session.get(PropertyPin, study_id)
         assert pin is not None and pin.placement_check == check
@@ -287,6 +291,8 @@ async def test_the_placement_check_is_stored_with_the_pin_and_cleared_by_a_hand_
             precondition=None,
         )
         assert moved.row.source == "engineer" and moved.row.placement_check is None
+    moved_pin = await store.pin(study_id)
+    assert moved_pin is not None and moved_pin.footprint is None  # moved by hand: the pin's own
     # A pin placed without a check stores none, and a new address clears a search's check.
     other_study, other_capture = await seeded(committed)
     await store.place_pin(other_capture, 41.60, -93.60, None, NOW)
@@ -463,3 +469,25 @@ async def test_history_and_street_views_notes_and_the_reference_date(
         "placed in service (intake)",
     )
     assert await store.reference_date(uuid.uuid4()) is None
+
+
+async def test_the_surface_is_stored_on_the_capture_and_read_back(
+    committed: async_sessionmaker[AsyncSession],
+) -> None:
+    """EVAL_REPORT 176 (migration 0047): the record goes on the capture and the row says it has
+    one; a capture without stays null."""
+    study_id, capture_id = await seeded(committed)
+    store = PgCaptureStore(committed)
+    row = await store.capture(capture_id)
+    assert row is not None and row.surface is False
+    record = {"lat": 41.6, "lon": -93.6, "readings": [[0, 0, 316.0], [1, 0, None]]}
+    await store.set_surface(capture_id, record)
+    row = await store.capture(capture_id)
+    assert row is not None and row.surface is True
+    async with session_scope(committed) as session:
+        stored = await session.get(PropertyCapture, capture_id)
+        assert stored is not None and stored.surface == record
+        other = PropertyCapture(study_id=study_id, status="succeeded", pin_version=1)
+        session.add(other)
+        await session.flush()
+        assert other.surface is None
