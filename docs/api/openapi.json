@@ -27425,6 +27425,69 @@
         ],
         "title": "ParcelOut"
       },
+      "PhotoGroupOut": {
+        "properties": {
+          "room_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Room Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "The group's name as the room step or the engineer gave it."
+          },
+          "word": {
+            "type": "string",
+            "title": "Word",
+            "description": "The side word read in the name: `front`, `left`, `right`, `rear` (the viewer's, standing in front of the house and facing it) or a compass side."
+          },
+          "tied_by": {
+            "type": "string",
+            "enum": [
+              "compass word",
+              "street side"
+            ],
+            "title": "Tied By",
+            "description": "`compass word`: the name says the compass side itself. `street side`: a relative word turned into a compass side from the side facing the street (`street`)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "room_id",
+          "name",
+          "word",
+          "tied_by"
+        ],
+        "title": "PhotoGroupOut",
+        "description": "An outside photo group of the study's current revision whose name says which side it\nshows (`GEO_PHOTO_WALLS`, EVAL_REPORT 180)."
+      },
+      "PhotoGroupUntiedOut": {
+        "properties": {
+          "room_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Room Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why",
+            "description": "In words: no side word in the name (a detail view), two side words (a corner view of two walls), a relative word with no side facing the street known, or a compass side the outline does not have."
+          }
+        },
+        "type": "object",
+        "required": [
+          "room_id",
+          "name",
+          "why"
+        ],
+        "title": "PhotoGroupUntiedOut",
+        "description": "An outside photo group that names no one side of the measured outline, and why."
+      },
       "PhotoObjectOut": {
         "properties": {
           "id": {
@@ -31933,6 +31996,25 @@
             "description": "True when the roof the lidar first gave was over 1.5 times the building footprint on record, and this shell was read again from the points within 2 m of that footprint (`GEO_SHELL_KEEP`, EVAL_REPORT 154): a neighbouring roof or a tree joined to it is left out, and so is any part of the building the footprint does not show.",
             "default": false
           },
+          "street": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StreetSideOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `GEO_PHOTO_WALLS`: the side facing the street, or why it is not known. Null with the setting off."
+          },
+          "photo_groups_untied": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoGroupUntiedOut"
+            },
+            "type": "array",
+            "title": "Photo Groups Untied",
+            "description": "With `GEO_PHOTO_WALLS`: the outside photo groups that name no one side, with the reason. Empty otherwise."
+          },
           "building_walls": {
             "anyOf": [
               {
@@ -32002,6 +32084,44 @@
             ],
             "title": "Wall Height M",
             "description": "With `GEO_SHELL_SIDE_GRADES`: this side's own wall height, the ruler for a photo of this wall. `eave_main_m` less `grade_m` where the side's ground is 0.5 m or more from the building's (a sloping lot); otherwise `eave_main_m` itself. Null when the sides' ground was not read. A draft for the engineer: the siding row keeps `eave_main_m`."
+          },
+          "view": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "front",
+                  "left",
+                  "right",
+                  "rear"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "View",
+            "description": "With `GEO_PHOTO_WALLS` and the side facing the street known: this side as an engineer names its elevation, standing in front of the house and facing it (`left` is the viewer's left). Null otherwise."
+          },
+          "faces_street": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Faces Street",
+            "description": "With `GEO_PHOTO_WALLS`: whether this is the side facing the street. Null when that side is not known."
+          },
+          "photo_groups": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoGroupOut"
+            },
+            "type": "array",
+            "title": "Photo Groups",
+            "description": "With `GEO_PHOTO_WALLS`: the outside photo groups whose names say this side, so a wall photo of it is measured against this side's `width_m` and `wall_height_m` (EVAL_REPORT 180). Empty otherwise."
           }
         },
         "type": "object",
@@ -33173,6 +33293,108 @@
           "code"
         ],
         "title": "StepOut"
+      },
+      "StreetSideOut": {
+        "properties": {
+          "side": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "north",
+                  "east",
+                  "south",
+                  "west"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Side",
+            "description": "The side facing the street; null when refused (`code`)."
+          },
+          "bearing_deg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bearing Deg",
+            "description": "From the outline's centre to the camera, degrees clockwise from north."
+          },
+          "off_deg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Off Deg",
+            "description": "The bearing against the side's outward direction: 0 square on, 45 a corner. Refused (`BASIS-GEO-035`) past 35."
+          },
+          "distance_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance M",
+            "description": "From the outline's centre to the camera."
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code",
+            "description": "`BASIS-GEO-034`: no street picture with a camera position, or the camera inside the outline. `BASIS-GEO-035`: the camera looks at a corner. Null when found."
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why"
+          },
+          "taken": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapturedOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the street picture was taken, as the capture read it: the date the street viewer showed, else `unknown` with the reason. Null with no street picture."
+          }
+        },
+        "type": "object",
+        "required": [
+          "side",
+          "bearing_deg",
+          "off_deg",
+          "distance_m",
+          "code"
+        ],
+        "title": "StreetSideOut",
+        "description": "The side of the lidar shell facing the street, from where the property capture's street\npicture was taken (`GEO_PHOTO_WALLS`, EVAL_REPORT 180): the side whose outward direction is\nnearest the bearing from the outline's centre to the camera."
       },
       "StreetViewIn": {
         "properties": {

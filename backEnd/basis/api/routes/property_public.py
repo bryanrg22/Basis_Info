@@ -54,16 +54,18 @@ from basis.db.enums import OrgRole
 from basis.db.models import CaptureView, GeoGather, GeoParcel, GeoView, PropertyCapture, PropertyPin
 from basis.db.repositories import VisibleStudy
 from basis.db.repositories.public_geo import GeoActiveError, PublicGeoRepository
+from basis.db.repositories.room import RoomRepository
 from basis.db.session import SessionDep, session_scope
 from basis.domain import measure_drafts as md
 from basis.domain import traced
 from basis.errors.catalogue import BY_CODE
 from basis.errors.codes import E
-from basis.geo import facade, source_dates
+from basis.geo import facade, photo_walls, source_dates
 from basis.geo.geometry import M2_PER_ACRE, SQFT_PER_M2, from_mercator
 from basis.geo.site_check import check
 from basis.geo.starter import GeoStarter, GeoStartError
 from basis.storage import ObjectNotFound, Storage
+from basis.vision.schemas import RoomType
 
 logger = logging.getLogger(__name__)
 
@@ -203,10 +205,7 @@ def _shell_out(record: object) -> dict[str, object] | None:
     ring = record.get("wall_outline") or []
     found: list[dict[str, object]] = []
     if isinstance(ring, list) and len(ring) >= 3:
-        points = [(float(lon), float(lat)) for lon, lat in ring]
-        lats = [lat for _, lat in points]
-        feet = traced.plane(points, points[0], (min(lats) + max(lats)) / 2)
-        metres = [(x * 0.3048, y * 0.3048) for x, y in feet]
+        metres = _ring_metres(ring)
         found = [
             {"side": n, "azimuth_deg": round(a, 2), "width_m": w, "edges": e}
             for n, a, w, e in facade.sides(metres)
@@ -221,6 +220,114 @@ def _shell_out(record: object) -> dict[str, object] | None:
         "sides": found,
         "kept_to_footprint": isinstance(record.get("kept_to_footprint"), dict),
     }
+
+
+def _ring_metres(ring: list[list[float]], *extra: tuple[float, float]) -> list[tuple[float, float]]:
+    """The wall outline's ``[lon, lat]`` corners in metres east and north of its first corner
+    (the plane the sides are measured in), followed by any ``extra`` ``(lon, lat)`` points in
+    the same plane."""
+    points = [(float(lon), float(lat)) for lon, lat in ring]
+    lats = [lat for _, lat in points]
+    feet = traced.plane([*points, *extra], points[0], (min(lats) + max(lats)) / 2)
+    return [(x * 0.3048, y * 0.3048) for x, y in feet]
+
+
+def photo_walls_out(
+    shell: dict[str, object],
+    camera: tuple[float, float] | None,
+    taken: source_dates.Captured | None,
+    groups: list[tuple[uuid.UUID, str]],
+) -> None:
+    """Which side faces the street and which outside photo groups show each side
+    (``GEO_PHOTO_WALLS``, EVAL_REPORT 180), added to a shell as :func:`_shell_out` gives it.
+    ``camera`` is the street picture's ``(lon, lat)`` (None: no street picture with one),
+    ``taken`` its date, ``groups`` the study's outside photo groups ``(room id, name)``. A
+    shell with no wall outline is left as it was."""
+    ring = shell.get("wall_outline")
+    sides = shell.get("sides")
+    if not isinstance(ring, list) or len(ring) < 3 or not isinstance(sides, list) or not sides:
+        return
+    if camera is None:
+        walls = _ring_metres(ring)
+        point = None
+    else:
+        *walls, point = _ring_metres(ring, camera)
+    front = photo_walls.street_side(walls, point)
+    shell["street"] = {
+        "side": front.side,
+        "bearing_deg": None if front.bearing_deg is None else round(front.bearing_deg, 1),
+        "off_deg": None if front.off_deg is None else round(front.off_deg, 1),
+        "distance_m": None if front.distance_m is None else round(front.distance_m, 1),
+        "code": front.code,
+        "why": front.why,
+        "taken": None if taken is None else taken.record(),
+    }
+    known = front if front.side is not None else None
+    named = photo_walls.views(known, walls)
+    by_side: dict[str, list[dict[str, object]]] = {}
+    untied: list[dict[str, object]] = []
+    for room_id, name in groups:
+        wall = photo_walls.tie(name, walls, known)
+        if wall is None:
+            why = photo_walls.untied(name, walls, known) or "no side"
+            untied.append({"room_id": room_id, "name": name, "why": why})
+            continue
+        by_side.setdefault(wall.side, []).append(
+            {"room_id": room_id, "name": name, "word": wall.word, "tied_by": wall.tied_by}
+        )
+    for side in sides:
+        if not isinstance(side, dict):
+            continue
+        name = str(side.get("side"))
+        side["view"] = named.get(name)
+        side["faces_street"] = None if known is None else name == known.side
+        side["photo_groups"] = by_side.get(name, [])
+    shell["photo_groups_untied"] = untied
+
+
+async def _photo_walls_inputs(
+    session: SessionDep, study_id: uuid.UUID, revision: int
+) -> tuple[tuple[float, float] | None, source_dates.Captured | None, list[tuple[uuid.UUID, str]]]:
+    """The newest succeeded capture's street picture (its camera ``(lon, lat)`` and date) and
+    the outside photo groups of the study's current revision, for :func:`photo_walls_out`."""
+    camera: tuple[float, float] | None = None
+    taken: source_dates.Captured | None = None
+    capture = await session.scalar(
+        select(PropertyCapture)
+        .where(PropertyCapture.study_id == study_id, PropertyCapture.status == "succeeded")
+        .order_by(PropertyCapture.created_at.desc(), PropertyCapture.id)
+        .limit(1)
+    )
+    if capture is not None:
+        view = await session.scalar(
+            select(CaptureView)
+            .where(
+                CaptureView.capture_id == capture.id,
+                CaptureView.kind == "street",
+                CaptureView.camera_lat.is_not(None),
+            )
+            .order_by(CaptureView.label)
+            .limit(1)
+        )
+        if view is not None and view.camera_lat is not None and view.camera_lon is not None:
+            camera = (view.camera_lon, view.camera_lat)
+            if view.imagery_on is not None:
+                taken = source_dates.day(
+                    view.source,
+                    source_dates.STREET,
+                    view.imagery_on,
+                    "published",
+                    "the date the street viewer showed for the panorama",
+                )
+            else:
+                taken = source_dates.unknown(
+                    view.source,
+                    source_dates.STREET,
+                    view.imagery_date_note or "the capture read no date for the street picture",
+                )
+    rooms = await RoomRepository(session).list_for_revision(study_id, revision)
+    groups = [(r.id, r.name) for r in rooms if r.room_type == RoomType.EXTERIOR]
+    return camera, taken, groups
 
 
 def _own_heights(found: list[dict[str, object]], record: dict[str, object]) -> None:
@@ -244,7 +351,14 @@ def _own_heights(found: list[dict[str, object]], record: dict[str, object]) -> N
 
 
 def _lidar_out(
-    summary: dict[str, object] | None, walls: md.BuildingWalls | None = None
+    summary: dict[str, object] | None,
+    walls: md.BuildingWalls | None = None,
+    photos: tuple[
+        tuple[float, float] | None,
+        source_dates.Captured | None,
+        list[tuple[uuid.UUID, str]],
+    ]
+    | None = None,
 ) -> LidarOut | None:
     if not summary:
         return None
@@ -254,6 +368,8 @@ def _lidar_out(
     shell = _shell_out(summary.get("shell"))
     if shell is not None and walls is not None:
         shell["building_walls"] = {**walls.body(), "gross_sf": float(walls.gross_sf)}
+    if shell is not None and photos is not None:
+        photo_walls_out(shell, *photos)
     return LidarOut.model_validate(
         {
             **summary,
@@ -360,7 +476,11 @@ async def get_public(
         parcels=[_parcel_out(p) for p in parcels],
         site_check=site,
         lidar=_lidar_out(
-            row.lidar, await _building_walls(session, access.study.id, row.id, settings)
+            row.lidar,
+            await _building_walls(session, access.study.id, row.id, settings),
+            await _photo_walls_inputs(session, access.study.id, access.study.revision)
+            if settings.geo_photo_walls and row.lidar
+            else None,
         ),
         source_dates=await _source_dates(session, row, list(parcels)),
     )
