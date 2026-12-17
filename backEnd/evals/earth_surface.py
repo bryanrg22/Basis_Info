@@ -46,8 +46,10 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import random
 import statistics
 import sys
+import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Final
@@ -76,7 +78,24 @@ SETUPS: Final[dict[str, dict[str, Any]]] = {
     "one roof shape": {"compound": False},
     "cells outline": {"how": "cells"},
     "squared outline": {"how": "squared"},
+    # EVAL_REPORT 179: the fixes section 176.10 named, one at a time, then together.
+    "raised at 1.5 m": {"raised_m": 1.5},
+    "rim of two cells left out of the fit": {"rim_cells": 2},
+    "eave from the mesh's edge": {"eave_from": "edge"},
+    "keep margin 1.2 m": {"keep_margin_m": 1.2},
+    "raised 1.5 m and rim of two": {"raised_m": 1.5, "rim_cells": 2},
 }
+#: The fixes of EVAL_REPORT 179, compared with the product house by house (paired).
+FIXES: Final = (
+    "raised at 1.5 m",
+    "rim of two cells left out of the fit",
+    "eave from the mesh's edge",
+    "keep margin 1.2 m",
+    "raised 1.5 m and rim of two",
+)
+#: Bootstrap resamples and seed for the intervals (EVAL_REPORT 179).
+BOOT_N: Final = 10_000
+BOOT_SEED: Final = 179
 PRODUCT: Final = "product"
 #: The houses the derivation was changed on, each fix made on its picture (section 176.5);
 #: every other house was read after the method was frozen and is held out.
@@ -241,9 +260,12 @@ def score_house(
             out[how]["vs_truth"] = None
             out[how]["vs_ref"] = None
             continue
+        started = time.perf_counter()
         shell = es.derive(read, (lat, lon), **options)
+        took = time.perf_counter() - started
         q = earth_quantities(shell)
         entry: dict[str, Any] = {
+            "derive_s": round(took, 4),
             "points": len(read["readings"]),
             "code": shell.code,
             "refusals": [list(r) for r in shell.refusals],
@@ -309,10 +331,67 @@ def spread(values: Sequence[float]) -> dict[str, Any]:
     return {
         "n": len(values),
         "mean_abs": round(statistics.fmean(abs(v) for v in values), 2),
+        "interval": boot_interval(values),
         "mean": round(statistics.fmean(values), 2),
         "median_abs": round(statistics.median(abs(v) for v in values), 2),
         "worst": round(float(max(values, key=lambda x: abs(float(x)))), 2),
     }
+
+
+def boot_interval(
+    values: Sequence[float], *, n: int = BOOT_N, seed: int = BOOT_SEED
+) -> tuple[float, float] | None:
+    """The 95 % percentile bootstrap interval of the mean absolute value (houses resampled
+    with replacement), or None under two values."""
+    if len(values) < 2:
+        return None
+    rng = random.Random(seed)
+    vals = [abs(float(v)) for v in values]
+    k = len(vals)
+    means = sorted(statistics.fmean(rng.choices(vals, k=k)) for _ in range(n))
+    return round(means[int(0.025 * n)], 2), round(means[int(0.975 * n) - 1], 2)
+
+
+def boot_difference(
+    pairs: Sequence[tuple[float, float]], *, n: int = BOOT_N, seed: int = BOOT_SEED
+) -> dict[str, Any]:
+    """Paired: the mean of |fix| - |product| over the houses both scored (negative: the fix is
+    nearer the reference), its 95 % bootstrap interval, and how many houses each was nearer on."""
+    d = [abs(a) - abs(b) for a, b in pairs]
+    out: dict[str, Any] = {
+        "n": len(d),
+        "mean": round(statistics.fmean(d), 2) if d else None,
+        "fix_nearer": sum(1 for x in d if x < -1e-9),
+        "product_nearer": sum(1 for x in d if x > 1e-9),
+        "interval": None,
+    }
+    if len(d) >= 2:
+        rng = random.Random(seed)
+        means = sorted(statistics.fmean(rng.choices(d, k=len(d))) for _ in range(n))
+        out["interval"] = (round(means[int(0.025 * n)], 2), round(means[int(0.975 * n) - 1], 2))
+    return out
+
+
+def paired(houses: Sequence[Mapping[str, Any]], fix: str) -> dict[str, Any]:
+    """Each fix against the product, quantity by quantity, on the houses both drafted and
+    the reference scores (:func:`boot_difference`), and the houses each drafted."""
+    out: dict[str, Any] = {
+        "drafted": {
+            "product": sum(1 for h in houses if h[PRODUCT]["q"].get("wall_face") is not None),
+            "fix": sum(1 for h in houses if h[fix]["q"].get("wall_face") is not None),
+        }
+    }
+    for name in COMPARED:
+        pairs = [
+            (h[fix]["vs_ref"][name], h[PRODUCT]["vs_ref"][name])
+            for h in houses
+            if h[fix].get("vs_ref")
+            and h[PRODUCT].get("vs_ref")
+            and h[fix]["vs_ref"].get(name) is not None
+            and h[PRODUCT]["vs_ref"].get(name) is not None
+        ]
+        out[name] = boot_difference(pairs)
+    return out
 
 
 def common(houses: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
@@ -348,6 +427,8 @@ def summary(all_houses: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
             for _part, code, _why in h[how]["refusals"]:
                 codes[code] = codes.get(code, 0) + 1
         by["refusals"] = codes
+        took = [h[how]["derive_s"] for h in houses if "derive_s" in h[how]]
+        by["derive_s"] = round(statistics.fmean(took), 4) if took else None
         by["drafted"] = {
             name: sum(1 for h in houses if h[how]["q"].get(key) is not None)
             for name, key in (("roof", "roof_area"), ("siding", "wall_face"), ("gutter", "gutter"))
@@ -379,8 +460,8 @@ def compare_table(s: Mapping[str, Any]) -> list[str]:
     """One row per setup: houses, drafts, points read and the mean absolute % error of each
     quantity against each house's best reference (n in brackets), pitch in degrees."""
     head = "| Setup | Houses | Points read (mean) | Roof / siding / gutter drafted | "
-    head += " | ".join(COMPARED) + " | pitch (deg) | Refusals |"
-    lines = [head, "|" + "---|" * (len(COMPARED) + 6)]
+    head += " | ".join(COMPARED) + " | pitch (deg) | Refusals | Derive (s) |"
+    lines = [head, "|" + "---|" * (len(COMPARED) + 7)]
     for how in HOWS:
         by = s[how]
         d = by["drafted"]
@@ -395,8 +476,48 @@ def compare_table(s: Mapping[str, Any]) -> list[str]:
             + " | ".join(cells)
             + " | "
             + ", ".join(f"{k} x{v}" for k, v in sorted(by["refusals"].items()))
-            + " |"
+            + f" | {by.get('derive_s') if by.get('derive_s') is not None else ''} |"
         )
+    return lines
+
+
+def interval_table(by: Mapping[str, Any]) -> list[str]:
+    """One row per quantity: houses, mean absolute % and its 95 % bootstrap interval, mean %."""
+    lines = [
+        "| Quantity | Houses | Mean absolute % | 95 % interval | Mean % |",
+        "|---|---|---|---|---|",
+    ]
+    for name in [*COMPARED, "pitch_deg"]:
+        x = by["vs_ref"][name]
+        if not x.get("n"):
+            continue
+        ci = x.get("interval")
+        band = f"{ci[0]} to {ci[1]}" if ci else ""
+        lines.append(f"| {name} | {x['n']} | {x['mean_abs']} | {band} | {x['mean']:+} |")
+    return lines
+
+
+def fixes_table(fixes: Mapping[str, Any]) -> list[str]:
+    """One row per fix and quantity: houses both scored, the mean of |fix| - |product| in
+    percentage points (negative: the fix is nearer the reference), its 95 % interval, and the
+    houses each was nearer on."""
+    lines = [
+        "| Fix | Siding drafted (product / fix) | Quantity | Houses | Mean change (points) "
+        "| 95 % interval | Fix nearer / product nearer |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for fix, by in fixes.items():
+        d = by["drafted"]
+        for name in COMPARED:
+            x = by[name]
+            if not x["n"]:
+                continue
+            ci = x["interval"]
+            band = f"{ci[0]:+} to {ci[1]:+}" if ci else ""
+            lines.append(
+                f"| {fix} | {d['product']} / {d['fix']} | {name} | {x['n']} | {x['mean']:+} | "
+                f"{band} | {x['fix_nearer']} / {x['product_nearer']} |"
+            )
     return lines
 
 
@@ -415,6 +536,13 @@ def markdown(res: Mapping[str, Any]) -> str:
         lines += compare_table(res["summary_held_out"]) + [""]
         lines += ["## Held out, on the houses all setups were scored on", ""]
         lines += compare_table(res["summary_held_out_common"]) + [""]
+    if "summary_held_out" in res:
+        lines += ["## Held out, the product, with 95 % bootstrap intervals", ""]
+        lines += interval_table(res["summary_held_out"][PRODUCT]) + [""]
+    for scope in ("fixes_held_out", "fixes_all"):
+        if scope in res:
+            lines += [f"## Each fix against the product, paired ({scope})", ""]
+            lines += fixes_table(res[scope]) + [""]
     for how in HOWS:
         s = res["summary"][how]
         lines += [f"## Setup: {how}", ""]
@@ -477,7 +605,12 @@ def run(args: argparse.Namespace) -> int:
         scored = score_house(hid, grid, pins[hid], gathers.get(hid) or {}, truths.get(hid))
         houses.append(scored)
         rec.case(hid, "passed", detail={"code": scored[PRODUCT]["code"]})
-    held = [h for h in houses if h["house"] not in DEVELOPMENT]
+    if args.held_out is not None:
+        # EVAL_REPORT 179: the houses read after the method was frozen, named in a file.
+        named = set(json.loads(args.held_out.read_text(encoding="utf-8")))
+        held = [h for h in houses if h["house"] in named]
+    else:
+        held = [h for h in houses if h["house"] not in DEVELOPMENT]
     res = {
         "houses": houses,
         "summary": summary(houses),
@@ -485,6 +618,8 @@ def run(args: argparse.Namespace) -> int:
         "summary_held_out": summary(held),
         "summary_held_out_common": summary(common(held)),
         "held_out": [h["house"] for h in held],
+        "fixes_held_out": {fix: paired(held, fix) for fix in FIXES},
+        "fixes_all": {fix: paired(houses, fix) for fix in FIXES},
     }
     (args.out / "earth_surface.json").write_text(json.dumps(res, indent=1) + "\n", encoding="utf-8")
     text = markdown(res)
@@ -499,6 +634,13 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     p.add_argument("--inputs", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--habs-truth", type=Path, default=mt.FIXTURES)
+    p.add_argument(
+        "--held-out",
+        type=Path,
+        default=None,
+        help="a JSON list of the houses read after the method was frozen (EVAL_REPORT 179); "
+        "default: every house but section 176's development houses",
+    )
     return p.parse_args(argv)
 
 

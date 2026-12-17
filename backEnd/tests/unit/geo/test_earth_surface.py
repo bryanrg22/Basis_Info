@@ -437,3 +437,109 @@ def test_a_fence_along_the_house_is_not_its_wall() -> None:
     # A turned house loses nothing to the opening.
     turned = house("hip", quantum=0.01, theta=0.4)
     assert es.derive(turned).record() == es.derive(turned, open_cells=0).record()
+
+
+# ---------------------------------------------------------------- EVAL_REPORT 179's options
+
+
+def test_the_defaults_are_the_frozen_method() -> None:
+    """Section 179 froze the method before its held-out houses were read: the options at their
+    defaults are the derivation section 176 measured, record for record."""
+    for grid in (house("gable"), house("hip", quantum=0.01), house("gable", wing=(4, 6, 8, 6))):
+        assert (
+            es.derive(grid).record()
+            == es.derive(
+                grid, raised_m=es.RAISED_M, rim_cells=es.RIM_CELLS, eave_from="fit"
+            ).record()
+        )
+    assert es.RAISED_M == 2.0 and es.RIM_CELLS == 1
+
+
+def test_a_lower_raised_height_takes_in_a_low_shed_the_default_leaves_out() -> None:
+    """A 1.7 m flat shed joined to the house's side is ground at the 2 m default and building at
+    1.5 m (section 179's candidate)."""
+    grid = house("gable", quantum=0.01, extra=[(0.0, -7.5, 4.0, 3.0, 1.7)])
+    plain, low = es.derive(grid), es.derive(grid, raised_m=1.5)
+    assert plain.roof_plan_m2 == pytest.approx(14 * 9, rel=0.06)
+    assert low.roof_plan_m2 is not None and plain.roof_plan_m2 is not None
+    assert low.roof_plan_m2 > plain.roof_plan_m2 + 15
+    # Nothing at all stands 2 m up: refused at the default, with the height in the words.
+    shed = house("flat", pitch=0.0, eave=1.7, quantum=0.01)
+    refused = es.derive(shed)
+    assert refused.code == E.AERIAL_NO_BUILDING and "2 m above" in refused.refusals[0][2]
+    assert es.derive(shed, raised_m=1.5).code is None
+
+
+def test_a_wider_rim_still_fits_the_roof() -> None:
+    shell = es.derive(house("gable", quantum=0.01), rim_cells=2)
+    assert shell.code is None and shell.roof_kind == "gable"
+    assert shell.eave_m == pytest.approx(3.0, abs=0.3)
+    assert shell.pitch_deg == pytest.approx(30.0, abs=2.5)
+    plain = es.derive(house("gable")).fit
+    assert shell.fit is not None and plain is not None and shell.fit["cells"] < plain["cells"]
+
+
+def test_the_eave_read_on_the_edge_is_the_eaves_and_never_the_gable_ends() -> None:
+    """``eave_from="edge"``: the median of the outermost cells the fitted roof puts at its eave.
+    A gable's end cells rise to the ridge and are left out; were they taken in, the eave would
+    read 4.7 m on the long house whose ridge runs across it, where the gable ends are the long
+    sides. The ridge moves with the eave (the pitch is the fit's)."""
+    for kind, length, span in (("gable", 14, 9), ("hip", 14, 9), ("gable_across", 18, 8)):
+        grid = house(kind, length, span, quantum=0.01)
+        fit, edge = es.derive(grid), es.derive(grid, eave_from="edge")
+        assert edge.eave_m == pytest.approx(3.0, abs=0.35), kind
+        assert edge.pitch_deg == fit.pitch_deg and edge.roof_plan_m2 == fit.roof_plan_m2
+        assert edge.ridge_m is not None and fit.ridge_m is not None and fit.eave_m is not None
+        assert edge.ridge_m - edge.eave_m == pytest.approx(fit.ridge_m - fit.eave_m, abs=1e-3)
+
+
+def test_the_eave_read_on_the_edge_follows_a_mesh_that_rounds_the_edge_down() -> None:
+    """The mesh rounds a roof's edge: the outermost ring reads lower than the planes inside it.
+    The fit, left out of that ring, keeps the planes' eave; the edge reading follows the ring
+    (which is what section 179 measured against the lidar)."""
+    grid = house("hip", quantum=0.01)
+    raised = {(i, j) for i, j, z in grid["readings"] if z - GROUND >= 2.0}
+    rim = {
+        (i, j)
+        for i, j in raised
+        if any((i + a, j + b) not in raised for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+    }
+    grid["readings"] = [[i, j, z - 0.6 if (i, j) in rim else z] for i, j, z in grid["readings"]]
+    fit, edge = es.derive(grid), es.derive(grid, eave_from="edge")
+    assert fit.eave_m is not None and edge.eave_m is not None
+    assert edge.eave_m < fit.eave_m - 0.3
+
+
+def test_a_smaller_keep_margin_keeps_less_of_a_joined_crown() -> None:
+    grid = house("gable", quantum=0.01, extra=[(9.0, 0.0, 5.0, 2.0, 6.0)])
+    grid["footprint"] = footprint_ring(grid, 0.0, 0.0, 7.0, 4.5)
+    wide, narrow = es.derive(grid), es.derive(grid, keep_margin_m=1.2)
+    assert narrow.kept_to_footprint is not None and narrow.kept_to_footprint["margin_m"] == 1.2
+    assert wide.roof_plan_m2 is not None and narrow.roof_plan_m2 is not None
+    assert 14 * 9 * 0.97 <= narrow.roof_plan_m2 < wide.roof_plan_m2
+
+
+@pytest.mark.parametrize("eave_from", ["fit", "edge"])
+def test_points_not_read_inside_the_roof_are_the_buildings_but_have_no_height(
+    eave_from: str,
+) -> None:
+    """Section 179's live run: the reader missed points inside the roof (the capture keeps a
+    grid read at 90 % or more); the building's holes are filled, so those cells joined it with
+    no height and the derivation crashed on NaN, losing the capture. They stay in the outline
+    and are left out of every height."""
+    whole = es.derive(house("gable", quantum=1.0), eave_from=eave_from)  # type: ignore[arg-type]
+    rng = random.Random(3)
+    grid = house("gable", quantum=1.0)
+    grid["readings"] = [
+        [i, j, None if abs(i) < 11 and abs(j) < 7 and rng.random() < 0.05 else z]
+        for i, j, z in grid["readings"]
+    ]
+    assert any(r[2] is None for r in grid["readings"])
+    shell = es.derive(grid, eave_from=eave_from)  # type: ignore[arg-type]
+    assert shell.code is None and shell.roof_kind == "gable"
+    assert shell.roof_plan_m2 == pytest.approx(whole.roof_plan_m2, rel=0.03)
+    assert shell.eave_m is not None and whole.eave_m is not None
+    assert shell.eave_m == pytest.approx(whole.eave_m, abs=0.3)
+    assert math.isfinite(shell.pitch_deg or math.nan)
+    # The capture's own use of it, to find the sides the building is cut on.
+    assert es.cut_sides(grid, None) == ()

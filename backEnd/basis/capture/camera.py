@@ -72,9 +72,12 @@ class Camera:
 
 # A search that finds nothing can still leave a camera in the page's address, at latitude 0
 # and a longitude near 0 (the live run of 2026-11-24: 0.0000, -0.2049, altitude 0): the
-# failed-geocode spot mapping tools call Null Island. This box around it is open ocean (the
-# nearest land, Sao Tome, is 6.5 degrees east), so no property is ever in it.
-NO_PLACE_BOX: Final = (0.5, 1.0)  # |lat| and |lon| in degrees
+# failed-geocode spot mapping tools call Null Island. The spot moves: EVAL_REPORT 179's live run
+# (2026-12-16) landed at 0.0000, -1.1000, outside the first box of 1 degree, and the capture
+# placed the pin in the ocean and failed on blank pictures. This box round it is open ocean (the
+# nearest land, Sao Tome, is 6.5 degrees east; the coast of Africa 9 degrees east and 4.7
+# degrees north), so no property is ever in it.
+NO_PLACE_BOX: Final = (0.5, 5.0)  # |lat| and |lon| in degrees
 
 
 def found_nothing(camera: Camera) -> bool:

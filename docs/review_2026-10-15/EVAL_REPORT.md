@@ -33251,6 +33251,201 @@ use the year flown is a question for a later section, not changed here.
 Run files: `$BASIS_EVAL_DATA_DIR/verification/source_dates/v1/run1/` (`lidar/`, `pictures.json`,
 `earth.json`, `quantities.json`, `summary.json`, `logs/`, `founder/h003/` and `founder/h016/`).
 
+## 179. The aerial 3D surface live through the product, and the fixes and strip check it waits on (2026-12-16)
+
+Section 176 drafted the outside from Google Earth's 3D surface where there is no lidar and
+owed three things: a live run through the product's capture runner, held-out houses read with
+the method frozen first, and the fixes it named (the eave read off the mesh's edge, a lower
+raised threshold) compared side by side; this section adds a strip check from the Earth outline.
+The live run found four defects in the capture's surface step and fixed them; one held-out
+house was read before a failed capture stopped the batch, so **no held-out error was measured**
+and nothing below is evidence for adopting a fix. Settings `CAPTURE_EARTH_SURFACE` and
+`MEASURE_DRAFTS_EARTH` stay off. Run files: `$BASIS_EVAL_DATA_DIR/verification/earth_heldout/v1/`
+(`frozen.json`, `held_out.json`, `live/`, `run_2026-12-16/` with the founder pictures of the
+h010 walk, `fixes_on_176/`, `strip_on_176/`).
+
+### 179.1 The standard: what the literature says about heights and edges from a photogrammetric mesh
+
+Google's photorealistic 3D tiles are a photogrammetric mesh: the heights the viewer's status bar
+reads are the mesh's, not a survey's (Google's own answer: the tiles are "not survey-grade";
+no published comparison against lidar exists, the Cesium community threads and Bianconi et al.,
+ISPRS Archives XLVIII-4/W9-2024, use the tiles without measuring their height error). What the
+established work on roofs from photogrammetric surface models does about the two weaknesses
+section 176 named:
+
+* **Edges are where the surface is worst.** Reconstructions from photogrammetric surface models
+  find the eave the least accurate height of a roof, because the model smooths the drop from the
+  roof to the ground over several cells (arXiv 2104.06485, building vectorisation from satellite
+  stereo: eave heights worse than ridges "due to complex boundary surroundings"; taking a corner's
+  height as the window's maximum biases it high). The LoD2 method of the ISPRS 2026 congress
+  (Archives XLIX-B2-2026, 459) does not read the eave off the surface at all: it takes a lower
+  and an upper roof height from the surface's distribution and fits the planes inside those
+  bounds. DLR's LoD2 pipeline (ISPRS J. 2024) and the ISPRS Annals I-3 (2012) work fit planes to
+  the roof's inside and take the outline from image edges, not the surface's edge.
+* **Heights as percentiles.** The Dutch national 3D buildings (3DBAG) publish a roof's height as
+  percentiles of its points (minimum, 50th, 70th, maximum), not one fitted number, because the
+  edge points are unreliable.
+
+So the standard is section 176's own design (planes fitted to the roof's inside, the outline
+from the raised area) and the candidates are the ones it points to: leave more of the rounded
+edge out of the fit (a rim of two cells), and read the eave as a low statistic of the edge cells
+the fitted roof puts at its eave (a median of the outermost ring, as 3DBAG's percentiles do).
+The raised threshold (2 m) and the keep margin (2 m, the lidar's) have no published value for
+this surface; they are measured.
+
+Sources: https://isprs-archives.copernicus.org/articles/XLIX-B2-2026/459/2026/ ;
+https://arxiv.org/pdf/2104.06485 ; https://elib.dlr.de/204005/ ;
+https://isprs-annals.copernicus.org/articles/I-3/257/2012/ ;
+https://mapsplatform.google.com/resources/blog/commonly-asked-questions-about-our-recently-launched-photorealistic-3d-tiles/ ;
+https://community.cesium.com/t/how-accurate-are-google-photorealistic-3d-tiles-altitudes/30155 ;
+https://isprs-archives.copernicus.org/articles/XLVIII-4-W9-2024/91/2024/
+
+### 179.2 The method frozen first, the houses, and the rate
+
+Before any held-out house was read (2026-12-16 16:27), the method was frozen: commit
+`06fc66bc` (section 176 as merged), the sha256 of the five files that make a draft
+(`basis/geo/earth_surface.py`, `basis/capture/surface.py`, `basis/capture/runner.py`,
+`basis/domain/earth_drafts.py`, `basis/activities/draft_inputs.py`), the reading order, each
+house's role and the exclusions, in `$BASIS_EVAL_DATA_DIR/verification/earth_heldout/v1/frozen.json`.
+The two changes made to the capture since (179.3) are recorded there as amendments with their
+hashes; neither changes a point read, its order, the pause, the reader or the derivation, and
+both were made before the first held-out house was read.
+
+The houses (26): h010 (no lidar; section 176's live check owed), 23 coverage houses (section
+159's rerun, the coverage set of 199), among them the four strip houses (h171, h188, h090,
+h120) and 19 whose lidar roof section 173 reads as fitting, and the two drawn houses not read
+in section 176 (va1914, md1464; HABS). Excluded before reading: h022 (its lidar draft is read
+unclear), h122, h028 and h138 (not a house), h139 (the footprint covers several buildings).
+The truth is the drawings where there are some, else the lidar shell (the typed-address gather
+where it found the building, else the coverage centre gather): a reference with its own error
+(lidar roof 10.4 %, walls 6.4 %, section 105.1), said so in every table.
+
+Every house went through the product: a study, the typed address put as the pin, the capture
+(`CAPTURE_EARTH_SURFACE=true`, signed out, headless, the governor's breaker on), the gather,
+on a stack of its own (database `basis_earth_heldout`, Temporal on 7295, API on 8910), never
+the 8770/3790 stack or `basis_live8`. The rate: at most five page loads in any hour (section
+176's own most), at least 12 minutes apart, never while another browser of the parallel builder
+was open, `CAPTURE_LOADS_PER_HOUR=5` in the product's governor as well; a watchdog stopped the
+capture worker at the first retry of a capture, and the batch stopped at a breaker or a failed
+capture.
+
+### 179.3 The live run through the product: four defects found, three fixed before any held-out read
+
+Section 176's every real grid was read by a probe outside the capture runner; the runner's
+surface step had run only against a scripted browser. Its first live runs on h010 failed four
+ways before one went through, each looked at and each fixed with a test that fails without it:
+
+| Attempt (h010) | Page loads | What happened | Fix |
+|---|---|---|---|
+| 1 (16:29) | 1 | The search for the typed address landed at 0.0000, -1.1000 (open ocean, the evidence picture shows water); `found_nothing` did not see it (its box was 1 degree), the pin was placed in the ocean, the terrain unread, the capture failed blank (`BASIS-CAPTURE-005`) | `camera.NO_PLACE_BOX` widened to 0.5 by 5 degrees, open ocean (`test_signals_and_camera.py`) |
+| 2 (16:41) | 2 | The surface step sent all 2,601 points to the pointer in one call and heartbeat only after; Temporal cancelled the activity at its 3 minute heartbeat timeout and retried it from a new page load (16:48); stopped by hand before a third | The pointer reads the grid in parts of `CHUNK_POINTS`, a heartbeat after each |
+| 3 (17:00) | 1 | The pointer went through in parts; the reading of all 2,601 strips at once (tesseract on a thread, 0.056 s a strip idle) ran past the heartbeat timeout again; the watchdog stopped the retry | The reader reads each part right after the pointer, a heartbeat after each; parts of 300 (`test_surface.py`) |
+| 4 (17:46) | 1 | Pointer and reader went through (14.4 minutes); then the derivation the runner asks whether to read further crashed: a point the reader missed inside the roof joined the building when its holes were filled, with no height, and every height after it was NaN (`Points cannot contain NaN`); the grid was lost | `derive` takes heights from the read cells only (identical output on every fully read grid: section 176's 12 grids hashed before and after); the runner keeps the grid if that check fails (`test_earth_surface.py`, `test_surface.py`) |
+| 5 (18:05) | 1 | Succeeded: 3,684 of 3,696 points read (12 unread, which attempt 4's defect would have crashed on), 810 s; one page load; the gather found no lidar | |
+
+A fifth, latent: the capture activity's whole bound (`CAPTURE_TIMEOUT`, 20 minutes) is less
+than a grid grown to its 5,041 points takes at the 0.33 s a point this busy machine read
+(about 28 minutes, plus the views). Raised to 45 minutes; activity options are not part of a
+workflow's replay check. Nothing here changes a point read, its order, the pause, the reader
+or the derivation on a fully read grid.
+
+### 179.4 What was read, and what was not
+
+| House | Role | Truth | Capture | Page loads | Points read | Outcome |
+|---|---|---|---|---|---|---|
+| h010 | no lidar, live check | none (no lidar, no drawings) | succeeded (attempt 5) | 1 | 3,684 of 3,696 | roof refused, `BASIS-AERIAL-004` (residual 1.70 m) |
+| va1914 | held out, drawn | HABS drawings | succeeded | 1 | 3,696 of 3,696 | roof refused, `BASIS-AERIAL-004` (residual 1.69 m); the outline (510 m2) takes in the house next door |
+| h171 | held out, strip house | lidar shell | failed, `BASIS-CAPTURE-007` (the search page's load timed out at 60 s) | 0 | none | left out: no surface to score |
+| the other 23 | held out | | not read | 0 | | the batch stops at a failed capture, by design (179.2) |
+
+Seven page loads in all over the day (16:29, 16:41, 16:48, 17:00, 17:46, 18:05, 18:22),
+never more than five in any hour; the governor's breaker never opened and no block signal was
+seen. h171's failure is a timeout of the first load itself, after a worker restart; it was not
+retried, so whether it was the network, the page or a refusal is not known. The batch stopped
+there and the session ran out of time before it was resumed. **No held-out house was scored:**
+the error per quantity with bootstrap intervals that this section was to report does not exist
+yet, and `EARTH_ERROR_PCT` stays as section 176 set it.
+
+### 179.5 The live end-to-end check, h010 and va1914
+
+Each house's captured surface, gather and components were copied into a test database and
+`process_assets` run twice, `MEASURE_DRAFTS_EARTH` off and `no_lidar` (rows in
+`$BASIS_EVAL_DATA_DIR/verification/earth_heldout/v1/live/rows/`).
+
+* **h010 (no lidar).** Off: the roof, siding and gutter rows wait with `BASIS-GEO-010`. On: they
+  still wait, now with both reasons ("the aerial 3D surface: no roof planes
+  (`BASIS-AERIAL-004`)"). The setting read the stored surface and said why it drafted nothing;
+  no drafted row, so no `source_dates` on a drafted row, was seen live.
+* **va1914 (the lidar house).** Its gather failed on the eval stack, so both runs wrote the rows
+  waiting for "no public records gather has succeeded"; the rows are identical between off and
+  on except the asset ids. That shows the setting does not touch a house's rows when it has no
+  surface draft to offer, not that a lidar draft is left unchanged: no house with a lidar draft
+  went through `process_assets` here.
+
+**A disagreement not explained.** Section 176's probe read h010 at the same camera and grid and
+derived a compound roof of 211 m2 at 50.8 degrees; this live read derived 394 m2 and refused
+the roof. Of the 3,684 points both reads have, 1,378 agree in height. On the overhead picture
+the live outline follows the visible roof and section 176's sits inside it. Two reads of one
+house a day apart disagree on most points; the cause (imagery tiles still loading, the camera,
+the page) is not found, and h010 was not read a third time.
+
+### 179.6 The fixes from the literature, on the development grids only
+
+Five setups were added to the harness (`evals/earth_surface.py`) beside the product, each with
+its derivation time: the raised threshold at 1.5 m, a rim of two cells left out of the fit, the
+eave read as the median of the outermost cells within 0.5 m of the fitted eave (the ridge moved
+by the same amount), the footprint kept within 1.2 m, and 1.5 m with the rim of two. Without
+held-out houses they were measured only on section 176's 12 grids, which section 176's
+method was developed on: a ranking, not evidence for adopting anything. Paired against the
+product on the same houses, mean change in absolute error, percentage points, with 95 %
+bootstrap intervals (10,000 resamples, seed 179):
+
+| Setup | Roof / siding / gutter drafted (product 7 / 7 / 7) | eave | wall_face | Derive (s) |
+|---|---|---|---|---|
+| raised at 1.5 m | 5 / 5 / 5 | +1.39 (+0.39 to +2.40), 4 houses | -3.54 (-10.00 to +0.09) | 0.0056 |
+| rim of two cells | 7 / 7 / 7 | -4.92 (-8.46 to -1.37), 2 houses (section 176's held-out pair) | -4.61 (-8.05 to -1.18) | 0.0064 |
+| eave from the mesh's edge | 7 / 7 / 7 | +0.46 (-5.37 to +5.19), 6 houses | -2.28 (-10.24 to +5.12) | 0.0066 |
+| keep margin 1.2 m | 8 / 8 / 8 | -2.09 (-6.01 to 0.00), 6 houses | -3.06 (-7.83 to 0.00) | 0.0068 |
+
+None is adopted: the brief's rule is to adopt a fix only if it beats the baseline on held-out
+houses, and none was read. The 1.5 m threshold drafts two fewer houses and makes the eave worse;
+the edge eave's interval spans zero; the keep margin and the rim of two lean better on a handful
+of development houses. All stay in the harness, off in the product, for the held-out read.
+
+### 179.7 The strip check from the Earth outline, on development houses and planted strips
+
+`evals/earth_strip_check.py` measures one side only: the share of the lidar roof draft outside
+the aerial surface's outline (`overhead_measures` from section 175, the reach now passed through),
+for the product's outline and for the raised area not kept to the footprint, at reaches 0, 1
+and 2 m and flag lines 10 to 30 %. On section 176's six houses whose lidar draft fits, with
+section 171's planted mistakes (a strip, a third removed, the next lot):
+
+| Outline, reach, line | Fitting flagged | Planted strip / third out / next lot caught |
+|---|---|---|
+| product, 2 m, 20 % | 1 of 6 (h020, 22 % outside) | 5 / 1 / 6 of 6 |
+| product, 0 m, 10 % | 4 of 6 | 6 / 3 / 6 of 6 |
+| product, 2 m, 25 % | 0 of 6 | 4 / 0 / 6 of 6 |
+
+The four real strip houses (h171, h188, h090, h120) were never read (h171 failed, the others were
+not reached), nor were the 19 fitting held-out roofs, so the check was not tested on a real
+mistake and is **not built into the product**; no setting and no `measure:` code was added. On
+these six houses a missed third (the commonest real mistake in section 171) is caught once in
+six at the line that flags one fitting house: as a check against a removed wing it looks weak.
+
+### 179.8 What changed in the product, and what to do next
+
+Changed (each with a test that fails without it): `camera.NO_PLACE_BOX` 0.5 by 5 degrees; the
+surface grid read and OCR'd in parts of 300 points, a heartbeat after each; `derive` takes
+heights from read cells only (byte-identical records on section 176's 12 grids); a failed
+side cut keeps the grid; `CAPTURE_TIMEOUT` 45 minutes. `derive` takes the four fix parameters
+with defaults that are section 176's method (a test pins them). Both settings stay off,
+`EARTH_ERROR_PCT` unchanged.
+
+Next: resume the held-out batch at h171 at the same rate (the method is frozen and its file
+records the amendments), score the 25 houses with the interval tables the harness now writes,
+rank the four fixes on them, and run the strip check on the four strip houses and the fitting
+roofs; read h010 a third time to settle 179.5's disagreement.
+
 ## 180. Which wall an outside photo shows: the lidar's side carried into the ground photos (2026-12-16)
 
 **The question.** The outside measurements (the lidar shell, Google Earth, the street picture,
