@@ -183,6 +183,63 @@ class LidarBuildingOut(ResponseModel):
     )
 
 
+class PhotoGroupOut(ResponseModel):
+    """An outside photo group of the study's current revision whose name says which side it
+    shows (`GEO_PHOTO_WALLS`, EVAL_REPORT 180)."""
+
+    room_id: uuid.UUID
+    name: str = Field(description="The group's name as the room step or the engineer gave it.")
+    word: str = Field(
+        description="The side word read in the name: `front`, `left`, `right`, `rear` (the "
+        "viewer's, standing in front of the house and facing it) or a compass side."
+    )
+    tied_by: Literal["compass word", "street side"] = Field(
+        description="`compass word`: the name says the compass side itself. `street side`: a "
+        "relative word turned into a compass side from the side facing the street (`street`)."
+    )
+
+
+class PhotoGroupUntiedOut(ResponseModel):
+    """An outside photo group that names no one side of the measured outline, and why."""
+
+    room_id: uuid.UUID
+    name: str
+    why: str = Field(
+        description="In words: no side word in the name (a detail view), two side words (a "
+        "corner view of two walls), a relative word with no side facing the street known, or "
+        "a compass side the outline does not have."
+    )
+
+
+class StreetSideOut(ResponseModel):
+    """The side of the lidar shell facing the street, from where the property capture's street
+    picture was taken (`GEO_PHOTO_WALLS`, EVAL_REPORT 180): the side whose outward direction is
+    nearest the bearing from the outline's centre to the camera."""
+
+    side: Literal["north", "east", "south", "west"] | None = Field(
+        description="The side facing the street; null when refused (`code`)."
+    )
+    bearing_deg: float | None = Field(
+        description="From the outline's centre to the camera, degrees clockwise from north."
+    )
+    off_deg: float | None = Field(
+        description="The bearing against the side's outward direction: 0 square on, 45 a "
+        f"corner. Refused (`{E.GEO_PHOTO_CORNER}`) past 35."
+    )
+    distance_m: float | None = Field(description="From the outline's centre to the camera.")
+    code: str | None = Field(
+        description=f"`{E.GEO_PHOTO_NO_STREET}`: no street picture with a camera position, or "
+        f"the camera inside the outline. `{E.GEO_PHOTO_CORNER}`: the camera looks at a corner. "
+        "Null when found."
+    )
+    why: str | None = None
+    taken: CapturedOut | None = Field(
+        default=None,
+        description="When the street picture was taken, as the capture read it: the date the "
+        "street viewer showed, else `unknown` with the reason. Null with no street picture.",
+    )
+
+
 class ShellSideOut(ResponseModel):
     side: Literal["north", "east", "south", "west"] = Field(
         description="The compass point nearest the side's outward normal."
@@ -212,6 +269,23 @@ class ShellSideOut(ResponseModel):
         "or more from the building's (a sloping lot); otherwise `eave_main_m` itself. Null "
         "when the sides' ground was not read. A draft for the engineer: the siding row keeps "
         "`eave_main_m`.",
+    )
+    view: Literal["front", "left", "right", "rear"] | None = Field(
+        default=None,
+        description="With `GEO_PHOTO_WALLS` and the side facing the street known: this side "
+        "as an engineer names its elevation, standing in front of the house and facing it "
+        "(`left` is the viewer's left). Null otherwise.",
+    )
+    faces_street: bool | None = Field(
+        default=None,
+        description="With `GEO_PHOTO_WALLS`: whether this is the side facing the street. Null "
+        "when that side is not known.",
+    )
+    photo_groups: list[PhotoGroupOut] = Field(
+        default_factory=list,
+        description="With `GEO_PHOTO_WALLS`: the outside photo groups whose names say this "
+        "side, so a wall photo of it is measured against this side's `width_m` and "
+        "`wall_height_m` (EVAL_REPORT 180). Empty otherwise.",
     )
 
 
@@ -253,6 +327,16 @@ class ShellOut(ResponseModel):
         "that footprint (`GEO_SHELL_KEEP`, EVAL_REPORT 154): a neighbouring roof or a tree "
         "joined to it is left out, and so is any part of the building the footprint does not "
         "show.",
+    )
+    street: StreetSideOut | None = Field(
+        default=None,
+        description="With `GEO_PHOTO_WALLS`: the side facing the street, or why it is not "
+        "known. Null with the setting off.",
+    )
+    photo_groups_untied: list[PhotoGroupUntiedOut] = Field(
+        default_factory=list,
+        description="With `GEO_PHOTO_WALLS`: the outside photo groups that name no one side, "
+        "with the reason. Empty otherwise.",
     )
     building_walls: BuildingWallsOut | None = Field(
         default=None,

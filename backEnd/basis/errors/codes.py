@@ -488,6 +488,9 @@ class E:
     GEO_PIN_UNCHECKED = "BASIS-GEO-031"
     GEO_SOURCE_TOO_LARGE = "BASIS-GEO-032"
     GEO_NO_OVERHEAD_OUTLINE = "BASIS-GEO-033"
+    # GEO: an outside photo tied to a side of the measured building (EVAL_REPORT 180)
+    GEO_PHOTO_NO_STREET = "BASIS-GEO-034"
+    GEO_PHOTO_CORNER = "BASIS-GEO-035"
 
     # SITE: AI-drafted site-item outlines on a top-down view (basis.vision.site_items)
     SITE_NOT_TOP_DOWN = "BASIS-SITE-001"

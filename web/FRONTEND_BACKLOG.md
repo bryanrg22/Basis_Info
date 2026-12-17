@@ -1640,6 +1640,32 @@ screen; each item is a value the existing screens do not read yet.
   The Property page already shows it with the other parts' notes (its `message`); nothing to
   add unless the page groups notes by part.
 
+## 23. Which side each outside photo shows (EVAL_REPORT 180)
+
+With `GEO_PHOTO_WALLS` on (default off), `GET .../property/public` says which side of the lidar
+shell faces the street and which outside photo groups show each side
+(docs/api/PUBLIC_GEO.md, "Which side each outside photo shows"). Nothing reads it yet. What
+an engineer's screen needs from it:
+
+* **On a wall photo, its side's measurements.** Where the engineer measures a wall on an
+  outside photo (the measure tool's facade mode), the photo's group's `room_id` is in one
+  side's `photo_groups[]`: offer that side's `wall_height_m` as the ruler (today the engineer
+  types it or the tool uses the building's one `eave_main_m`) and its `width_m` as the check
+  of the measured length ("the lidar says this side is 12.0 m; your wall measures 11.7 m"). A
+  wall that is not the whole side (a wing, a wall behind a porch) disagrees by a third or more
+  (section 180.5); the screen should say so rather than flag it as wrong.
+* **The side named in words.** `sides[].view` (`front`, `left`, `right`, `rear`) beside the
+  compass side, so the property page reads "Left side (east), 12.0 m wide, 5.6 m to the
+  eave", and `shell.street` with its date (`taken`) and what it stood on ("from the street
+  picture of 2023-05-02").
+* **The groups that tie to nothing.** `photo_groups_untied[]` with the reason: a corner view
+  (two side words), a detail view, or no street side known (`shell.street.code`
+  `BASIS-GEO-034` / `-035`). One place to rename a group so it ties ("Front Left Corner" to
+  "Property Front") would close it; the rename already exists at the rooms gate.
+* **Wrong side, engineer's word.** The tie is drafted from names and the street picture's
+  position. If the engineer says a group shows another side, the screen needs a way to say so;
+  the API has no override for it yet (backend work, section 180.9).
+
 ## Testing
 
 `web/tests/firm-pages.test.cjs` renders the firm pages (Home, Library, Activity, Team,

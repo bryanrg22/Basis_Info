@@ -1155,6 +1155,13 @@ class Settings(BaseSettings):
     # share on M1's eave. On (EVAL_REPORT 111): the measure tool's facade mode is offered
     # (GET /v1/capabilities facade_measure) and an asset correction may carry a measurement in
     # space "facade" (basis.domain.traced); off: such a correction is refused (422).
+    # GEO_PHOTO_WALLS (false; EVAL_REPORT 180): GET .../property/public says which side of the
+    # lidar shell faces the street (`lidar.shell.street`, from where the property capture's
+    # street picture was taken; 6 of 6 labelled houses right, refused at a corner or with no
+    # street picture) and, per side, the outside photo groups of the study's current revision
+    # whose names say that side ("Property Left Side": the viewer's left facing the front; the
+    # client's 5 named side photos 5 of 5 with the front known), so a wall photo is measured
+    # against its own side's width and height. Read only: no quantity, price or draft changes.
     # GEO_SITE_TOLERANCE_PCT (5): the parcel and the appraisal's site area agree within this
     # (section 101). GEO_RECENT_HOURS (12): a pin gathered this recently is not gathered again
     # unless asked.
@@ -1360,6 +1367,7 @@ class Settings(BaseSettings):
     # fails the gather. false: no request made, the records as before.
     geo_source_dates: bool = True
     geo_facade: bool = False
+    geo_photo_walls: bool = False
     geo_site_tolerance_pct: float = Field(default=5.0, gt=0, le=100)
     geo_recent_hours: float = Field(default=12.0, ge=0, le=720)
 

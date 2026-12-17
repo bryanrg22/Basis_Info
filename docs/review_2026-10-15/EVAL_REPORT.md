@@ -33250,3 +33250,283 @@ use the year flown is a question for a later section, not changed here.
 
 Run files: `$BASIS_EVAL_DATA_DIR/verification/source_dates/v1/run1/` (`lidar/`, `pictures.json`,
 `earth.json`, `quantities.json`, `summary.json`, `logs/`, `founder/h003/` and `founder/h016/`).
+
+## 180. Which wall an outside photo shows: the lidar's side carried into the ground photos (2026-12-16)
+
+**The question.** The outside measurements (the lidar shell, Google Earth, the street picture,
+the wall photo ruler) are made on the building as seen from above or from the street. The
+report's outside rows are reviewed on the engineer's ground photos: "Property Front", "Property
+Left Side", "Property Rear". Nothing connects the two. A wall photo is sized today by the
+building's one eave height and checked against whichever side of the outline its length happens
+to match (152.4); the engineer is never told which side of the measured building a photo shows.
+This section builds that connection: each outside photo group tied to one side of the lidar
+outline, so the side's own measurements (its width, its own wall height, section 153) and their
+source dates travel with the photo.
+
+**Chosen, and why first.** Of the brief's directions, the tie is the one every other direction
+stands on: scaling a photo by a measured dimension needs to know which dimension; checking a
+photo's counts against an outside source needs to know which wall the counts are of; siding net
+of openings per side needs both. It is also the one that can be built and measured for free on
+the data at hand: the street cameras of section 145 (where the camera stood), the client's
+named photos, the four stored outside take-offs of section 121 and the engineer's placings of
+section 152. What could not be done for free is recorded in 180.7.
+
+### 180.1 The standard
+
+- **How the photos are named.** The appraisal forms ask for the subject's front, rear and a
+  street scene (the Uniform Residential Appraisal Report's photograph addendum); property
+  condition assessments (ASTM E2018) and home inspection reports describe elevations as front,
+  rear, left and right "as viewed from the street", that is the viewer's left standing in front
+  and facing the house. Cost segregation site visits photograph each elevation and label it the
+  same way; the engineer's package in this study does exactly that (04/05 "Property Front", 06
+  "Property Left Side", 07 "Property Right Side", 10 "Property Rear"). So the words are
+  relative to the front, and the front is the side facing the street.
+- **Single-view metrology** (Criminisi, Reid and Zisserman 2000; Hartley and Zisserman ch. 8):
+  lengths on a plane from its homography, given one known length or height on it; the method
+  `basis.geo.facade` already uses (sections 109, 152). It needs the reference dimension of the
+  plane actually photographed: a wall's own height and width, not the building's.
+- **Matching a ground photo to a building model.** Research that links street-level pictures to
+  building footprints (for example Kang et al. 2018, building instance classification from
+  street view) uses the panorama's recorded position and heading: the footprint nearest the
+  camera along its view is the building, and the face toward the camera is the face seen.
+  Full photo-to-model registration (camera pose from features, as structure from motion does)
+  needs either the camera's position or many overlapping photos; the engineer's photos have
+  neither (no EXIF on the client's 52 photos, 152.6). Industry tools that measure from ground
+  photos (Hover's guided capture, EagleView's) get the pose from the phone's own sensors during
+  a guided capture, which an uploaded package does not have.
+- **Where the panorama stood.** Published at 4 to 6 m of error (145.1, Bruno and Roncella 2019);
+  at the 16 to 63 m the section 145 cameras stood, 4 to 6 m is about 5 to 20 degrees of bearing.
+
+So the rule adopted: the front is the side of the lidar outline whose outward direction is
+nearest the bearing from the outline's centre to the street picture's camera; a group's name is
+read for one side word; relative words are turned from the front as the viewer sees them; a
+compass word ("North Elevation") needs no front. Where the bearing is near a corner the rule
+refuses rather than guesses.
+
+### 180.2 The harness and the labels
+
+`evals.photo_walls` (new; `--dry-run` on synthetic inputs, what CI runs) has three stages, each
+a table below. Labels (private, `labels/photo_walls_v1.json`, read by the session labeller from
+the pictures and the lidar, **not verified by Bryan**): the street side of the 9 captured houses
+of section 145 (6 labelled: md1464 and mo1222 by their measured drawings' front, h001, h002,
+mo1223 and va1914 by the walls section 158.5 confirmed in the pictures, opened again here; h000
+blurred, h004 the outline not the building in the picture, h005 a garage corner end on: no
+label), and the client's 13 outside photos (the front north: the tall main house is the north
+end of the lidar and the garage wing the south; photo 10 "Property Rear" shows the garage wing's
+gable end with its rear door, and photo 06 "Property Left Side" the garage door, which faces the
+paved lot east of the wing; so "left" is the east, the viewer's left facing a north front). No
+model was called; every method is local geometry, so seconds are microseconds and cost is $0.
+
+### 180.3 The side facing the street
+
+Nine houses, the street camera as section 145 recorded it (`camera_local_m`), the lidar roof
+outline (the product's shell, section 145's `shell.roof_outline_m`).
+
+| Method | Houses | Labelled | Right | Wrong | Refused | Tied, unlabelled |
+|---|---|---|---|---|---|---|
+| No street picture (what a study has today): the front is not known | 9 | 6 | 0 | 0 | 6 | 0 |
+| The camera's bearing from the outline's centre (the product's rule) | 9 | 6 | **6** | 0 | 0 | 3 |
+| The camera's bearing from the pin | 9 | 6 | 6 | 0 | 0 | 3 |
+| The outline edge the camera's central ray meets (section 145's seen edge) | 9 | 6 | 6 | 0 | 0 | 3 |
+| Baseline, no camera: the longest side faces the street (computed by hand from the widths) | 6 | 6 | 0 | 6 | 0 | 0 |
+
+Columns: right, wrong and refused count the labelled houses; "tied, unlabelled" counts a side
+named on a house with no label. Seconds a house: 0.00003 to 0.00006 for every method.
+
+The three camera methods agree on all six labelled houses and on h000 and h004; they part on
+h005 (centre and pin say west, the seen edge north; unlabelled, the picture shows a garage
+corner nearly end on). The longest-side baseline is wrong on all six: the fronts of md1464,
+mo1222, mo1223 and va1914 are their short sides, and on h001 and h002 the longest side is
+another side by under a metre (on h001 the right axis, the wrong end). The centre rule
+is the one shipped: it needs only the position (the seen edge also needs the heading, which the
+capture keeps only for its own view, and is undefined when the ray misses the outline). The
+cameras stood 1.5 to 17.0 degrees off their side's direction on the labelled houses (24.4 on
+h004); the corner margin (`CORNER_MARGIN_DEG`, 10: refused past 35 degrees) refuses none.
+
+**The panorama's position.** The camera moved 3 m and 6 m in eight directions (the published
+error, 180.1):
+
+| Moved | Placings (6 houses x 8) | Right | Refused | Wrong |
+|---|---|---|---|---|
+| 3 m | 48 | 48 | 0 | 0 |
+| 6 m | 48 | 45 | 3 (h002 1, va1914 2) | 0 |
+
+No move turned a side wrong; the two houses nearest a corner (17.0 and 15.6 degrees off) are
+refused on 3 of 16 six-metre moves. The margin is what turns a would-be wrong into a refusal.
+
+### 180.4 The engineer's names, turned into sides (the client study)
+
+The client's 13 outside photos (the 5 named for a side, and 8 detail or other views that should
+tie to nothing), the client's lidar shell (product settings), the front given by the labels
+(the client capture holds no street picture: 180.8).
+
+| Reader | Named for a side | Right | Corner (truth among 2) | Wrong | Untied | Details correctly untied | Details tied |
+|---|---|---|---|---|---|---|---|
+| File names, no street picture (the product on this study today) | 5 | 0 | 0 | 0 | 5 | 8 | 0 |
+| File names, the front known (the product's rule) | 5 | **5** | 0 | 0 | 0 | 8 | 0 |
+| `gpt-6.1-sol` (low) take-off, repeats 1 / 2 / 3 | 5 | 3 / 3 / 3 | 2 / 2 / 2 | 0 | 0 | 4 / 2 / 4 | 4 / 6 / 4 |
+| `claude-opus-5-5` (medium), repeats 1 / 2 / 3 | 5 | 3 / 4 / 3 | 1 / 1 / 2 | 0 | 1 / 0 / 0 | 5 / 7 / 5 | 3 / 1 / 3 |
+| `claude-sonnet-5-5` (low), repeats 1 / 2 / 3 | 5 | 2 / 2 / 3 | 0 | 2 / 2 / 1 | 1 | 2 | 6 |
+| `gpt-6-luna` (low), repeats 1 / 2 / 3 | 5 | 2 / 1 / 0 | 1 / 3 / 4 | 0 / 1 / 1 | 2 / 0 / 0 | 2 | 6 |
+
+The model rows are the stored outside take-offs of section 121 (`outside_elevations/v1`, $0
+here; their cost is section 121.6's), each elevation of the main house tied by the same rule.
+A photo listed under two elevations is "corner"; the garage wing's elevations are left out (its
+relative sides are its own, 180.9). "Details tied": a meter or condenser photo listed under an
+elevation; not wrong as such (a meter is on a wall), not scored.
+
+Read: the engineer's file names are the best reader and cost nothing; every model listed a
+named photo under two sides at least once; `claude-sonnet-5-5` named the right side's photos
+"left" on every repeat, the house's own left (the mirrored convention), which is why the rule
+reads the names and not a model's sides. The product reads the photo groups' names (the room
+step names the groups; on this package it kept the engineer's words); a group renamed by the
+model to "Exterior" ties to nothing and is listed untied with the reason.
+
+### 180.5 The tied side as the photo's ruler
+
+The wall photos of section 152 (the HABS facades with measured drawings), corners as the
+engineer placed them and as the models placed them (the recorded M3 run), each photo tied to
+its side by the facade's compass name, sized six ways. Mean absolute error against the drawings
+in percent (mean signed), on the placings every ruler measured:
+
+| Corners placed by | Ruler | Measured | Wall length | Wall height | Openings | Siding (net face) | Trim |
+|---|---|---|---|---|---|---|---|
+| engineer | The building's one lidar eave (section 152), the file's lens | 9 of 13 | 2.1 (+1.1) | 1.1 (+0.8) | 6.4 (+3.7) | 2.9 (+1.6) | 2.5 (+1.4) |
+| engineer | The tied side's own height, the file's lens | 9 of 13 | 2.1 (+1.1) | 1.1 (+0.8) | 6.4 (+3.7) | 2.9 (+1.6) | 2.5 (+1.4) |
+| engineer | The tied side's own height, no lens | 9 of 13 | 4.4 (+3.4) | 1.1 (+0.8) | 7.7 (+6.0) | 5.2 (+3.9) | 3.0 (+2.2) |
+| engineer | The tied side's lidar width, the file's lens | 9 of 13 | 102.4 (+98.7) | 101.7 (+98.1) | 415.9 | 395.8 | 105.3 |
+| engineer | The tied side's width and own height, no lens | 10 of 13 | 102.4 (+98.7) | 1.1 (+0.8) | 111.1 | 101.7 | 37.3 |
+| `gpt-6.1-sol` corners, repeat 1 | The building's one lidar eave | 10 of 13 | 2.8 (+0.3) | 1.0 (+1.0) | 4.0 (+3.3) | 3.8 (+1.0) | 1.3 (+0.7) |
+| `gpt-6.1-sol` corners, repeat 1 | The tied side's own height | 10 of 13 | 2.8 (+0.3) | 1.0 (+1.0) | 4.0 (+3.3) | 3.8 (+1.0) | 1.3 (+0.7) |
+| `gpt-6.1-sol` corners, repeat 1 | The tied side's lidar width | 10 of 13 | 71.1 (+65.6) | 70.6 (+65.9) | 286.7 | 278.5 | 71.5 |
+
+The other corner sources (`gpt-6.1-sol` repeat 2, `claude-opus-5-5`, `gpt-6-luna`) show the
+same pattern (the run's `photo_walls.md`). Refused placings: md1464 has no lidar points; on
+ga0157 one photo has no lens and the wall's vanishing points give none, the other's wall could
+not be placed; mo1222's street photo was not placed by the engineer.
+
+Read: on these four houses the tied side's own height is the building's eave (every side's
+ground within 0.37 m of the building's, under 153's 0.5 m line), so the numbers are identical
+and nothing is gained or lost; the gain is on a sloping lot, which section 153 measured (3.3 %
+against 7.4 %) and these houses do not test. The tied side's width is **not** a ruler: it is
+the wall's length only where the photographed wall is the whole side, and only 4 of the 9
+engineer placings are (mo1857's west wall); elsewhere it doubles every number. It is kept as
+the check:
+
+| Corners placed by | Whole-side placings | Agree with the tied side (10 %) | Agree with some side (152.4, untied) | Other placings | Agree with the tied side anyway |
+|---|---|---|---|---|---|
+| engineer | 4 | 4 | 4 (each also with the opposite side) | 5 | 0 |
+| `gpt-6.1-sol`, repeat 1 | 5 | 4 | 4 | 5 | 0 |
+| `claude-opus-5-5`, repeat 1 | 4 | 2 | 2 | 5 | 0 |
+| `gpt-6-luna`, repeat 1 | 4 | 1 | **2** | 3 | 0 |
+
+Columns: a placing agrees when the photo's length (sized by the tied side's own height) is
+within 10 % of the side's width. The untied check of 152.4 matches any side, so on a rectangle
+it always names two (east and west both match mo1857's west wall) and says the length is
+right, not which wall. With the tie the check is against the one side the photo is named for:
+`gpt-6-luna`'s placing of mo1857-west on photo b2337b3f86 is 11.3 % off the west side but
+within 10 % of the east; the untied check calls it confirmed, the tied check does not (the same
+on repeat 2).
+
+### 180.6 The wall photo, step by step (founder pictures)
+
+`$BASIS_EVAL_DATA_DIR/verification/photo_walls/v1/photo_walls_2026-12-16/founder/`: 1, the
+street picture the capture keeps (mo1222); 2, the camera's bearing from the lidar outline
+picks the north side, as the drawings say; 3, the client's photo names turned into sides
+(front north given, so the product would refuse it today); 4, mo1857's west wall photo with
+the engineer's corners, sized by the tied side's 20.0 ft and checked against its 34.8 ft
+(+4.9 %); 5, the numbers that reach the siding row under `GEO_FACADE`: net face 613 SF against
+the drawing's 599 (+2.3 %), each with its source and date (lidar MO_FEMANRCS_1_2020, the photo
+2006). `make_pictures.py` beside them redraws them.
+
+### 180.7 What was tried for free and did not work
+
+- **Windows and doors from a free segmenter.** `LocalMask2Former` (ADE20K panoptic, cached
+  locally, about 0.4 s a photo after a 28 s load) on four photos (HABS mo1857 and ga0157, the
+  client's 10 and 05) returned the whole house as one `house` or `building` segment and **no**
+  `windowpane` or `door` segment on any of them. A free opening count from the photos is not
+  available; the openings stay the engineer's or a paid model's (section 109's SAM 3 path).
+- **A count check from opening density.** On the 8 drawn HABS walls the openings run 0.57 to
+  0.86 per 100 SF of face (a pair in one frame counted once) and 12.0 to 23.2 % of the face.
+  A check "this side's face times the density against the photo's count" would flag a count
+  outside about 0.6 to 0.9 per 100 SF. Not built: the range is 8 walls of 4 old houses, the
+  client's own counts count a pair as two (`labels/counted_items_v1.json`), and the one eave
+  understates the client's two-storey main house (the eave read is the lower wing's), so its
+  faces are low.
+  Recorded as a candidate, not a finding.
+
+### 180.8 What was built
+
+- `basis/geo/photo_walls.py` (pure): `view_of` (a name's one side word), `street_side` (the
+  rule of 180.1; `BASIS-GEO-034` no camera or a camera inside the outline, `BASIS-GEO-035` a
+  corner), `tie` (relative or compass word to a side, with the side's width and own height),
+  `untied` (why not, in words), `views` (each side as an engineer names it).
+- `GEO_PHOTO_WALLS` (false): `GET /v1/studies/{id}/property/public` adds `lidar.shell.street`
+  (the side, bearing, offset, distance, refusal, and the street picture's date as `taken`), on
+  each side `view`, `faces_street` and `photo_groups` (the current revision's outside groups
+  whose names tie there), and `photo_groups_untied` with the reason
+  (docs/api/PUBLIC_GEO.md). The street picture is the newest succeeded capture's street view
+  with a camera position (kept with `CAPTURE_STREET_LOOKUP`). Read only: nothing stored, no
+  migration, no quantity, price or draft changes; with the setting off the response is as
+  before.
+- The engineer's screen: `web/FRONTEND_BACKLOG.md` (Which side each outside photo shows).
+- Tests: 5 files (LEDGER). Fourteen planted mistakes, each caught: left and right mirrored,
+  the corner margin's sign, the inside check removed, two side words accepted, the side grades
+  ignored, the bearing taken from the pin, the camera in another plane than the sides, every
+  side facing the street, a refused front used, a relative side turned wrong; and in the route,
+  indoor rooms included, any capture's street view, the previous revision's groups, the setting
+  ignored.
+
+**Why off.** The street side is right on 6 of 6 houses and the names on 5 of 5 photos, but
+never both on one property: the HABS houses have no engineer's named photo groups, and the
+client has no street picture with a camera position (its capture predates
+`CAPTURE_STREET_LOOKUP`, and that setting and `CAPTURE_STREET_VIEW` are off). The setting
+stays off until one study has both, end to end.
+
+### 180.9 Verified, and not
+
+Verified: the street-side rule on 6 labelled houses (9 with 3 unlabelled), and its behaviour
+with the camera moved 3 and 6 m (96 moves, none wrong); the name rule on the client's 13
+photos with the front given; the left/right convention on one engineer's package; the tied
+side's height and width as rulers on 13 placings of 4 HABS houses (engineer and recorded model
+corners); the API on Postgres.
+
+Not verified:
+- **No study with both halves.** No property has a street camera and named photo groups
+  together; the end-to-end tie on a real study is not measured.
+- **The labels are one labeller's** (the session's), not Bryan's or an engineer's.
+- **One engineer's naming.** "Left Side" as the viewer's left is one package; another firm may
+  use the house's own left, or compass names. Compass names need no front and are handled.
+- **Wings and second buildings.** A garage wing's elevation ("garage wing, front") is relative
+  to the wing; the rule ties names to the outline's four sides and does not split wings. The
+  client's garage wing's east wall and the house's east wall are both "east": one side, two
+  walls; the width check then disagrees, which is the right signal but not a measurement.
+- **Sloping lots.** None of the four HABS houses has a side 0.5 m off its building's ground, so
+  the tied side's own height changed no number here; section 153 is the only evidence for it.
+- **Corner photos.** A corner view ("Front Left Corner", the client's 07 really is one) ties to
+  nothing by rule, or to the named side when the name has one word; the photo may show two
+  walls. Measuring a corner photo needs the wall chosen on the photo (the measure tool does).
+- The research citations of 180.1 were written from the standard texts, not re-fetched.
+
+### 180.10 What comes next
+
+1. **One study with both halves, free.** A capture with `CAPTURE_STREET_VIEW` and
+   `CAPTURE_STREET_LOOKUP` on (headed browser, 99.1) for a property whose photos an engineer
+   named: the first end-to-end tie. The client property is the obvious one (its address is in
+   the private terms list). No paid call.
+2. **The wall photo prefilled.** With a tie, the measure tool's facade mode can start from the
+   tied side's own height and width (`FRONTEND_BACKLOG`); no backend change beyond this section.
+3. **Openings per side, paid.** The section 145.11 comparison (about $38, stopped at $50,
+   awaiting Bryan's approval) reads storeys, windows, doors and materials on the street
+   pictures; with the tie each street view's counts belong to the side facing the street, so
+   that run can score per side against the elevation counts the engineer's photos give
+   (`counted_items_v1`). Its expected cost is unchanged; this section adds the per-side score,
+   not calls.
+4. **The count check.** With per-side openings (3) and a side's face, the density check of
+   180.7 can be measured on more than 8 walls before it is built.
+5. **An engineer's word on the tie.** A way to say "this group shows the east side" where the
+   name or the street picture is wrong (an override on the group), stored as a decision.
+
+Run files: `$BASIS_EVAL_DATA_DIR/verification/photo_walls/v1/photo_walls_2026-12-16/`
+(`photo_walls.json`, `photo_walls.md`, the run record, `founder/`); labels
+`$BASIS_EVAL_DATA_DIR/labels/photo_walls_v1.json`.

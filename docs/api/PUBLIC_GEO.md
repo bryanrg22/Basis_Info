@@ -173,6 +173,35 @@ drafted from the shell (6.4, EVAL_REPORT 105.1). Sent as `measurement.facade.bui
 (docs/api/OVERRIDES.md 4.1, without `gross_sf`) it completes one wall measured on a photo to
 the whole building's siding, and the decision route checks it is this shell's.
 
+**Which side each outside photo shows** (`GEO_PHOTO_WALLS`, default false; EVAL_REPORT 180).
+An engineer's outside photos carry no position or direction, only names ("Property Front",
+"Property Left Side", "North Elevation"). With the setting on, the shell carries:
+
+- `shell.street`: the side facing the street, from where the newest succeeded property
+  capture's street picture was taken (`camera_lat`, `camera_lon`, kept with
+  `CAPTURE_STREET_LOOKUP`): the side whose outward direction is nearest the bearing from the
+  outline's centre to the camera. `{side, bearing_deg, off_deg, distance_m, code, why,
+  taken}`. `side` is null with `code` `BASIS-GEO-034` (no street picture with a camera
+  position, or the camera inside the outline) or `BASIS-GEO-035` (the camera more than 35
+  degrees off every side: a corner). `taken` is the street picture's date as the capture read
+  it (`what` `Street View panorama`, `how` `published`), else `unknown` with the reason; null
+  with no street picture.
+- on each of `sides[]`: `view` (`front`, `left`, `right`, `rear`: the side as an engineer names
+  its elevation, standing in front of the house and facing it, so `left` is the viewer's left),
+  `faces_street`, both null with no side facing the street; and `photo_groups[]` of `{room_id,
+  name, word, tied_by}`: the outside photo groups (room type `exterior`) of the study's current
+  revision whose name has exactly one side word for this side. `tied_by` is `compass word`
+  (the name says `north` ... `west`; no street side needed) or `street side` (a relative word
+  turned by `street`).
+- `shell.photo_groups_untied[]` of `{room_id, name, why}`: the outside groups that name no one
+  side (no side word: a detail view; two: a corner view; a relative word with no street side;
+  a compass side the outline does not have).
+
+Read only: nothing is stored and no quantity, price or draft changes. A photo group's side is
+what its wall photo is measured against (`sides[].width_m` the check of the photo's length,
+`sides[].wall_height_m` its ruler; EVAL_REPORT 152, 153). With the setting off the four members
+are null or empty and the response is as before.
+
 **The area of lidar read** (`GEO_LIDAR_AREA`, default `footprint`, with `GEO_SHELL` and
 `GEO_STRUCTURE`; EVAL_REPORT 136): the lidar is read over the parcel under the pin plus 10 m,
 or over an 80 m square at the pin where no parcel source has the lot. A building wider than

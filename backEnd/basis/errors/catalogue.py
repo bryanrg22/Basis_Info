@@ -5005,6 +5005,32 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         "no",
     ),
     _e(
+        E.GEO_PHOTO_NO_STREET,
+        "outcome",
+        "the API (`GET /v1/studies/{id}/property/public`), with `GEO_PHOTO_WALLS` on",
+        "basis.geo.photo_walls",
+        "The side of the lidar outline that faces the street is not known: the property "
+        "capture has no street picture with a camera position, or its camera stands inside the "
+        "outline. Outside photos named front, left, right or rear are then tied to no side "
+        "(a photo named for a compass side still is) (EVAL_REPORT 180).",
+        "`lidar.shell.street` holds this `code` and `why` in words; no side has `faces_street`.",
+        "Take a property capture with a street picture, or measure each wall with the side "
+        "chosen by hand.",
+        "no",
+    ),
+    _e(
+        E.GEO_PHOTO_CORNER,
+        "outcome",
+        "the API (`GET /v1/studies/{id}/property/public`), with `GEO_PHOTO_WALLS` on",
+        "basis.geo.photo_walls",
+        "The street picture's camera stands within 10 degrees of the line between two sides of "
+        "the lidar outline (it looks at a corner), so it names no one side as the front and "
+        "outside photos named front, left, right or rear are tied to no side (EVAL_REPORT 180).",
+        "`lidar.shell.street` holds this `code`, the camera's bearing and the reason in words.",
+        "Measure each wall with the side chosen by hand.",
+        "no",
+    ),
+    _e(
         E.GEO_PIN_NO_ADDRESS_POINT,
         "outcome",
         "the capture worker (`python -m basis.capture`), with `CAPTURE_PIN_CHECK`",
