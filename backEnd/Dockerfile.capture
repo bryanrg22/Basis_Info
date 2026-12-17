@@ -10,7 +10,7 @@
 # see the PR's "Not verified" list. Chromium in a container has no GPU; the viewer's WebGL2
 # then runs on SwiftShader, which was confirmed present but not yet tried on the viewer.
 
-FROM python:3.12-slim
+FROM python:3.13-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
