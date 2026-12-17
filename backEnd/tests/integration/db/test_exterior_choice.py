@@ -322,6 +322,7 @@ async def test_lidar_with_no_shell_beside_it_is_the_shell_setting(study: Study) 
         None,
         "the newest public records gather read the lidar but stored no building shell "
         "(GEO_SHELL is off)",
+        cause="no_shell",
     )
 
 
@@ -331,7 +332,10 @@ async def test_a_shell_whose_points_could_not_be_read_names_its_code(study: Stud
         sources=OK, lidar={"project": "P_2018", "shell": {"code": E.GEO_LIDAR_UNREADABLE}}
     )
     assert await study.choice() == ExteriorChoice(
-        None, f"the shell could not be read ({E.GEO_LIDAR_UNREADABLE})", E.GEO_LIDAR_UNREADABLE
+        None,
+        f"the shell could not be read ({E.GEO_LIDAR_UNREADABLE})",
+        E.GEO_LIDAR_UNREADABLE,
+        cause="no_shell",
     )
 
 
