@@ -92,10 +92,20 @@ TRIM_M: Final = 0.75
 #: 11 m); the cut that would make one is not tried.
 MIN_WING_M2: Final = 25.0
 TRIMS: Final = 3
+#: The rings of the building's edge cells left out of the roof's fit: one (the cells on the
+#: outline straddle the roof's edge and the ground). EVAL_REPORT 179 measured two, against the
+#: mesh's rounded edge (section 176.6, h013).
+RIM_CELLS: Final = 1
+#: With ``eave_from="edge"`` (EVAL_REPORT 179): the outermost raised cells whose fitted height is
+#: within this of the fitted eave are the ones the eave is read on.
+EDGE_NEAR_M: Final = 0.5
 
 RoofKind = Literal["flat", "gable", "hip", "compound"]
 OutlineHow = Literal["regular", "cells", "squared"]
 GroundHow = Literal["plane", "level"]
+#: Where the eave's height comes from: the fitted primitive (the default) or the outermost ring
+#: of raised cells (:func:`_edge_eave`, EVAL_REPORT 179).
+EaveFrom = Literal["fit", "edge"]
 #: The lower envelope's tolerance: a reading this far above the plane still rests on it (the
 #: readings are whole metres), and the share of the grid it may not shrink under.
 ENVELOPE_M: Final = 0.5
@@ -458,6 +468,7 @@ def _keep_to_footprint(
     footprint: object,
     raised: NDArray[np.bool_],
     mask: NDArray[np.bool_],
+    margin_m: float | None = None,
 ) -> tuple[NDArray[np.bool_], dict[str, Any]] | None:
     """The building kept to the footprint on record (the lidar's rule, EVAL_REPORT 154,
     :func:`basis.geo.shell.derive_kept`): where the raised surface under the pin runs to the
@@ -465,7 +476,9 @@ def _keep_to_footprint(
     tree crown or a neighbour's roof joined to it; section 176.5, mo1223), the footprint is
     moved onto it as the lidar's is (up to 4 m, only where that covers a tenth more of it,
     ``clear``) and only the raised cells within 2 m of it, joined to the pin's, are kept.
-    ``(mask, note)``, or None: no footprint, no need, or nothing kept under the pin."""
+    ``(mask, note)``, or None: no footprint, no need, or nothing kept under the pin.
+    ``margin_m``: the margin round the moved footprint (default the lidar's,
+    :data:`basis.geo.shell.KEEP_MARGIN_M`; EVAL_REPORT 179 measured a narrower one)."""
     from scipy import ndimage
 
     from basis.geo import shell as lidar_shell
@@ -493,12 +506,11 @@ def _keep_to_footprint(
     foot = lidar_shell.points_in_ring(grid.xy(gi.ravel(), gj.ravel()), ring).reshape(mask.shape)
     if not foot.any():
         return None
+    margin = lidar_shell.KEEP_MARGIN_M if margin_m is None else margin_m
     reach = int(round(lidar_shell.KEEP_ALIGN_M / step))
     di, dj = lidar_shell.align_cells(foot, raised, reach, lidar_shell.KEEP_ALIGN)
     moved = lidar_shell.shift_cells(foot, di, dj)
-    near = ndimage.binary_dilation(
-        moved, iterations=max(1, int(round(lidar_shell.KEEP_MARGIN_M / step)))
-    )
+    near = ndimage.binary_dilation(moved, iterations=max(1, int(round(margin / step))))
     inside = raised & near
     seed = _seed(grid, inside)
     if seed is None:
@@ -511,7 +523,7 @@ def _keep_to_footprint(
         "roof_before_m2": round(before, 1),
         "footprint_m2": round(area, 1),
         "over": lidar_shell.KEEP_OVER,
-        "margin_m": lidar_shell.KEEP_MARGIN_M,
+        "margin_m": margin,
         "align": lidar_shell.KEEP_ALIGN,
         "moved_m": [round(di * step, 2), round(dj * step, 2)],
     }
@@ -744,6 +756,35 @@ def _compound_roof(
     )
 
 
+def _edge_eave(
+    mask: NDArray[np.bool_],
+    ii: NDArray[np.int64],
+    jj: NDArray[np.int64],
+    h: NDArray[np.float64],
+    seen: NDArray[np.float64],
+    pieces: Sequence[tuple[RoofFit, Sequence[Point]]],
+) -> float | None:
+    """The eave read on the mesh's edge (EVAL_REPORT 179, section 176.10's candidate): the
+    median height above the ground of the building's outermost cells that the fitted roof puts
+    at its eave (within :data:`EDGE_NEAR_M` of a wing's fitted eave: not a gable's end, which
+    rises to the ridge). None when no outer cell is at an eave."""
+    from scipy import ndimage
+
+    outer = (mask & ~np.asarray(ndimage.binary_erosion(mask), dtype=bool))[ii, jj] & np.isfinite(h)
+    if not outer.any():
+        return None
+    xy, hh = seen[outer], h[outer]
+    near = np.zeros(len(hh), dtype=bool)
+    for fit, rect in pieces:
+        modelled = roof_height(fit, rect, xy)
+        # A cell of the outline sits on or just outside the rectangle: its height by the model
+        # is the eave's where the rectangle's nearest edge is an eave.
+        near |= np.abs(modelled - fit.eave_m) <= EDGE_NEAR_M
+    if not near.any():
+        return None
+    return float(np.median(hh[near]))
+
+
 def cut_sides(record: Mapping[str, Any], pin: tuple[float, float] | None = None) -> tuple[str, ...]:
     """The sides of the grid read so far that the building under the pin runs to, for the
     capture to read further (:func:`basis.capture.surface.band`); empty when it does not, or
@@ -761,12 +802,24 @@ def derive(
     compound: bool = True,
     keep: bool = True,
     open_cells: int = OPEN_CELLS,
+    raised_m: float = RAISED_M,
+    rim_cells: int = RIM_CELLS,
+    eave_from: EaveFrom = "fit",
+    keep_margin_m: float | None = None,
 ) -> EarthShell:
     """The outside read from a stored grid (module doc). ``pin``: (lat, lon), default the
     grid's target. ``how``: the outline (:func:`_outline`); ``ground``: a plane or one level
     (module doc, step 1); ``compound``: a roof no primitive fits is tried as two or three
     wings (:func:`fit_compound`); ``keep``: a building cut by the grid's edge or larger than
-    the footprint on record the capture centred on is kept to it (:func:`_keep_to_footprint`)."""
+    the footprint on record the capture centred on is kept to it (:func:`_keep_to_footprint`).
+
+    The fixes EVAL_REPORT 179 measured, each off at its default (the frozen method of section
+    176): ``raised_m``, the height above the ground a raised cell stands (:data:`RAISED_M`);
+    ``rim_cells``, the rings of the building's edge cells left out of the roof's fit
+    (:data:`RIM_CELLS`; the mesh rounds a roof's edge down, section 176.6, h013);
+    ``eave_from``, the eave from the fitted primitive (``fit``) or from the outermost ring of
+    raised cells the primitive puts at its eave (``edge``, :func:`_edge_eave`);
+    ``keep_margin_m``, the margin of the footprint rule (default the lidar's 2 m)."""
     from scipy import ndimage
 
     try:
@@ -795,13 +848,13 @@ def derive(
     seed: tuple[int, int] | None = None
     for _ in range(2):  # the ground from the low points, then from the ring round the building
         under = plane[0] + plane[1] * all_xy[..., 0] + plane[2] * all_xy[..., 1]
-        raised = read & (z - under >= RAISED_M)
+        raised = read & (z - under >= raised_m)
         seed = _seed(grid, raised)
         if seed is None:
             return _refused(
                 E.AERIAL_NO_BUILDING,
                 "building",
-                f"nothing stands {RAISED_M:g} m above the ground within {SEED_REACH_M:g} m "
+                f"nothing stands {raised_m:g} m above the ground within {SEED_REACH_M:g} m "
                 "of the pin on the 3D surface",
                 ground_m=round(_plane_at(plane, np.asarray([grid.pin_m], dtype=np.float64))[0], 2),
                 read_share=round(share, 3),
@@ -828,7 +881,9 @@ def derive(
     assert mask is not None and seed is not None
     kept: dict[str, Any] | None = None
     if keep:
-        found = _keep_to_footprint(grid, record.get("footprint"), raised, mask)
+        found = _keep_to_footprint(
+            grid, record.get("footprint"), raised, mask, margin_m=keep_margin_m
+        )
         if found is not None:
             mask, kept = found
     if open_cells > 0:
@@ -886,6 +941,11 @@ def derive(
             **base,
         )
     h = z[ii, jj] - under_cells
+    # The building's cells include points the reader could not read where they are inside it
+    # (its holes are filled, :func:`_component`): they are the building's for the outline but
+    # have no height (EVAL_REPORT 179's live run: one unread point inside the roof made every
+    # height below NaN and the capture crashed). Heights come from the cells read.
+    has_height = np.isfinite(h)
     # The outline traced on the cells of the target plane, then brought to the eave's plane.
     west = (grid.i0 - 0.5) * step
     south = (grid.j0 - 0.5) * step
@@ -899,9 +959,14 @@ def derive(
     seen = xy * ((grid.range_m - above) / grid.range_m)[:, None]
     # The roof's rectangle on the traced outline (its cell edges, not the cells' centres, which
     # sit half a cell inside the edge), brought to the plane of the cells' median height.
-    first = (grid.range_m - (float(np.median(z[ii, jj])) - grid.target_alt_m)) / grid.range_m
+    first = (
+        grid.range_m - (float(np.median(z[ii, jj][has_height])) - grid.target_alt_m)
+    ) / grid.range_m
     rectangle = ol.min_area_rectangle(np.asarray(_scaled(traced, first)))
-    interior = np.asarray(ndimage.binary_erosion(mask), dtype=bool)[ii, jj]
+    interior = (
+        np.asarray(ndimage.binary_erosion(mask, iterations=rim_cells), dtype=bool)[ii, jj]
+        & has_height
+    )
     fit = fit_roof(seen[interior], h[interior], rectangle) if interior.sum() >= 6 else None
     # No one primitive fits: the roof's wings, each its own (an L, a T; section 176.5).
     pieces: list[Piece] | None = None
@@ -913,7 +978,9 @@ def derive(
             if _bic([fit]) <= _bic([p.fit for p in pieces]):
                 pieces = None
     main = max(pieces, key=lambda p: p.plan_m2) if pieces else None
-    eave_guess = main.fit.eave_m if main else (fit.eave_m if fit else float(np.median(h)))
+    eave_guess = (
+        main.fit.eave_m if main else (fit.eave_m if fit else float(np.median(h[has_height])))
+    )
     eave_above_target = eave_guess + ground_m
     factor = (grid.range_m - (eave_above_target - grid.target_alt_m)) / grid.range_m
     roof_m = ol.ccw(_scaled(traced, factor))
@@ -1008,6 +1075,15 @@ def derive(
                             ]
                         )
                 gutter = total
+    if eave_from == "edge" and eave is not None and kind is not None:
+        parts: list[tuple[RoofFit, Sequence[Point]]] = (
+            [(main.fit, main.rect)] if pieces and main else [(fit, rectangle)] if fit else []
+        )
+        edge = _edge_eave(mask, ii, jj, h, seen, parts)
+        if edge is not None:
+            if ridge is not None:
+                ridge += edge - eave
+            eave = edge
     # The building was read; a part that was not (``refusals``) waits on its own.
     return EarthShell(
         code=None,

@@ -57,6 +57,24 @@ MAX_SHIFT_M: Final = 15.0
 #: How long the pointer rests on a point before the status bar is kept (the readout follows the
 #: pointer within one frame; 90 ms read 49 of 49 points on the trial, section 176.3).
 PAUSE_S: Final = 0.09
+#: The most points the pointer visits, and the reader reads, between two heartbeats of the
+#: capture activity. EVAL_REPORT 179's live run: the runner first sent the whole grid (2,601
+#: points, about six minutes at the 0.14 s a point section 176.7 measured) in one call and
+#: heartbeat only after it, so Temporal cancelled the activity at its three-minute heartbeat
+#: timeout (``basis.capture.workflow.CAPTURE_HEARTBEAT``) and retried it from a new page load;
+#: then, with the pointer in parts, the reading of all 2,601 strips at once (tesseract, about
+#: 0.06 s a strip on an idle machine, more on a busy one) ran past it again. 300 points is
+#: under a minute of either.
+CHUNK_POINTS: Final = 300
+#: Seconds a point takes in the live viewer (the move, the pause, the strip's screenshot;
+#: EVAL_REPORT 176.7), and to read its strip (tesseract, EVAL_REPORT 179: 0.056 s idle), for the
+#: bound above.
+POINT_S: Final = 0.14
+READ_S: Final = 0.06
+#: A point, the pointer and its reading, on the busy machine of EVAL_REPORT 179's live run
+#: (2,601 points in 14.4 minutes), for the capture's whole bound
+#: (``basis.capture.workflow.CAPTURE_TIMEOUT``).
+BUSY_POINT_S: Final = 0.33
 #: The status bar's right part, where the position and the height are, measured on the trial
 #: screenshots: from 380 pixels left of the viewport's right edge, 28 pixels tall at its bottom.
 STRIP_WIDTH: Final = 380

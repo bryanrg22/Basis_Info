@@ -692,12 +692,19 @@ class CaptureRunner:
         heights: list[float | None] = []
         todo = surfaces.grid(layout, cam)
         while todo:
-            strips = await browser.pointer_strips(
-                [(p.x, p.y) for p in todo], surfaces.strip_box(layout), surfaces.PAUSE_S
-            )
-            await self._progress("surface")
+            # In parts, the pointer then the reader, each followed by a heartbeat: the whole
+            # grid's pointer, and its reading, each take longer than the activity's heartbeat
+            # timeout (EVAL_REPORT 179's live run).
+            for k in range(0, len(todo), surfaces.CHUNK_POINTS):
+                strips = await browser.pointer_strips(
+                    [(p.x, p.y) for p in todo[k : k + surfaces.CHUNK_POINTS]],
+                    surfaces.strip_box(layout),
+                    surfaces.PAUSE_S,
+                )
+                await self._progress("surface")
+                heights += await asyncio.to_thread(reader, strips)
+                await self._progress("surface")
             points += todo
-            heights += await asyncio.to_thread(reader, strips)
             seconds = (self._clock() - started).total_seconds()
             rec = surfaces.record(
                 cam,
@@ -712,7 +719,19 @@ class CaptureRunner:
             if rec["read"] < MIN_READ_SHARE * rec["points"]:
                 break
             # The building runs to the grid's edge: read a band beyond it (section 176.5).
-            sides = await asyncio.to_thread(cut_sides, rec, pin)
+            try:
+                sides = await asyncio.to_thread(cut_sides, rec, pin)
+            except Exception:
+                # Only whether to read further: a derivation that fails here never costs the
+                # grid already read (EVAL_REPORT 179's live run lost 13 minutes of reading to
+                # one). The record is kept as read; the drafts derive it again and refuse it
+                # with their own code if it is unusable.
+                logger.warning(
+                    "surface sides unread",
+                    extra={"capture_id": str(row.id), "points": rec["points"]},
+                    exc_info=True,
+                )
+                sides = ()
             todo = surfaces.at(layout, cam, surfaces.band(rec["readings"], sides))
 
         if rec["read"] < MIN_READ_SHARE * rec["points"]:

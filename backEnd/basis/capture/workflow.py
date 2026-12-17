@@ -31,7 +31,13 @@ with workflow.unsafe.imports_passed_through():
     from basis.errors.codes import E
 
 MIN_WAIT: Final = timedelta(seconds=30)
-CAPTURE_TIMEOUT: Final = timedelta(minutes=20)
+#: The whole capture's bound. Was 20 minutes; EVAL_REPORT 179's live run with
+#: ``CAPTURE_EARTH_SURFACE`` on read 2,601 points in 14.4 minutes on a busy machine (0.33 s a
+#: point, the pointer and the reader), after 2.5 minutes of views: the grid grown to its 5,041
+#: points (section 176.5) would take about 28 minutes and be cut, and retried from a new page
+#: load. Activity options are not part of a workflow's replay check, so recorded histories
+#: replay unchanged.
+CAPTURE_TIMEOUT: Final = timedelta(minutes=45)
 CAPTURE_HEARTBEAT: Final = timedelta(minutes=3)
 CAPTURE_RETRY: Final = RetryPolicy(
     initial_interval=timedelta(seconds=30),

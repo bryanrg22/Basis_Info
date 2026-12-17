@@ -42,7 +42,9 @@ def test_the_no_place_spot_is_not_a_place() -> None:
 
     assert camera.found_nothing(at(0.0, -0.2049))
     assert camera.found_nothing(at(-0.5, 1.0)) and camera.found_nothing(at(0.5, -1.0))
-    assert not camera.found_nothing(at(0.51, 0.0)) and not camera.found_nothing(at(0.0, 1.01))
+    # EVAL_REPORT 179's live run: the failed search landed a degree west of the first box.
+    assert camera.found_nothing(at(0.0, -1.1000049)) and camera.found_nothing(at(0.5, 5.0))
+    assert not camera.found_nothing(at(0.51, 0.0)) and not camera.found_nothing(at(0.0, 5.01))
     assert not camera.found_nothing(at(0.3365, 6.7273))  # Sao Tome, the nearest land
     assert not camera.found_nothing(at(43.0747, -89.3841))
 

@@ -1092,11 +1092,14 @@ class OverheadMeasures:
 
 
 def overhead_measures(
-    shell: Mapping[str, Any], overhead: Mapping[str, Any] | None
+    shell: Mapping[str, Any],
+    overhead: Mapping[str, Any] | None,
+    reach_m: float = OVERHEAD_REACH_M,
 ) -> OverheadMeasures | None:
     """The drafted roof's outline against the overhead picture's, or None with nothing to
     compare: no overhead record, one that holds only why there is no outline, or no roof
-    outline on the shell."""
+    outline on the shell. ``reach_m``: how far the other outline may be moved onto the draft
+    (EVAL_REPORT 179 reads the aerial 3D surface's outline with it)."""
     if not isinstance(overhead, Mapping):
         return None
     seen = _ring(overhead.get("outline"))
@@ -1110,7 +1113,7 @@ def overhead_measures(
     if g_area <= 0 or p_area <= 0:
         return None
     shared = polygons.intersection_area(g, p)
-    aligned, (de, dn) = polygons.aligned_iou(g, p, OVERHEAD_REACH_M)
+    aligned, (de, dn) = polygons.aligned_iou(g, p, reach_m)
     moved = [(x + de, y + dn) for x, y in p]
     after = polygons.intersection_area(g, moved)
     picture = overhead.get("picture")

@@ -172,3 +172,53 @@ def test_the_grid_is_cropped_and_grown_as_the_capture_reads_it() -> None:
     assert es.derive(got, (LAT, LON)).code is None
     # Cut, with the band not read by the probe: not simulated.
     assert ev.grown(fixed, (LAT, LON)) is None
+
+
+# ------------------------------------------------------------------ EVAL_REPORT 179
+
+
+def test_the_bootstrap_interval_holds_the_mean_and_is_repeatable() -> None:
+    vals = [3.0, -8.0, 12.0, 5.0, -1.0, 20.0, 7.0]
+    lo, hi = ev.boot_interval(vals) or (None, None)
+    mean = sum(abs(v) for v in vals) / len(vals)
+    assert lo is not None and hi is not None and lo < mean < hi
+    assert ev.boot_interval(vals) == (lo, hi)  # seeded
+    assert ev.boot_interval([4.0]) is None
+    # The interval is of the absolute error: signs do not cancel.
+    assert ev.boot_interval([10.0, -10.0, 10.0, -10.0]) == (10.0, 10.0)
+
+
+def test_a_fix_is_compared_house_by_house_with_the_product() -> None:
+    pairs = [(2.0, 5.0), (-3.0, 4.0), (6.0, 6.0), (1.0, -7.0)]
+    d = ev.boot_difference(pairs)
+    assert d["n"] == 4 and d["mean"] == pytest.approx((-3 - 1 + 0 - 6) / 4, abs=0.01)
+    assert (d["fix_nearer"], d["product_nearer"]) == (3, 0)
+    lo, hi = d["interval"]
+    assert lo <= d["mean"] <= hi <= 0
+
+
+def test_the_fixes_are_set_side_by_side_on_the_named_held_out_houses(tmp_path: Path) -> None:
+    inputs = tmp_path / "inputs"
+    (inputs / "grids").mkdir(parents=True)
+    for h in ("h1", "h2"):
+        (inputs / "grids" / f"{h}.json").write_text(json.dumps(grid()), encoding="utf-8")
+    gathers = {h: {"typed": {"shell": lidar_shell()}} for h in ("h1", "h2")}
+    (inputs / "gathers.json").write_text(json.dumps(gathers))
+    (inputs / "pins.json").write_text(json.dumps({h: {"lat": LAT, "lon": LON} for h in gathers}))
+    held = tmp_path / "held.json"
+    held.write_text(json.dumps(["h2"]))
+    out = tmp_path / "out"
+    assert ev.main(["--inputs", str(inputs), "--out", str(out), "--held-out", str(held)]) == 0
+    res = json.loads((out / "earth_surface.json").read_text())
+    assert res["held_out"] == ["h2"]
+    assert set(res["fixes_held_out"]) == set(ev.FIXES)
+    for fix in ev.FIXES:
+        assert fix in ev.SETUPS and fix in res["summary"]
+        assert res["fixes_held_out"][fix]["roof_plan"]["n"] == 1
+        assert res["fixes_all"][fix]["roof_plan"]["n"] == 2
+    every = res["summary"][ev.PRODUCT]
+    assert every["derive_s"] is not None and every["derive_s"] > 0
+    assert every["vs_ref"]["roof_plan"]["interval"] is not None
+    text = (out / "earth_surface.md").read_text()
+    assert "Each fix against the product, paired (fixes_held_out)" in text
+    assert "95 % bootstrap intervals" in text

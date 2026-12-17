@@ -154,6 +154,19 @@ def decode(strips: list[bytes]) -> list[float | None]:
     return [None if s == b"?" else float(s.decode()) for s in strips]
 
 
+def rounds(browser: FakeBrowser) -> list[int]:
+    """The points of each round of the grid (the grid, then each band), from the parts the
+    pointer was sent: a round's parts are full but for its last (section 179's heartbeat)."""
+    out: list[int] = []
+    run = 0
+    for n, _, _ in browser.pointer_calls:
+        run += n
+        if n < surfaces.CHUNK_POINTS:
+            out.append(run)
+            run = 0
+    return out + ([run] if run else [])
+
+
 class Rig:
     def __init__(self, browser: FakeBrowser | None = None, *, on: bool = True) -> None:
         self.store = MemoryCaptureStore()
@@ -164,6 +177,18 @@ class Rig:
         self.capture = self.store.add_capture(STUDY, pin)
         self.options = CaptureOptions(layout=LAYOUT, earth_surface=on, tesseract="tesseract")
         self.pictures: list[Any] = []
+        self.beats: list[str] = []
+        self.reads: list[int] = []
+
+    def counted(self, reader: Any) -> Any:
+        if reader is None:
+            return None
+
+        def read(strips: list[bytes]) -> Any:
+            self.reads.append(len(strips))
+            return reader(strips)
+
+        return read
 
     async def sink(self, picture: Any) -> None:
         self.pictures.append(picture)
@@ -184,7 +209,8 @@ class Rig:
             rng=random.Random(7),
             options=self.options,
             pictures=Pictures(self.storage, self.sink),  # type: ignore[arg-type]
-            read_heights=reader,
+            read_heights=self.counted(reader),
+            heartbeat=self.beats.append,
         )
         out = await runner.run(self.capture.id)
         assert not isinstance(out, type(None))
@@ -221,7 +247,15 @@ async def test_on_one_more_move_reads_the_grid_and_stores_the_record() -> None:
         0.0,
     )
     assert [k for k, _, _ in rig.store.navigations] == ["load"] + ["move"] * 7
-    assert rig.browser.pointer_calls == [(2601, surfaces.strip_box(LAYOUT), surfaces.PAUSE_S)]
+    # The grid in parts of at most CHUNK_POINTS, each followed by a heartbeat (section 179).
+    sizes = [n for n, _, _ in rig.browser.pointer_calls]
+    assert sum(sizes) == 2601 and max(sizes) == surfaces.CHUNK_POINTS
+    assert len(sizes) == math.ceil(2601 / surfaces.CHUNK_POINTS)
+    for _, clip, pause in rig.browser.pointer_calls:
+        assert clip == surfaces.strip_box(LAYOUT) and pause == surfaces.PAUSE_S
+    # A heartbeat after the pointer's part and after its reading, never two parts unbeaten.
+    assert rig.beats.count("surface") == 2 * len(sizes)
+    assert rig.reads == sizes
     rec = rig.store.surfaces[rig.capture.id]
     assert rig.row.surface is True
     assert (rec["points"], rec["read"]) == (2601, 2601)
@@ -334,7 +368,7 @@ async def test_a_house_past_the_grids_edge_is_read_on_by_bands_beyond_it() -> No
     n = round(surfaces.HALF_M / surfaces.STEP_M)
     k = round(surfaces.GROW_M / surfaces.STEP_M)
     # The grid, then one band south (its south side reached): 51 x 5 points; no camera move.
-    assert [c[0] for c in rig.browser.pointer_calls] == [(2 * n + 1) ** 2, (2 * n + 1) * k]
+    assert rounds(rig.browser) == [(2 * n + 1) ** 2, (2 * n + 1) * k]
     assert len(rig.browser.moves) == 7
     rec = rig.store.surfaces[rig.capture.id]
     assert rec["footprint"] is None  # none on record: nothing to keep the building to
@@ -367,7 +401,7 @@ async def test_the_grid_grows_no_further_than_its_limit() -> None:
     # Every cell of that rectangle once.
     assert rec["points"] == (2 * reach + 1) * (2 * n + 1)
     assert len(set(zip(ii, jj, strict=True))) == rec["points"]
-    assert len(rig.browser.pointer_calls) == 3  # the grid, then two rounds of bands
+    assert len(rounds(rig.browser)) == 3  # the grid, then two rounds of bands
     shell = es.derive(rec)
     assert shell.code == E.AERIAL_CUT and set(shell.cut_sides) == {"west", "east"}
 
@@ -507,3 +541,50 @@ async def test_the_real_browser_hovers_without_clicking_and_keeps_each_strip(
     if tesseract is None:
         pytest.skip("no text reader on this machine: the strips were checked, not read")
     assert surfaces.read_strips(strips, tesseract) == [254.0, 250.0, 254.0, 250.0]
+
+
+def test_a_part_of_the_grid_takes_well_under_the_heartbeat_timeout() -> None:
+    """Section 179's live run: a part of the grid, at the live viewer's 0.14 s a point and the
+    reader's 0.06 s a strip, takes well under the capture activity's heartbeat timeout."""
+    from basis.capture.workflow import CAPTURE_HEARTBEAT
+
+    beat = CAPTURE_HEARTBEAT.total_seconds()
+    # Even at twice the measured seconds, a part's pointer or its reading is under half of it.
+    assert 2 * surfaces.CHUNK_POINTS * max(surfaces.POINT_S, surfaces.READ_S) <= beat / 2
+    # The grid whole would not be (the defects): 51 x 51 points, by the pointer and the reader.
+    assert 51 * 51 * surfaces.POINT_S > beat
+    assert 51 * 51 * surfaces.READ_S * 1.5 > beat
+
+
+async def test_a_derivation_that_fails_while_deciding_to_read_on_keeps_the_grid(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Section 179's live run lost a whole grid (13 minutes) when the derivation the runner
+    asks whether to read further crashed. The grid read is kept, no band is read, the capture
+    succeeds, and the failure is logged."""
+
+    def broken(record: Any, pin: Any = None) -> tuple[str, ...]:
+        raise ValueError("Points cannot contain NaN")
+
+    monkeypatch.setattr(es, "cut_sides", broken)
+    rig = Rig()
+    with caplog.at_level("WARNING", logger="basis.capture.runner"):
+        assert await rig.run() == Done(6)
+    rec = rig.store.surfaces[rig.capture.id]
+    assert (rec["points"], rec["read"]) == (2601, 2601)
+    assert rounds(rig.browser) == [2601]
+    assert rig.row.status == "succeeded" and rig.row.surface is True
+    assert any(r.message == "surface sides unread" for r in caplog.records)
+
+
+def test_the_largest_grid_fits_in_the_captures_bound_on_a_busy_machine() -> None:
+    """Section 179: the grid grown to 21 m every way, at the busy machine's 0.33 s a point,
+    with 15 minutes for the page load, the views and the ruler, is inside the capture's bound
+    (which, at the 20 minutes it was, cut it and retried it from a new page load)."""
+    from basis.capture.workflow import CAPTURE_TIMEOUT
+
+    most = (2 * round(surfaces.MAX_HALF_M / surfaces.STEP_M) + 1) ** 2
+    assert most == 5041
+    need = most * surfaces.BUSY_POINT_S + 15 * 60
+    assert need <= CAPTURE_TIMEOUT.total_seconds()
+    assert need > 20 * 60  # the old bound
