@@ -1,0 +1,141 @@
+{
+ "schema": "side_eaves/v1",
+ "what": "Walls with a measured grade-to-eave height that the facade fixtures (evals/fixtures/measure_facades) do not hold: walls under a lower eave than the main one, and main walls on sides no facade was transcribed for. Read from the HABS measured drawings (public domain) twice; EVAL_REPORT 198.2.",
+ "walls": [
+  {
+   "id": "mo1224-north-wing",
+   "house": "mo1224",
+   "side": "north",
+   "part": "lower",
+   "eave_ft": 9.7708,
+   "how": "derived",
+   "sheet": "9",
+   "text": "EAVE 7'-6 3/4\" above FLOOR 0'-0\"; GRADE 2'-2 1/2\"",
+   "note": "The one-storey rear wing's north wall, under the wing's own eave. North elevation's level string: the wing's EAVE above the floor plus the GRADE printed below it on the same elevation, the rule the east facade's truth uses. Pass B scaled the level lines on the sheet (floor y 5441.5, eave 4684.5, grade 5658.0 px at 99.70 px/ft, the string's own ridge-to-floor): 7.59 and 2.17 ft. The level marks the underside of the eave: the roof's lower edge is drawn at y 4643 to 4662 (7.84 to 7.99 ft above the floor), up to 0.43 ft above the printed level, and the drawn grade under the wing runs 2.37 to 2.55 ft below the floor against the 2.21 printed at the string. The wall's height is therefore known to about 0.5 ft (5 %).",
+   "passes": {
+    "a": "9.771 ft: printed levels read on a crop of the string",
+    "b": "9.76 ft: the level lines scaled"
+   }
+  },
+  {
+   "id": "mo1224-south-wing",
+   "house": "mo1224",
+   "side": "south",
+   "part": "lower",
+   "eave_ft": 9.4583,
+   "how": "derived",
+   "sheet": "8",
+   "text": "EAVE 6'-10 3/4\" above FIRST FLOOR 0'-0\"; GRADE 2'-6 3/4\"",
+   "note": "The south wall of the one-storey rear wing (its enclosed porch), under the wing's longer south slope. The west elevation shows that eave in profile at its right (south) end and prints its level; the grade is the one printed at the same end. Pass B scaled the level lines (floor y 5436.0, eave 4744.5, grade 5688.5 px at 99.72 px/ft): 6.93 and 2.53 ft. The drawn roof edge at the tip runs from y 4762 (6.76 ft) to 4803 (6.35 ft), so the printed level is the roof's top near the wall line.",
+   "passes": {
+    "a": "9.458 ft: printed levels read on a crop of the string",
+    "b": "9.47 ft: the level lines scaled"
+   }
+  },
+  {
+   "id": "mo1224-south-main",
+   "house": "mo1224",
+   "side": "south",
+   "part": "main",
+   "eave_ft": 21.4792,
+   "how": "derived",
+   "sheet": "7",
+   "text": "EAVE 19'-0 1/2\" above FIRST FLOOR 0'-0\"; GRADE 2'-5 1/4\"",
+   "note": "The two-storey block's south wall, under the main eave: the south elevation's own printed levels. Pass B scaled the level lines (floor y 5456.5, eave 3558.0, grade 5695.5 px at 99.68 px/ft): 19.05 and 2.40 ft.",
+   "passes": {
+    "a": "21.479 ft: printed levels read on a crop of the string",
+    "b": "21.45 ft: the level lines scaled"
+   }
+  },
+  {
+   "id": "mo1224-west-rear",
+   "house": "mo1224",
+   "side": "west",
+   "part": "main",
+   "eave_ft": 21.0417,
+   "how": "derived",
+   "sheet": "8",
+   "text": "EAVE 18'-5 3/4\" above FIRST FLOOR 0'-0\"; GRADE 2'-6 3/4\"",
+   "note": "The two-storey rear part's west wall, to the right of the wing's gable on the west elevation: its own printed eave (6 3/4 in under the main block's 19'-0 1/2\") over the grade printed on the same elevation. Pass B scaled the level lines (eave y 3588.5 px): 18.53 ft.",
+   "passes": {
+    "a": "21.042 ft: printed levels read on a crop of the string",
+    "b": "21.06 ft: the level lines scaled"
+   }
+  },
+  {
+   "id": "mo1224-west-gable",
+   "house": "mo1224",
+   "side": "west",
+   "part": "gable",
+   "eave_ft": 9.7917,
+   "how": "derived",
+   "sheet": "8",
+   "text": "EAVE 7'-6 3/4\" (sheet 9) and EAVE 6'-10 3/4\" (sheet 8) above the floor; GRADE 2'-6 3/4\"",
+   "note": "The one-storey wing's gable-end wall. A gable end has no eave along it: the wall's rectangle stops at the eaves of its two corners, here unequal (north corner 7'-6 3/4\", south corner 6'-10 3/4\" above the floor), so the figure is their mean over the west elevation's grade and the wall's own height is 9.46 ft at the south corner and 10.13 ft at the north one. Scored apart from the walls that have an eave.",
+   "passes": {
+    "a": "9.792 ft: the two printed corner eaves' mean over the printed grade",
+    "b": "9.79 ft: the same lines scaled"
+   }
+  },
+  {
+   "id": "va1914-west-wing",
+   "house": "va1914",
+   "side": "west",
+   "part": "lower",
+   "eave_ft": 14.96,
+   "how": "scaled",
+   "sheet": "1",
+   "text": null,
+   "note": "The one-storey west wing's west wall, under the wing's own roof. No level is printed on this set and no west elevation is drawn: scaled on the front elevation at 100.0 px/ft (the house truth's calibration), the wing roof's lower edge at its west end over the drawn grade at the wing's west corner. Pass A read a crop (edge y 4767, grade 6257: 14.90 ft); pass B found the lines by pixel row (edge 4763, grade 6264: 15.01 ft). The grade is read at the wall's front corner only; the front elevation's grade falls 1.3 ft across the wing's 15 ft, and how it runs along the west wall is not drawn. Section 145's street picture measured the same wall 4.53 m (14.86 ft).",
+   "passes": {
+    "a": "14.90 ft",
+    "b": "15.01 ft"
+   }
+  },
+  {
+   "id": "va1914-south-main",
+   "house": "va1914",
+   "side": "south",
+   "part": "main",
+   "eave_ft": 23.385,
+   "how": "scaled",
+   "sheet": "1",
+   "text": null,
+   "note": "The front wall of the two-storey block, which faces south (the block plan puts the street on that side and the wing stands on the front elevation's left, the west): the house truth's own eave, read twice on the front elevation (23.34 and 23.43 ft).",
+   "passes": {
+    "a": "23.34 ft",
+    "b": "23.43 ft"
+   }
+  },
+  {
+   "id": "il0491-east-main",
+   "house": "il0491",
+   "side": "east",
+   "part": "main",
+   "eave_ft": 22.75,
+   "how": "printed",
+   "sheet": "3",
+   "text": "TOP OF GUTTER 22'-9\" over GROUND 0'-0\"",
+   "note": "The front (east) wall: the house truth's own eave, printed on the east elevation.",
+   "passes": {
+    "a": "22.75 ft",
+    "b": "22.75 ft"
+   }
+  },
+  {
+   "id": "il0491-south-main",
+   "house": "il0491",
+   "side": "south",
+   "part": "main",
+   "eave_ft": 22.75,
+   "how": "printed",
+   "sheet": "4",
+   "text": "TOP OF GUTTER 22'-9\" over GROUND 0'-0\"",
+   "note": "The south wall: the house truth records the same printed level on the south elevation.",
+   "passes": {
+    "a": "22.75 ft",
+    "b": "22.75 ft"
+   }
+  }
+ ]
+}
