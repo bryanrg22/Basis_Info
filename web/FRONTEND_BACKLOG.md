@@ -1720,6 +1720,28 @@ Behind `GEO_FACADE_NO_LENS` (off; `GET /v1/capabilities facade_no_lens`). Nothin
   (section 187.7): a typed eave height for the main wall would fix it. A field to type the
   wall's height beside the side's would use the API as it is.
 
+## 44. Windows and doors counted by side (EVAL_REPORT 191, December 2026)
+
+Behind `COUNTED_SIDES` (off; with `COUNTED_ITEMS=once`). Nothing on screen uses it.
+
+* **The count's working.** On the row that carries a window, exterior door or garage door,
+  `takeoff.inputs.counted_once.by_side` lists each side with its count and its photos (file,
+  group, that photo's own count). Show it as the side's photos in a row with the largest one
+  marked ("front 8: the larger of photos 04 (5) and 05 (8)"), so the engineer can see which
+  photo a side's count came from and open it.
+* **Sides with no photo.** `by_side.missing` and the flag `measure:SIDE_NOT_PHOTOGRAPHED`: say
+  which sides are not in the count and offer the count field on the row ("the rear has no
+  photo: type the property's windows, or add a photo of the rear").
+* **Photos tied to no side.** `by_side.untied` and `site:COUNT_UNTIED_VIEWS` name the groups
+  (a meter, the parking lot) whose windows were not added. Show their photos beside the sides
+  with "not added: are these windows on a side counted?". On the client study the parking-lot
+  photo shows the left side's windows best, and the left side is counted low (191.5): the
+  natural fix is to let the engineer tie a group to a side (rename the group, or a "this
+  photo shows the left side" choice). The rule reads the group's current name, so a rename
+  at the rooms review should tie it; that path was not tested in 191.
+* **Dates.** Each photo's `taken` is null (the client's files carry no date) and `uploaded` is
+  the upload day: show "uploaded <day>, no date in the file".
+
 ## Testing
 
 `web/tests/firm-pages.test.cjs` renders the firm pages (Home, Library, Activity, Team,

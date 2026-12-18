@@ -207,6 +207,7 @@ from basis.db.models import (
     Component,
     CorpusVersion,
     Correction,
+    Document,
     ExtractionField,
     Room,
 )
@@ -228,6 +229,7 @@ from basis.db.session import session_scope
 from basis.domain import (
     component_age,
     counted_items,
+    opening_sides,
     price_overrides,
     removals,
     renovations,
@@ -533,6 +535,9 @@ class _Prepared:
     # rows descend from (its takeoff had the ``counted_once`` record there): they keep the
     # carry. Read whatever ROW_ORDER is; empty with COUNTED_ITEMS=per_group.
     opening_carriers: frozenset[uuid.UUID] = frozenset()
+    # EVAL_REPORT 191 (COUNTED_SIDES=max with COUNTED_ITEMS=once): each opening label's count
+    # from outside by side, from the outside photos' own rows; None with the setting off.
+    by_side: opening_sides.BySide | None = None
 
 
 async def _ensure_cost_year(deps: Deps, prepared: _Prepared) -> None:
@@ -598,7 +603,8 @@ async def _prepare(
         return None
     settings = deps.settings
     rooms_repo = RoomRepository(session)
-    components = asset_components(await rooms_repo.components(study_id, input.revision))
+    every_row = await rooms_repo.components(study_id, input.revision)
+    components = asset_components(every_row)
     rooms = {r.id: r for r in await rooms_repo.list_for_revision(study_id, input.revision)}
     measurements = None
     cost_approach = None
@@ -794,7 +800,82 @@ async def _prepare(
         carriers=carriers,
         engineer_materials=engineer_materials,
         opening_carriers=opening_carriers,
+        by_side=(
+            await _by_side(session, study_id, input.revision, every_row, components, rooms)
+            if settings.counted_sides == "max" and settings.counted_items == "once"
+            else None
+        ),
     )
+
+
+async def _by_side(
+    session: AsyncSession,
+    study_id: uuid.UUID,
+    revision: int,
+    every_row: Sequence[Component],
+    components: Sequence[Component],
+    rooms: Mapping[uuid.UUID, Room],
+) -> opening_sides.BySide:
+    """``COUNTED_SIDES=max`` (EVAL_REPORT 191): each opening label's count from outside by
+    side. Every photo in an outside room (``counted_items.OUTSIDE_ROOMS``) at this revision,
+    the group its room is (``photo_rooms``), its own count of each label (its per-photo rows),
+    its file name and upload day. A label with an outside row an engineer added to a room
+    (no photo counts it) is left to the rule before."""
+    outside = {
+        room_id: room
+        for room_id, room in rooms.items()
+        if room.room_type in counted_items.OUTSIDE_ROOMS
+    }
+    placed = {
+        a.document_id: a.room_id
+        for a in await RoomRepository(session).photo_rooms(study_id, revision)
+        if a.room_id in outside
+    }
+    counts: dict[uuid.UUID, dict[str, int]] = defaultdict(dict)
+    for row in every_row:
+        if row.document_id is None or row.document_id not in placed:
+            continue
+        key = takeoff_key(row.label)
+        n = _count(row)
+        if key in counted_items.OPENINGS and n is not None:
+            counts[row.document_id][key] = counts[row.document_id].get(key, 0) + n
+    documents = {
+        d.id: d
+        for d in (
+            await session.scalars(
+                select(Document).where(Document.study_id == study_id, Document.id.in_(list(placed)))
+            )
+        ).all()
+    }
+    photos = []
+    for document_id, room_id in placed.items():
+        document = documents.get(document_id)
+        uploaded = document.uploaded_at if document is not None else None
+        photos.append(
+            opening_sides.SidePhoto(
+                document=document_id,
+                file=document.filename if document is not None else "",
+                group=outside[room_id].name,
+                counts=counts.get(document_id, {}),
+                uploaded=uploaded.date() if uploaded is not None else None,
+            )
+        )
+    found = opening_sides.by_side(photos, sorted(counted_items.OPENINGS))
+    manual = {
+        takeoff_key(c.label)
+        for c in components
+        if c.room_id in outside and is_room_manual(c.raw, c.document_id)
+    }
+    if manual and found.aside is None:
+        aside = dict(found.aside_keys or {})
+        for key in sorted(manual & counted_items.OPENINGS):
+            aside[key] = "an engineer added a row of this label to an outside group"
+        found = replace(
+            found,
+            counts={k: v for k, v in found.counts.items() if k not in aside},
+            aside_keys=aside or None,
+        )
+    return found
 
 
 def property_class_for(intake: StudyIntake | None, settings: Settings) -> tuple[PropertyClass, str]:
@@ -2279,7 +2360,7 @@ def _counted_plan(
                 and component.id not in prepared.links.own,
             )
         )
-    return counted_items.extend(items, rows, mode)
+    return counted_items.extend(items, rows, mode, prepared.by_side)
 
 
 def _decisions(component: Component, prepared: _Prepared) -> tuple[str, ...]:
@@ -2376,6 +2457,10 @@ def _counted_reasons(
         out.append(counted_items.SUMMED_REASON)
     if total is not None and total.below:
         out.append(counted_items.BELOW_REASON)
+    if total is not None and total.by_side is not None and total.counted_on == "outside":
+        # COUNTED_SIDES=max (EVAL_REPORT 191): a side no photo shows is not counted, and a
+        # group tied to no side is taken to show the sides counted; both said here.
+        out.extend(total.by_side.reasons())
     if total is not None and total.apart:
         named = ", ".join(dict.fromkeys(groups[a.id] for a in total.apart))
         out.append(f"{counted_items.ROW_APART_REASON}:{named}")

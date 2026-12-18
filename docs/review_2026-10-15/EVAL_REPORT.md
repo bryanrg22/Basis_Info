@@ -35960,3 +35960,207 @@ lidar_tree_returns` lists the record runs.
   * `founder/`: h090, a missed tree lobe; h124, fitting under canopy; h188, too small and caught
   * `regression/`
   * `research.md`
+
+## 191. Window and door counts from the photos of each side (2026-12-18)
+
+**The question.** A window, exterior door or garage door is priced on one row whose outside
+count is the outside photo groups' counts added (section 123, `COUNTED_ITEMS=once`). Two
+photos of one wall in one group are read together by the room step, but two groups that show
+one wall (the front, and the parking lot that shows it again) are added, and the room step's
+count of a group of several photos of one wall is not one wall's count. Section 186 tied each
+wall photo to a side of the building by its group's name and left open (186.7) how one side's
+photos should become that side's count. Which rule, measured against what the houses have,
+and how much does it move the report's window and door rows?
+
+Nothing paid: every rule reads stored answers (the per-photo rows of live runs, stored
+per-photo predictions, the engineer's and the models' wall placings of sections 152 to 187).
+No model call, no cloud change. Residential houses only.
+
+### 191.1 The standard
+
+* **Count each opening once, from the elevations.** IRS Publication 5653 (123.1): exterior
+  elevations "are similar to photographs of the exterior", and openings are counted from
+  the schedule, else from the elevations; every unit identified once and checked for
+  duplication. An elevation is one drawing per side: the estimator's unit is the side.
+* **Merging views of one plane.** Where several cameras see one plane, detections are put on
+  the plane through each view's homography and matched by position (multi-view detection on
+  a common ground plane, e.g. MVDet, Hou, Zheng and Gould 2020; the four-corner homography of
+  Hartley and Zisserman 4.1, used in 187.2). That needs the plane's corners on every photo.
+* **Without geometry.** One photo cannot show more of a wall's openings than the wall has, so
+  the largest count of any one photo of the side is a floor that is reached whenever one
+  photo shows the whole side; a median is lower; adding photos is a ceiling only where views
+  do not overlap. Nothing published was found on merging counts from overlapping photographs
+  of one wall (123.1 found the same).
+
+### 191.2 Where each count comes from today
+
+On the client study (live run 8, revision 1, restored), the window row's outside count is the
+room step's count of every outside group added: the front group (two photos, read in one
+call), the left side, the right side and the rear, and four groups named for a detail (the AC
+condenser, the electrical meter, the gas meter, the parking lot) that each show windows of a
+wall. A door's row adds the front, the rear and the address group (whose "door" is the garage
+door). Each photo also has its own count (its per-photo rows, `components.document_id` set),
+stored every revision and not used for pricing. On the HABS houses there is no room step: each
+wall photo placed by the engineer or a model (sections 152 to 187) carries its own openings.
+
+### 191.3 Truth: what each set has
+
+| Set | Houses | Sides with a count | What it is |
+|---|---|---|---|
+| The client study (`labels/opening_sides_v1.json`, private) | 1 | 4 (windows only) | One person's counts from the 13 exterior photos: the property's windows, doors and garage door as ranges (`counted_items_v1`, 123.2) and each side's windows as a range (the recount by elevation in the same file's notes). **Not verified.** The two disagree: the sides add to more than the property's range allows at its low end (191.5) |
+| HABS measured drawings (`evals/fixtures/measure_facades`) | 5 | 8 walls | Every window, door and garage door drawn on each wall: exact |
+| Street View labels of section 184 | 7 scored | street side | Not used for a rule here: no house has both ground photos and a stored street read (191.6) |
+| The engineer's signed report | 1 | none | Prints no quantities (123.1): no engineer counts exist |
+
+### 191.4 The rules, side by side
+
+`evals.counts_from_sides` (new; no model call), every rule on the same stored readings. The
+client: 7 recorded runs (the two group rules) and 11 per-photo readings (the verified boxes,
+the live run's per-photo rows, the shipped per-photo settings on gpt-6.1-sol three times,
+claude-opus-5-5 per-photo v2 three times and v3 once, the live study's per-photo answers,
+SAM 3). HABS: the engineer's placings and gpt-6.1-sol, claude-opus-5-5 and gpt-6-luna twice
+each (section 109's stored answers: the wall's corners and the openings drawn on it).
+
+* **Today (outside groups added)**: section 123's outside count.
+* **Room step per side group**: the room step's count of each group named for a side, added
+  (the detail groups dropped).
+* **Every photo added**: each outside photo's own count, added.
+* **Side max**: per side, the largest count of any one photo of the side; sides added.
+* **Side median**: per side, the median of its photos' counts.
+* **Side union by position**: each photo's openings put on the squared wall (its four corners'
+  homography) and matched by position (within max(1.5 ft, half the width), section 109), the
+  unmatched added; a photo with no wall placed is a floor. Only where walls were placed (HABS):
+  no step drafts corners on uploaded photos, so it is not scored on the client.
+* **No photo of a side**: in every photo rule the side is not counted (never filled) and is
+  scored as missing.
+
+"Exact" is a count inside the truth's range; MAE is the mean distance outside the range;
+"$ error" weights each kind's error by a unit price (the restored revision's own: window and
+exterior door at one price, the garage door at another) as a share of the property's
+openings at the range's middle. "2+ photos" is the sides photographed more than once.
+
+Client study, windows (11 per-photo readings; 7 runs for the group rules):
+
+| Rule | Property inside its range | Sides exact | Front (2 photos) exact | $ error | Against the sides added |
+|---|---|---|---|---|---|
+| Today (outside groups added) | 0 of 7, all over (19 % of the property's count on average) | no side truth | | 14.6 % | 0 of 7, all over |
+| Room step per side group | 7 of 7 | 10 of 28 | | 0.0 % | 3 of 7, 4 under |
+| Every photo added | 0 of 11, all over (28 %) | no side truth | | 21.1 % | 0 of 11, all over |
+| **Side max** | **9 of 11**, 2 under (0.9 %) | 17 of 44, 25 under, 2 over | **6 of 11** | **0.7 %** | 0 of 11, all under (14 %) |
+| Side median | 8 of 11, 3 under (1.2 %) | 11 of 44, 31 under | 0 of 11 | 0.9 % | 0 of 11, all under (16 %) |
+
+Client study, doors and the garage door (side max against today): doors inside the range 7
+of 11 (3 over: the three gpt-6.1-sol repeats, whose per-photo answers read more doors; 1
+under: SAM 3) against 7 of 7 for today (by coincidence: today's door count includes the address
+group's garage door, 123.7); the garage door 9 of 10 (SAM 3 reads none) against 7 of 7.
+
+HABS walls (exact counts; 5 houses, 8 walls; 7 readings):
+
+| Rule | Windows: sides exact | 2+ photos exact | Houses exact | $ error | Doors: sides exact | Houses exact |
+|---|---|---|---|---|---|---|
+| Every photo added | no side truth | | 19 of 35 | 44.8 % | | 26 of 35 |
+| **Side max** | **43 of 56** (9 over, 4 under) | **21 of 21** | **26 of 35** | **6.8 %** | **54 of 56** | **33 of 35** |
+| Side median | 43 of 56 | 21 of 21 | 26 of 35 | 6.8 % | 54 of 56 | 33 of 35 |
+| Side union by position | 40 of 54 | 19 of 21 | 23 of 33 | 9.2 % | 51 of 54 | 30 of 33 |
+
+By reader, side max, windows, sides exact: the engineer's placings 6 of 8 (2 under: walls
+whose one photo does not show every opening), claude-opus-5-5 13 of 16, gpt-6-luna 14 of 16,
+gpt-6.1-sol 10 of 16. Garage doors: 56 of 56 under every photo rule.
+
+### 191.5 Every case where the rules disagree
+
+* **Client, the front (7 of 11 readings): side max 8, side median 7.** Photo 04 is a close
+  view of the porch: it shows part of the front, and the median takes it as half the evidence.
+  The max is inside the front's range in 6 of the 7 (the live study's answers read 7); the
+  median is under in all 7.
+* **HABS, mo1857's west wall, gpt-6-luna (3 cases): union 10 and 9 windows and 2 doors where
+  max and median give 5 and 1.** Four photos of the west wall; luna's openings on two of them
+  sit more than 1.5 ft from the same windows on the others, so the union adds them again. The
+  max and the median are exact.
+* **Client, the left side, every reading (not a disagreement: every rule is under).** The left
+  side's one photo shows the garage wing; the side's other windows are shown best by the
+  parking-lot photo, a group named for no side. Every photo rule counts the left side 3 to 4
+  under its range, which is most of why side max is under the sides-added truth on every
+  reading. The rule names the untied groups on the row (`site:COUNT_UNTIED_VIEWS`) for this.
+* **The client's two truths.** The property's range (26 to 36) and the sides' ranges added
+  (32 to 36) are one person's two readings of the same photos. Against the first, side max is
+  inside on 9 of 11 readings and today over on 7 of 7; against the second, side max is under on
+  11 of 11 (14 % on average) and today over on 7 of 7 (18 %). Which one holds needs the
+  engineer's or a site count (not available: 191.3).
+
+### 191.6 The rules not measured
+
+* **Street View for the street side.** No house has both ground photos and a stored
+  Street View read: the section 145 houses have no ground photos, and the client's street
+  picture (captured in the live stack, 186) was never read by a model. On its own (184) the
+  street read is exact for street-side windows 13 of 21 (claude-opus-5-5) and doors 18 of 18
+  (claude-sonnet-5-5), and the larger of two views is worse (9 of 24). To measure it on the
+  client: one street view read by claude-opus-5-5 and claude-sonnet-5-5 (pass 1, $0.036 and
+  $0.013 a view, 184), two views, three repeats: about **$0.30**. Not run.
+* **Union by position on the client.** Needs four wall corners on every outside photo. The
+  corner call of section 109 (gpt-6.1-sol, about $0.01 a photo) on the client's 13 outside
+  photos, three repeats: about **$0.40**. Not run; on HABS the union was never better than the
+  max and worse with gpt-6-luna.
+
+### 191.7 What was built: `COUNTED_SIDES` (off)
+
+`basis/domain/opening_sides.py` (new) and `COUNTED_SIDES` (`off` default, `max`) in
+`basis.config`, with `COUNTED_ITEMS=once` only. In `process_assets`, every outside photo of the
+revision (a photo in an `exterior` or `parking` group), its group's name, its own count of each
+opening label (its per-photo rows), its file and upload day. `basis.geo.photo_walls.view_of`
+ties a group to a side by its name. Per label the outside count is the sides' largest photo
+counts added, in place of the outside rows' sum (`basis.domain.counted_items`); outside rows
+alone are then one opening too. Inside still wins when it counts more.
+
+* **Every count names its source**: `takeoff.inputs.counted_once.by_side` `{rule, count,
+  sides: [{side, count, photos: [{document, file, group, count, taken, uploaded}]}], missing,
+  untied}`; `taken` is null (the files carry no date, 152.6), `uploaded` the upload day; the
+  formula says it in words.
+* **A side with no photo is never filled**: named in `missing` and flagged
+  `measure:SIDE_NOT_PHOTOGRAPHED:<sides>` (BASIS-ASSETS-026). A group named for no side is
+  named in `untied` and flagged `site:COUNT_UNTIED_VIEWS:<groups>` (BASIS-CHECK-078); its count
+  is not added.
+* **The rule stands aside** (today's count, `by_side.stood_aside` says why): no outside group
+  named for a side; names mixing front/left and compass words; a group named for no side
+  showing more of the label than the sides together; the sides' photos showing none where the
+  groups' rows count some (two readings that disagree; 0 never replaces a count); an engineer
+  decided anything about an outside row of the label, or added one.
+* **Off is today's code.** On the client replay (191.8) the setting off and main's code write
+  the same export (assets, summary, evidence, rooms, components, photos: equal once ids,
+  times and hashes are set aside).
+
+### 191.8 The client study, before and after
+
+Live run 8's revision 1 restored as revision 10 on three copies of its database
+(`basis_counts191_main`, `_off`, `_max`, dropped afterwards), main's code and this branch's with
+the setting off and on, no model call. With `max`:
+
+* The window row's count falls **38 %** (from over the top of the property's range to inside
+  it), the exterior door's **25 %** (inside the range before and after), the garage door's
+  is unchanged (its record and formula now name its sides).
+* The window, door and garage door rows' dollars fall **32 %**. The study's cost total and
+  its split by recovery class do not change: the openings are part of the building, so the
+  structure model (section 49) puts the same dollars in the building's concealed residual
+  instead (the summary's `structure` and `reconciliation` lines are the only ones that move).
+  What changes is what the report itemizes as windows and doors, and so what an examiner can
+  check against the photos.
+* The 341 rows of every other label are the same to the formula, the reasons and the cent.
+* The window row names the four sides with their photos, and the four untied groups; no side
+  is missing. The door row names the address group as untied.
+
+### 191.9 What is open
+
+* **Default.** Off. The case for on: the client's property count lands inside its range on 9
+  of 11 readings against 0 of 7 today, and the HABS sides photographed twice or more are exact
+  21 of 21. Against: one client house, one HABS house with a side photographed more than once,
+  the client's two truths disagree, and a group named for no side (the client's parking lot)
+  can hold a side's windows. Bryan's decision.
+* **Not verified.** The client's truth is one person's unverified reading. A photo named for
+  one side that also shows another (the client's right-side photo shows the front porch) counts
+  wholly to the side its name says. A rename of a group at the rooms review should tie it to a
+  side (the rule reads the current name); not tested. The `taken` date is null for every
+  client photo; a file with EXIF dates is not read for it yet.
+* **Records.** `verification/counts_from_sides/v1/run_2026-12-18/` (the harness's run, listed by
+  `evals.registry`), `.../replay_2026-12-18/{main,off,max}/` (exports, opening rows) and
+  `.../replay_2026-12-18/founder/` (four numbered pictures, photos of the front to the report
+  row), all private.

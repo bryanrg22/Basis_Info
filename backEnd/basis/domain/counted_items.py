@@ -135,6 +135,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Final, Literal
 
+from basis.domain.opening_sides import BySide, SideCount
 from basis.domain.site_items import Membership, Plan
 
 Mode = Literal["per_group", "suggest", "once"]
@@ -317,6 +318,11 @@ class Total:
     # The row apart this row is folded into when it holds none of the count (no engineer's
     # count on it): its photographs are of that row's line (found in review, 123.7).
     folded_into: uuid.UUID | None = None
+    # ``COUNTED_SIDES=max`` (EVAL_REPORT 191): the outside count by side, the largest count of
+    # any one photo of each side, in place of the outside rows' sum; or why the rule stood
+    # aside for this label (the outside rows' sum is then the outside count, as before).
+    by_side: SideCount | None = None
+    by_side_aside: str | None = None
 
     @property
     def rest(self) -> int:
@@ -336,6 +342,9 @@ class Total:
     def summed(self) -> bool:
         """Basis's count is a sum of several rows of the counted side (their views may
         overlap). Not said of an engineer's count."""
+        if self.by_side is not None and self.counted_on == "outside":
+            # Counted by side: one count per side, not a sum of overlapping groups.
+            return False
         rows = self.outside_rows if self.counted_on == "outside" else self.inside_rows
         return self.engineer_count is None and rows > 1
 
@@ -383,6 +392,10 @@ class Total:
                 "outside": self.outside if self.seen_outside is None else self.seen_outside,
                 "inside": self.inside if self.seen_inside is None else self.seen_inside,
             }
+        if self.by_side is not None:
+            out["by_side"] = self.by_side.record()
+        elif self.by_side_aside is not None:
+            out["by_side"] = {"stood_aside": self.by_side_aside}
         return out
 
     def formula(self, where: Mapping[uuid.UUID, str] | None = None) -> str:
@@ -390,11 +403,31 @@ class Total:
         other: Side = "inside" if self.counted_on == "outside" else "outside"
         counted_rows = self.outside_rows if self.counted_on == "outside" else self.inside_rows
         other_rows = self.inside_rows if self.counted_on == "outside" else self.outside_rows
-        said = (
-            f"counted once per property: {self.count} from {self.counted_on} "
-            f"({_groups(counted_rows)}); the {getattr(self, other)} counted from {other} "
-            f"({_groups(other_rows)}) are the same openings seen from the other side"
-        )
+        if self.by_side is not None:
+            outside = f"{self.outside} from outside, {self.by_side.words()}"
+            if self.inside_rows == 0:
+                said = (
+                    f"counted once per property: {outside}; every outside row "
+                    f"({_groups(self.outside_rows)}) is a view of those sides"
+                )
+            elif self.counted_on == "outside":
+                said = (
+                    f"counted once per property: {outside}; the {self.inside} counted from "
+                    f"inside ({_groups(self.inside_rows)}) are the same openings seen from the "
+                    "other side"
+                )
+            else:
+                said = (
+                    f"counted once per property: {self.count} from inside "
+                    f"({_groups(self.inside_rows)}); the {outside}, are the same openings "
+                    "seen from the other side"
+                )
+        else:
+            said = (
+                f"counted once per property: {self.count} from {self.counted_on} "
+                f"({_groups(counted_rows)}); the {getattr(self, other)} counted from {other} "
+                f"({_groups(other_rows)}) are the same openings seen from the other side"
+            )
         if self.apart:
             names = where or {}
             one = len(self.apart) == 1
@@ -449,6 +482,8 @@ class Counted:
     # Rows whose engineer's quantity is not a count, by the carrying row whose count they
     # were not taken out of (:data:`NOT_SUBTRACTED_REASON` on both).
     not_subtracted: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
+    # ``COUNTED_SIDES=max``: why the side rule stood aside, by opening label (EVAL_REPORT 191).
+    sides_aside: dict[str, str] = field(default_factory=dict)
 
 
 def _largest(rows: Sequence[Row]) -> Row:
@@ -479,13 +514,21 @@ def _opening(
     out: Counted,
     loose: Sequence[Row] = (),
     measured: Sequence[Row] = (),
+    side: SideCount | None = None,
+    aside: str | None = None,
 ) -> None:
     """One opening label's rows (on a side, with a count or an engineer's quantity): the
     rule's own rows and the rows the engineer linked across the wall, which only count.
     ``loose``: the label's rows in groups whose type does not say their side, suggested to
     be the counted opening's. ``measured``: its rows holding an engineer's quantity that is
-    not a count, named on the carrying row."""
-    if not {r.side for r in every} >= {"inside", "outside"}:
+    not a count, named on the carrying row. ``side`` (``COUNTED_SIDES=max``): the outside
+    count by side, which replaces the outside rows' sum; with it, outside rows alone are one
+    opening too (several outside groups are views of the sides counted). ``aside``: why the
+    side rule stood aside for this label, said in the record."""
+    sides = {r.side for r in every}
+    if side is not None and "outside" in sides:
+        pass  # counted by side: the outside rows are views of the sides counted
+    elif not sides >= {"inside", "outside"}:
         return  # seen from one side only: nothing is counted twice
     rows = [r for r in every if not r.linked]
     # The carrying row's own count is the photographs' whatever is typed on it (what is typed
@@ -501,6 +544,10 @@ def _opening(
     total_in = sum(own(r) or 0 for r in inside)
     seen_out = sum(r.count or 0 for r in outside)
     seen_in = sum(r.count or 0 for r in inside)
+    if side is not None:
+        # The side rule applies only where no outside row holds anything an engineer set
+        # (:func:`plan`), so what the photographs show from outside is the sides' count.
+        total_out = seen_out = side.count
     on: Side = "outside" if total_out >= total_in else "inside"
     if mode == "suggest":
         side_rows = [r for r in rows if r.side == on and r.count is not None]
@@ -538,6 +585,8 @@ def _opening(
         seen_outside=seen_out if differs else None,
         seen_inside=seen_in if differs else None,
         not_subtracted=tuple(r.id for r in measured),
+        by_side=side,
+        by_side_aside=aside,
     )
     out.not_subtracted.update({r.id: carrier.id for r in measured})
     # A row in a group that does not say its side is very likely one of the openings counted
@@ -578,8 +627,21 @@ def _equipment(rows: Sequence[Row], out: Counted) -> None:
             out.suggested[row.id] = carrier.id
 
 
-def plan(rows: Iterable[Row], mode: Mode) -> Counted:
-    """Basis's rule on the rows (module doc). ``rows`` in processing order."""
+def _side_aside(group: Sequence[Row], measured: Sequence[Row]) -> str | None:
+    """Why the side rule stands aside for one opening label's rows: an outside row holds
+    something an engineer set (a quantity, a class, a price, an age, a removal, a material,
+    a link), which today's rule already weighs row by row; None when it applies."""
+    for row in [*group, *measured]:
+        if row.side == "outside" and (row.engineer or row.linked or row.measured):
+            return "an engineer decided something about an outside row of this label"
+    return None
+
+
+def plan(rows: Iterable[Row], mode: Mode, by_side: BySide | None = None) -> Counted:
+    """Basis's rule on the rows (module doc). ``rows`` in processing order. ``by_side``
+    (``COUNTED_SIDES=max``, EVAL_REPORT 191): the outside count of each opening label by
+    side, used in place of the outside rows' sum wherever no outside row of the label holds
+    anything an engineer set."""
     out = Counted({}, {}, {}, set())
     if mode == "per_group":
         return out
@@ -607,13 +669,31 @@ def plan(rows: Iterable[Row], mode: Mode) -> Counted:
                 equipment.setdefault(row.key, []).append(row)
     for key, group in openings.items():
         if any(not r.linked for r in group):
-            _opening(key, group, mode, out, loose.get(key, ()), measured.get(key, ()))
+            side: SideCount | None = None
+            aside: str | None = None
+            if by_side is not None and mode == "once":
+                aside = by_side.stood_aside(key) or _side_aside(group, measured.get(key, ()))
+                side = None if aside is not None else by_side.counts.get(key)
+                if side is not None and side.count == 0 and side.untied == ():
+                    # The photos of the sides show none where the groups' rows count some:
+                    # two readings disagree, and 0 is not put in place of a count.
+                    seen = sum(r.count or 0 for r in group if r.side == "outside")
+                    if seen > 0:
+                        side = None
+                        aside = (
+                            f"the photos of the sides show none; the outside groups count {seen}"
+                        )
+                if aside is not None:
+                    out.sides_aside[key] = aside
+            _opening(key, group, mode, out, loose.get(key, ()), measured.get(key, ()), side, aside)
     for group in equipment.values():
         _equipment(group, out)
     return out
 
 
-def extend(items: Plan, rows: Sequence[Row], mode: Mode) -> tuple[Plan, Counted]:
+def extend(
+    items: Plan, rows: Sequence[Row], mode: Mode, by_side: BySide | None = None
+) -> tuple[Plan, Counted]:
     """``items`` (the engineer's links and the site rule, :func:`basis.domain.site_items.plan`)
     with this module's rule on the rows it left alone: the plan ``process_assets`` applies,
     and what the rule made (the count each carrying row holds, the rows to flag). ``rows``:
@@ -641,7 +721,7 @@ def extend(items: Plan, rows: Sequence[Row], mode: Mode) -> tuple[Plan, Counted]
             mine.append(replace(row, linked=True, free=True))
         elif row.id not in taken:
             mine.append(row)
-    made = plan(mine, mode)
+    made = plan(mine, mode, by_side)
     if not (made.followers or made.suggested):
         return items, made
     followers = dict(made.followers)

@@ -968,6 +968,23 @@ class Settings(BaseSettings):
     # (123.3); which default is Bryan's (123.8). Folding equipment by itself merged two
     # different items in 8 of 22 cases, so it is not offered.
     counted_items: Literal["per_group", "suggest", "once"] = "once"
+    # COUNTED_SIDES (EVAL_REPORT 191, basis.domain.opening_sides): with COUNTED_ITEMS=once, how
+    # a window, exterior door or garage door is counted from outside. ``off`` (the default):
+    # the outside groups' counts added, as section 123 counts them. ``max``: by side of the
+    # building, the largest count of any one photo of each side (a photo's own count, its
+    # per-photo rows; the side its group's name says, basis.geo.photo_walls.view_of), the sides
+    # added; outside rows alone are one opening too. A photo in a group named for no side (a
+    # meter, a parking lot) adds nothing and is named on the row (site:COUNT_UNTIED_VIEWS),
+    # and a side no photo shows is named, never filled (measure:SIDE_NOT_PHOTOGRAPHED). The
+    # rule stands aside (the groups added, as before, the reason recorded) where no group is
+    # named for a side, names mix front/left and compass words, a group named for no side
+    # shows more than the sides together, the sides' photos show none where the groups count
+    # some, or an engineer decided anything about an outside row of the label. On the client
+    # study's eleven stored readings, windows were exact for the property in 9 of 11 (the
+    # groups added: 0 of 7 recorded runs, 6 over on average); on the HABS walls, 43 of 56
+    # sides exact and 21 of 21 photographed twice or more (191.3). Off by default: one client
+    # house and one HABS house with a side photographed twice; Bryan's to turn on (191.8).
+    counted_sides: Literal["off", "max"] = "off"
 
     # Property pictures (docs/review_2026-10-15/PROPERTY_CAPTURE.md, docs/api/PROPERTY_CAPTURE.md,
     # EVAL_REPORT section 98): a separate worker (`python -m basis.capture`) opens the property in
