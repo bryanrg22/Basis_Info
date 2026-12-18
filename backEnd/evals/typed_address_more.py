@@ -34,6 +34,7 @@ answers a challenge.
 
 Stages, each resumable from its files under ``--out``: ``addresses``, ``freeze``, ``capture``
 (the stack running), ``cases`` (writes ``source/`` for :mod:`evals.pin_tiers_together`),
+``pictures`` (the search's pin and the check on the capture's straight-down view),
 ``report`` (after ``python -m evals.pin_tiers_together run --source177 OUT/source ...``).
 
 Nothing paid: the stack runs with no model keys; the viewer is signed out. Private addresses,
@@ -88,6 +89,10 @@ def _read(path: Path) -> Any:
 
 def _now() -> datetime:
     return datetime.now(UTC)
+
+
+async def _pause(seconds: float) -> None:
+    await asyncio.sleep(seconds)
 
 
 # ------------------------------------------------------------------ which houses
@@ -332,7 +337,7 @@ async def capture_one(api: Any, row: Mapping[str, Any], state: dict[str, Any]) -
         if time.monotonic() > deadline:
             state["unfinished"] = True
             return None
-        await asyncio.sleep(POLL_S)
+        await _pause(POLL_S)
     state["capture"] = {
         k: cap.get(k) for k in ("status", "code", "message", "started_at", "finished_at")
     }
@@ -387,7 +392,7 @@ async def run_capture(args: argparse.Namespace) -> int:
                         print("STOP caps", until.isoformat(timespec="seconds"), flush=True)
                         return 4
                     print(_now().isoformat(timespec="seconds"), "waiting", round(wait), flush=True)
-                    await asyncio.sleep(wait)
+                    await _pause(wait)
                 state["loads_24h_before"] = {k: len(v) for k, v in by_db.items()}
             try:
                 code = await capture_one(api, row, state)
@@ -480,6 +485,51 @@ def run_cases(args: argparse.Namespace) -> int:
     )
     _write(args.out / "not_cases.json", left)
     print(len(cases), "cases;", len(left), "not cases:", left)
+    return 0
+
+
+# ------------------------------------------------------------------ pictures
+
+
+def scored_for_picture(got: Mapping[str, Any]) -> dict[str, Any]:
+    """What :func:`evals.typed_address_runs.pin_pictures` draws from: where the search landed,
+    where the pin is after the check, and the capture's end."""
+    pin = got.get("pin") or {}
+    check = pin.get("placement_check") or {}
+    final = None if pin.get("lon") is None else [float(pin["lon"]), float(pin["lat"])]
+    cap = got.get("capture") or {}
+    return {
+        "searched": check.get("searched"),
+        "final": final,
+        "capture": {"status": cap.get("status"), "code": cap.get("code")},
+    }
+
+
+async def run_pictures(args: argparse.Namespace) -> int:
+    """Per captured address, the capture's own straight-down view twice: where the search put
+    the pin, and what the check did (searched red, the pin after the check green, the building
+    named blue, the labelled house yellow). Private: Google imagery of private houses."""
+    import asyncpg
+
+    from evals import typed_address_runs as tar
+
+    rows = {r["id"]: r for r in _read(args.out / "addresses.json")}
+    runs = _read(args.out / "captures.json")
+    only = set(args.only.split(",")) if args.only else None
+    conn = await asyncpg.connect(tar._pg_url(args.database_url))
+    try:
+        for hid, state in runs.items():
+            if not state.get("done") or (only is not None and hid not in only):
+                continue
+            got = await tar.collect_study(conn, state["study_id"])
+            sheets = tar.pin_pictures(rows[hid], got, scored_for_picture(got), args.storage)
+            folder = args.out / "pictures" / hid
+            folder.mkdir(parents=True, exist_ok=True)
+            for k, img in enumerate(sheets, start=2):
+                img.convert("RGB").save(folder / f"{k:02d}.jpg", quality=85)
+            print(hid, len(sheets), "pictures", flush=True)
+    finally:
+        await conn.close()
     return 0
 
 
@@ -606,7 +656,9 @@ def run_report(args: argparse.Namespace) -> int:
 
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="python -m evals.typed_address_more", description=__doc__)
-    p.add_argument("stage", choices=("addresses", "freeze", "capture", "cases", "report"))
+    p.add_argument(
+        "stage", choices=("addresses", "freeze", "capture", "cases", "pictures", "report")
+    )
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--labels", type=Path, help="section 140's labelled run (addresses)")
     p.add_argument("--coverage", type=Path, help="section 130's run (addresses)")
@@ -617,6 +669,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--signin", type=Path, help="the emulator test account's file (capture)")
     p.add_argument("--database-url", help="any database of the local server (capture)")
     p.add_argument("--max-wait-s", type=float, default=2 * 3600.0, help="longest cap wait")
+    p.add_argument("--storage", type=Path, help="the stack's local storage folder (pictures)")
+    p.add_argument("--only", default="", help="house ids, comma-separated (pictures)")
     p.add_argument("--run", type=Path, help="the pin_tiers_together run directory (report)")
     p.add_argument("--before", type=Path, help="section 195's run directory (report)")
     return p
@@ -632,6 +686,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return asyncio.run(run_capture(args))
     if args.stage == "cases":
         return run_cases(args)
+    if args.stage == "pictures":
+        return asyncio.run(run_pictures(args))
     return run_report(args)
 
 
