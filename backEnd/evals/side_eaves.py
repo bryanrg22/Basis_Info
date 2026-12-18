@@ -1,5 +1,5 @@
 """``python -m evals.side_eaves``: can each side of the drafted outline get its own eave height
-from the stored lidar? (EVAL_REPORT 198). A measurement; nothing here is in the product.
+from the stored lidar? (EVAL_REPORT 199). A measurement; nothing here is in the product.
 
 **The question.** The shell gives a building one wall height: its main eave above the ground
 (:func:`basis.geo.shell.main_eave`). Section 153 gave each side its own ground; the eave is

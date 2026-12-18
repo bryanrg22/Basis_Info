@@ -37419,3 +37419,370 @@ names closed the gap.
 
 `$BASIS_EVAL_DATA_DIR/verification/room_order/v1/run_2026-12-18` (the page's titles before and
 after, two pictures of the new page, notes). One row in `backEnd/tests/LEDGER.md`.
+
+## 199. Can each side of the outline get its own eave height from the lidar? (2026-12-18)
+
+The lidar shell gives a building one wall height: its main eave above the ground. Section 153
+gave each side its own ground; the eave is still the building's one. A wall under a lower roof
+(a one-storey wing, a porch) is then sized with the main block's eave, and that height is the
+ruler a ground photo of the wall is sized by (sections 152, 186, 187). Section 187.7 met the
+same defect the other way round on the client house: the one eave was the porch's and the wall
+in the photo ran to the main eave. This section asks whether the stored lidar alone can give
+each side its own eave. It is a measurement: no product file, setting or default changes. No
+model was called, no page was loaded, nothing was spent.
+
+| | The answer |
+|---|---|
+| Can the lidar see the lower eave? | Yes. On the 4 scored walls under a lower eave (3 different walls on 2 houses) today's one eave is 55 to 124 % too high; the side's own eave from the shell's edge heights is 2 to 11 % off, and read metre by metre along the side 3 to 10 % off |
+| Can it give a side *one* eave that is safe to use? | No. Every setup that fixes the lower walls breaks a main wall on a side that holds two eaves (-57 %, -28 %, -47 %). The setup that keeps every main wall leaves one lower wall at +124 % |
+| Did any setup pass the rule frozen before the held-out half was read? | None of the 20 |
+| Why | A side is the wrong unit. 71 of 660 sides (on 42 of 165 houses) hold two or more eave levels; which one is right depends on which wall is being measured, and the lidar cannot know that |
+| Is the right height there at all? | Yes: with the nearest of the side's levels picked by hand, the 4 lower walls are all within 10 % and 15 of the 16 main walls are |
+| Level, one-eave houses | A side's own eave used only when it is another level (1.5 m): 350 of 350 sides of one-level houses keep the building's eave. Used always: 310 of 350 stay within 0.30 m (the rest is noise, up to 1.43 m) |
+| Time | 0.06 s a house at the median for all ten candidates (0.18 s at the 95th percentile); the edge heights themselves are already on the shell |
+| The truth is thin | 21 scored walls, 19 different walls on 9 houses. Under a lower eave: 3 different walls on 2 houses, one of them held out. One gable wall |
+| Recommendation | Do not build "one eave per side". If anything is built, build the side's eave levels as a choice for the engineer and a flag, behind a setting, off (199.9) |
+
+### 199.1 The standard
+
+| Who | What they do | What we take from it |
+|---|---|---|
+| 3DBAG (the Dutch national 3D building set; docs.3dbag.nl, the attribute pages) | Per building and per roof part of the LoD2.2 model: the roof surface's minimum, median, 70th percentile and maximum elevation (`b3_h_min`, `b3_h_50p`, `b3_h_70p`, `b3_h_max`), the ground as the 5th percentile of ground points within 4 m of the building, each roof part's slope and azimuth, the count of planes found, the point density on the footprint, and quality flags (roof type, share with no data, the error against the points) | There is no per-facade eave attribute. The roof edge is a roof part's minimum; a height belongs to a roof part, not to a side of the footprint |
+| Peters, Dukai, Vitalis, van Liempt and Stoter, "Automated 3D reconstruction of LoD2 and LoD1 models for all 10 million buildings of the Netherlands" (arXiv 2201.01191, 2022) | Roof planes by region growing with at least 15 points a plane at about 8 points a m2 (a roof element of about 2 m2); wall points removed; plane boundaries and intersections found, regularised, and the footprint cut into roof parts; parts extruded from the ground. For the block model, roof parts are merged unless the height jumps by more than 3 m ("more or less equal to a floor-height"). Four reference heights a part because users want "the roof edge, the ridge height or the maximum height". 95 % of models within 0.31 m of the points | The unit is the roof part. Two eaves are told apart by a jump of about a storey; ours is 1.5 m (`LEVEL_GAP_M`). The density assumed is 8 to 14 points a m2 |
+| Dukai, Ledoux and Stoter, "A multi-height LoD1 model of all buildings in the Netherlands" (ISPRS Annals IV-4/W8, 2019) | Six percentiles of the building-class points in a footprint as six reference heights, because one model's top can stand for the roof edge, the ridge or the highest point; quality data beside each (points used, error a percentile). Median error 1.06 m on roofs that are not flat, 0.31 m on flat ones | A low percentile is the established stand-in for the roof edge where no planes are fitted: candidates `strip_low` and `first_pct` |
+| Biljecki, Ledoux and Stoter, "An improved LOD specification for 3D building models" (Computers, Environment and Urban Systems, 2016; the accepted manuscript) | LOD1.3 allows several top surfaces where their heights differ by more than a threshold (2 m in the example). Most national LOD2 models have no roof overhangs: walls are the roof edges projected down, which adds volume; overhangs need airborne and ground data together (LOD2.3, over 0.2 m). Dormers and chimneys are rarely modelled | Airborne lidar gives the roof edge, not the wall top: the eave it reads is at the overhang's edge, a little lower than the wall plate. Dormers are a known source of false planes |
+
+Known failure cases named in what was read, or already recorded here: overhangs (the edge read
+is the gutter line, not the wall's top; the measured drawings themselves print the soffit, the
+gutter's top or "eave", 199.2); trees over the eave and misclassified points (the
+multi-height paper keeps misclassification as a quality figure a building); wings and porches
+counted as roof (section 135.2: the roof's 5th percentile reads 38 to 53 % low on three of the
+measured houses, which is why the shell reads eave edges and not percentiles);
+dormers (a plane draining over the edge at the wrong height); a gable end, where the edge is a
+rake and has no one eave; and density: USGS 3DEP promises 2 points a m2 at quality level 2, a
+quarter of what the Dutch pipelines assume. The measured houses here have 3.0 to 14.0 points a
+m2 (section 103.4).
+
+Could not be read: the TU Delft course notes on LoD2 reconstruction and the published version of
+the LOD paper (the downloads did not arrive; the accepted manuscript was read instead); the
+roof-topology-graph papers (Oude Elberink and Vosselman); any commercial wall report's method.
+Not found: a published accuracy for a per-facade eave height from airborne lidar at 2 to 14
+points a m2.
+
+### 199.2 The truth: 21 walls, and what they can carry
+
+Only walls whose grade-to-eave height was measured another way:
+
+- **Drawn walls, 16.** The 7 transcribed facades of section 109 on houses with stored points
+  (all main walls), and 9 walls read for this section from the same measured drawings
+  (`backEnd/evals/fixtures/side_eaves/walls_v1.json`): on mo1224 the north and south walls of
+  its one-storey wing, the main block's south and west walls and the wing's gable end; on va1914
+  the west wing's wall and the main south wall; on il0491 two main walls from the house truth's
+  own printed gutter level (those two sheets were not opened again here). Each new wall was read
+  twice, once from the printed levels and once by scaling the level lines on the sheet; the two
+  passes agree within 0.05 ft on mo1224 and 0.11 ft on va1914.
+- **Street walls, 5.** Section 145's heights from a method that uses no lidar ground, on the
+  side the picture faces. A street wall is a lower wall where every drawn wall of that house and
+  side is one (va1914 west), else a main wall.
+
+Two walls are in twice with two truths (mo1222 north: 4.06 m drawn, 3.99 m street; va1914 west:
+4.56 m drawn, 4.53 m street), so the 21 scored walls are 19 different walls on 9 houses: 16
+main, 4 under a lower eave (3 different walls on 2 houses), 1 gable end. md1464 has a
+transcribed facade and no stored points and is not scored. The client house has no measured wall
+height (section 187.7's reading of its north wall is an inference from a door) and its points
+are in the run's own storage; it is not in this section.
+
+What this can support: that a lower eave is visible in the lidar and about how well (4 walls,
+all within 11 %); that a per-side number breaks main walls on a side with two eaves (seen on 2
+houses, 4 walls). What it cannot support: a rate. Three different lower walls on two houses, one
+of them held out, is an existence proof and not an accuracy. Porches are not in the truth at
+all: both houses' lower walls are wings.
+
+The drawings do not agree on what an eave is: one prints the soffit, one the top of the gutter,
+one is scaled to the roof edge, and mo1224 prints "eave" at a level that is the roof's underside
+on one sheet and its top near the wall on another. A one-storey wall's truth is known to about
+half a foot, which is 5 % of it. A wall within 5 % is as right as this truth can say.
+
+**The split.** By house, from the truth files alone: the houses with a drawn wall under a lower
+eave or a drawn gable end, and the other houses, each list sorted by id and dealt alternately,
+the first to the development half. Development: mo1224, ga0157, h002, mo1223 (and md1464, which
+has no points): 10 walls. Held out: va1914, h001, il0491, mo1222, mo1857: 11 walls.
+
+### 199.3 The candidates
+
+A side is the outline's edges whose outward direction is within 45 degrees of the side's own
+(`basis.geo.facade.sides`). Every height below is above the shell's ground, and every setup
+then takes section 153's ground rule unchanged, so only the eave differs.
+
+| Candidate | What it is |
+|---|---|
+| building | Today: the building's one main eave |
+| edges_median | From the heights the shell already gives each eave edge (its roof planes met at the edge): the side's median by length |
+| edges_main | The building's own rule one side at a time: the highest level holding a quarter of the side's eave length |
+| edges_long | The level with the most eave length on the side |
+| edges_low | The lowest level holding a quarter |
+| runs_long, runs_low | The same two choices over eave runs: the planes' height at the outline read every metre along the side, from at least 3 returns whose plane drains over the edge. Two eaves that run on along one straight outline edge are one height to the shell and two levels here |
+| strip_low | The 5th percentile of the building's roof returns within 1 m inside the side (the lowest returns just inside the wall) |
+| first_pct | The 10th percentile of the first returns over the same strip, whatever their class: no classification and no plane fit |
+| plane_edge | The roof plane holding most of the points along the side, where it meets the side's edges |
+| gable_apart | `edges_long` where at least half the side is eave; on a gable end, the height its rakes come down to at their lower ends |
+
+Each is scored twice: used always, and "other level only", where the side's own eave is used
+only when it is 1.5 m or more from the building's (a level, `LEVEL_GAP_M`), the way section 153
+keeps the building's ground where a side's differs by noise. With today's, 21 setups. Where a
+candidate has nothing to read on a side, the setup keeps the building's eave.
+
+The houses are derived exactly as the product drafts them (the squared outline, kept to the
+footprint on record, the datum shift). The harness re-makes the roof planes from the points the
+shell saw and refuses a house where they do not reproduce the shell's own edges.
+
+### 199.4 Wall by wall
+
+Error is the setup less the truth, as a percentage of the truth, each candidate used always.
+"none": nothing to read on that side, so the setup keeps the building's eave. *Nearest level* is
+not a candidate: it is the nearest to the truth of the building's eave and the side's levels,
+that is, what a person choosing among them would get.
+
+| Wall | Half | Part | Truth m | Measured by | The side's eave runs, m (length m) | building | edges_main | edges_long | runs_long | runs_low | strip_low | first_pct | plane_edge | gable_apart | Nearest level |
+|---|---|---|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| ga0157-east (east) | dev | main | 2.99 | drawn (printed) | 3.19 (7.9) | +6.9 | +6.9 | +6.9 | +6.6 | +6.6 | -10.5 | -2.2 | +6.9 | +6.9 | +6.6 |
+| ga0157-west (west) | dev | main | 3.01 | drawn (printed) | 3.16 (3.0) | +6.3 | none | none | +5.1 | +5.1 | -20.7 | +10.3 | +2.9 | -9.6 | +5.1 |
+| mo1224-east (east) | dev | main | 6.55 | drawn (derived) | 6.85 (1.1) | -1.5 | +4.5 | +4.5 | +4.5 | +4.5 | -1.1 | -4.0 | +16.5 | -1.0 | -1.5 |
+| mo1224-north-wing (north) | dev | lower | 2.98 | drawn (derived) | 3.27 (9.0), 6.62 (6.1) | +116.8 | +10.8 | +10.8 | +9.6 | +9.6 | +12.5 | +15.8 | +10.2 | +10.8 | +9.6 |
+| mo1224-south-wing (south) | dev | lower | 2.88 | drawn (derived) | 2.80 (8.1), 6.46 (4.7) | +124.0 | +124.0 | -2.0 | -2.9 | -2.9 | +1.3 | +2.3 | -2.0 | -2.0 | -2.0 |
+| mo1224-south-main (south) | dev | main | 6.55 | drawn (derived) | 2.80 (8.1), 6.46 (4.7) | -1.4 | -1.4 | -56.8 | -57.2 | -57.2 | -55.4 | -54.9 | -56.8 | -56.8 | -1.4 |
+| mo1224-west-rear (west) | dev | main | 6.41 | drawn (derived) | none | +0.7 | none | none | none | none | -49.3 | -47.1 | -40.0 | -53.4 | +0.7 |
+| mo1224-west-gable (west) | dev | gable | 2.98 | drawn (derived) | none | +116.4 | none | none | none | none | +9.0 | +13.6 | +28.9 | +0.1 | +116.4 |
+| h002-street (west) | dev | main | 4.65 | street (depth / depth foot) | none | +0.1 | none | none | none | none | +3.0 | +1.9 | +32.1 | +1.8 | +0.1 |
+| mo1223-street (north) | dev | main | 2.99 | street (depth / depth foot) | 3.01 (3.1) | -6.1 | +0.8 | +0.8 | +0.8 | +0.8 | +5.4 | +5.9 | +29.9 | -6.9 | +0.8 |
+| mo1222-north (north) | held out | main | 4.06 | drawn (derived) | 4.01 (6.2) | -1.6 | -1.4 | -1.4 | -1.4 | -1.4 | -0.5 | -0.5 | -1.4 | -1.4 | -1.4 |
+| mo1857-north (north) | held out | main | 6.04 | drawn (derived) | 2.10 (3.1), 4.51 (8.2) | -1.2 | -1.2 | -27.8 | -25.2 | -65.3 | -54.0 | -51.6 | -26.9 | -27.8 | -1.2 |
+| mo1857-south (south) | held out | main | 6.04 | drawn (derived) | 5.94 (4.2) | -1.2 | none | none | -1.6 | -1.6 | -54.9 | -53.8 | -53.0 | -54.0 | -1.2 |
+| mo1857-west (west) | held out | main | 6.04 | drawn (derived) | 3.23 (1.0), 6.28 (0.8) | -1.3 | +3.9 | +3.9 | -46.6 | -46.6 | -43.3 | -45.5 | -40.8 | none | -1.3 |
+| va1914-west-wing (west) | held out | lower | 4.56 | drawn (scaled) | 4.38 (15.6) | +54.5 | -3.9 | -3.9 | -4.0 | -4.0 | -4.6 | -4.7 | -3.9 | -3.9 | -3.9 |
+| va1914-south-main (south) | held out | main | 7.13 | drawn (scaled) | 4.24 (4.0), 7.18 (7.0) | -1.2 | -1.2 | -1.2 | +0.8 | -40.5 | -39.1 | -39.3 | +0.7 | -1.2 | +0.8 |
+| il0491-east-main (east) | held out | main | 6.93 | drawn (printed) | 6.81 (7.8) | -2.0 | -1.7 | -1.7 | -1.7 | -1.7 | -0.0 | +0.2 | -1.7 | -1.7 | -1.7 |
+| il0491-south-main (south) | held out | main | 6.93 | drawn (printed) | 6.79 (14.1) | -2.0 | -2.0 | -2.0 | -2.0 | -2.0 | -6.1 | -1.2 | -2.0 | -2.0 | -2.0 |
+| h001-street (east) | held out | main | 3.18 | street (depth / depth foot) | 2.57 (6.0) | -19.2 | -19.2 | -19.2 | -19.2 | -19.2 | -15.9 | -16.6 | -19.2 | -19.2 | -19.2 |
+| mo1222-street (north) | held out | main | 3.99 | street (depth / depth foot) | 4.01 (6.2) | +0.3 | +0.5 | +0.5 | +0.5 | +0.5 | +1.4 | +1.4 | +0.5 | +0.5 | +0.3 |
+| va1914-street (west) | held out | lower | 4.53 | street (depth / foot) | 4.38 (15.6) | +55.5 | -3.3 | -3.3 | -3.3 | -3.3 | -3.9 | -4.0 | -3.3 | -3.3 | -3.3 |
+
+* **The lower eave is there.** mo1224's wing: the north side reads 3.27 m over 9.0 m of eave
+  and 6.62 m over 6.1 m; the south 2.80 m over 8.1 m and 6.46 m over 4.7 m. The drawings say
+  2.98 and 2.88 m for the wing and 6.55 m for the block. va1914's west side is one run at
+  4.38 m over 15.6 m against 4.56 m drawn and 4.53 m from the street; the building's one eave
+  there is 7.04 m.
+* **One number a side cannot serve two walls.** mo1224's south side has a wing wall and a main
+  wall. Whatever the side is given, one of them is wrong by its own storey: the main eave puts
+  the wing wall at +124 %, the wing's eave puts the main wall at -57 %.
+* **The quarter rule is not a fix.** `edges_main` keeps the higher level where it holds a
+  quarter of the side's eave length. On mo1224's south side the block's level holds 37 % as
+  the shell's edges give it, so the wing stays at +124 %. On the north it holds 24 %, just under
+  the quarter, and only for that reason the wing's eave is read there (+10.8 %).
+* **Two eaves along one straight edge.** va1914's south side is one eave edge to the shell,
+  7.04 m over 17.9 m. Read metre by metre it is 7.18 m over 7.0 m and 4.24 m over 4.0 m: a
+  lower roof that runs on in line with the main wall. The edge candidates cannot see it.
+* **The point candidates do not hold up.** A low percentile of returns in a strip, with or
+  without the classification, reads a main wall 39 to 55 % low wherever a lower roof or a
+  sloping roof plane stands inside the strip (7 to 9 of the 16 main walls outside 10 %).
+* **The gable end.** mo1224's west side has no eave edge at all. `gable_apart` reads the wing's
+  gable wall at +0.1 % and, on the same side, the main block's wall at -53 %: the same problem
+  with two walls on one side.
+* **Reading metre by metre is not better.** `runs_long` gets all 4 lower walls within 10 % and
+  puts 3 main walls outside it that the building's eave had inside. On mo1857's north side its levels chain: step heights that drift along a
+  sloping edge fill the 1.5 m gap between two real eaves (4.36 and 5.97 m to the shell) and the
+  side reads as one level at 4.51 m.
+
+### 199.5 The setups side by side
+
+Mean absolute error in % (the worst wall, signed; how many within 10 %). Under a lower eave the
+two held-out walls are one wall with two truths.
+
+| Setup | Dev main (7) | Held-out main (9) | All main (16) | Dev lower (2) | Held-out lower (2) | All lower (4) | Gable (1, dev) | All 21 |
+|---|---|---|---|---|---|---|---|---|
+| building | 3.3 (+6.9; 7 of 7) | 3.3 (-19.2; 8 of 9) | 3.3 (-19.2; 15 of 16) | 120.4 (+124.0; 0 of 2) | 55.0 (+55.5; 0 of 2) | 87.7 (+124.0; 0 of 4) | 116.4 (+116.4; 0 of 1) | 24.8 (+124.0; 15 of 21) |
+| edges_median | 10.9 (-56.8; 6 of 7) | 6.6 (-27.8; 7 of 9) | 8.4 (-56.8; 13 of 16) | 6.4 (+10.8; 1 of 2) | 3.6 (-3.9; 2 of 2) | 5.0 (+10.8; 3 of 4) | 116.4 (+116.4; 0 of 1) | 12.9 (+116.4; 16 of 21) |
+| edges_median, other level only | 11.2 (-56.8; 6 of 7) | 6.3 (-27.8; 7 of 9) | 8.4 (-56.8; 13 of 16) | 6.4 (+10.8; 1 of 2) | 3.6 (-3.9; 2 of 2) | 5.0 (+10.8; 3 of 4) | 116.4 (+116.4; 0 of 1) | 12.9 (+116.4; 16 of 21) |
+| edges_main | 3.0 (+6.9; 7 of 7) | 3.6 (-19.2; 8 of 9) | 3.3 (-19.2; 15 of 16) | 67.4 (+124.0; 0 of 2) | 3.6 (-3.9; 2 of 2) | 35.5 (+124.0; 2 of 4) | 116.4 (+116.4; 0 of 1) | 14.8 (+124.0; 17 of 21) |
+| edges_main, other level only | 3.3 (+6.9; 7 of 7) | 3.3 (-19.2; 8 of 9) | 3.3 (-19.2; 15 of 16) | 67.4 (+124.0; 0 of 2) | 3.6 (-3.9; 2 of 2) | 35.5 (+124.0; 2 of 4) | 116.4 (+116.4; 0 of 1) | 14.8 (+124.0; 17 of 21) |
+| edges_long | 10.9 (-56.8; 6 of 7) | 6.6 (-27.8; 7 of 9) | 8.4 (-56.8; 13 of 16) | 6.4 (+10.8; 1 of 2) | 3.6 (-3.9; 2 of 2) | 5.0 (+10.8; 3 of 4) | 116.4 (+116.4; 0 of 1) | 12.9 (+116.4; 16 of 21) |
+| edges_long, other level only | 11.2 (-56.8; 6 of 7) | 6.3 (-27.8; 7 of 9) | 8.4 (-56.8; 13 of 16) | 6.4 (+10.8; 1 of 2) | 3.6 (-3.9; 2 of 2) | 5.0 (+10.8; 3 of 4) | 116.4 (+116.4; 0 of 1) | 12.9 (+116.4; 16 of 21) |
+| edges_low | 10.9 (-56.8; 6 of 7) | 6.6 (-27.8; 7 of 9) | 8.4 (-56.8; 13 of 16) | 6.4 (+10.8; 1 of 2) | 3.6 (-3.9; 2 of 2) | 5.0 (+10.8; 3 of 4) | 116.4 (+116.4; 0 of 1) | 12.9 (+116.4; 16 of 21) |
+| edges_low, other level only | 11.2 (-56.8; 6 of 7) | 6.3 (-27.8; 7 of 9) | 8.4 (-56.8; 13 of 16) | 6.4 (+10.8; 1 of 2) | 3.6 (-3.9; 2 of 2) | 5.0 (+10.8; 3 of 4) | 116.4 (+116.4; 0 of 1) | 12.9 (+116.4; 16 of 21) |
+| runs_long | 10.7 (-57.2; 6 of 7) | 11.0 (-46.6; 6 of 9) | 10.9 (-57.2; 12 of 16) | 6.3 (+9.6; 2 of 2) | 3.6 (-4.0; 2 of 2) | 4.9 (+9.6; 4 of 4) | 116.4 (+116.4; 0 of 1) | 14.8 (+116.4; 16 of 21) |
+| runs_long, other level only | 11.3 (-57.2; 6 of 7) | 8.4 (-46.6; 7 of 9) | 9.6 (-57.2; 13 of 16) | 6.3 (+9.6; 2 of 2) | 3.6 (-4.0; 2 of 2) | 4.9 (+9.6; 4 of 4) | 116.4 (+116.4; 0 of 1) | 13.8 (+116.4; 17 of 21) |
+| runs_low | 10.7 (-57.2; 6 of 7) | 19.9 (-65.3; 5 of 9) | 15.9 (-65.3; 11 of 16) | 6.3 (+9.6; 2 of 2) | 3.6 (-4.0; 2 of 2) | 4.9 (+9.6; 4 of 4) | 116.4 (+116.4; 0 of 1) | 18.6 (+116.4; 15 of 21) |
+| runs_low, other level only | 11.3 (-57.2; 6 of 7) | 19.9 (-65.3; 5 of 9) | 16.1 (-65.3; 11 of 16) | 6.3 (+9.6; 2 of 2) | 3.6 (-4.0; 2 of 2) | 4.9 (+9.6; 4 of 4) | 116.4 (+116.4; 0 of 1) | 18.7 (+116.4; 15 of 21) |
+| strip_low | 20.8 (-55.4; 3 of 7) | 23.9 (-54.9; 4 of 9) | 22.5 (-55.4; 7 of 16) | 6.9 (+12.5; 1 of 2) | 4.2 (-4.6; 2 of 2) | 5.6 (+12.5; 3 of 4) | 9.0 (+9.0; 1 of 1) | 18.7 (-55.4; 11 of 21) |
+| strip_low, other level only | 17.9 (-55.4; 5 of 7) | 24.0 (-54.9; 4 of 9) | 21.4 (-55.4; 9 of 16) | 6.9 (+12.5; 1 of 2) | 4.2 (-4.6; 2 of 2) | 5.6 (+12.5; 3 of 4) | 9.0 (+9.0; 1 of 1) | 17.8 (-55.4; 13 of 21) |
+| first_pct | 18.1 (-54.9; 4 of 7) | 23.3 (-53.8; 4 of 9) | 21.0 (-54.9; 8 of 16) | 9.1 (+15.8; 1 of 2) | 4.3 (-4.7; 2 of 2) | 6.7 (+15.8; 3 of 4) | 13.6 (+13.6; 0 of 1) | 18.0 (-54.9; 11 of 21) |
+| first_pct, other level only | 17.6 (-54.9; 5 of 7) | 23.9 (-53.8; 4 of 9) | 21.1 (-54.9; 9 of 16) | 9.1 (+15.8; 1 of 2) | 4.3 (-4.7; 2 of 2) | 6.7 (+15.8; 3 of 4) | 13.6 (+13.6; 0 of 1) | 18.0 (-54.9; 12 of 21) |
+| plane_edge | 26.5 (-56.8; 2 of 7) | 16.2 (-53.0; 5 of 9) | 20.7 (-56.8; 7 of 16) | 6.1 (+10.2; 1 of 2) | 3.6 (-3.9; 2 of 2) | 4.8 (+10.2; 3 of 4) | 28.9 (+28.9; 0 of 1) | 18.1 (-56.8; 10 of 21) |
+| plane_edge, other level only | 16.8 (-56.8; 5 of 7) | 16.3 (-53.0; 5 of 9) | 16.5 (-56.8; 10 of 16) | 6.1 (+10.2; 1 of 2) | 3.6 (-3.9; 2 of 2) | 4.8 (+10.2; 3 of 4) | 28.9 (+28.9; 0 of 1) | 14.9 (-56.8; 13 of 21) |
+| gable_apart | 19.5 (-56.8; 5 of 7) | 12.1 (-54.0; 6 of 9) | 15.3 (-56.8; 11 of 16) | 6.4 (+10.8; 1 of 2) | 3.6 (-3.9; 2 of 2) | 5.0 (+10.8; 3 of 4) | 0.1 (+0.1; 1 of 1) | 12.6 (-56.8; 15 of 21) |
+| gable_apart, other level only | 18.7 (-56.8; 5 of 7) | 12.2 (-54.0; 6 of 9) | 15.0 (-56.8; 11 of 16) | 6.4 (+10.8; 1 of 2) | 3.6 (-3.9; 2 of 2) | 5.0 (+10.8; 3 of 4) | 0.1 (+0.1; 1 of 1) | 12.4 (-56.8; 15 of 21) |
+
+### 199.6 The frozen rule
+
+Written into `evals.side_eaves.RULE` and frozen with the candidates at commit `c51da067`
+(`frozen.json`: the rule's hash, the truth file's hash, the commit, the time and a note of what
+had been seen) before the held-out half was scored. A setup is adopted only if all four hold:
+every held-out lower wall within 10 % and closer than the building's eave; on the held-out main
+walls a mean absolute error at most 1.0 point over the building's and no wall more than 3.0
+points worse; at least 95 % of the sides read on the population's one-level houses within
+0.30 m of the building's eave; and the first two not failing on the development half either.
+
+| Setup | Held-out lower walls fixed | Held-out main walls kept | One-level sides within 0.30 m | Holds on the development half | Passes |
+|---|---|---|---|---|---|
+| edges_median | yes | no | 88.6 % (no) | no | no |
+| edges_median, other level only | yes | no | 100.0 % (yes) | no | no |
+| edges_main | yes | yes | 88.6 % (no) | no | no |
+| edges_main, other level only | yes | yes | 100.0 % (yes) | no | no |
+| edges_long | yes | no | 88.6 % (no) | no | no |
+| edges_long, other level only | yes | no | 100.0 % (yes) | no | no |
+| edges_low | yes | no | 88.3 % (no) | no | no |
+| edges_low, other level only | yes | no | 99.7 % (yes) | no | no |
+| runs_long | yes | no | 86.5 % (no) | no | no |
+| runs_long, other level only | yes | no | 98.7 % (yes) | no | no |
+| runs_low | yes | no | 85.7 % (no) | no | no |
+| runs_low, other level only | yes | no | 97.9 % (yes) | no | no |
+| strip_low | yes | no | 72.8 % (no) | no | no |
+| strip_low, other level only | yes | no | 89.7 % (no) | no | no |
+| first_pct | yes | no | 68.8 % (no) | no | no |
+| first_pct, other level only | yes | no | 91.2 % (no) | no | no |
+| plane_edge | yes | no | 60.0 % (no) | no | no |
+| plane_edge, other level only | yes | no | 94.9 % (no) | no | no |
+| gable_apart | yes | no | 84.6 % (no) | no | no |
+| gable_apart, other level only | yes | no | 97.9 % (yes) | no | no |
+
+**No setup passes.** `edges_main, other level only` is the nearest: it fixes the held-out lower
+wall (one wall, two truths), keeps every held-out main wall and leaves every one-level house
+alone, and fails on the development half, where it leaves mo1224's south wing at +124 % and its
+north wing at +10.8 %. `edges_main` used always is the same on the walls and moves one-level
+houses by noise. The 18 others each fail the held-out main walls.
+
+### 199.7 The coverage houses: how often, how large, how long
+
+The 182 houses of the coverage run with stored points, drafted as the product drafts them: 165
+drafted (17 refused by the shell's own checks), 660 sides. No truth: how often and how large.
+
+| Candidate | Sides read | Nothing to read | Median apart from the building's, m | 0.5 m or more apart | Another level (lower / higher) | Houses with such a side | One-level houses: sides within 0.30 m / read | Of those, another level | Farthest, m |
+|---|---:|---:|---:|---:|---|---:|---|---:|---:|
+| edges_median | 491 | 169 | 0.04 | 76 | 49 (48 / 1) | 34 | 310 / 350 | 0 | 1.43 |
+| edges_main | 491 | 169 | 0.04 | 74 | 44 (42 / 2) | 33 | 310 / 350 | 0 | 1.43 |
+| edges_long | 491 | 169 | 0.04 | 77 | 49 (48 / 1) | 34 | 310 / 350 | 0 | 1.43 |
+| edges_low | 491 | 169 | 0.04 | 91 | 63 (63 / 0) | 38 | 309 / 350 | 1 | 2.56 |
+| runs_long | 528 | 132 | 0.06 | 96 | 59 (53 / 6) | 39 | 327 / 378 | 5 | 2.70 |
+| runs_low | 528 | 132 | 0.08 | 123 | 86 (81 / 5) | 43 | 324 / 378 | 8 | 3.42 |
+| strip_low | 653 | 7 | 0.20 | 235 | 180 (178 / 2) | 58 | 353 / 485 | 50 | 5.34 |
+| first_pct | 658 | 2 | 0.24 | 241 | 166 (164 / 2) | 54 | 337 / 490 | 43 | 13.73 |
+| plane_edge | 659 | 1 | 0.18 | 242 | 80 (46 / 34) | 49 | 295 / 492 | 25 | 2.76 |
+| gable_apart | 647 | 13 | 0.06 | 120 | 71 (66 / 5) | 41 | 407 / 481 | 10 | 3.42 |
+
+How to read this table: *Sides read* of 660; *nothing to read*: the candidate has no eave edge,
+run or enough points on that side; *another level*: the side's own eave is 1.5 m or more from
+the building's (lower / higher); *one-level houses*: the 123 houses whose eave edges are all one
+level, where a side's own eave should be the building's.
+
+* **Three houses in four have one eave level** (123 of 165). On them the edge candidates used
+  as a rule change nothing: 0 of 350 sides. Used always they move 40 of 350 sides by more than
+  0.30 m, up to 1.43 m: noise from one edge's planes, the reason for the rule.
+* **A quarter of the sides have no eave edge** (169 of 660): gable ends and edges the shell
+  could not class. The edge candidates say nothing there.
+* **`edges_long` as a rule would change 49 sides on 34 houses** (48 lower, 1 higher), by 2.7 m
+  at the median, 46 % of the building's eave: a storey.
+* **71 sides on 42 houses hold two or more eave runs**; 33 sides on 26 houses lie wholly under
+  one lower run. The first group is where no single number is right; the second is where one
+  would be.
+* **Time.** Deriving the shell: 0.12 s a house at the median (0.88 s at the 95th percentile,
+  7.0 s at most). Reading the sides under all ten candidates, the planes re-made: 0.06 s at the
+  median, 0.18 s at the 95th percentile, 0.50 s at most. The edge heights are already on the
+  shell's record and cost nothing more.
+
+### 199.8 Regression, tests and the repeat
+
+* **Level, one-eave houses.** As above: unchanged under the rule form of the edge candidates
+  (350 of 350), 98.7 % under `runs_long` (5 sides take another level), under 95 % for the three
+  point candidates.
+* **Main walls.** The building's eave: 3.3 % mean absolute on 16 walls, 15 within 10 %.
+  `edges_main` equals it (3.3 %); every other candidate is 8.4 % or worse.
+* **The siding row and the shell are untouched.** Nothing in the product changes. A test holds
+  that reading a house leaves the shell's record identical.
+* **Tests:** `backEnd/tests/unit/evals/test_side_eaves.py`, 24 tests, no network, on synthetic
+  houses (a level house, a house with a wing along a whole side, two eaves along one straight
+  edge) and scripted truth: an edge's side, levels, the gap rule with section 153's ground, each
+  candidate on each house, first returns, the evidence being the shell's own, the truth file's
+  heights adding up from the text printed on the sheets, the split, the scoring, the tables, the
+  population counts, each clause of the adopt rule, the freeze (once, on committed code, the
+  held-out half refused before it and on another rule's freeze), the report and the repeat
+  comparison.
+* **Planted mistakes: 31 of 31 fail a test** (`planted_code_mutations.json` in the run folder):
+  29 in the harness (a normal's sign, a side's facing limit, the level gap, the quarter, the gap
+  rule, the ground rule dropped, a percentile, the first-return filters, the drain test, the
+  rake's end, the error taken against the wrong number, the wrong home scored, a lidar-ground
+  street method let in, the split, the freeze checks, each adopt clause, the counts, the
+  comparison, the evidence check, an unknown part) and 2 in the truth file (a height mistyped by
+  half a foot; a grade left out). The first pass caught 30: the test for an unknown part was
+  passing for another reason and was rewritten.
+* **Repeat.** Both halves, the population and the report were run twice from the stored points
+  on the frozen commit: the walls, the population and the adopt result are identical but for
+  the seconds.
+
+### 199.9 What this says, and the recommendation
+
+**Do not build "one eave per side".** No setup passed the frozen rule, and the reason is not
+tuning: where a side holds two eaves (71 of 660 sides, one house in four) the right height
+depends on which wall is being measured, and a number per side must be wrong for one of them by
+a storey. The only setup that never breaks a main wall leaves a lower wall untouched.
+
+What the data does support, for Bryan to decide, nothing built: the right height is on the
+shell already. Picking the nearest of a side's eave levels puts all 4 lower walls within 10 %
+(mean 4.7 %) and 15 of 16 main walls (mean 2.8 %). So the useful build is not an automatic
+number but a choice and a flag, behind a setting, off:
+
+1. serve each side's eave levels (height and length) beside the building's one eave;
+2. when a wall photo is placed on a side that holds more than one level, or whose one level is
+   another level from the building's, ask which eave the wall runs to instead of silently using
+   the building's, and flag the wall until answered;
+3. leave the siding row and every side with one level at the building's eave exactly as today.
+
+An automatic pick for a side wholly under one other level (33 sides on 26 houses; va1914's west
+side is one) is right on the one wall measured. One wall is not enough to ship it; it needs
+more measured lower walls first, and porches, which the truth has none of.
+
+**A second finding, not asked for.** h001's east wall is one of the two sloped walls section
+153 fixed (-22 % to -2 %). Under today's squared outline (section 194) that side's ground reads
+0.46 m from the building's, under the 0.5 m line, so the side keeps the building's height and
+the wall is -19.2 % again; under the grid outline the same side reads 0.63 m (checked here:
+both outlines on the same points). 34 of the 660 sides sit between 0.4 and 0.5 m. Nothing was
+changed; section 153's line and the squared outline's sides are worth a look together.
+
+### 199.10 Not verified
+
+* A rate of any kind for lower eaves: 3 different walls on 2 houses, one held out.
+* Porches, dormers and trees over an eave: none is in the truth. The client house (section
+  187.7) was not read by this harness and has no measured wall height.
+* The held-out half was not blind. Each measured house's eave-edge heights were printed while
+  the question was explored, before the harness existed, and section 153 already records
+  va1914's west eave. The held-out walls were never scored before the freeze.
+* Two changes were made after the development half had been seen and before the freeze: a
+  street wall's part is taken from the drawings and not from section 145's own lidar reading
+  (which called a main wall a lower one), and the two runs candidates were added.
+* The new truth walls were read by one reader, twice, from the sheets. il0491's two walls are
+  the house truth's own figure, not re-read. The drawings' "eave" is not one thing (199.2).
+* The 1.5 m level gap, the quarter, the 1 m strip and the percentiles were taken from the
+  product or the literature and not swept.
+* The choice-and-flag build of 199.9 is a proposal. Its "nearest level" number is an upper
+  bound: a person picking with the truth in hand, not an engineer picking from a photo.
+* No screen, no live stack, no database.
+
+### 199.11 Records
+
+- **Harness:** `backEnd/evals/side_eaves.py` (stages `walls`, `population`, `freeze`, `report`,
+  `compare`). **Truth read for this section:** `backEnd/evals/fixtures/side_eaves/walls_v1.json`.
+- **Tests:** `backEnd/tests/unit/evals/test_side_eaves.py`, 24 tests; one row in
+  `backEnd/tests/LEDGER.md`.
+- **Run files** (private; `evals.registry --component side_eaves` lists them):
+  `$BASIS_EVAL_DATA_DIR/verification/side_eaves/v1/`: `frozen.json`, `dev_run1`,
+  `heldout_run1`, `population_run1`, `report_run1`, the repeats `*_run2`,
+  `planted_code_mutations.json` and `run.sh`.
