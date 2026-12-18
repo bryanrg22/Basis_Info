@@ -1184,6 +1184,18 @@ class Settings(BaseSettings):
     # share on M1's eave. On (EVAL_REPORT 111): the measure tool's facade mode is offered
     # (GET /v1/capabilities facade_measure) and an asset correction may carry a measurement in
     # space "facade" (basis.domain.traced); off: such a correction is refused (422).
+    # GEO_FACADE_NO_LENS (false; EVAL_REPORT 187): with GEO_FACADE, a facade measurement may carry
+    # `no_lens: "v1"`: a wall photo with no lens in its file (the client's photos carry no EXIF) is
+    # sized by the four corners of a known rectangle (a side the photo shows whole, or length and
+    # height typed) or, with one known dimension, near square-on within a bound that holds for every
+    # lens up to 50 mm (35 mm equivalent), refused past 5 % (GEO_FACADE_NO_LENS_OBLIQUE), instead of
+    # by a focal length solved from its vanishing points, which a level, square-on photo does not
+    # have (GEO_FACADE_NO_FOCAL). On the HABS houses, near square-on matched the file's lens on the
+    # same placings (net 15.4 % against 15.2 % mean absolute error, 10 placings); four corners sized
+    # 10 of the engineer's 13 placings at 1.0 % net, near square-on 3 (the other photos are turned
+    # too far and refused); the client study's north side, refused before, was sized. Off by
+    # default: one client side only, and its lidar eave is the porch's (section 187.7). Off: such a
+    # correction is refused (422) and GET /v1/capabilities facade_no_lens is false.
     # GEO_PHOTO_WALLS (false; EVAL_REPORT 180): GET .../property/public says which side of the
     # lidar shell faces the street (`lidar.shell.street`, from where the property capture's
     # street picture was taken; 6 of 6 labelled houses right, refused at a corner or with no
@@ -1396,6 +1408,7 @@ class Settings(BaseSettings):
     # fails the gather. false: no request made, the records as before.
     geo_source_dates: bool = True
     geo_facade: bool = False
+    geo_facade_no_lens: bool = False
     geo_photo_walls: bool = False
     geo_site_tolerance_pct: float = Field(default=5.0, gt=0, le=100)
     geo_recent_hours: float = Field(default=12.0, ge=0, le=720)

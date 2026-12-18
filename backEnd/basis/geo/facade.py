@@ -48,6 +48,29 @@ the Forensic Use of Photogrammetry" 2022; `measure_research/ground_photos_2026-1
 both, the wall's rectangle is known and no lens is needed; where the lens is known the photo's
 own shape is compared with the two (:attr:`Facade.ruler_gap_pct`).
 
+**Without a lens** (EVAL_REPORT 187; ``no_lens``, asked for by the caller). A height alone
+cannot size a photographed wall without the camera: the wall's height over its length under a
+focal length ``f`` is ``sqrt(g12^2 + g22^2 + f^2 g32^2) / sqrt(g11^2 + g21^2 + f^2 g31^2)``
+(``g`` the centred homography; the norms of ``K^-1 G``'s first two columns), one equation with
+``f`` in it, and a level, square-on photo has no vanishing point to solve ``f`` from
+(``GEO_FACADE_NO_FOCAL``). Two published facts make it measurable anyway:
+
+* *Four corners of a known rectangle* fix the plane's homography with no camera at all (the
+  direct linear transform of four point correspondences, Hartley and Zisserman 4.1; metric
+  rectification from a known length ratio and a right angle, D. Liebowitz and A. Zisserman,
+  "Metric rectification for perspective images of planes", CVPR 1998). With the wall's length
+  and height both known, :func:`measure` already sizes it that way.
+* *Near square-on* (a similarity between the wall and its image): at ``f = 0`` the shape
+  above is what a photo parallel to the wall shows, and the true shape lies between it and the
+  shape under the longest lens the photo can have been taken with
+  (:data:`NO_LENS_MAX_FOCAL_35MM`, an uncropped frame's 35 mm equivalent), because the shape
+  is monotone in ``f^2``. Under a pure turn ``t`` of the wall the square-on length is the true
+  length times ``cos t``; under a pure pitch ``p`` of the camera, the true length over ``cos p``.
+  The wall is sized square-on when the two shapes are within :data:`NO_LENS_TOLERANCE_PCT`
+  (the bound is kept, :attr:`Facade.no_lens_bound_pct`), and refused as too oblique to size
+  without a lens otherwise (``GEO_FACADE_NO_LENS_OBLIQUE``). No lens value is assumed: the
+  bound holds for every lens up to the longest.
+
 **Refusals** (each a ``code`` and a reason in :attr:`Facade.refusals`; nothing is guessed):
 corners that are not a convex quadrilateral, or a wall narrower than ``MIN_WALL_PX`` in the
 photo (``GEO_FACADE_UNREADABLE``); no field of view and vanishing points that cannot give one
@@ -73,7 +96,9 @@ from basis.errors.codes import E
 Point = tuple[float, float]
 OpeningKind = Literal["window", "door", "garage", "other"]
 Ruler = Literal["length", "height", "both"]
-FocalFrom = Literal["field of view", "vanishing points", "square-on", "the two rulers"]
+FocalFrom = Literal[
+    "field of view", "vanishing points", "square-on", "the two rulers", "no lens, near square-on"
+]
 
 # A corner placed by hand or by a model on a 1024 px photo is good to a few pixels.
 CORNER_SIGMA_PX: Final = 3.0
@@ -89,6 +114,13 @@ MAX_FOV_DEG: Final = 130.0
 INSIDE_TOLERANCE: Final = 0.04
 # Opposite edges this close to parallel are taken as parallel (a square-on view).
 SQUARE_ON_DEG: Final = 0.05
+# Without a lens (module doc; EVAL_REPORT 187): the longest lens a wall photo is taken to have
+# been taken with, as its 35 mm equivalent (a phone's main and wide cameras are 13 to 28 mm, its
+# 2x crop about 48 to 52; an uncropped frame), and how far the shape under it may be from the
+# square-on shape before the wall is refused.
+NO_LENS_MAX_FOCAL_35MM: Final = 50.0
+NO_LENS_TOLERANCE_PCT: Final = 5.0
+FRAME_35MM_DIAGONAL_MM: Final = math.hypot(36.0, 24.0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,6 +183,9 @@ class Facade:
     # height given, in percent (a corner misplaced, a wrong lens, or not the wall the rulers
     # are for).
     ruler_gap_pct: float | None = None
+    # Sized without a lens, near square-on (module doc): how far the dimension the photo gave
+    # could be off for any lens up to the longest, in percent (added to every expected error).
+    no_lens_bound_pct: float | None = None
     expected_error_pct: dict[str, float] = field(default_factory=dict)
     left_out: tuple[str, ...] = ()
     code: str | None = None  # the whole facade refused
@@ -349,6 +384,48 @@ def _core_both(camera: Camera, wall: Quad, ratio: float) -> _Core | None:
     return _Core(aspect, focal_or_none, "the two rulers", skew, view, g)
 
 
+def max_focal_px(camera: Camera, focal_35mm: float = NO_LENS_MAX_FOCAL_35MM) -> float:
+    """A 35 mm equivalent focal length in this photo's pixels (on the frame's diagonal, CIPA
+    DC-008, as :func:`basis.vision.camera.hfov_deg` reads it)."""
+    return focal_35mm / FRAME_35MM_DIAGONAL_MM * math.hypot(camera.width_px, camera.height_px)
+
+
+def shape_at_focal(gc: NDArray[np.float64], focal: float) -> float:
+    """The wall's length over its height the corners give under a focal length ``focal`` px
+    (module doc, "Without a lens"); ``focal = 0`` is the square-on shape."""
+    across = math.sqrt(gc[0, 0] ** 2 + gc[1, 0] ** 2 + (focal * gc[2, 0]) ** 2)
+    up = math.sqrt(gc[0, 1] ** 2 + gc[1, 1] ** 2 + (focal * gc[2, 1]) ** 2)
+    return across / up
+
+
+@dataclass(frozen=True, slots=True)
+class NoLensShape:
+    """The square-on shape of a wall photographed with no lens known, and its bound."""
+
+    length_over_height: float  # square-on
+    bound_pct: (
+        float  # how far the dimension the photo gives can be off, for any lens up to the longest
+    )
+    g: NDArray[np.float64]
+
+
+def no_lens_shape(camera: Camera, wall: Quad, given: Literal["length", "height"]) -> NoLensShape:
+    """The wall's square-on shape and how far it can be from the truth for every lens up to
+    :data:`NO_LENS_MAX_FOCAL_35MM` (module doc): with the height given the length is
+    ``height x shape``, and its bound is the square-on shape against the shape under the
+    longest lens, relative to the latter; with the length given, the other way about."""
+    g = square_to_quad(wall)
+    gc = _centred(g, camera)
+    gc = gc / np.linalg.norm(gc)
+    square = shape_at_focal(gc, 0.0)
+    longest = shape_at_focal(gc, max_focal_px(camera))
+    # The square-on dimension against the truth under each lens (the error, relative to the
+    # truth): the length H x square against H x shape(f); the height L / square against
+    # L / shape(f). Monotone in f, so the longest lens is the worst.
+    ratio = square / longest if given == "height" else longest / square
+    return NoLensShape(square, 100.0 * abs(ratio - 1.0), g)
+
+
 def _opening(
     g: NDArray[np.float64], o: Opening, width_m: float, height_m: float
 ) -> MeasuredOpening | None:
@@ -385,12 +462,16 @@ def measure(
     wall_height_m: float | None = None,
     occluded_share: float | None = None,
     corner_sigma_px: float = CORNER_SIGMA_PX,
+    no_lens: bool = False,
 ) -> Facade:
     """The facade on ``wall``'s plane, sized by the ruler given (the module's doc): the wall's
     length ``wall_length_m``, its height from grade to the eave ``wall_height_m``, or both.
 
     ``occluded_share`` is the caller's estimate of how much of the wall is hidden (``None``:
-    not known, taken as visible)."""
+    not known, taken as visible). ``no_lens`` (EVAL_REPORT 187): where the camera has no field
+    of view and one ruler is given, the wall is sized near square-on within the stated bound
+    (module doc, "Without a lens") instead of by a focal length solved from its vanishing
+    points; with a field of view, or both rulers, it changes nothing."""
     _positive("length", wall_length_m)
     _positive("height", wall_height_m)
     if wall_length_m is None and wall_height_m is None:
@@ -418,11 +499,31 @@ def measure(
             refusals=(("wall", E.GEO_FACADE_UNREADABLE, why),),
         )
     core: _Core | None
+    shape: NoLensShape | None = None
     if ruler == "both" and camera.hfov_deg is None:
         # The rectangle is known: no lens is needed, and none is solved from the vanishing
         # points (EVAL_REPORT 152.3: that focal length is the unsteady part).
         assert wall_length_m is not None and wall_height_m is not None
         core = _core_both(camera, wall, wall_height_m / wall_length_m)
+    elif no_lens and camera.hfov_deg is None:
+        # One ruler and no lens: near square-on, within the bound (EVAL_REPORT 187).
+        shape = no_lens_shape(camera, wall, "height" if ruler == "height" else "length")
+        core = None
+        if shape.bound_pct > NO_LENS_TOLERANCE_PCT:
+            why = (
+                f"with no lens the wall's {'length' if ruler == 'height' else 'height'} could "
+                f"be off by up to {shape.bound_pct:.0f} % (over {NO_LENS_TOLERANCE_PCT:.0f} "
+                f"for a lens up to {NO_LENS_MAX_FOCAL_35MM:.0f} mm): the photo is too far from "
+                "square-on to size without its lens"
+            )
+            return replace(
+                base,
+                wall_px=wall_px,
+                focal_from="no lens, near square-on",
+                no_lens_bound_pct=shape.bound_pct,
+                code=E.GEO_FACADE_NO_LENS_OBLIQUE,
+                refusals=(("wall", E.GEO_FACADE_NO_LENS_OBLIQUE, why),),
+            )
     else:
         found = _core(camera, wall)
         if isinstance(found, tuple):
@@ -437,6 +538,10 @@ def measure(
         skew_deg=core.skew_deg,
     )  # fmt: skip
     seen = replace(seen, wall_px=wall_px)
+    if shape is not None:
+        seen = replace(
+            seen, focal_from="no lens, near square-on", no_lens_bound_pct=shape.bound_pct
+        )
     if core is not None and core.view_deg > MAX_VIEW_DEG:
         why = f"the wall is seen {core.view_deg:.0f} degrees off square, over {MAX_VIEW_DEG:.0f}"
         return replace(
@@ -459,6 +564,11 @@ def measure(
         length, height = wall_length_m, wall_height_m
         if core is not None and core.focal_from == "field of view":
             seen = replace(seen, ruler_gap_pct=100.0 * (length * core.aspect - height) / height)
+    elif shape is not None and wall_length_m is not None:
+        length, height = wall_length_m, wall_length_m / shape.length_over_height
+    elif shape is not None:
+        assert wall_height_m is not None
+        length, height = wall_height_m * shape.length_over_height, wall_height_m
     elif wall_length_m is not None:
         assert core is not None
         length, height = wall_length_m, wall_length_m * core.aspect
@@ -469,10 +579,12 @@ def measure(
     gross = length * height
     out = replace(seen, wall_length_m=length, height_m=height, gross_m2=gross)
     rulers = (wall_length_m, wall_height_m)
+    lens_free = shape is not None
     if occluded_share is not None and occluded_share > MAX_OCCLUDED_SHARE:
         why = f"{occluded_share:.0%} of the wall is hidden: its openings cannot be counted"
         out = replace(out, refusals=(("openings", E.GEO_FACADE_OCCLUDED, why),))
-        return replace(out, expected_error_pct=_expected(camera, wall, rulers, (), corner_sigma_px))
+        errors = _expected(camera, wall, rulers, (), corner_sigma_px, no_lens=lens_free)
+        return replace(out, expected_error_pct=_with_bound(errors, shape))
     measured: list[MeasuredOpening] = []
     left_out: list[str] = []
     for i, o in enumerate(openings):
@@ -496,17 +608,33 @@ def measure(
         left_out=tuple(left_out),
     )
     kept = [o for o in openings if is_convex(o.quad.points()) and _opening(g, o, 1.0, 1.0)]
-    return replace(out, expected_error_pct=_expected(camera, wall, rulers, kept, corner_sigma_px))
+    errors = _expected(camera, wall, rulers, kept, corner_sigma_px, no_lens=lens_free)
+    return replace(out, expected_error_pct=_with_bound(errors, shape))
+
+
+def _with_bound(errors: dict[str, float], shape: NoLensShape | None) -> dict[str, float]:
+    """The corners' expected error, plus, for a wall sized without a lens, the square-on
+    bound: the length (or height), the openings and the net face all scale with the one
+    dimension the photo gave, so each can be off by the bound more ("up to", added)."""
+    if shape is None:
+        return errors
+    return {key: value + shape.bound_pct for key, value in errors.items()}
 
 
 Rulers = tuple[float | None, float | None]  # the wall's length and its height, as given
 
 
 def _quantities(
-    camera: Camera, wall: Quad, rulers: Rulers, openings: Sequence[Opening]
+    camera: Camera,
+    wall: Quad,
+    rulers: Rulers,
+    openings: Sequence[Opening],
+    *,
+    no_lens: bool = False,
 ) -> dict[str, float] | None:
     """What the corners decide under these rulers: the height (the length given), the length
-    (the height given), neither (both given); and the openings and the net face."""
+    (the height given), neither (both given); and the openings and the net face. ``no_lens``:
+    the one dimension the photo gives is its square-on shape's (EVAL_REPORT 187)."""
     given_length, given_height = rulers
     q: dict[str, float] = {}
     if given_length is not None and given_height is not None:
@@ -514,6 +642,18 @@ def _quantities(
         if not is_convex(wall.points()):
             return None
         g = square_to_quad(wall)
+    elif no_lens:
+        if not is_convex(wall.points()):
+            return None
+        shape = no_lens_shape(camera, wall, "length" if given_length is not None else "height")
+        g = shape.g
+        if given_length is not None:
+            length, height = given_length, given_length / shape.length_over_height
+            q["height"] = height
+        else:
+            assert given_height is not None
+            length, height = given_height * shape.length_over_height, given_height
+            q["length"] = length
     else:
         core = _core(camera, wall)
         if isinstance(core, tuple):
@@ -543,11 +683,13 @@ def _expected(
     rulers: Rulers,
     openings: Sequence[Opening],
     sigma: float,
+    *,
+    no_lens: bool = False,
 ) -> dict[str, float]:
     """First-order error (Criminisi): each of the wall's and the openings' corners moved by
     ``sigma`` pixels in x and in y, the quantities' changes added in quadrature, as a percent
     of each quantity. The rulers' own error is not in it."""
-    base = _quantities(camera, wall, rulers, openings)
+    base = _quantities(camera, wall, rulers, openings, no_lens=no_lens)
     if base is None:
         return {}
     step = 0.5
@@ -565,12 +707,14 @@ def _expected(
     for which, k in targets:
         for axis in (0, 1):
             if which < 0:
-                got = _quantities(camera, moved(wall, k, axis, step), rulers, openings)
+                got = _quantities(
+                    camera, moved(wall, k, axis, step), rulers, openings, no_lens=no_lens
+                )
             else:
                 shifted = list(openings)
                 o = shifted[which]
                 shifted[which] = Opening(o.kind, moved(o.quad, k, axis, step))
-                got = _quantities(camera, wall, rulers, shifted)
+                got = _quantities(camera, wall, rulers, shifted, no_lens=no_lens)
             if got is None:
                 continue
             for key, value in got.items():
@@ -711,10 +855,13 @@ __all__ = [
     "MIN_WALL_PX",
     "SIDE_GRADE_MIN_M",
     "SIDE_MATCH_PCT",
+    "NO_LENS_MAX_FOCAL_35MM",
+    "NO_LENS_TOLERANCE_PCT",
     "Camera",
     "Facade",
     "FocalFrom",
     "MeasuredOpening",
+    "NoLensShape",
     "Opening",
     "Quad",
     "Ruler",
@@ -723,8 +870,11 @@ __all__ = [
     "is_convex",
     "main_axis_deg",
     "matching_sides",
+    "max_focal_px",
     "measure",
+    "no_lens_shape",
     "side_height_m",
+    "shape_at_focal",
     "side_width",
     "sides",
     "square_to_quad",

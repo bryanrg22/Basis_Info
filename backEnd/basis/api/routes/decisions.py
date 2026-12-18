@@ -222,6 +222,7 @@ def check_correction_values(
     traced_measurement: bool = True,
     facade_measure: bool = False,
     raised_measure: bool = False,
+    facade_no_lens: bool = False,
 ) -> None:
     """422 naming every count the rooms review would refuse (:mod:`basis.domain.counts`): a
     ``component`` ``count`` that is not a whole number from 1 or ``material`` that is not one
@@ -234,12 +235,18 @@ def check_correction_values(
     checked here too (module doc), and refused outright when ``unit_cost_override`` (the
     ``UNIT_COST_OVERRIDE`` setting) is off; so is a traced measurement
     (:func:`measurement_errors`, ``traced_measurement``: the ``TRACED_MEASUREMENT`` setting;
-    ``facade_measure``: ``GEO_FACADE``; ``raised_measure``: ``MEASURE_RAISED_PLANE``)."""
+    ``facade_measure``: ``GEO_FACADE``; ``raised_measure``: ``MEASURE_RAISED_PLANE``;
+    ``facade_no_lens``: ``GEO_FACADE_NO_LENS``)."""
     errors = []
     for index, item in enumerate(corrections):
         errors += unit_cost_errors(index, item, enabled=unit_cost_override)
         errors += measurement_errors(
-            index, item, enabled=traced_measurement, facade=facade_measure, raised=raised_measure
+            index,
+            item,
+            enabled=traced_measurement,
+            facade=facade_measure,
+            raised=raised_measure,
+            no_lens=facade_no_lens,
         )
         errors += annotation_errors(index, item)
         problems: list[str] = []
@@ -278,6 +285,7 @@ async def check_values(corrections: Sequence[CorrectionIn], settings: Settings) 
         traced_measurement=settings.traced_measurement,
         facade_measure=settings.geo_facade,
         raised_measure=settings.measure_raised_plane,
+        facade_no_lens=settings.geo_facade_no_lens,
     )
     if any(traced.MEASUREMENT in item.after for item in corrections):
         await asyncio.to_thread(check)
@@ -535,17 +543,25 @@ def unit_cost_errors(index: int, item: CorrectionIn, *, enabled: bool) -> list[d
 
 
 def measurement_errors(
-    index: int, item: CorrectionIn, *, enabled: bool, facade: bool = False, raised: bool = False
+    index: int,
+    item: CorrectionIn,
+    *,
+    enabled: bool,
+    facade: bool = False,
+    raised: bool = False,
+    no_lens: bool = False,
 ) -> list[dict[str, Any]]:
     """The 422 entries of a correction's traced measurement (none when it carries none). A
     measurement in space ``facade`` (EVAL_REPORT 111) also needs ``GEO_FACADE``; one that
     carries ``raised``, or whose ``original`` does (EVAL_REPORT 128.1, 129.4), also needs
-    ``MEASURE_RAISED_PLANE``."""
+    ``MEASURE_RAISED_PLANE``; a facade any of whose walls (or its original's) carries
+    ``no_lens`` (EVAL_REPORT 187) also needs ``GEO_FACADE_NO_LENS``."""
     if traced.MEASUREMENT not in item.after:
         return []
     value = item.after[traced.MEASUREMENT]
     is_facade = isinstance(value, dict) and value.get("space") == traced.FACADE
     is_raised = _carries_raised(value)
+    is_no_lens = _carries_no_lens(value)
     if item.entity_type != "asset":
         problems = [
             f"measurement is an asset correction's field (the assets review); a "
@@ -563,11 +579,33 @@ def measurement_errors(
             "raised-plane measurements are turned off on this deployment (GET /v1/capabilities "
             "raised_measure)"
         ]
+    elif is_no_lens and not no_lens:
+        problems = [
+            "sizing a wall photo without its lens is turned off on this deployment (GET "
+            "/v1/capabilities facade_no_lens)"
+        ]
     else:
         problems = measurement_problems(item.after)
     return [
         _correction_error(index, "after", problem, CORRECTION_VALUE_ERROR) for problem in problems
     ]
+
+
+def _carries_no_lens(value: Any) -> bool:
+    """Whether a facade measurement, or the original it keeps, has a wall (the first or one of
+    ``other_walls``) carrying ``no_lens``, whatever its value (a bad value is refused only
+    where the method may be asked for at all)."""
+    if not isinstance(value, dict):
+        return False
+    for body in (value, value.get("original")):
+        facade = body.get(traced.FACADE) if isinstance(body, dict) else None
+        if not isinstance(facade, dict):
+            continue
+        others = facade.get("other_walls")
+        walls = [facade, *(others if isinstance(others, list) else [])]
+        if any(isinstance(w, dict) and w.get("no_lens") is not None for w in walls):
+            return True
+    return False
 
 
 def _carries_raised(value: Any) -> bool:

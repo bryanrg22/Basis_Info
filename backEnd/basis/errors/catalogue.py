@@ -4983,6 +4983,21 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         "no",
     ),
     _e(
+        E.GEO_FACADE_NO_LENS_OBLIQUE,
+        "outcome",
+        "a facade measured from a photo without its lens (`basis.geo.facade.measure` with "
+        "`no_lens`, setting `GEO_FACADE_NO_LENS`)",
+        "basis.geo.facade",
+        "The photo has no lens and its wall is sized by one known dimension near square-on; "
+        "for some lens up to the longest a photo is taken to have (50 mm, 35 mm equivalent) "
+        "the other dimension could be off by more than 5 %, so the photo is too far from "
+        "square-on to size without its lens (EVAL_REPORT 187).",
+        "`Facade.code` with this code and `no_lens_bound_pct`; every quantity empty.",
+        "Give the photo's lens, give the wall's length and height both, or use a photo taken "
+        "more squarely to the wall.",
+        "no",
+    ),
+    _e(
         E.GEO_FACADE_OCCLUDED,
         "outcome",
         "a facade measured from a photo (`basis.geo.facade.measure`)",

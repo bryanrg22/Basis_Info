@@ -1701,6 +1701,25 @@ side of the building the photo's group is tied to. Nothing on screen uses it yet
   count every photo of the group and one wall photo shows part of it. Carrying them into rows
   needs a decision first (section 186.7).
 
+## 43. A wall photo without its lens (EVAL_REPORT 187, December 2026)
+
+Behind `GEO_FACADE_NO_LENS` (off; `GET /v1/capabilities facade_no_lens`). Nothing on screen uses it.
+
+* **Where to offer it.** On the `BASIS-GEO-024` refusal (a level photo with no lens in its
+  file), offer "size it without the lens" next to the lens field: resend the same body with
+  `facade.no_lens: "v1"` and no `lens`. Show it only while `facade_no_lens` is true.
+* **The answer to show.** `facade_measured.no_lens.sized` is `four corners` (both dimensions
+  known: exact, no camera needed) or `near square-on` with `bound_pct`: say "sized as if
+  square-on; for any lens up to 50 mm this is within 0.5 %" and show `sized_by` (which
+  dimension, from where and when). The bound is already in the expected error.
+* **A refusal to explain.** `BASIS-GEO-039`: the photo is turned too far from square-on to size
+  without its lens. Offer the lens field, a second known dimension (both typed, or a side the
+  photo shows whole), or a straighter photo; not a retry.
+* **The height that sizes it.** A near square-on size is only as good as the one dimension
+  given. On the client study the lidar's one eave was the porch's for a two-storey front
+  (section 187.7): a typed eave height for the main wall would fix it. A field to type the
+  wall's height beside the side's would use the API as it is.
+
 ## Testing
 
 `web/tests/firm-pages.test.cjs` renders the firm pages (Home, Library, Activity, Team,

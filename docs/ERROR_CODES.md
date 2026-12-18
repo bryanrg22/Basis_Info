@@ -22,7 +22,7 @@ Numbers are never reused. Source of truth: `backEnd/basis/errors/catalogue.py` (
 rendered from it: `uv run python -m basis.errors.catalogue --write`; a test fails while it is
 stale).
 
-435 codes in 30 areas.
+436 codes in 30 areas.
 
 ## API: API: request plumbing (authentication, idempotency, limits, dependencies)
 
@@ -557,6 +557,7 @@ stale).
 | `BASIS-GEO-036` | outcome | the capture worker (`python -m basis.capture`), with `CAPTURE_PIN_DWELLING`; `basis.geo.pin_dwelling` | Several buildings on record carry the typed address (a house and its garage, a complex, two homes on one lot) and the largest is not enough larger than the next to be taken for the dwelling, so the pin was left where the search put it (EVAL_REPORT 182). | The pin's `placement_check.dwelling` (`code`, `ratio`, `areas_m2`, `why`); the check's own `code` stays 028 or 030. | Place the pin on the house by hand before confirming it. | no |
 | `BASIS-GEO-037` | outcome | the capture worker (`python -m basis.capture`), with `CAPTURE_PIN_DWELLING`; `basis.geo.pin_dwelling` | Buildings carrying the typed address stand farther apart than one lot's address can reach, so they are two places carrying it, not one lot's buildings; the pin was left where the search put it (EVAL_REPORT 182). | The pin's `placement_check.dwelling` (`code`, `spread_m`, `why`). | Type the address with its ZIP, or place the pin on the house by hand. | no |
 | `BASIS-GEO-038` | outcome | the capture worker (`python -m basis.capture`), with `CAPTURE_PIN_DWELLING`; `basis.geo.pin_dwelling` | Several buildings carry the typed address and the footprints round them could not be read again to make sure none was missed, so none was taken for the house and the pin was left where the search put it (EVAL_REPORT 182). | The pin's `placement_check.dwelling` (`code`) and the failed read in its `sources`. | Place the pin on the house by hand, or capture again later. | no |
+| `BASIS-GEO-039` | outcome | a facade measured from a photo without its lens (`basis.geo.facade.measure` with `no_lens`, setting `GEO_FACADE_NO_LENS`); `basis.geo.facade` | The photo has no lens and its wall is sized by one known dimension near square-on; for some lens up to the longest a photo is taken to have (50 mm, 35 mm equivalent) the other dimension could be off by more than 5 %, so the photo is too far from square-on to size without its lens (EVAL_REPORT 187). | `Facade.code` with this code and `no_lens_bound_pct`; every quantity empty. | Give the photo's lens, give the wall's length and height both, or use a photo taken more squarely to the wall. | no |
 
 ## SITE: AI-drafted site-item outlines on a top-down view (basis.vision.site_items, EVAL_REPORT 106; off by default, not wired into the pipeline)
 
