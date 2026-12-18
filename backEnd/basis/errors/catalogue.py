@@ -3720,6 +3720,25 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         "no",
         signal="site:COUNT_UNTIED_VIEWS",
     ),
+    _e(
+        E.CHECK_COUNT_VIEW_TIED,
+        "flag",
+        "process_assets",
+        "basis.domain.opening_sides",
+        "With `COUNTED_SIDES=max` and `COUNTED_SIDES_TIE=image_match`, a photo of an outside "
+        "group named for no side (a parking lot, a meter) matched one side's photos by local "
+        "image features (one side at the threshold of inliers, no other) and its count joins "
+        "that side's largest count. Image matching cannot tell two identical walls apart "
+        "(EVAL_REPORT 192).",
+        "`review_reasons` `site:COUNT_VIEW_TIED:<group> -> <side>` on the row that carries the "
+        "opening's count; `takeoff.inputs.counted_once.by_side.sides[].photos[]` marks the photo "
+        "`tied_by: image_match` with its score and the named photo it matched, and "
+        "`by_side.ties` keeps every photo asked about (tied, two sides or refused).",
+        "Open the named group's photo beside the matched one; if it shows another side or two "
+        "sides, type the property's count on the row (`quantity`).",
+        "no",
+        signal="site:COUNT_VIEW_TIED",
+    ),
     # ------------------------------------------------------------------ COST
     _e(
         E.COST_YEAR_INDEX_MISSING,

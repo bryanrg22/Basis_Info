@@ -19,6 +19,9 @@ dependencies = [
     "httpx>=0.28.1",
     "numpy>=2.5.5",
     "openai>=3.55.0",
+    # Local image matching (basis.vision.view_tie, EVAL_REPORT 192): SIFT and MAGSAC++; the
+    # threshold was measured on this release. Apache-2.0 (OpenCV), MIT (the wheel packaging).
+    "opencv-python-headless==5.1.0.95",
     "openpyxl>=3.1,<4",
     "pdfplumber>=0.11.10",
     "pgvector>=0.5.1",

@@ -367,6 +367,7 @@ class E:
     CHECK_FOLDED_ROW_DIFFERS = "BASIS-CHECK-076"
     CHECK_OUTSIDE_ROOM_IN_SLICES = "BASIS-CHECK-077"
     CHECK_COUNT_UNTIED_VIEWS = "BASIS-CHECK-078"
+    CHECK_COUNT_VIEW_TIED = "BASIS-CHECK-079"
 
     # ---------------------------------------------------------------- cost indices
     COST_YEAR_INDEX_MISSING = "BASIS-COST-001"

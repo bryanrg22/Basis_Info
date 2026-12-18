@@ -985,6 +985,22 @@ class Settings(BaseSettings):
     # sides exact and 21 of 21 photographed twice or more (191.3). Off by default: one client
     # house and one HABS house with a side photographed twice; Bryan's to turn on (191.8).
     counted_sides: Literal["off", "max"] = "off"
+    # COUNTED_SIDES_TIE (EVAL_REPORT 192, basis.vision.view_tie): with COUNTED_SIDES=max, what
+    # is done with an outside photo whose group is named for no side (a parking lot, a meter)
+    # and shows an opening. ``off`` (the default): nothing; its count is not added and the row
+    # says so (site:COUNT_UNTIED_VIEWS). ``image_match``: it is matched against the photos of
+    # the groups named for a side by local features (RootSIFT, mutual ratio-test matches, the
+    # inliers of one homography by MAGSAC++, counted when they cover 2 % of the photo) and tied
+    # to a side when that side's photos reach 14 inliers and no other side's do; for each label
+    # it shows it then counts toward that side's largest count, recorded tied_by image_match
+    # with its score and the photo it matched, and the row says so (site:COUNT_VIEW_TIED).
+    # Two sides at the threshold (a corner view) or none: not tied, flagged as before. On 13
+    # development photos (two HABS houses) and the client study's 13 outside photos held out:
+    # no wrong tie inside a house or in 39 trials across houses; the client's parking-lot
+    # photo tied to the left side (18 inliers), every other photo refused (192.4). Off by
+    # default: two houses chose the threshold, its safe range is narrow (13 to 15), and
+    # learned features were not compared (no weights on the machine); Bryan's to turn on.
+    counted_sides_tie: Literal["off", "image_match"] = "off"
 
     # Property pictures (docs/review_2026-10-15/PROPERTY_CAPTURE.md, docs/api/PROPERTY_CAPTURE.md,
     # EVAL_REPORT section 98): a separate worker (`python -m basis.capture`) opens the property in

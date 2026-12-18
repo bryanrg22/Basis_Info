@@ -12,11 +12,17 @@ rule prices 13 windows from outside.
 * ``off`` (the default): today's rule, with no by-side record anywhere;
 * the side rule stands aside where no group is named for a side, and under ``suggest`` and
   ``per_group``;
-* every row that is not an opening is written as with the setting off.
+* every row that is not an opening is written as with the setting off;
+* ``COUNTED_SIDES_TIE=image_match`` (EVAL_REPORT 192): a parking-lot photo of the left wall
+  (made-up wall images, the left side's photo seen again from elsewhere) is tied to the left
+  side by image matching and its 4 windows are the left side's count, recorded and flagged; a
+  corner view of the front and right and an unreadable file stay untied; with the setting off
+  the same house writes the same records as without images.
 """
 
 from __future__ import annotations
 
+import io
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -32,6 +38,7 @@ from basis.db.session import session_scope
 from basis.domain import counted_items as ci
 from basis.domain import opening_sides
 from basis.vision.rooms import ROOM_INVENTORY_SOURCE
+from evals.tie_untied_views import side_by_side, synthetic_wall, warped
 
 from .conftest import Env
 from .test_counted_items_pipeline import Counted, dollars, quantities, reasons
@@ -74,7 +81,9 @@ HOUSE: Groups = {
 class Sides(Counted):
     """The made-up house: every photo's own rows and each group's room-step rows."""
 
-    async def sided(self, groups: Groups | None = None) -> dict[str, Row]:
+    async def sided(
+        self, groups: Groups | None = None, images: dict[str, bytes] | None = None
+    ) -> dict[str, Row]:
         await seed_extraction(self.base, self.seeded, MEASURED_FIELDS)
         async with session_scope(self.base.sessionmaker) as session:
             repo = RoomRepository(session)
@@ -87,12 +96,15 @@ class Sides(Counted):
                     source="stub",
                 )
                 for file, counts in photos.items():
+                    content = (images or {}).get(file)
                     photo, _ = await _document(
                         session,
                         self.seeded.study_id,
                         self.seeded.owner_id,
                         DocumentKind.PHOTO,
                         file,
+                        storage=self.deps.storage if content is not None else None,
+                        content=content,
                     )
                     await repo.assign_photo(
                         study_id=self.seeded.study_id,
@@ -275,3 +287,102 @@ async def test_the_rows_that_are_not_openings_are_unchanged_and_a_rejection_keep
     assert sum(quantities(rows, "window").values()) == D("9.00")
     (record,) = [r for r in by_side_records(rows) if r.get("count") == 9]
     assert [s["side"] for s in record["sides"]] == ["front", "left", "right"]
+
+
+# ------------------------------------------------------------------ tied by image match (192)
+
+
+def _jpeg(image: Any) -> bytes:
+    out = io.BytesIO()
+    image.save(out, format="JPEG", quality=90)
+    return out.getvalue()
+
+
+TIED_HOUSE: Groups = {
+    **{k: v for k, v in HOUSE.items() if k != "Gas Meter"},
+    "Parking Lot": ("parking", {"08_Parking Lot.jpg": {"window": 4}}, {"window": 4}),
+    "Corner": ("exterior", {"09_Corner.jpg": {"window": 5}}, {"window": 5}),
+    "Gas Meter": ("exterior", {"12_Gas Meter.jpg": {"window": 1}}, {"window": 1}),
+}
+
+
+def tied_images() -> dict[str, bytes]:
+    """The walls as made-up images: the parking lot shows the left wall from elsewhere, the
+    corner half the front beside half the right; the gas meter's file is never stored."""
+    walls = {s: synthetic_wall(n) for n, s in enumerate(("front", "left", "right"))}
+    return {
+        "04_Property Front.jpg": _jpeg(warped(walls["front"], 1, 0.03)),
+        "05_Property Front.jpg": _jpeg(walls["front"]),
+        "06_Property Left Side.jpg": _jpeg(walls["left"]),
+        "07_Property Right Side.jpg": _jpeg(walls["right"]),
+        "08_Parking Lot.jpg": _jpeg(warped(walls["left"], 2)),
+        "09_Corner.jpg": _jpeg(side_by_side(warped(walls["front"], 3), warped(walls["right"], 4))),
+        "20_Bed.jpg": _jpeg(synthetic_wall(40)),
+        "30_Garage.jpg": _jpeg(synthetic_wall(41)),
+    }
+
+
+async def test_a_parking_lot_photo_of_the_left_wall_is_tied_to_the_left(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    tmp_path: Path,  # noqa: F811
+) -> None:
+    site = Sides(
+        deps,
+        analyzed,
+        activity_env,
+        tmp_path,
+        counted_sides="max",
+        counted_sides_tie="image_match",
+    )
+    rows = await site.sided(TIED_HOUSE, tied_images())
+    windows = of(rows, "window")
+    (carrier,) = carriers(rows, "window")
+    # front 4, left max(2, the parking lot's 4), right 3.
+    assert sum(quantities(rows, "window").values()) == D("11.00")
+    _, takeoff, _ = windows[carrier]
+    sides = takeoff.inputs[ci.COUNTED_INPUT]["by_side"]
+    assert [(s["side"], s["count"]) for s in sides["sides"]] == [
+        ("front", 4),
+        ("left", 4),
+        ("right", 3),
+    ]
+    left = {p["file"]: p for p in sides["sides"][1]["photos"]}
+    parking = left["08_Parking Lot.jpg"]
+    assert parking["tied_by"] == "image_match" and parking["group"] == "Parking Lot"
+    assert parking["matched_file"] == "06_Property Left Side.jpg"
+    assert parking["score"] >= 14
+    assert "tied_by" not in left["06_Property Left Side.jpg"]
+    # The corner (two sides) and the gas meter (no file) stay untied and flagged.
+    assert sides["untied"] == [{"group": "Corner", "count": 5}, {"group": "Gas Meter", "count": 1}]
+    outcomes = {t["group"]: (t["outcome"], t.get("note")) for t in sides["ties"]}
+    assert outcomes == {
+        "Corner": ("two_sides", None),
+        "Gas Meter": ("refused", "the photo could not be read"),
+        "Parking Lot": ("tied", None),
+    }
+    assert reasons(windows[carrier]) == [
+        "site:COUNT_UNTIED_VIEWS:Corner, Gas Meter",
+        "site:COUNT_VIEW_TIED:Parking Lot -> left",
+    ]
+    assert "left 4 (the largest of 2 photos, 1 tied by image match)" in (takeoff.formula or "")
+
+
+async def test_off_writes_what_the_side_rule_writes_without_image_matching(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    tmp_path: Path,  # noqa: F811
+) -> None:
+    """The same house and images with ``COUNTED_SIDES_TIE=off``: no file is read, no record
+    has a tie, and the parking lot is untied as in section 191."""
+    site = Sides(deps, analyzed, activity_env, tmp_path, counted_sides="max")
+    assert site.deps.settings.counted_sides_tie == "off"
+    rows = await site.sided(TIED_HOUSE, tied_images())
+    assert sum(quantities(rows, "window").values()) == D("9.00")
+    for record in by_side_records(rows):
+        assert "ties" not in record
+        assert all("tied_by" not in p for s in record["sides"] for p in s["photos"])
+    (carrier,) = carriers(rows, "window")
+    assert "COUNT_VIEW_TIED" not in (of(rows, "window")[carrier][0].review_reason or "")

@@ -24,6 +24,14 @@ rows) and the side its group's name says it shows (:func:`basis.geo.photo_walls.
   row says so. The sides expected are the four elevations in the vocabulary the groups use
   (front, left, right, rear; or north, east, south, west).
 
+**A photo tied by image match** (``COUNTED_SIDES_TIE=image_match``, EVAL_REPORT 192): a photo
+in a group named for no side that :mod:`basis.vision.view_tie` matched to one side's photos
+(one side at the threshold, no other) counts toward that side's largest count like a photo of
+the side, and its record says how (``tied_by: image_match``, the score, the photo it matched).
+Every attempt is kept (:attr:`SideCount.ties`): tied, two sides (a corner view: not counted) or
+refused (still untied and flagged). The row says which groups were tied
+(``site:COUNT_VIEW_TIED``) for the engineer to confirm.
+
 The rule stands aside (``None`` with the reason) when no outside photo ties to a side (an
 upload of ``IMG_1234`` files), when the groups mix relative and compass words (which side is
 "north" of the front is not known here), and, per label, when a photo tied to no side shows
@@ -37,7 +45,7 @@ from __future__ import annotations
 import statistics
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any, Final
 
@@ -55,6 +63,9 @@ COMPASS: Final[tuple[str, ...]] = ("north", "east", "south", "west")
 # CHECK_COUNT_UNTIED_VIEWS): ``<reason>:<sides or groups>``.
 MISSING_REASON: Final = "measure:SIDE_NOT_PHOTOGRAPHED"
 UNTIED_REASON: Final = "site:COUNT_UNTIED_VIEWS"
+# A group tied to a side by image match (CHECK_COUNT_VIEW_TIED): ``<reason>:<group> -> <side>``.
+TIED_REASON: Final = "site:COUNT_VIEW_TIED"
+TIED_BY: Final = "image_match"
 
 
 def side_max(counts: Sequence[int]) -> int:
@@ -72,6 +83,44 @@ def side_median(counts: Sequence[int]) -> int:
 
 
 @dataclass(frozen=True, slots=True)
+class PhotoTie:
+    """What image matching decided for one photo of a group named for no side
+    (:mod:`basis.vision.view_tie`): ``tied`` to ``side``; ``two_sides`` (two sides at the
+    threshold, ``sides``); ``refused``. ``score`` is the best side's inliers, ``second`` the
+    next side's, ``matched`` the named photo with the most (document and file), ``spread`` the
+    share of the photo its inliers cover; ``note`` why nothing was matched (an unreadable
+    file)."""
+
+    outcome: str
+    side: str | None
+    score: int
+    second: int
+    threshold: int
+    matched: uuid.UUID | None = None
+    matched_file: str | None = None
+    spread: float = 0.0
+    sides: tuple[str, ...] = ()
+    note: str | None = None
+
+    def record(self) -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "outcome": self.outcome,
+            "side": self.side,
+            "score": self.score,
+            "second": self.second,
+            "threshold": self.threshold,
+            "matched": None if self.matched is None else str(self.matched),
+            "matched_file": self.matched_file,
+            "spread": round(self.spread, 4),
+        }
+        if self.sides:
+            out["sides"] = list(self.sides)
+        if self.note is not None:
+            out["note"] = self.note
+        return out
+
+
+@dataclass(frozen=True, slots=True)
 class SidePhoto:
     """One outside photo: its document, file name, the photo group it is in, and its own
     count per takeoff key (the per-photo rows). ``uploaded``: the day it was uploaded (the
@@ -82,6 +131,27 @@ class SidePhoto:
     group: str
     counts: Mapping[str, int]
     uploaded: date | None = None
+    # Set when the photo's group is named for no side and image matching tied it (192).
+    tie: PhotoTie | None = None
+
+
+def _photo_record(p: SidePhoto, key: str) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "document": str(p.document),
+        "file": p.file,
+        "group": p.group,
+        "count": int(p.counts.get(key, 0)),
+        # The source date: the photos' files carry none (152.6); the upload day is the
+        # latest the photo can have been taken.
+        "taken": None,
+        "uploaded": None if p.uploaded is None else p.uploaded.isoformat(),
+    }
+    if p.tie is not None:
+        out["tied_by"] = TIED_BY
+        out["score"] = p.tie.score
+        out["matched"] = None if p.tie.matched is None else str(p.tie.matched)
+        out["matched_file"] = p.tie.matched_file
+    return out
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,19 +166,7 @@ class Side:
         return {
             "side": self.side,
             "count": self.count,
-            "photos": [
-                {
-                    "document": str(p.document),
-                    "file": p.file,
-                    "group": p.group,
-                    "count": int(p.counts.get(key, 0)),
-                    # The source date: the photos' files carry none (152.6); the upload day
-                    # is the latest the photo can have been taken.
-                    "taken": None,
-                    "uploaded": None if p.uploaded is None else p.uploaded.isoformat(),
-                }
-                for p in self.photos
-            ],
+            "photos": [_photo_record(p, key) for p in self.photos],
         }
 
 
@@ -122,19 +180,38 @@ class SideCount:
     # Outside groups tied to no side that show the label: (group, the largest count of its
     # photos), in the groups' order.
     untied: tuple[tuple[str, int], ...]
+    # Every photo of a group named for no side that shows the label and that image matching
+    # was asked about (COUNTED_SIDES_TIE=image_match): (group, file, document, what it
+    # decided); None when the setting is off.
+    ties: tuple[tuple[str, str, uuid.UUID, PhotoTie], ...] | None = None
 
     @property
     def count(self) -> int:
         return sum(s.count for s in self.sides)
 
     def record(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "rule": RULE,
             "count": self.count,
             "sides": [s.record(self.key) for s in self.sides],
             "missing": list(self.missing),
             "untied": [{"group": g, "count": n} for g, n in self.untied],
         }
+        if self.ties is not None:
+            out["ties"] = [
+                {"group": g, "file": f, "document": str(d), **t.record()}
+                for g, f, d, t in self.ties
+            ]
+        return out
+
+    def tied_groups(self) -> list[tuple[str, str]]:
+        """(group, side) of every photo tied by image match, once each, in the sides' order."""
+        out: dict[tuple[str, str], None] = {}
+        for s in self.sides:
+            for p in s.photos:
+                if p.tie is not None:
+                    out[(p.group, s.side)] = None
+        return list(out)
 
     def words(self) -> str:
         """The count in words for the carrying row's formula."""
@@ -142,6 +219,9 @@ class SideCount:
         for s in self.sides:
             n = len(s.photos)
             many = f"the largest of {n} photos" if n > 1 else "1 photo"
+            tied = sum(1 for p in s.photos if p.tie is not None)
+            if tied:
+                many += f", {tied} tied by image match"
             parts.append(f"{s.side} {s.count} ({many})")
         said = f"by side, the largest count of any one photo of each: {', '.join(parts)}"
         if self.missing:
@@ -158,6 +238,9 @@ class SideCount:
             out.append(f"{MISSING_REASON}:{', '.join(self.missing)}")
         if self.untied:
             out.append(f"{UNTIED_REASON}:{', '.join(g for g, _ in self.untied)}")
+        tied = self.tied_groups()
+        if tied:
+            out.append(f"{TIED_REASON}:{', '.join(f'{g} -> {s}' for g, s in tied)}")
         return out
 
 
@@ -186,16 +269,50 @@ def _expected(views: Iterable[str]) -> tuple[str, ...] | None:
     return COMPASS if compass else RELATIVE
 
 
-def by_side(photos: Sequence[SidePhoto], keys: Iterable[str]) -> BySide:
+def references(
+    photos: Sequence[SidePhoto],
+) -> tuple[list[tuple[str, SidePhoto]], list[SidePhoto]]:
+    """The photos whose group names a side, with the side (the references image matching
+    compares with), and those whose group names none (the ones it is asked about), each in a
+    fixed order."""
+    ordered = sorted(photos, key=lambda p: (p.group, p.file, str(p.document)))
+    named: list[tuple[str, SidePhoto]] = []
+    loose: list[SidePhoto] = []
+    for p in ordered:
+        view = photo_walls.view_of(p.group)
+        if view is None:
+            loose.append(p)
+        else:
+            named.append((str(view), p))
+    return named, loose
+
+
+def by_side(
+    photos: Sequence[SidePhoto],
+    keys: Iterable[str],
+    ties: Mapping[uuid.UUID, PhotoTie] | None = None,
+) -> BySide:
     """Each label's count from outside, by side, from every outside photo of a revision (in
-    any order: the result does not depend on it)."""
+    any order: the result does not depend on it). ``ties``: what image matching decided for
+    the photos of groups named for no side, by document (``COUNTED_SIDES_TIE``; ``None`` when
+    off, and the result is then exactly the rule without it)."""
     ordered = sorted(photos, key=lambda p: (p.group, p.file, str(p.document)))
     tied: dict[str, list[SidePhoto]] = {}
+    # Photos tied by image match, by side: each joins a label's side only where it shows the
+    # label (a photo of the left wall's windows says nothing of its doors).
+    matched: dict[str, list[SidePhoto]] = {}
     untied: dict[str, list[SidePhoto]] = {}
+    attempts: list[tuple[SidePhoto, PhotoTie]] = []
     for photo in ordered:
         view = photo_walls.view_of(photo.group)
         if view is None:
-            untied.setdefault(photo.group, []).append(photo)
+            found = None if ties is None else ties.get(photo.document)
+            if found is not None:
+                attempts.append((photo, found))
+            if found is not None and found.outcome == "tied" and found.side is not None:
+                matched.setdefault(found.side, []).append(replace(photo, tie=found))
+            else:
+                untied.setdefault(photo.group, []).append(photo)
         else:
             tied.setdefault(str(view), []).append(photo)
     if not tied:
@@ -212,17 +329,21 @@ def by_side(photos: Sequence[SidePhoto], keys: Iterable[str]) -> BySide:
     counts: dict[str, SideCount] = {}
     aside_keys: dict[str, str] = {}
     for key in dict.fromkeys(keys):
+        shown = {
+            side: tied[side] + [p for p in matched.get(side, []) if int(p.counts.get(key, 0)) > 0]
+            for side in sides_seen
+        }
         sides = tuple(
             Side(
                 side,
-                side_max([int(p.counts.get(key, 0)) for p in tied[side]]),
-                tuple(tied[side]),
+                side_max([int(p.counts.get(key, 0)) for p in shown[side]]),
+                tuple(sorted(shown[side], key=lambda p: (p.group, p.file, str(p.document)))),
             )
             for side in sides_seen
         )
         loose = tuple(
-            (group, side_max([int(p.counts.get(key, 0)) for p in shown]))
-            for group, shown in untied.items()
+            (group, side_max([int(p.counts.get(key, 0)) for p in members]))
+            for group, members in untied.items()
         )
         loose = tuple((g, n) for g, n in loose if n > 0)
         total = sum(s.count for s in sides)
@@ -233,7 +354,10 @@ def by_side(photos: Sequence[SidePhoto], keys: Iterable[str]) -> BySide:
                 "photographed are not the whole outside"
             )
             continue
-        counts[key] = SideCount(key, sides, missing, loose)
+        asked = tuple(
+            (p.group, p.file, p.document, t) for p, t in attempts if int(p.counts.get(key, 0)) > 0
+        )
+        counts[key] = SideCount(key, sides, missing, loose, None if ties is None else asked)
     return BySide(counts, aside_keys=aside_keys or None)
 
 
@@ -242,14 +366,18 @@ __all__ = [
     "INPUT",
     "KINDS",
     "MISSING_REASON",
+    "TIED_BY",
+    "TIED_REASON",
     "RELATIVE",
     "RULE",
     "UNTIED_REASON",
     "BySide",
+    "PhotoTie",
     "Side",
     "SideCount",
     "SidePhoto",
     "by_side",
+    "references",
     "side_max",
     "side_median",
 ]

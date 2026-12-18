@@ -51,6 +51,11 @@ HEAVY = frozenset(
         "captioned",
         "sheet",
         "facts",
+        # EVAL_REPORT 192: image matching (decode, SIFT, matching and a homography per pair).
+        "view_features",
+        "image_features",
+        "tie_view",
+        "tie_photos",
     }
 )
 HEAVY_IN_MODULE = {

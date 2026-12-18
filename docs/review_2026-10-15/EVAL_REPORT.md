@@ -36164,3 +36164,186 @@ the setting off and on, no model call. With `max`:
   `evals.registry`), `.../replay_2026-12-18/{main,off,max}/` (exports, opening rows) and
   `.../replay_2026-12-18/founder/` (four numbered pictures, photos of the front to the report
   row), all private.
+
+## 192. Tying a photo group named for no side to the side it shows (2026-12-18)
+
+**The question.** Section 191's side rule (`COUNTED_SIDES=max`) counts a window, door or
+garage door by side from the groups whose names say a side. A group named for no side (the
+client's "Parking Lot", "AC Condenser", "Gas Meter") is named on the row
+(`site:COUNT_UNTIED_VIEWS`) and not added. On the client the left side's windows show best in
+the parking-lot photo, so the left side is counted 3 to 4 under its range and the sides added
+come out 14 % under (191.5). Can a free, local image match tie such a photo to the side it
+shows, safely enough that a wrong side is rare, and what does it change?
+
+Nothing paid: no model call, no cloud change, everything on the CPU. Residential only.
+
+### 192.1 The standard
+
+* **Wide-baseline matching of one scene.** Local features (SIFT, Lowe 2004) with Lowe's ratio
+  test, verified by one geometric model fitted robustly, is the standard test of "these two
+  photos show the same thing" in structure-from-motion (COLMAP's verification stage,
+  Schoenberger and Frahm 2016). RootSIFT (Arandjelovic and Zisserman 2012) is the usual
+  descriptor fix; MAGSAC++ (Barath et al. 2020) the current robust estimator in OpenCV.
+* **Which model.** A building side is close to one plane, and a homography is the model of
+  one plane seen from two places (Hartley and Zisserman, chapter 13); a fundamental matrix
+  accepts any rigid scene and so also accepts repeated structure elsewhere in it.
+* **The known failure.** Distinct surfaces that look alike (two walls with the same siding and
+  windows, cabinet doors) give consistent false matches: the "doppelganger" problem (Cai et al.
+  2023), measured here already in section 16 (kitchen 21 and 22, two walls, 37
+  fundamental-matrix inliers with ratio 0.75). The defences in the literature: a stricter
+  model, mutual nearest neighbours, a spatial-spread check on the inliers, and refusing when
+  two candidates both score (the second-best test).
+* **Global descriptors** (DINOv2, CLIP) rank place similarity; they do not verify geometry, and
+  their weights are not on this machine (downloading them needs approval, so they were not
+  measured; a hand-built global descriptor stands in for the family, 192.3).
+
+### 192.2 The harness and the truth
+
+`evals.tie_untied_views` (`basis-eval-data/labels/untied_views_v1.json`, private). Each outside
+photo is a trial: its group's name is hidden, and the method is asked which side it shows,
+against the other photos of the same house whose names say a side. A trial is graded right
+(one side, in the photo's truth), wrong (a side not in its truth), tied with no known side,
+two sides (a corner, not counted) or refused. Trials across houses (a photo matched against
+another house's sides) are wrong whenever they tie.
+
+| Set | Photos | Trials within / across | Right ties possible | Truth |
+|---|---|---|---|---|
+| Development: HABS mo1857 and ga0157 | 8 and 5 | 13 / 13 | 2 | HABS captions and the drawings' compass sides; four corner views of two sides each; ga0157 is a film scan, cropped of its frame and printed label |
+| Held out: the client's outside photos | 13 | 13 / 26 | 3 | `labels/photo_walls_v1.json` (180.2) where it names a side, else one reading of the picture; the parking lot shows the left; the right-side photo also shows the front; three close-ups of a meter or a condenser read as unknown |
+| Stress: the client's inside photos | 39 | 740 pairs in different rooms | none | any match is a false tie unless the rooms overlap (378 pairs on different floors cannot) |
+
+The labels are the session's reading and are **not verified**. The threshold of every
+candidate is chosen on the development photos only (among the thresholds with no wrong tie
+and the most right ties, the middle of the longest unbroken run); the held-out photos were
+scored once, after.
+
+### 192.3 The candidates
+
+All on photos read upright (EXIF) and resized to 1024 px on the long side, as the vision
+steps read them. RootSIFT: 4000 features, ratio 0.8, mutual nearest neighbours. MAGSAC++ at
+4 px, 5000 iterations, seed fixed (four client pairs, the parking lot's included, give the
+same inliers and spread on eight seeds).
+
+| Candidate | What scores a pair | Threshold (dev) | Safe range (dev) |
+|---|---|---|---|
+| `sift_h` | homography inliers | 14 | 13 to 15 |
+| `sift_h_spread` | the same, 0 when the inliers cover under 2 % of the photo | 14 | 13 to 15 |
+| `sift_f` | fundamental-matrix inliers | 25 | 20 to 30 |
+| `orb_h` | ORB (binary features), homography inliers | 7 | 7 to 8 |
+| `global` | cosine of colour (HSV, 2x2 grid) and gradient-orientation (4x4 grid) histograms, best side by a 0.02 margin | 0.995 | 0.99 to 1 |
+| `combined` | `sift_h_spread`, tied only where `global` names the same side | 13 | 9 to 18 |
+
+A side's score is its best photo's; a photo ties when exactly one side reaches the threshold,
+is "two sides" when two do, and is refused otherwise.
+
+### 192.4 Results
+
+| Candidate | Dev within: right / wrong / refused (of 13) | Dev across: wrong | Held out within: right / wrong / refused (of 13) | Held out across: wrong (of 26) | Median ms |
+|---|---|---|---|---|---|
+| `sift_h` | 2 / 0 / 11 | 0 | 1 / 0 / 12 | 0 | 51 a photo + 21 a pair |
+| **`sift_h_spread`** | **2 / 0 / 11** | **0** | **1 / 0 / 12** | **0** | 51 a photo + 21 a pair |
+| `sift_f` | 2 / 0 / 11 | 0 | 1 / 0 / 12 | 0 | 51 + 26 |
+| `orb_h` | 2 / 0 / 11 | 0 | 0 / 0 / 13 | 0 | 11 + 12 |
+| `global` | 0 / 0 / 13 | 0 | 0 / 0 / 13 | 0 | 10 + 0 |
+| `combined` | 1 / 0 / 12 | 0 | 0 / 0 / 13 | 0 | 61 + 21 |
+
+No candidate tied a photo to a wrong side, within a house or across houses, at its chosen
+threshold. Of the 5 right ties possible, the SIFT candidates made 3: the two development
+photos of mo1857's west wall, and the client's parking lot to the left side (18 inliers, the
+next side 5, spread 6 %). The two other held-out ties possible (the two front photos, each the
+other's only reference) were refused at 5 inliers: one is a close view of part of the front.
+
+* **How thin the margin is.** On development, wrong ties start at 12 (a corner view of two
+  sides reaches 12 on one of them); right ties stop above 15. On the held-out photos the safe
+  range is wider (10 to 18 for `sift_h_spread`; 25 to 53 for `sift_f`). Across houses the
+  highest score is 7.
+* **The global descriptor is no use.** Colour and gradient histograms score photos of two
+  different houses up to 0.94, and a shed against the front 0.96; at the threshold that makes
+  them safe they tie nothing. DINOv2 or CLIP might do better as a ranker; they are not
+  verification, and were not measured (192.1).
+* **ORB** reads a photo in 11 ms against SIFT's 51 and ties nothing on the client.
+* **Resolution matters.** At 1600 px the HABS right ties disappear; at 768 px two wrong sides
+  reach 10. The product reads 1024 px.
+
+### 192.5 Inside photos: the doppelganger test
+
+The 39 inside photos in different engineer rooms (740 pairs) should rarely tie. At 14,
+`sift_h` and `sift_h_spread` reach the threshold on 3 pairs; opened, all 3 are real overlaps
+(a bedroom and its seating area, both sides of one rug; another bedroom and its seating area;
+a seating area and the stair railing beside it). On different floors (378 pairs, no overlap
+possible) the highest score is 11 for `sift_h` (two door knobs, 11 inliers over 0.65 % of the
+photo), **8 with the spread check**, and 14 for `sift_f`. Section 16's kitchen pair (37
+fundamental inliers at ratio 0.75) scores 5 to 6 homography inliers with RootSIFT and the
+mutual check. The spread check was added for the door knobs; it changes no outside trial.
+
+### 192.6 What was built: `COUNTED_SIDES_TIE` (off)
+
+`basis/vision/view_tie.py` (new) and `COUNTED_SIDES_TIE` (`off` default, `image_match`) in
+`basis.config`, read only with `COUNTED_SIDES=max`. OpenCV (`opencv-python-headless`
+5.1.0.95; Apache-2.0, the wheel's packaging MIT) is a new dependency, imported only when the
+setting is on.
+
+* In `process_assets`, after the database session closes: the photos of groups named for no
+  side that show an opening are matched against the photos of groups named for a side, on a
+  thread (`asyncio.to_thread`); a file that cannot be read is refused with a note, never
+  guessed.
+* **A tied photo joins its side's photos only for the labels it shows**, and is counted by
+  the same rule (the side's largest photo). It is recorded on the photo (`tied_by:
+  image_match`, `score`, `matched`, `matched_file`) and every photo asked about is listed on
+  the label's record (`by_side.ties`: outcome, side, score, second, threshold, spread, the
+  matched photo), refusals and two-sided answers included.
+* **Flagged** `site:COUNT_VIEW_TIED:<group> -> <side>` (BASIS-CHECK-079), so the engineer
+  checks the tie; a photo refused or two-sided stays untied and flagged as before
+  (`site:COUNT_UNTIED_VIEWS`).
+* **Off is section 191's rule to the byte**: no `ties`, no `tied_by`, no new reason.
+
+### 192.7 The client study, before and after
+
+Live run 8's revision 1 restored as revision 10 on three copies of its database
+(`basis_tie192_main`, `_off`, `_tie`, migrated to head, dropped afterwards), main's code and
+this branch's with `COUNTED_SIDES=max` and the tie off and on, no model call, storage read
+only.
+
+* **Off is main.** The branch with the tie off writes the same opening rows as main and the
+  same export once ids and times are set aside (the one difference is the hash of the assets
+  CSV, which carries the new rows' ids).
+* **On:** the parking-lot photo ties to the left side (18, next 5) and the three close-ups
+  (condenser, electrical meter, gas meter) and the address photo are refused (4 to 5). The
+  window row's outside count rises **11 %**; the left side's count rises from 50 % under its
+  range's low end to 12 % under; the sides added go from 12.5 % under the sides-added range to
+  3 % under, and stay inside the property's range (191.5's two truths). The window row's
+  dollars rise 11 %; the study's total and its split by class do not change (the structure
+  model moves the same dollars out of the concealed residual, as in 191.8).
+* The exterior door and garage door rows are unchanged (the parking-lot photo shows neither);
+  their records list the address photo's refusal and no tie.
+* The 341 rows of every other label are the same to the formula, the reasons and the cent.
+* **Every reading of 191** (11 per-photo readings, re-scored with the parking lot on the left):
+  the property's count inside its range on 10 of 11 (9 of 11 without), inside the sides-added
+  range on 1 of 11 (0 of 11), the readings under it 10.6 % under on average (15.3 %). The left
+  side is still under its range on all 11: the left wall's windows are not all in either photo.
+
+A fix made on the way: the first replay added the tied photo to every label's side, so the
+door rows listed the parking lot among the left side's photos (counting 0 doors). The photo now
+joins a label's side only where it shows that label; the tests plant the old behaviour.
+
+### 192.8 What is open
+
+* **Default.** Off. For on: no wrong tie in 65 trials on three houses and none in 740 inside
+  pairs, and it ties the one photo the client needs. Against: 3 right ties of 5 possible, from
+  two houses; the safe range on development is 13 to 15, so one more house could move it; the
+  client's matching points lie on the ground and the side porch beside the left wall, not on
+  its windows (the match says where the photo was taken, not that it shows the windows the
+  side lacks). Bryan's decision.
+* **Not measured.** DINOv2 and CLIP (weights not on the machine; about 90 MB to download, free,
+  Apache-2.0 and MIT). A learned matcher (LightGlue, LoFTR). More houses with photo groups named
+  for no side: the client is the only study with them.
+* **Not verified.** The labels are one reading of the pictures. A photo that shows two sides
+  and ties to one (no such case here) would count all its openings to that side. The tie runs
+  on every assets build with the setting on: 0.5 s for the client's 5 photos asked about and 5
+  references, read from disk and decoded (three runs, this machine); its time inside a live
+  run is not measured.
+* **Records.** `verification/tie_untied_views/v1/run_2026-12-18/` (the harness's run, listed by
+  `evals.registry`), `.../replay_2026-12-18/{main,off,tie}/` (exports, opening rows,
+  `readings_191.json`, scripts) and `.../replay_2026-12-18/founder/` (three numbered pictures:
+  the parking-lot photo, its matches on the left-side photo, the count before and after), all
+  private.
