@@ -36347,3 +36347,219 @@ joins a label's side only where it shows that label; the tests plant the old beh
   `readings_191.json`, scripts) and `.../replay_2026-12-18/founder/` (three numbered pictures:
   the parking-lot photo, its matches on the left-side photo, the count before and after), all
   private.
+
+## 193. Grid or squared roof outline on today's defaults: does squaring cost drafts? (2026-12-18)
+
+**The question.** Section 172 built the squared roof outline (`GEO_LIDAR_OUTLINE=squared`) and
+section 173.6 drafted 161 houses with it against 170 with the grid outline. That gap is the
+main argument for keeping `grid`. Is it real on today's `main`, with every shell fix on, the
+size check and the cut-roof check refusing, and the third lidar source reading? Which houses
+differ, and why? And are the squared quantities closer to the surveyed houses? No paid call, no
+model, no Google page, no cloud change. Residential houses only.
+
+**The answer first.** The gap was the harness, not the squaring. Section 173 re-read only the
+houses whose points the first coverage run had stored. The 9 houses it counted as grid-only
+(h027, h028, h060, h064, h097, h122, h128, h138, h147) had no stored points there, so they were
+never drafted squared. Read on the same points, **squared drafts the same 171 roofs as grid,
+the same 7 wrong roofs pass under both, and no good roof is lost**. The squaring step never
+fell back to the grid on a house that drafts. What moves are the other two rows. Squared drafts
+**6 fewer siding rows** (8 lost, 2 gained), each one held back by the wall-height steadiness
+check (section 135), not by a squaring failure. It drafts **3 more gutter rows**, and the gutter
+length changes by more than 10 % on 65 of 167 houses, almost all because the ring's edges get
+different eave and rake labels. Against the surveyed houses, the squared roof matches the
+county outlines a little better (34 Fairfax houses: mean absolute area error 13.5 % against
+15.3 %, paired difference -1.8 +/- 1.2 points; overlap 0.84 against 0.82). Siding is the same
+against HABS (6 houses), and gutters are closer on the only 2 HABS houses with a gutter truth.
+Nothing in the product is changed.
+
+| On the 199 coverage houses, today's defaults | grid | squared |
+|---|---|---|
+| Houses with a shell | 196 | 196 |
+| Houses with any row drafted | 171 | 171 |
+| Houses with all three rows | 162 | 159 |
+| Roof rows | 171 | 171 |
+| Siding rows | 166 | 160 |
+| Gutter rows | 167 | 170 |
+| Drafted roofs read fits / unclear / wrong | 118 / 46 / 7 | 118 / 46 / 7 |
+| Wrong roofs that pass | h019, h090, h096, h120, h171, h184, h188 | the same 7 |
+| Good roofs lost against grid | - | none |
+| Refused, and why | 25: shell found no building (BASIS-GEO-018) 15, size check 5, under trees (BASIS-GEO-022) 2, cut roof (BASIS-GEO-017) 2, no ground (BASIS-GEO-019) 1 | the same 25 houses for the same reasons |
+| No lidar from any source | h010, h102, h104 | the same |
+
+### 193.1 What was run
+
+`evals.squared_outline_rerun` (new; stages `fetch`, `derive`, `score`, `truth`, `houses`,
+`same`, `pictures`, `founder`). Every house is read by the product's own code. The shell is
+built by `basis.geo.shell.derive_kept` with the gather's settings (`GEO_SHELL_KEEP=larger`,
+one piece, old classes read, wall planes dropped, the datum shift, nine wall-height re-reads),
+once with `outline="grid"` and once with `outline="squared"`. The rows come from
+`basis.domain.measure_drafts.exterior_drafts` with today's settings: cut roof refuse, size
+check refuse, wall height re-read, shape check off, overhead check off.
+
+* **The points.** 162 houses use the coverage run's stored points (sections 159 and 171) and
+  20 use its newer-survey folder. 7 use the second source's (NOAA) stored points: h017, h027,
+  h060, h064, h095, h128, h155. h044 uses the third source's stored 3DEP tiles (section 155,
+  on by default since). 6 had no stored points and were fetched again free from the public
+  USGS/NOAA services, for the same survey and area the gather read: h028, h063, h097, h122,
+  h138, h147, 5.8 MB, deleted after the runs. h010, h102 and h104 have no lidar from any
+  source.
+* **Reproduced.** The offline grid roof equals the gather's stored roof on 195 of 195 houses
+  that stored one.
+* **Readings.** A drafted roof keeps section 173's picture reading (fits, unclear or wrong). A
+  squared roof for which 173 had no squared reading carries the grid reading only if the two
+  roofs overlap at an IoU of 0.8 or more (section 173's `SAME_ROOF`). That applied to 8 houses:
+  h027, h028, h060, h097, h122, h128, h138, h147. Each one was opened, and it is the same
+  building. The two roofs no section had read, h044 and h064, were read here from their
+  pictures and both fit under both outlines (`looks_193.json`).
+* **The surveyed houses.** The 36 Fairfax County houses with stored points and county outlines were
+  scored. Two of them, ffx10 and ffx21, are left out because the shell refused them under
+  trees (BASIS-GEO-022) under both outlines, which leaves 34. Each drafted roof outline is
+  scored against the county building outline by ISPRS correspondence, area, perimeter and
+  overlap. The 6 HABS houses with measured drawings and stored points were also scored: roof area,
+  gross wall area and gutter length where the drawings give them.
+* **Speed.** A median of 1.4 s a house for each outline (p90 4.6 s), on four processes. All of
+  it is local and free.
+* **Deterministic.** `run2` and `run3` ran on the same commit. `same` compares the 196 derived
+  shells (everything but the seconds each read took), the scored rows, readings, comparison and
+  disagreements, and the surveyed rows and tables: **0 differences**. `run1`, the exploratory
+  run on an uncommitted tree, has the same 196 shells. Its score differs only in h044 and
+  h064, which were still unread then.
+* **The harness's tests.** 14 tests. Eleven code mistakes were planted one at a time (for
+  example the survey area not compared, a reading carried to any roof, the siding measured
+  after openings, the cut-roof setting not passed, a closed ring's corner counted twice), and
+  each one was caught (`run2/planted_code_mutations.json`).
+
+### 193.2 Every house where grid and squared disagree
+
+126 houses differ on a row drafted or refused, or on a quantity by more than 5 %. Each one has
+its own line in `run2/per_house.md` and its own picture in `run1/pictures/`. All of them were
+opened, in sheets of 4 to 9.
+
+**Roofs.** No house is drafted under one outline and refused under the other. The roof area
+changes by more than 5 % on 39 houses and by more than 10 % on 10. In every picture the squared
+roof is the same building as the grid roof. Where the area changes most, the scan is sparse:
+the grid traces jagged bays and the squared outline fills the rectangle (h001, overlap 0.77,
+-11 %; h071, h077, h116 +16 %, h129, h131, h144, h162, h168, h175, h176). The wrong roofs stay
+wrong in the same way: h120's lobe, h184's neighbour and h188's missing part.
+
+**Siding lost under squared (8 houses), every one by the wall-height check.** The gather reads
+the wall height nine times, each read leaving out 1 % of the points. The siding is drafted only
+when 8 of the 9 reads fall within 10 % of their median (section 135). The main eave is the
+eave level with the most edge length on the roof ring. On a house with two eave levels,
+squaring the ring changes which level that is, and some of the reads then pick the other level.
+
+| House | Reading | Grid: reads within 10 %, median | Squared: reads within 10 %, median |
+|---|---|---|---|
+| h014 | fits | 9 of 9, 4.7 m | 7 of 9, 2.9 m (two reads 3.3 m) |
+| h054 | fits | 8 of 9, 2.6 m | 6 of 9, 2.8 m |
+| h064 | fits | steady | not steady |
+| h078 | fits | 9 of 9, 5.3 m | 7 of 9, 5.8 m (two reads 4.7 m) |
+| h090 | wrong | steady | not steady |
+| h163, h180, h199 | unclear | steady | split between two levels (h180: 4.0 and 6.4 m; h199: 3.7 and 6.7 m) |
+
+**Siding gained under squared (2 houses), for the same reason the other way.** h153: grid 5 of
+9 (split 2.2 and 2.9 m), squared 9 of 9 at 2.2 m. h190: grid 5 of 9 (split 4.2 and 5.7 m),
+squared 9 of 9 at 5.75 m. Both fit.
+
+So the check works as built. When the two eave levels compete, it holds the siding back rather
+than guess. Had h014 been drafted on the squared ring, its wall height would have been 39 %
+under the grid's. Which height is right is not known; there is no wall truth for these houses.
+
+**Gutters gained under squared (3 houses).** h028 (unclear), h122 (fits) and h147 (a large
+building). The grid ring's eave edges there do not form a valid traced measurement; the squared
+ring's do. h138 fails under both.
+
+**Gutter lengths.** The gutter row is the length of the edges labelled eave. Squaring barely
+changes the ring's length: the median absolute change in total edge length is 2.3 %. It does
+change which edges are labelled eave rather than rake: the median absolute change in the eave
+share is 6.7 %. Of the 65 gutters that change by more than 10 %, 64 change mostly because of
+the labels. Example: h016's ring is 54.4 m under grid and 54.1 m under squared, but its eave
+edges are 21.8 m against 37.5 m (+72 %). The grid ring's stair-step edges are labelled one by
+one by the way each faces; the squared ring has whole sides.
+
+**Siding quantities.** Of the 52 sidings that change by more than 5 %, the wall perimeter
+explains most of the change on 30 and the wall height on 22. The largest (h160 +89 %, h082
++42 %, h172 +31 %, h185 +27 %, h062 +28 %, h105 -21 %) are all height: a different main eave
+level, steady under both outlines.
+
+| Change, squared against grid, houses drafted under both | n | median | mean | median absolute | over 5 % | over 10 % | over 20 % |
+|---|---|---|---|---|---|---|---|
+| Siding | 158 | +0.1 % | +1.3 % | 3.1 % | 52 | 20 | 6 |
+| Roof | 171 | +0.7 % | +1.4 % | 2.8 % | 39 | 10 | 1 |
+| Gutter | 167 | +1.4 % | +2.4 % | 6.3 % | 94 | 65 | 29 |
+
+### 193.3 Against the surveyed houses
+
+| 34 Fairfax houses, drafted roof outline against the county outline | grid: mean +/- sd (mean absolute) | squared: mean +/- sd (mean absolute) | paired, squared less grid (95 %) |
+|---|---|---|---|
+| Plan area | +14.1 +/- 13.1 % (15.3 %) | +12.3 +/- 11.7 % (13.5 %) | absolute error -1.8 +/- 1.2 points |
+| Perimeter | +6.5 +/- 14.1 % (9.8 %) | +8.5 +/- 14.5 % (10.4 %) | absolute error +0.5 +/- 1.7 points |
+| Overlap (IoU) | 0.82 | 0.84 | +0.016 +/- 0.007 |
+
+The county outline is the building's walls, so a roof with its eaves runs over it by design.
+The area and perimeter errors here measure fit, not the right answer. All 34 correspond under
+both outlines. Rows drafted on these 34: roof and gutter 34 under both; siding 31 under grid and
+30 under squared (lost ffx17 and ffx36, gained ffx35, all by the wall-height check).
+
+| 6 HABS houses, error against the measured drawings | n | grid: mean (mean absolute) | squared: mean (mean absolute) |
+|---|---|---|---|
+| Roof area | 2 | +4.0 % (11.1 %) | +4.9 % (9.3 %) |
+| Gross wall area (siding before openings) | 6 | +1.9 % (5.8 %) | +2.0 % (5.9 %) |
+| Gutter length | 2 | -6.3 % (6.3 %) | -0.7 % (0.7 %) |
+
+All three rows are drafted on all 6 HABS houses under both outlines. Two houses with a gutter
+truth can show a direction but not settle it.
+
+### 193.4 Nothing to fix in the squaring
+
+The brief asked for a fix only if squared loses good drafts for a fixable reason, such as a
+tolerance in the squaring step. It loses no roof. The 16 houses where the squared run reports a
+grid outline are all houses the shell refuses before any outline is drawn (15 with no building,
+1 with no ground); the same houses are refused under grid. On every other house the squared ring
+was drawn. The siding it loses is held back by the steadiness check reading an ambiguous eave
+level, and it gains siding on two houses for the same reason. Loosening that check would draft
+wall heights that disagree by up to 39 %, so it is not a fix. No setting was added and no
+product file changed.
+
+### 193.5 For the settings review
+
+**Recommendation: switch `GEO_LIDAR_OUTLINE` to `squared`, and treat the gutter row as the open
+item.** The case against switching was that squaring loses drafts (161 against 170). On the
+same points it loses no roof, and the same 7 wrong roofs pass either way. Its roofs match the
+county's surveyed outlines a little better (1.8 points less area error on 34 houses, a paired
+difference whose 95 % interval stays below zero), and it reads as straight-sided buildings
+rather than staircases. The cost is 6 siding rows on 199 houses (net 2 on roofs that fit). Each
+is held back by the existing wall-height check, so the engineer types a height instead of
+getting a guessed one, and squared gives 3 more gutter rows. The real open question is the
+gutter. On 65 houses its length moves by more than 10 % because the eave and rake labels
+change, and only 2 surveyed houses have a gutter truth (squared is closer on both). Switching is
+Bryan's decision. Nothing was changed here.
+
+### 193.6 What is not verified
+
+* Which wall height is right where the two outlines' main eave levels differ (h014, h160,
+  h082 and the others). No wall truth exists for the coverage houses.
+* The gutter labels. Squared is closer on 2 HABS houses; that is not a measurement of the 167.
+* The readings are pictures read by one reader (sections 159 and 173, and here for h044 and
+  h064). The 8 carried readings rest on overlap plus a look.
+* A live gather was not run. The rows here are the product's code on stored points, with the
+  gather's settings reproduced (195 of 195 grid roofs equal the stored ones). The 6 houses
+  fetched again returned the survey the gather recorded, but their point counts were not
+  compared with the first fetch, which was not stored.
+* Commercial buildings were not read (residential only).
+
+### 193.7 Records
+
+All private, under `verification/squared_outline_rerun/v1/`. `evals.registry` lists `run2`,
+`run3` and `points` (the fetch).
+
+* `run2/` and `run3/` hold the two deterministic runs: `derived/` (196 shells), `score.json`,
+  `score.md`, `per_house.md`, `truth/`, `same_as_run3.json` and `planted_code_mutations.json`.
+* `run1/` is the exploratory run: `pictures/` (129 houses) and `pictures/sheets/` (the sheets
+  read for 193.2).
+* `looks_193.json` holds the two readings made here.
+* `run2/founder/h190/` and `run2/founder/h014/` hold five numbered pictures each: the points,
+  the grid roof, the squared roof, both together, and the nine wall-height reads. h190 is
+  where squared helps (the siding is drafted only under squared); h014 is where it loses the
+  siding draft.
+* `run.sh` is the run script.
