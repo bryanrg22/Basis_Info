@@ -34288,9 +34288,10 @@ status-bar text stays unknown).
 
 The first run missed the last one, so a test with a page whose camera moves was added, and that test catches it.
 
-Gates: `ruff check`, `ruff format --check`, `mypy` (617 files), the error catalogue, the OpenAPI
-document (unchanged), the rule fingerprints, and the unit suite with Postgres (9,664 passed, 16 skipped),
-plus the integration tests for capture, earth drafts, public geo and photo walls (183.9).
+Gates, on the branch with main merged (sections 182 and 184): `ruff check`, `ruff format --check`, `mypy` (620 files), the error
+catalogue, the OpenAPI document (unchanged), the rule fingerprints and the client-data guard. The unit suite with Postgres
+passed 9,746 with 16 skipped. The capture, earth-draft, public-geo, photo-wall, migration and contract tests, run
+with integration and slow included, passed 2,074 with 1 skipped (the private HABS cache).
 
 ### 183.9 Verified, and not
 
