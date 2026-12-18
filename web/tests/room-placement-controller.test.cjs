@@ -5,7 +5,7 @@ function harness({unassigned=false,editable=true,roomCreate=true,second=false}={
  const data={items:[{id:'k',name:'Kitchen',room_type:'kitchen',floor:'1',photos:[{document_id:'p',filename:'Kitchen.jpg'}]},...(second?[{id:'d',name:'Dining',room_type:'dining_room',floor:'1',photos:[{document_id:'q',filename:'Dining.jpg'}]}]:[])],unassigned_photos:unassigned?[{document_id:'u',filename:'Unknown.jpg'}]:[]};
  const state={study:{id:'study',revision:1,editable},corrections:{rooms_review:new Map()}},dialogs=[],messages=[];let saved=0;
  const Live={state,caps:{roomCreate},gates:{componentsGate:()=>true},gateOpen:()=>state.study.editable,roomsEntry:()=>({done:true,data}),withStudy:f=>f(state.study),steps:()=>'',labelName:v=>v,route:()=> '#photo',photo:(id,name)=>`<img alt="${name}">`,actions:{},render:()=>context.rooms(),saveRoomChanges:()=>saved++};
- const context=vm.createContext({BasisLive:Live,BasisRoomPlacement:P,rooms:()=>'',root:{addEventListener(){},querySelector:()=>null,querySelectorAll:()=>[]},window:{addEventListener(){}},document:{addEventListener(){}},esc:String,icon:()=>'',toast:v=>messages.push(v),closeBtn:'',crypto:{randomUUID:()=> 'new'},CSS:{escape:v=>v},matchMedia:()=>({matches:true}),modal:(title,body,actions)=>{
+ const context=vm.createContext({BasisLive:Live,BasisRoomPlacement:P,BasisRoomOrder:require('../room-order.js'),rooms:()=>'',root:{addEventListener(){},querySelector:()=>null,querySelectorAll:()=>[]},window:{addEventListener(){}},document:{addEventListener(){}},esc:String,icon:()=>'',toast:v=>messages.push(v),closeBtn:'',crypto:{randomUUID:()=> 'new'},CSS:{escape:v=>v},matchMedia:()=>({matches:true}),modal:(title,body,actions)=>{
   const fields={};const dialog={title,body,actions,removed:false,querySelector(selector){return fields[selector]||=( {value:'',focus(){}} )},remove(){this.removed=true}};dialogs.push(dialog);return dialog;
  }});
  vm.runInContext(fs.readFileSync(path.join(__dirname,'../live/room-placement.js'),'utf8'),context);
@@ -47,7 +47,45 @@ test('without the room_create capability there is no New room button and no crea
 });
 test('a renamed room shows the AI name struck through and Reset to AI restores it with no correction left',()=>{
  const h=harness();h.render();h.Live.actions['placement-edit'](null,'k');const d=h.dialogs.at(-1);d.querySelector('#placement-name').value='Galley kitchen';d.querySelector('#placement-type').value='kitchen';d.querySelector('#placement-floor').value='1';d.querySelector('#placement-confirm').onclick();
- const html=h.render();assert.match(html,/<s class="live-ai">Kitchen<\/s> Galley kitchen/);assert.match(html,/Edited by you · pending/);assert.match(html,/data-live="placement-reset"/);
+ const html=h.render();assert.match(html,/<h2><s class="live-ai">1st floor · Kitchen<\/s> 1st floor · Galley kitchen<\/h2>/);assert.match(html,/Edited by you · pending/);assert.match(html,/data-live="placement-reset"/);
  assert.equal(h.state.corrections.rooms_review.size,1);
  h.Live.actions['placement-reset'](null,'k');assert.equal(h.state.placement.draft.rooms[0].name,'Kitchen');assert.equal(h.state.corrections.rooms_review.size,0);assert.doesNotMatch(h.render(),/live-ai/);
+});
+// The API lists rooms A to Z and a room's name drops its floor (EVAL_REPORT 198): the page puts
+// them back in the engineer's photo order and says the floor in each title.
+const mixed=()=>[
+ {id:'b0',name:'Bed 2',room_type:'bedroom',floor:'0',photos:[{document_id:'d47',filename:'47_Basement Bed 2.JPG'}]},
+ {id:'b2',name:'Bed 2',room_type:'bedroom',floor:'2',photos:[{document_id:'d29',filename:'29_2nd Floor Bed 2 .JPG'}]},
+ {id:'k',name:'Kitchen',room_type:'kitchen',floor:'1',photos:[{document_id:'d22',filename:'22_1st Floor Kitchen photo 2.JPG'},{document_id:'d21',filename:'21_1st Floor Kitchen photo 1.JPG'}]},
+ {id:'m',name:'Mechanicals',room_type:'mechanical',floor:null,photos:[{document_id:'d49',filename:'49_Mechanicals.JPG'}]},
+ {id:'s',name:'Shed',room_type:'exterior',floor:null,photos:[{document_id:'d13',filename:'13_Shed.JPG'}]},
+];
+const titles=html=>[...html.matchAll(/<h2>(?:<s class="live-ai">[^<]*<\/s> )?([^<]*)<\/h2>/g)].map(m=>m[1]);
+const options=body=>[...body.matchAll(/<option value="([^"]+)">([^<]*)<\/option>/g)].map(m=>m[2]);
+test('Rooms lists the rooms in photo order and names the floor in each title, so two rooms never share one',()=>{
+ const h=harness();h.data.items=mixed();const html=h.render();
+ assert.deepEqual(titles(html),['Shed','1st floor · Kitchen','2nd floor · Bed 2','Basement · Bed 2','Mechanicals']);
+ assert.equal(new Set(titles(html)).size,5);assert.doesNotMatch(html,/Floor 0/);assert.doesNotMatch(html,/· Floor /);
+ assert.match(html,/aria-label="Basement · Bed 2 room"/);
+ // the type still reads under the title; the room's photos and stored name are untouched
+ assert.match(html,/<h2>Basement · Bed 2<\/h2><p>bedroom/);
+ assert.deepEqual(h.state.placement.draft.rooms.map(r=>r.name),['Bed 2','Bed 2','Kitchen','Mechanicals','Shed']);assert.equal(h.state.corrections.rooms_review.size,0);
+});
+test('the move and merge dialogs offer rooms in the same order under the same titles',()=>{
+ const h=harness();h.data.items=mixed();h.render();
+ h.Live.actions['placement-move'](null,'d13');
+ assert.deepEqual(options(h.dialogs.at(-1).body),['1st floor · Kitchen','2nd floor · Bed 2','Basement · Bed 2','Mechanicals','＋ Create a new room']);
+ h.Live.actions['placement-remove'](null,'b0');const d=h.dialogs.at(-1);
+ assert.equal(d.title,'Merge Basement · Bed 2 into another room');assert.deepEqual(options(d.body),['Shed','1st floor · Kitchen','2nd floor · Bed 2','Mechanicals']);
+ d.querySelector('#placement-target').value='b2';d.querySelector('#placement-confirm').onclick();
+ assert.equal(h.messages.at(-1),'Basement · Bed 2 merged into 2nd floor · Bed 2. Save changes when you’re ready.');
+ assert.deepEqual([...h.state.corrections.rooms_review.values()].map(c=>[c.entity_type,c.entity_id,c.after]),[['room','b0',{merge_into:'b2'}]]);
+});
+test('dragging a photo does not make a room jump; a floor edit shows the old title struck through',()=>{
+ const h=harness();h.data.items=mixed();h.render();
+ h.Live.actions['placement-move'](null,'d13');let d=h.dialogs.at(-1);d.querySelector('#placement-target').value='b0';d.querySelector('#placement-confirm').onclick();
+ // the shed's only photo left, so the shed leaves; the basement bedroom now holds photo 13 and stays put
+ assert.deepEqual(titles(h.render()),['1st floor · Kitchen','2nd floor · Bed 2','Basement · Bed 2','Mechanicals']);
+ h.Live.actions['placement-edit'](null,'m');d=h.dialogs.at(-1);d.querySelector('#placement-name').value='Mechanicals';d.querySelector('#placement-type').value='mechanical';d.querySelector('#placement-floor').value='0';d.querySelector('#placement-confirm').onclick();
+ assert.match(h.render(),/<h2><s class="live-ai">Mechanicals<\/s> Basement · Mechanicals<\/h2>/);
 });
