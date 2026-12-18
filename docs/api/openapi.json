@@ -9730,7 +9730,7 @@
           "me"
         ],
         "summary": "The engineer overrides this deployment accepts",
-        "description": "Any signed-in user, with or without a firm. `object_exclusion` (`OBJECT_EXCLUSION`), `unit_cost_override` (`UNIT_COST_OVERRIDE`), `traced_measurement` (`TRACED_MEASUREMENT`), `property_capture` (`PROPERTY_CAPTURE`), `public_geo` (`PUBLIC_GEO`), `site_drafts` (`SITE_DRAFTS` with `TRACED_MEASUREMENT`) and `facade_measure` (`GEO_FACADE` with `TRACED_MEASUREMENT`), `raised_measure` (`MEASURE_RAISED_PLANE` with `TRACED_MEASUREMENT`) and `street_view` (`STREET_VIEW_PANEL` with `STREET_VIEW_BROWSER_KEY`, which `street_view_key` carries) follow their settings; `room_create` is always false. A client that gets anything but a 200 should offer none of them.",
+        "description": "Any signed-in user, with or without a firm. `object_exclusion` (`OBJECT_EXCLUSION`), `unit_cost_override` (`UNIT_COST_OVERRIDE`), `traced_measurement` (`TRACED_MEASUREMENT`), `property_capture` (`PROPERTY_CAPTURE`), `public_geo` (`PUBLIC_GEO`), `site_drafts` (`SITE_DRAFTS` with `TRACED_MEASUREMENT`) and `facade_measure` (`GEO_FACADE` with `TRACED_MEASUREMENT`), `facade_no_lens` (`GEO_FACADE_NO_LENS` with `facade_measure`), `raised_measure` (`MEASURE_RAISED_PLANE` with `TRACED_MEASUREMENT`) and `street_view` (`STREET_VIEW_PANEL` with `STREET_VIEW_BROWSER_KEY`, which `street_view_key` carries) follow their settings; `room_create` is always false. A client that gets anything but a 200 should offer none of them.",
         "operationId": "get_capabilities_v1_capabilities_get",
         "responses": {
           "200": {
@@ -16877,6 +16877,12 @@
             "type": "boolean",
             "title": "Facade Measure",
             "description": "`asset` corrections accept a `measurement` in space `facade`: a wall and its openings clicked on a photo, scaled by the wall's length (settings `GEO_FACADE` and `TRACED_MEASUREMENT`; docs/api/OVERRIDES.md section 4.1).",
+            "default": false
+          },
+          "facade_no_lens": {
+            "type": "boolean",
+            "title": "Facade No Lens",
+            "description": "A `measurement` in space `facade` may carry `no_lens: \"v1\"` on a wall whose photo has no lens: sized by the four corners of a known rectangle, or near square-on within a stated bound, instead of by a focal length solved from the wall's own lines (settings `GEO_FACADE_NO_LENS`, `GEO_FACADE` and `TRACED_MEASUREMENT`; docs/api/OVERRIDES.md section 4.1; EVAL_REPORT 187).",
             "default": false
           },
           "raised_measure": {

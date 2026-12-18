@@ -25,6 +25,7 @@ Any signed-in user, with or without a firm (401 without a sign-in).
 | `traced_measurement` | `TRACED_MEASUREMENT` | true | section 4 is accepted |
 | `site_drafts` | `SITE_DRAFTS` with `TRACED_MEASUREMENT` | off | `POST .../property/site-drafts` drafts a site item from a box (docs/api/MEASURE_DRAFTS.md) |
 | `facade_measure` | `GEO_FACADE` with `TRACED_MEASUREMENT` | false | section 4.1 is accepted |
+| `facade_no_lens` | `GEO_FACADE_NO_LENS` with `GEO_FACADE` and `TRACED_MEASUREMENT` | false | section 4.1's `facade.no_lens` is accepted |
 | `raised_measure` | `MEASURE_RAISED_PLANE` with `TRACED_MEASUREMENT` | false | section 4.2 is accepted |
 | `room_create` | none | always false | the rooms review has no `room_create` correction yet |
 
@@ -350,7 +351,7 @@ model:sam3@site-v1`; drafts the pipeline makes are a separate change, EVAL_REPOR
 decision); the server does not check that `view` names a view or document of the study (it is a
 pointer for drawing it again, `image.document_id` is the checked one).
 
-### 4.1 A facade on a photo: `space: "facade"` (EVAL_REPORT 109, 111, 152 and 186)
+### 4.1 A facade on a photo: `space: "facade"` (EVAL_REPORT 109, 111, 152, 186 and 187)
 
 The siding of one wall measured on a study photo: the wall's four corners and each opening's
 four corners, scaled by a known dimension of the wall (its length, its height from grade to
@@ -524,6 +525,32 @@ wall's measurement (with its `document_id`), `building.walls_measured` their cou
 `corners_error_sf` adds every wall's corners error. The formula names each wall, its photo, its
 side and its openings. The window and door counts stay in the record and the correction's
 `reason`; nothing writes them to the window and door rows (the engineer types them, open).
+
+**A photo without its lens: `facade.no_lens`** (EVAL_REPORT 187), accepted while
+`GEO_FACADE_NO_LENS` is on (`facade_no_lens` above); otherwise a 422 `correction_value` "sizing a
+wall photo without its lens is turned off on this deployment", for the first wall, any wall in
+`other_walls` and an `original` alike. The one value is `"v1"`; it does not go with `lens` (a
+photo with its lens is sized by it). Without a lens, a known height alone cannot size a level,
+square-on photo (its verticals are parallel: no vanishing point gives the focal length,
+`BASIS-GEO-024`). With `no_lens`:
+
+* **Four corners of a known rectangle.** Both dimensions known (`wall_length_ft` and
+  `wall_height_ft` typed, or a `side` the photo shows whole: its photo length within 10 % of the
+  side's width) size the wall and its openings with no camera at all.
+* **Near square-on.** One dimension known (a side's height, a part of a side, or one typed
+  value): the other comes from the wall's shape as if photographed square-on, and the server
+  works out how far that could be off for any lens up to 50 mm (35 mm equivalent, uncropped).
+  Within 5 % it is measured and the bound is added to every expected error; past 5 % it is
+  refused, `BASIS-GEO-039` ("the photo is too far from square-on to size without its lens").
+  A side's width check and `SIDE_DISAGREES` work as above.
+
+`facade_measured.no_lens` (and each other wall's) keeps `method`, `sized` (`four corners` or
+`near square-on`), `bound_pct`, `max_focal_35mm` and `tolerance_pct` (near square-on only), and
+`sized_by` naming the dimensions used and where they came from (the side's source and lidar
+date, or "typed by the engineer"). `focal_from` is `no lens, near square-on` for the second
+kind. The formula adds ", no lens: sized by the four corners of the known rectangle" or ", no
+lens: sized near square-on, within 0.49 % for any lens up to 50 mm (counted in the expected
+error)". A body without `no_lens` is measured and stored exactly as before.
 
 The photo's lens: `GET /v1/studies/{id}` lists each document with `camera` (`focal_length_mm`,
 `focal_length_35mm`, `model`), read from a photo's EXIF when its upload is confirmed

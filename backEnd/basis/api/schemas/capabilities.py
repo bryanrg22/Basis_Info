@@ -48,6 +48,14 @@ class CapabilitiesOut(ResponseModel):
         "its openings clicked on a photo, scaled by the wall's length (settings `GEO_FACADE` "
         "and `TRACED_MEASUREMENT`; docs/api/OVERRIDES.md section 4.1).",
     )
+    facade_no_lens: bool = Field(
+        default=False,
+        description='A `measurement` in space `facade` may carry `no_lens: "v1"` on a wall '
+        "whose photo has no lens: sized by the four corners of a known rectangle, or near "
+        "square-on within a stated bound, instead of by a focal length solved from the wall's "
+        "own lines (settings `GEO_FACADE_NO_LENS`, `GEO_FACADE` and `TRACED_MEASUREMENT`; "
+        "docs/api/OVERRIDES.md section 4.1; EVAL_REPORT 187).",
+    )
     raised_measure: bool = Field(
         default=False,
         description="`asset` corrections accept a lon/lat `measurement` on a property "

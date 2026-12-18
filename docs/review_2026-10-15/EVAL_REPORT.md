@@ -35025,3 +35025,236 @@ figures are in the private report (`verification/wall_photo_sized/v1/run_2026-12
 Founder pictures (private): `verification/wall_photo_sized/v1/run_2026-12-17/founder/`, in
 order: the outline with each side's group and ruler; the four tied photos with the placed corners
 and what each gave; the siding row before and after.
+
+## 187. A wall photo without its lens (2026-12-17)
+
+**The question.** Section 186 refused three of the client study's four outside sides: two
+(north and south) with `BASIS-GEO-024`, level photos with no lens in their files, and one (west)
+with `BASIS-GEO-023`, a sliver. This section finds exactly why `BASIS-GEO-024` refuses, builds a
+way to size such a photo without its lens, measures it against the lens and every other method
+on the same placings, and re-runs the client study end to end. Behind a new setting,
+`GEO_FACADE_NO_LENS` (off). No model call, no SAM 3, no Google page; $0.
+
+### 187.1 Why `BASIS-GEO-024` refuses
+
+`basis.geo.facade._core`: with no field of view and a wall that is not square-on within
+0.05 degrees, the focal length is solved from the wall's two vanishing points (Caprile and Torre
+1990: `f^2 = -(g11 g12 + g21 g22) / (g31 g32)` on the wall's homography, centred). A level photo
+has parallel verticals: the vertical vanishing point is at infinity (`g32` about 0) and the
+formula has no answer, so the facade is refused. With the height alone, the length is then one
+unknown short (a one-parameter family in the focal length), and the section 186 width check
+needs that length before it can say the photo shows the whole side: the path that sizes a whole
+side by both its width and height is never reached. The client's north and south photos were
+refused for the first reason; nothing in the corners was wrong.
+
+### 187.2 The standard
+
+* **Single-view metrology** (Criminisi, Reid and Zisserman, IJCV 2000; Hartley and Zisserman
+  ch. 2 and 8): a plane's metric rectification needs the image of the line at infinity and of
+  the circular points. **Four points of a known rectangle** fix the plane-to-image homography
+  outright (Hartley and Zisserman 4.1, the DLT on four correspondences): with both the wall's
+  length and its height known, the wall and every opening on it are sized with no camera at all.
+  Liebowitz and Zisserman (CVPR 1998, metric rectification) say the same from the other side: a
+  known length ratio and a right angle fix the affine part; one known length fixes the scale.
+  Confirmed: this is what `measure` already does with both rulers (`_core_both`), and it never
+  reads the lens.
+* **One known dimension.** A height alone does not fix the length without the focal length
+  (187.1). The shape the four corners give depends on the focal length only through `f^2`, and
+  monotonically (derived: with `K = diag(f, f, 1)` centred and `G = K [W r1, H r2, t]`,
+  `W / H = sqrt(g11^2 + g21^2 + f^2 g31^2) / sqrt(g12^2 + g22^2 + f^2 g32^2)`). Its limit at
+  `f -> 0` is the square-on (similarity) shape. So for any focal length up to a stated longest,
+  the true shape lies between the square-on shape and the shape at the longest lens: that gap is
+  a bound, computed per photo, not assumed. A correction to the brief: affine rectification
+  alone (parallel lines made parallel) does not size a turned wall; it leaves a `cos(turn)`
+  stretch, which is why the bound grows with the turn and refuses past it.
+* **The longest lens.** A phone's main camera is about 24 to 28 mm (35 mm equivalent), its
+  telephoto 50 to 77 mm, a compact zoom at the long end longer. 50 mm (uncropped frame, principal
+  point at the centre) is the longest assumed; a photo cropped or taken at a longer zoom breaks
+  it (a 200 mm photo at 10 degrees broke the bound in a unit test, kept as the assumption's
+  record).
+
+### 187.3 What was built
+
+* **`measurement.facade.no_lens: "v1"`** (`basis.domain.traced`, also on each wall of
+  `other_walls`), accepted only with `GEO_FACADE_NO_LENS` on (`GET /v1/capabilities
+  facade_no_lens`); refused with `lens` (a photo with its lens is sized by it). The computation
+  is a pure function of the stored body: a stored correction re-measures to the same record.
+* **Four corners** (`basis.geo.facade.measure`, both rulers): unchanged, now reached without a
+  lens. A side: the square-on length goes through the section 186 width check (10 %); a whole
+  side is then sized by the side's width and height, four corners, exact.
+* **Near square-on** (`facade.no_lens_shape`): with one dimension, the other comes from the
+  square-on shape; the bound is the square-on shape's deviation from the shape at 50 mm,
+  relative to the truth (for a height given, the length could be off by `square/longest - 1`;
+  for a length given, the height by `longest/square - 1`). Within 5 %
+  (`NO_LENS_TOLERANCE_PCT`) it is measured and the bound is added to every expected error
+  (length, openings, net); past 5 % it is refused, `BASIS-GEO-039` ("with no lens the wall's
+  length could be off by up to 46 % (over 5 for a lens up to 50 mm): the photo is too far from
+  square-on to size without its lens"). It replaces the vanishing-point path when `no_lens` is
+  sent; without `no_lens` nothing changes.
+* **The record** (`facade_measured.no_lens`): `method`, `sized` (`four corners` or `near
+  square-on`), `bound_pct`, `max_focal_35mm`, `tolerance_pct`, and `sized_by` naming each
+  dimension, its source and its date ("the north side's height: the lidar shell's north side
+  ..., lidar flown 2018 (name)"; a typed dimension says "typed by the engineer"). The formula
+  adds ", no lens: sized near square-on, within 0.49 % for any lens up to 50 mm (counted in the
+  expected error)". A wall it cannot size stays as it was: refused, the row left to the lidar
+  draft or unpriced as before; no substitute value reaches dollars.
+* **Not built.** No screen (web/FRONTEND_BACKLOG.md 43); no migration; no change to section
+  186's 10 % width rule.
+
+### 187.4 The methods side by side, the HABS houses
+
+`evals.wall_photo_no_lens` (record `verification/wall_photo_no_lens/v1/habs_2026-12-17/`,
+code `e7476de`, 89 s, no paid call). Section 152's set: 8 HABS walls with measured drawings,
+the engineer's recorded corners (13 placings) and the models' recorded corner answers (78),
+every method on the same placings, the lens in the photo's file removed for every method but
+the first. The rulers are the drawing's length and eave. Mean absolute error against the
+drawing; "Dimension" is the one the photo gives (the length, or the height for a typed length).
+
+| Corners | Method | Measured | Dimension | Openings | Net face | ms a wall |
+|---|---|---|---|---|---|---|
+| Engineer (13) | The file's lens, height known (sections 152, 157) | 8 | 2.1 % | 6.0 % | 1.4 % | 1.4 |
+| Engineer (13) | No lens: focal length from the wall's own lines (today's default) | 9 | 4.0 % | 7.0 % | 3.8 % | 1.9 |
+| Engineer (13) | No lens: near square-on, height known | 3 | 5.0 % | 2.5 % | 1.4 % | 5.4 |
+| Engineer (13) | No lens: four corners, length and height known | 10 | exact | 5.3 % | 1.0 % | 1.0 |
+| Engineer (13) | No lens: near square-on, length typed | 3 | 4.6 % | 2.3 % | 1.8 % | 5.4 |
+| Models (78) | The file's lens, height known | 55 | 12.3 % | 13.6 % | 8.5 % | 1.4 |
+| Models (78) | No lens: focal length from the wall's own lines | 25 | 23.8 % | 24.3 % | 21.7 % | 1.5 |
+| Models (78) | No lens: near square-on, height known | 26 | 16.6 % | 19.2 % | 11.9 % | 2.8 |
+| Models (78) | No lens: four corners, length and height known | 77 | exact | 11.1 % | 2.2 % | 1.7 |
+| Models (78) | No lens: near square-on, length typed | 26 | exact | 10.4 % | 10.1 % | 2.8 |
+
+Head to head on the placings both measured (net face):
+
+* **Near square-on against the file's lens:** 10 placings, 15.4 % against 15.2 %, the
+  dimension 17.0 % against 17.0 %: within noise of the lens method. (These ten are mostly the
+  models' placings; the error is the corners', equal for both.)
+* **The wall's own lines against the file's lens:** 27 placings, 18.5 % against 3.0 %: today's
+  lens-free default is the unsteady one.
+* **Four corners against the file's lens:** 56 placings, 1.6 % against 7.5 %.
+* **Per wall, the engineer's corners.** On mo1857-west with its lens removed, near square-on
+  read the length -1.7 % (lens 8 degrees from square-on: +1.5 %, identical to the lens method).
+  On ga0157-east (no lens in its file) it read +11.8 % with a bound of 0.0: the corners and the
+  drawing disagree there, not the camera (the left corner is estimated behind shrubs, about
+  30 px; the printed and drawn eaves differ by about 5 %; a 2 ft bay; 0.55 of the wall hidden).
+  Every other engineer placing is 19 to 65 degrees from square-on and near
+  square-on refused it (bounds 8 to 56 %).
+
+### 187.5 How far from square-on: the sweep
+
+The 8 drawn walls rendered through a pinhole camera (`photographed`: the wall at its drawn size,
+turned and tilted, 3 px of corner noise, 20 repeats each), lens 26 mm and 50 mm, near square-on
+given the height. "Measured" is the share accepted; then the mean absolute error of the length.
+
+| Lens | Turn | Lens method | Wall's own lines | Near square-on | Four corners (net) | Mean bound |
+|---|---|---|---|---|---|---|
+| 26 mm | 0 | 100 %, 0.9 % | 28 %, 1.0 % | 100 %, 0.9 % | 100 %, 0.5 % | 0.2 % |
+| 26 mm | 5 | 100 %, 0.9 % | 48 %, 2.9 % | 100 %, 1.0 % | 100 %, 0.5 % | 1.4 % |
+| 26 mm | 10 | 100 %, 1.0 % | 50 %, 5.6 % | 46 %, 1.7 % | 100 %, 0.5 % | 5.2 % |
+| 26 mm | 15 | 100 %, 1.2 % | 53 %, 7.9 % | 1 %, 2.7 % | 100 %, 0.6 % | 11.5 % |
+| 26 mm | 30 | 100 %, 1.7 % | 65 %, 16.1 % | 0 % | 100 %, 0.7 % | 32.8 % |
+| 50 mm | 0 | 100 %, 1.0 % | 23 %, 1.5 % | 100 %, 1.0 % | 100 %, 0.6 % | 0.2 % |
+| 50 mm | 10 | 100 %, 1.4 % | 54 %, 2.5 % | 98 %, 1.8 % | 100 %, 0.6 % | 1.6 % |
+| 50 mm | 15 | 100 %, 1.7 % | 42 %, 3.8 % | 91 %, 3.5 % | 100 %, 0.5 % | 3.3 % |
+| 50 mm | 20 | 100 %, 2.0 % | 48 %, 5.9 % | 29 %, 5.8 % | 100 %, 0.6 % | 5.9 % |
+| 50 mm | 30 | 100 %, 2.6 % | 59 %, 9.6 % | 1 %, 12.2 % | 100 %, 0.6 % | 13.2 % |
+
+(Level photos, pitch 0; the record has pitch 5 and 10 and every turn of 0, 2, 5, 8, 10, 15, 20,
+30 and 40 degrees.) On a level photo the wall's own lines solve a lens in under two thirds of
+the tries and miss by 3 to 16 %; near square-on is within a few tenths of the lens method up
+to about 10 degrees at 26 mm and 15 at 50 mm, then refuses. A longer lens flattens the
+perspective, so the bound stays small further round and the square-on shape is wrong by more:
+at 50 mm and 20 degrees the accepted length is 5.8 % off, about the stated bound plus the
+corners' error.
+
+**Does the stated error hold?** Over the same sweep (turns 0 to 30, pitch 0 to 10, 10 repeats)
+the truth was inside the stated expected error (corners' error plus the bound) for 93 % of the
+accepted walls at 13 mm, 92 % at 26 mm, 88 % at 35 mm and 77 % at 50 mm; the lens method's own
+expected error holds 67 to 69 % at every lens (a one-sigma figure). The bound is the more
+conservative of the two except at 50 mm, where the corners' noise can shrink a photo's bound
+below its true deviation (the worst excess 6.5 points). Gating on the bound plus its own
+corner noise was tried (one sigma): at 50 mm and 20 degrees it lets 4 % through instead of 31 %
+but loses accepted level photos at 26 mm and 10 degrees (14 % instead of 47 %); not adopted.
+
+### 187.6 Through the product: the lidar side as the ruler
+
+Section 186's side method on the same HABS placings, the lidar side's height and width as the
+rulers ("left" is what the siding row is still wrong by after the wall is measured).
+
+| Corners | Lens | Measured | Row left | Wall's own net | Whole sides agreeing | By four corners |
+|---|---|---|---|---|---|---|
+| Engineer | the file's | 9 of 12 | 4.3 SF | 3.1 % | 4 of 4 | 0 |
+| Engineer | none, wall's own lines | 9 of 12 | 4.4 SF | 4.5 % | 4 of 4 | 0 |
+| Engineer | none, `no_lens` | 3 of 12 | 4.7 SF | 14.2 % | 2 of 2 | 2 |
+| Models | the file's | 50 of 72 | 9.2 SF | 10.9 % | 14 of 26 | 0 |
+| Models | none, wall's own lines | 23 of 72 | 6.6 SF | 26.5 % | 4 of 13 | 0 |
+| Models | none, `no_lens` | 24 of 72 | 15.1 SF | 22.8 % | 6 of 18 | 7 |
+
+* The engineer's two mo1857-west placings without a lens were sized as whole sides by four
+  corners: the wall's net -2.8 % and -3.2 % of its drawing. The third, ga0157-east, is +36.6 %:
+  the lidar side's height there is not the drawing's eave, and the bound (0.98 %) cannot see a
+  wrong ruler. The others refused: turned too far from square-on.
+* **One false whole side.** One model placing (ga0157-east) read a square-on length 9.1 % short
+  of the side's width and was sized as the whole side (wall net +63 %). A stricter rule (gap plus
+  bound within 10 %) would refuse it but also two true whole-side placings; section 186's rule
+  is kept and this is left open.
+
+### 187.7 The client study end to end
+
+On a private copy of live run 8's database (pg_dump of `basis_live8` restored, migrated to
+head, dropped after; `basis_live8` only read), section 186's placements unchanged, carried by
+the product's own activities (carry at the assets review, store the correction, apply it,
+process assets, export) with no model call and the run's storage read-only. Client figures are
+in the private report (`verification/wall_photo_no_lens/v1/run_2026-12-17/`).
+
+| Side | Section 186 | With `no_lens` |
+|---|---|---|
+| North (front) | refused, `BASIS-GEO-024` | sized near square-on, bound 0.49 %; 52 % short of the side's width: `SIDE_DISAGREES` |
+| East (left side) | sized from the wall's own lines (expected error 63 %) | refused, `BASIS-GEO-039` (bound 46 %): turned too far |
+| South (rear) | refused, `BASIS-GEO-024` | refused, `BASIS-GEO-039` (bound 37 %): turned, not square-on |
+| West (right side) | refused, `BASIS-GEO-023` | refused, `BASIS-GEO-023` (unchanged) |
+
+* **The siding row.** The baseline revision is identical row for row to section 186's. With the
+  north photo sent without its lens, the siding row moved -0.46 %, unit price unchanged, flagged
+  `IMAGE_UNDATED` and `SIDE_DISAGREES`; with the north photo and section 186's east photo
+  together, -6.80 % (section 186's east alone: -6.34 %). The study's total did not move (the
+  exterior wall residual takes the difference); no blocker added or removed.
+* **It should not be trusted as it is, and the flags say so.** The north wall placed runs from
+  the porch floor to the main eave, two storeys; the lidar's one eave is the porch's. The door on
+  it reads about 5 ft tall: the height ruler is about a quarter low for this wall, and the length
+  with it. The geometry is not the error (the bound is 0.49 %); the ruler is. An engineer typing
+  the main wall's eave height would size it (the API takes it today); section 184's per-wall
+  eaves would too (paid, awaiting approval).
+* **Sides sized:** one of four before (east), one of four with `no_lens` alone (north), two of
+  four together. The south photo is not square-on enough; the west is a sliver.
+
+### 187.8 Tests
+
+| File | Tests | Planted mistakes caught |
+|---|---|---|
+| `tests/unit/geo/test_facade_no_lens.py` (new) | 37 | the bound taken relative to the estimate (1 failed; it first failed this way while being written); the 5 % check removed (8); the bound not added to the error (1); `no_lens` overriding a file's lens (1); the longest lens 28 mm instead of 50 (17, across the files) |
+| `tests/unit/domain/test_traced_facade_no_lens.py` (new) | 15 | the record member dropped (6); four corners recorded as near square-on (3); the route's setting check removed (1) |
+| `tests/unit/evals/test_wall_photo_no_lens.py` (new) | 7 | (each count above is over the three files run together) |
+| `tests/unit/config/test_geo_facade_no_lens_settings.py` (new) | 5 | |
+| `tests/api/test_facade_no_lens_api.py` (new, Postgres) | 3 | the route's setting check removed (1) |
+| `tests/api/test_engineer_overrides.py` (changed) | | the pinned capabilities carry `facade_no_lens: false` |
+
+The regression: without `no_lens` every facade, traced, side and photo-wall unit test passes
+unchanged (530 in the existing facade, traced, side-ruler, photo-wall and wall-photo files; the
+unit suite 9,870 passed), the `BASIS-GEO-024` message is unchanged (the web fixture pins it), and the
+Postgres suites for decisions, capabilities, facades, sides, photo walls, public geo, raised
+and traced measurements, process assets and corrections pass (430).
+
+### 187.9 Not verified
+
+* The client placements are section 186's, mine, by eye, once.
+* The 50 mm limit is an assumption about the photos (uncropped, principal point at the centre,
+  no longer zoom); nothing in a photo without EXIF can check it. A cropped photo breaks it.
+* No real photo with a known lens was swept: the obliqueness sweep is rendered from the
+  drawings; the real HABS photos are mostly 19 to 65 degrees from square-on.
+* The one false whole-side match in the models' placings (187.6) is left open.
+* No screen; no live stack run.
+
+Founder pictures (private): `verification/wall_photo_no_lens/v1/run_2026-12-17/founder/`:
+`01_habs_west_no_lens.png` (a HABS wall with its lens removed: the photo, the wall made square,
+what it measured) and `02_client_north_no_lens.png` (the north photo, the wall made square, the
+siding row).
