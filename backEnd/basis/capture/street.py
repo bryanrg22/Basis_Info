@@ -123,6 +123,74 @@ def lookup_pano(url: str) -> str | None:
     return None if found is None else found["id"]
 
 
+@dataclass(frozen=True, slots=True)
+class Taken:
+    """What the panorama's own lookup says of it (EVAL_REPORT 183): where its camera stood and
+    the year and month its imagery was taken. The service gives no day."""
+
+    pano_id: str
+    lat: float
+    lon: float
+    year: int
+    month: int
+
+    @property
+    def month_text(self) -> str:
+        """The month as the capture stores it on the street view (``imagery_date``)."""
+        return f"{self.year:04d}-{self.month:02d}"
+
+
+# The stored text of a panorama's month (``imagery_date`` on a street view): 4 digits, a hyphen,
+# 2 digits. The digits are listed, not a shorthand class.
+_MONTH_TEXT: Final = re.compile(r"(?P<y>[0-9]{4})-(?P<m>[0-9]{2})")
+#: The first year of the service's street imagery (2007; section 145.3's oldest panorama is
+#: 2007-08); a year before it in a lookup is not a date this reader trusts.
+FIRST_STREET_YEAR: Final = 2007
+LOOKUP_DATE_NOTE: Final = "the panorama's own record: the year and month it was taken (no day)"
+
+
+def read_taken(body: bytes, pano_id: str, *, this_year: int) -> Taken | None:
+    """The panorama's camera position and month from the page's own lookup answer (the
+    ``/maps/photometa/`` reply the page fetched; :meth:`CaptureBrowser.pano_lookup`), None
+    when the answer is not of the shape EVAL_REPORT 145.2 found, names another panorama, or
+    carries a position or a month that cannot be (nothing is guessed). The positions, found on
+    2026-12-15 and checked on every capture of section 145 (the service does not document them):
+    ``[1][0][1][1]`` the panorama id, ``[1][0][5][0][1][0][2:4]`` latitude and longitude,
+    ``[1][0][6][7][0:2]`` year and month. Section 183 compared the position with the one the
+    page's address gives on all 18 panoramas section 145 captured: within 6 mm. CPU work
+    (a JSON answer of about 365 KB): call it on a thread."""
+    import json
+
+    text = body.decode("utf-8", "replace")
+    if text.startswith(")]}'"):
+        text = text[text.find("\n") + 1 :]
+    try:
+        root = json.loads(text)[1][0]
+        found = str(root[1][1])
+        lat, lon = float(root[5][0][1][0][2]), float(root[5][0][1][0][3])
+        year, month = int(root[6][7][0]), int(root[6][7][1])
+    except (ValueError, IndexError, KeyError, TypeError):
+        return None
+    if found != pano_id:
+        return None
+    if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0) or (lat, lon) == (0.0, 0.0):
+        return None
+    if not (FIRST_STREET_YEAR <= year <= this_year and 1 <= month <= 12):
+        return None
+    return Taken(found, lat, lon, year, month)
+
+
+def month_of(text: str | None) -> tuple[int, int] | None:
+    """The ``(year, month)`` a street view's stored ``imagery_date`` names (``2026-09``), None
+    for any other text (an aerial view's ``M/D/YYYY``, or nothing)."""
+    if text is None:
+        return None
+    found = _MONTH_TEXT.fullmatch(text)
+    if found is None or not 1 <= int(found["m"]) <= 12:
+        return None
+    return int(found["y"]), int(found["m"])
+
+
 def contributed(pano_id: str, rule: VisitorRule = "prefixes") -> bool:
     """Whether the panorama is a visitor's upload, not street imagery: its id starts with one
     of :data:`CONTRIBUTED_PREFIXES`, or (``rule="id_shape"``, ``STREET_VIEW_VISITOR_RULE``)

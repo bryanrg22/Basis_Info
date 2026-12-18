@@ -272,6 +272,48 @@ async def test_on_one_more_move_reads_the_grid_and_stores_the_record() -> None:
     assert rig.row.notes == () and rig.store.incidents == {}
     ended = {f["detail"]["step"]: f for e, f in rig.store.steps if e == "capture.step_ended"}
     assert ended["surface"]["detail"]["outcome"] == "ok"
+    # EVAL_REPORT 183: the viewport the pixels assume and the camera the page's address named
+    # before the pointer and after it, beside the camera asked for; nothing derives from them.
+    assert rec["viewport_px"] == [LAYOUT.width, LAYOUT.viewport_height]
+    assert rec["camera_seen"] == [surfaces.seen_camera(rig.browser.moves[6])] * 2
+    assert rec["camera_seen"][0]["range_m"] == 120.0
+    assert es.derive({k: v for k, v in rec.items() if k not in ("viewport_px", "camera_seen")}) == (
+        shell
+    )
+
+
+class DriftingBrowser(FakeBrowser):
+    """A page whose camera has moved by the end of the pointer (as a page still flying to the
+    camera asked for would show): its address then names a camera 45 m farther away."""
+
+    async def pointer_strips(self, points: Any, clip: Any, pause_s: float) -> list[bytes]:
+        strips = await super().pointer_strips(points, clip, pause_s)
+        self.url = self.url.replace(",120.00d,", ",165.33d,")
+        self._last = None
+        return strips
+
+
+async def test_the_camera_seen_after_the_pointer_is_the_pages_then() -> None:
+    rig = Rig(DriftingBrowser(strips=house_strips, height=1240))
+    assert await rig.run() == Done(6)
+    before, after = rig.store.surfaces[rig.capture.id]["camera_seen"]
+    assert (before["range_m"], after["range_m"]) == (120.0, 165.33)
+
+
+def test_the_camera_seen_is_the_one_the_address_names_and_none_without_one() -> None:
+    seen = surfaces.seen_camera(
+        "https://earth.google.com/web/@46.8954868,-113.9858929,1096.32a,120.00d,35y,0h,0t,0r"
+    )
+    assert seen == {
+        "lat": 46.8954868,
+        "lon": -113.9858929,
+        "alt_m": 1096.32,
+        "range_m": 120.0,
+        "fov_deg": 35.0,
+        "heading_deg": 0.0,
+        "tilt_deg": 0.0,
+    }
+    assert surfaces.seen_camera("https://earth.google.com/web/search/x") is None
 
 
 def ring_round(lat: float, lon: float, half_e: float, half_n: float) -> list[list[float]]:
