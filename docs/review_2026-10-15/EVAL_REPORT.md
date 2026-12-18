@@ -36778,6 +36778,6 @@ no tier reads).
 
 `evals/pin_tiers_together.py` (`run`, `compare`, `report`) and
 `tests/unit/evals/test_pin_tiers_together.py`. Private, under
-`verification/pin_tiers_together/v1/`, both in `evals.registry`: `run1` (the first run, on the
-commit that froze the judging rule) and `run2` (the repeat on the merged code). The two agree
+`verification/pin_tiers_together/v1/`, both in `evals.registry`: `run1` (its checks made on the
+commit that froze the judging rule) and `run2` (the repeat, on the code as merged). The two agree
 member for member on all 458 checks in all six setups. Each run takes about 30 s.

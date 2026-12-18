@@ -239,7 +239,8 @@ async def test_the_spy_hands_the_second_look_on_unchanged_and_is_removed(
 
     async def fake_check(*_a: Any, **kw: Any) -> dict[str, Any]:
         if kw["geocoder"] is not None:
-            got.append(await pin_geocode.second_look())
+            asked: Any = pin_geocode.second_look  # whatever the harness put in its place
+            got.append(await asked())
         return {"status": "refused"}
 
     monkeypatch.setattr(pc, "check_pin", fake_check)
@@ -355,6 +356,9 @@ def test_the_summary_counts_each_group_and_configuration() -> None:
     assert doc["refused_alone_as_177_judged"]["shipped"] == {ev.OTHER: 1, "refused": 1}
     assert [c["key"] for c in doc["changed"]] == ["s140:h2:census"]
     assert doc["changed"][0]["single_tiers_naming"] == ["dwelling"]
+    # The change is counted by the frozen judgment; section 177's is kept beside it.
+    assert doc["changed"][0]["before"] == ev.REFUSED and doc["changed"][0]["after"] == ev.HOUSE
+    assert doc["changed"][0]["as_177"] == ev.OTHER
     assert doc["regression"] == {"checks": 1, "identical": 1, "tier_asked": 0}
     assert doc["order"]["holds"] == 3 and doc["order"]["not_as_predicted"] == []
     assert doc["order"]["asked_alone_not_shipped"]["parcel"] == ["typed30:h3:earth"]
@@ -372,6 +376,10 @@ def test_a_tier_asked_on_a_check_that_named_a_building_shows_in_the_regression()
     assert ev.summarize(done)["regression"] == {"checks": 1, "identical": 1, "tier_asked": 1}
     named["shipped"] = judged(check("moved", GARAGE, "parcel"), ev.OTHER)
     assert ev.summarize(done)["regression"]["identical"] == 0
+    # The same status on another point or outline is not the same decision.
+    for member, value in (("point", [9.0, 9.0]), ("outline", GARAGE), ("by", "pin")):
+        named["shipped"] = judged({**named["alone"]["check"], member: value}, ev.HOUSE)
+        assert ev.summarize(done)["regression"]["identical"] == 0, member
 
 
 def test_drift_compares_todays_decisions_with_the_recorded_ones() -> None:
