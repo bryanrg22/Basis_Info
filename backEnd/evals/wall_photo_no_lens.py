@@ -3,10 +3,10 @@ paid: the corners are the engineer's recorded clicks and, with ``--replay``, the
 recorded answers; the lidar points are stored; the oblique views are drawn by a pinhole camera.
 
 Section 186 refused three of the client's four sides: two because their photos are level and
-square-on and their files carry no lens (``BASIS-GEO-024``: the focal length is solved from the
-wall's vanishing points, and such a photo has none). This harness scores, on the HABS houses
-with drawings (section 157's set) **with their lens data removed**, every way of sizing a wall
-the product has, side by side on the same placings:
+square-on and their files carry no lens (``E.GEO_FACADE_NO_FOCAL``: the focal length is solved from
+the wall's vanishing points, and such a photo has none). This harness scores, on the HABS houses
+with drawings (section 157's set) **with their lens data removed**, every way of sizing a wall the
+product has, side by side on the same placings:
 
 * ``lens``: the drawing's wall height and the lens from the photo's file (sections 109, 152;
   the reference, on photos whose file has one);

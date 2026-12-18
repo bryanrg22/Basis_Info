@@ -138,13 +138,13 @@ is counted and taken out of the building's face, which completes the rest as bef
 **A wall photo without its lens** (``facade.no_lens``, EVAL_REPORT 187; the API refuses it
 unless ``GEO_FACADE_NO_LENS`` is on): the version of the method (``v1``) that sizes a wall whose
 photo has no lens, instead of solving a focal length from the wall's vanishing points (which a
-level, square-on photo does not have: ``BASIS-GEO-024``). With one known dimension (a side's
+level, square-on photo does not have: ``E.GEO_FACADE_NO_FOCAL``). With one known dimension (a side's
 height, or a typed length or height) the wall is sized near square-on, within a bound that
 holds for every lens up to :data:`basis.geo.facade.NO_LENS_MAX_FOCAL_35MM`, and refused past
-:data:`basis.geo.facade.NO_LENS_TOLERANCE_PCT` (``BASIS-GEO-039``); the bound is added to the
-expected error. With a side the photo shows whole (the width check above), or both dimensions
-typed, the four corners of the known rectangle size it with no camera at all. It goes on a
-wall without ``lens``; the record's ``facade_measured.no_lens`` says which of the two sized the
+:data:`basis.geo.facade.NO_LENS_TOLERANCE_PCT` (``E.GEO_FACADE_NO_LENS_OBLIQUE``); the bound is
+added to the expected error. With a side the photo shows whole (the width check above), or both
+dimensions typed, the four corners of the known rectangle size it with no camera at all. It goes on
+a wall without ``lens``; the record's ``facade_measured.no_lens`` says which of the two sized the
 wall, the bound, and what the known dimension is, with its source and date.
 
 **Limits** (a bad value is a 422 naming it): 1 to 50 shapes; a ring 3 to 500 points (the

@@ -120,7 +120,7 @@ async def test_off_says_so_and_refuses_no_lens_writing_nothing(
     assert response.status_code == 422, response.text
     [error] = response.json()["errors"]
     assert "BASIS-GEO-024" in error["detail"]
-    await assert_nothing_written(sessionmaker)
+    await assert_nothing_written(sessionmaker, sid, Stage.ASSETS_REVIEW, 2)
 
 
 async def test_on_a_level_photo_without_a_lens_is_accepted_and_stored_as_sent(
@@ -159,4 +159,4 @@ async def test_on_the_route_still_checks_the_side_and_the_bound(
     assert response.status_code == 422, response.text
     [error] = response.json()["errors"]
     assert "BASIS-GEO-039" in error["detail"]
-    await assert_nothing_written(sessionmaker)
+    await assert_nothing_written(sessionmaker, sid, Stage.ASSETS_REVIEW, 2)
