@@ -58,8 +58,14 @@ async def off_api(
     storage: LocalStorage,
     verifier: FakeVerifier,
 ) -> AsyncIterator[Api]:
-    """The app with both overrides turned off."""
-    settings = api_settings(database_url, object_exclusion=False, unit_cost_override=False)
+    """The app with both overrides, the property pictures and the public records turned off."""
+    settings = api_settings(
+        database_url,
+        object_exclusion=False,
+        unit_cost_override=False,
+        property_capture=False,
+        public_geo=False,
+    )
     app = build_api_app(settings, sessionmaker, storage, verifier)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url=BASE_URL
@@ -97,15 +103,14 @@ async def events(sm: async_sessionmaker[AsyncSession], sid: str, *types: str) ->
 async def test_capabilities_follow_the_settings(api: Api, off_api: Api) -> None:
     on = await api.get("alice", "/v1/capabilities")
     assert on.status_code == 200, on.text
-    # property_capture is off by default (PROPERTY_CAPTURE, EVAL_REPORT 98) in both apps, and
-    # so is public_geo (PUBLIC_GEO, EVAL_REPORT 101).
+    # property_capture and public_geo are on by default since EVAL_REPORT 194.
     assert on.json() == {
         "object_exclusion": True,
         "unit_cost_override": True,
         "traced_measurement": True,
         "room_create": False,
-        "property_capture": False,
-        "public_geo": False,
+        "property_capture": True,
+        "public_geo": True,
         "site_drafts": False,  # SITE_DRAFTS and GEO_FACADE are off by default (EVAL_REPORT 111)
         "facade_measure": False,
         "facade_no_lens": False,  # GEO_FACADE_NO_LENS is off by default (EVAL_REPORT 187)

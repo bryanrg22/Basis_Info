@@ -687,6 +687,7 @@
        "formula": "111.71 LF drafted by Basis from the lidar shell: 2 eave edges of the roof outline; not verified; expected error about 6.2 % (measured on two houses)",
        "inputs": {
         "MEASURE_DRAFTS_CUT_ROOF": "refuse",
+        "MEASURE_DRAFTS_SHAPE_CHECK": "flag",
         "MEASURE_DRAFTS_SIZE_CHECK": "refuse",
         "MEASURE_DRAFTS_WALL_HEIGHT": "reread",
         "assumptions": [
@@ -709,6 +710,7 @@
          },
          "settings": {
           "MEASURE_DRAFTS_CUT_ROOF": "refuse",
+          "MEASURE_DRAFTS_SHAPE_CHECK": "flag",
           "MEASURE_DRAFTS_SIZE_CHECK": "refuse",
           "MEASURE_DRAFTS_WALL_HEIGHT": "reread"
          },
@@ -775,6 +777,7 @@
         "replaced_formula": "2 eaves x (49.60 ft long side + 2 x 1 ft overhang)",
         "replaced_quantity": "103.20 LF",
         "room_area_sf": null,
+        "shape_check": "not checked: no building footprint outline on record at the pin",
         "shape_quantity": "111.71 LF",
         "size_check": "not checked: no building footprint on record at the pin"
        },
@@ -867,6 +870,7 @@
      "formula": "111.71 LF drafted by Basis from the lidar shell: 2 eave edges of the roof outline; not verified; expected error about 6.2 % (measured on two houses)",
      "inputs": {
       "MEASURE_DRAFTS_CUT_ROOF": "refuse",
+      "MEASURE_DRAFTS_SHAPE_CHECK": "flag",
       "MEASURE_DRAFTS_SIZE_CHECK": "refuse",
       "MEASURE_DRAFTS_WALL_HEIGHT": "reread",
       "assumptions": [
@@ -889,6 +893,7 @@
        },
        "settings": {
         "MEASURE_DRAFTS_CUT_ROOF": "refuse",
+        "MEASURE_DRAFTS_SHAPE_CHECK": "flag",
         "MEASURE_DRAFTS_SIZE_CHECK": "refuse",
         "MEASURE_DRAFTS_WALL_HEIGHT": "reread"
        },
@@ -955,6 +960,7 @@
       "replaced_formula": "2 eaves x (49.60 ft long side + 2 x 1 ft overhang)",
       "replaced_quantity": "103.20 LF",
       "room_area_sf": null,
+      "shape_check": "not checked: no building footprint outline on record at the pin",
       "shape_quantity": "111.71 LF",
       "size_check": "not checked: no building footprint on record at the pin"
      },
@@ -1040,6 +1046,7 @@
        "formula": "2,316.53 SF drafted by Basis from the lidar shell: 2,011.23 SF of roof in plan x 1.1518 (the roof planes' slope, 29.5 degrees on average); not verified; expected error about 10.4 % (measured on two houses)",
        "inputs": {
         "MEASURE_DRAFTS_CUT_ROOF": "refuse",
+        "MEASURE_DRAFTS_SHAPE_CHECK": "flag",
         "MEASURE_DRAFTS_SIZE_CHECK": "refuse",
         "MEASURE_DRAFTS_WALL_HEIGHT": "reread",
         "assumptions": [
@@ -1064,6 +1071,7 @@
          },
          "settings": {
           "MEASURE_DRAFTS_CUT_ROOF": "refuse",
+          "MEASURE_DRAFTS_SHAPE_CHECK": "flag",
           "MEASURE_DRAFTS_SIZE_CHECK": "refuse",
           "MEASURE_DRAFTS_WALL_HEIGHT": "reread"
          },
@@ -1125,6 +1133,7 @@
         "replaced_formula": "((2400 SF GLA / 2 stories) + 440 SF garage + 165.33 ft perimeter x 1 ft overhang) x 1.118 pitch",
         "replaced_quantity": "2018.36 SF",
         "room_area_sf": null,
+        "shape_check": "not checked: no building footprint outline on record at the pin",
         "shape_quantity": "2011.23 SF",
         "size_check": "not checked: no building footprint on record at the pin"
        },
@@ -1219,6 +1228,7 @@
      "formula": "2,316.53 SF drafted by Basis from the lidar shell: 2,011.23 SF of roof in plan x 1.1518 (the roof planes' slope, 29.5 degrees on average); not verified; expected error about 10.4 % (measured on two houses)",
      "inputs": {
       "MEASURE_DRAFTS_CUT_ROOF": "refuse",
+      "MEASURE_DRAFTS_SHAPE_CHECK": "flag",
       "MEASURE_DRAFTS_SIZE_CHECK": "refuse",
       "MEASURE_DRAFTS_WALL_HEIGHT": "reread",
       "assumptions": [
@@ -1243,6 +1253,7 @@
        },
        "settings": {
         "MEASURE_DRAFTS_CUT_ROOF": "refuse",
+        "MEASURE_DRAFTS_SHAPE_CHECK": "flag",
         "MEASURE_DRAFTS_SIZE_CHECK": "refuse",
         "MEASURE_DRAFTS_WALL_HEIGHT": "reread"
        },
@@ -1304,6 +1315,7 @@
       "replaced_formula": "((2400 SF GLA / 2 stories) + 440 SF garage + 165.33 ft perimeter x 1 ft overhang) x 1.118 pitch",
       "replaced_quantity": "2018.36 SF",
       "room_area_sf": null,
+      "shape_check": "not checked: no building footprint outline on record at the pin",
       "shape_quantity": "2011.23 SF",
       "size_check": "not checked: no building footprint on record at the pin"
      },
@@ -1370,6 +1382,7 @@
        "formula": "1,426.97 SF drafted by Basis from the lidar shell: 170.61 ft of wall x 9.84 ft main eave x 0.85 (less 15 % openings); not verified; expected error about 6.4 % (measured on six houses)",
        "inputs": {
         "MEASURE_DRAFTS_CUT_ROOF": "refuse",
+        "MEASURE_DRAFTS_SHAPE_CHECK": "flag",
         "MEASURE_DRAFTS_SIZE_CHECK": "refuse",
         "MEASURE_DRAFTS_WALL_HEIGHT": "reread",
         "assumptions": [
@@ -1395,6 +1408,7 @@
          },
          "settings": {
           "MEASURE_DRAFTS_CUT_ROOF": "refuse",
+          "MEASURE_DRAFTS_SHAPE_CHECK": "flag",
           "MEASURE_DRAFTS_SIZE_CHECK": "refuse",
           "MEASURE_DRAFTS_WALL_HEIGHT": "reread"
          },
@@ -1461,6 +1475,7 @@
         "replaced_formula": "165.33 ft ground perimeter x 9 ft + 141.42 ft x 9 ft x 1 upper stories, less 15% openings",
         "replaced_quantity": "2346.63 SF",
         "room_area_sf": null,
+        "shape_check": "not checked: no building footprint outline on record at the pin",
         "shape_quantity": "1678.79 SF",
         "size_check": "not checked: no building footprint on record at the pin",
         "wall_height": "one read: the shell was stored without re-reads"
@@ -1555,6 +1570,7 @@
      "formula": "1,426.97 SF drafted by Basis from the lidar shell: 170.61 ft of wall x 9.84 ft main eave x 0.85 (less 15 % openings); not verified; expected error about 6.4 % (measured on six houses)",
      "inputs": {
       "MEASURE_DRAFTS_CUT_ROOF": "refuse",
+      "MEASURE_DRAFTS_SHAPE_CHECK": "flag",
       "MEASURE_DRAFTS_SIZE_CHECK": "refuse",
       "MEASURE_DRAFTS_WALL_HEIGHT": "reread",
       "assumptions": [
@@ -1580,6 +1596,7 @@
        },
        "settings": {
         "MEASURE_DRAFTS_CUT_ROOF": "refuse",
+        "MEASURE_DRAFTS_SHAPE_CHECK": "flag",
         "MEASURE_DRAFTS_SIZE_CHECK": "refuse",
         "MEASURE_DRAFTS_WALL_HEIGHT": "reread"
        },
@@ -1646,6 +1663,7 @@
       "replaced_formula": "165.33 ft ground perimeter x 9 ft + 141.42 ft x 9 ft x 1 upper stories, less 15% openings",
       "replaced_quantity": "2346.63 SF",
       "room_area_sf": null,
+      "shape_check": "not checked: no building footprint outline on record at the pin",
       "shape_quantity": "1678.79 SF",
       "size_check": "not checked: no building footprint on record at the pin",
       "wall_height": "one read: the shell was stored without re-reads"

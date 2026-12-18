@@ -113,6 +113,11 @@ variable "app_env" {
     # OpenAI models go to OpenAI directly: an Azure-first pool maps gpt-6-luna and
     # gpt-6.1-sol onto the Azure deployments (EVAL_REPORT 27.2 and 28 gotchas).
     LLM_PRIMARY = "openai"
+    # On by default since EVAL_REPORT 194, off here: this plan runs neither the capture worker
+    # (python -m basis.capture) nor the geo worker (python -m basis.geo), so a request would
+    # wait for a worker that never comes.
+    PROPERTY_CAPTURE = "false"
+    PUBLIC_GEO       = "false"
   }
 }
 

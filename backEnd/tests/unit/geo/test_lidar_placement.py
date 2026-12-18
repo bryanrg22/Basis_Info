@@ -422,7 +422,7 @@ def test_the_settings_reach_the_gather_config() -> None:
     from basis.config import Settings
 
     plain = GatherConfig.of(Settings(_env_file=None, env="test"))
-    assert (plain.lidar_datum, plain.lidar_outline) == ("nad83", "grid")  # EVAL_REPORT 132
+    assert (plain.lidar_datum, plain.lidar_outline) == ("nad83", "squared")  # EVAL_REPORT 132, 194
     assert (GatherConfig().lidar_datum, GatherConfig().lidar_outline) == ("off", "grid")
     other = GatherConfig.of(
         Settings(_env_file=None, env="test", geo_lidar_datum="off", geo_lidar_outline="alpha")

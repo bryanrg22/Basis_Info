@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -107,7 +108,7 @@ def building(roof_shape: str = "flat with a parapet all round", **heights: Any) 
 
 HOW: dict[str, Any] = {
     "shift_m": (0.0, 0.0),
-    "outline": "grid",
+    "outline": "grid",  # what the harness was measured on; the product: squared since 194
     "pieces": "one",
     "old_classes": "read",
     "wall_planes": "drop",
@@ -308,7 +309,7 @@ def kept_building(folder: Path, *, stored: dict[str, Any] | None = None) -> None
             {"project": "SYNTHETIC_2020", "points": int(points.x.size), "box_lonlat": box_lonlat()}
         )
     )
-    config = mc.product_config()
+    config = replace(mc.product_config(), lidar_outline=HOW["outline"])
     record = stored
     if record is None:
         record = mc.read_product(points, (LON, LAT), box_lonlat(), footprint(), HOW)[1]

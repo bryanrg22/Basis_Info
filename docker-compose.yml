@@ -80,8 +80,8 @@ services:
     restart: unless-stopped
 
   # The public geographic sources worker (docs/api/PUBLIC_GEO.md): `python -m basis.geo` polls
-  # GEO_TASK_QUEUE (default basis-geo) for the gathers the API starts when PUBLIC_GEO=on in
-  # backEnd/.env. The backend image with the `geo` dependency group (laspy, lazrs,
+  # GEO_TASK_QUEUE (default basis-geo) for the gathers the API starts (PUBLIC_GEO, on by
+  # default). The backend image with the `geo` dependency group (laspy, lazrs,
   # geographiclib). It keeps a picture of every lidar step with the study (STEP_PICTURES,
   # EVAL_REPORT 170). One per deployment: its one-request-a-second spacing per host is per
   # process.
@@ -108,8 +108,8 @@ services:
 
   # The property capture worker (docs/review_2026-10-15/PROPERTY_CAPTURE.md): its own image
   # with a headless Chromium. `python -m basis.capture` polls CAPTURE_TASK_QUEUE (default
-  # basis-capture) for the captures the API starts when PROPERTY_CAPTURE=on in backEnd/.env;
-  # with it off the worker starts and waits, and nothing reaches the viewer. Its sign of life
+  # basis-capture) for the captures the API starts when an engineer asks for a study's
+  # pictures (PROPERTY_CAPTURE, on by default); until then nothing reaches the viewer. Its sign of life
   # is the `property_capture` member of GET /v1/ops/health. It keeps the full screenshot of
   # every view and the measure tool's line (STEP_PICTURES, EVAL_REPORT 170).
   capture-worker:

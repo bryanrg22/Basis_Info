@@ -94,6 +94,22 @@ async def on(
         yield Api(client)
 
 
+@pytest.fixture
+async def off_api(
+    database_url: str,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    storage: LocalStorage,
+    verifier: FakeVerifier,
+    starter: FakeStarter,
+) -> AsyncIterator[Api]:
+    """A deployment that runs no capture worker: ``PROPERTY_CAPTURE=false`` (EVAL_REPORT 194)."""
+    app = app_with(database_url, sessionmaker, storage, verifier, starter, property_capture=False)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url=BASE_URL
+    ) as client:
+        yield Api(client)
+
+
 async def put_pin(api: Api, uid: str, sid: str, body: dict[str, Any], **headers: str) -> Any:
     return await api.client.put(
         f"/v1/studies/{sid}/property/pin",
@@ -236,11 +252,13 @@ async def test_a_start_that_fails_leaves_the_capture_failed(
     assert (await on.post("alice", f"/v1/studies/{sid}/property/captures", {})).status_code == 202
 
 
-async def test_captures_are_refused_while_off(api: Api, seed: Seed) -> None:
-    sid = (await api.create_study("alice"))["id"]
-    off = await api.post("alice", f"/v1/studies/{sid}/property/captures", {})
+async def test_captures_are_refused_while_off(api: Api, off_api: Api, seed: Seed) -> None:
+    sid = (await off_api.create_study("alice"))["id"]
+    off = await off_api.post("alice", f"/v1/studies/{sid}/property/captures", {})
     assert off.status_code == 409 and off.json()["code"] == E.CAPTURE_OFF
-    assert (await api.get("alice", "/v1/capabilities")).json()["property_capture"] is False
+    assert (await off_api.get("alice", "/v1/capabilities")).json()["property_capture"] is False
+    # On as shipped (EVAL_REPORT 194).
+    assert (await api.get("alice", "/v1/capabilities")).json()["property_capture"] is True
 
 
 async def test_a_views_image_and_staleness(

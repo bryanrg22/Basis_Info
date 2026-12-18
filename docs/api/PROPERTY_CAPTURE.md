@@ -3,8 +3,9 @@
 Dated views of a study's property, taken in the background by a worker of their own
 (`python -m basis.capture`) and kept with the study's files. The design and the engineer's use
 are in `docs/review_2026-10-15/PROPERTY_CAPTURE.md`; the measurements in EVAL_REPORT 98 and 99
-(history, imagery dates, leaf-off, street level, clean views). Off by
-default (`PROPERTY_CAPTURE=false`); `GET /v1/capabilities` says `property_capture`.
+(history, imagery dates, leaf-off, street level, clean views). On by
+default since 2026-12-18 (`PROPERTY_CAPTURE`, EVAL_REPORT 194); a deployment that does not run the
+worker sets it false, or a capture waits for a worker that never comes; `GET /v1/capabilities` says `property_capture`.
 
 ## 1. The pin
 
@@ -68,7 +69,7 @@ source that fails is recorded in the check's `sources` (operators); the capture 
 the check. The engineer's confirmation stays the last word: moving the pin by hand clears
 `placement_check`, and nothing is measured before the pin is confirmed.
 
-**The parcel tier (`CAPTURE_PIN_PARCEL`, off; EVAL_REPORT 174).** Where the two records refused
+**The parcel tier (`CAPTURE_PIN_PARCEL`, on since EVAL_REPORT 194; EVAL_REPORT 174).** Where the two records refused
 for want of a record (`-028`, `-030`), the check can ask the state's open parcel layer
 (`sources.json`, kind `parcels`, with a site-address field) for the lots within 200 m of the
 search's point whose site address is the typed one. Exactly one lot, with exactly one building on
@@ -79,7 +80,7 @@ two address points or two footprints carry the typed address, nor for a line wit
 number. One more request per parcel layer covering the point (two when the lot reaches past the
 footprints already read); a layer that fails is recorded in `sources` and the check goes on.
 
-**The geocoder tier (`CAPTURE_PIN_GEOCODER`, off; EVAL_REPORT 177).** On the same refusals
+**The geocoder tier (`CAPTURE_PIN_GEOCODER`, on since EVAL_REPORT 194; EVAL_REPORT 177).** On the same refusals
 (`-028`, `-030`; never over a building a record named, never where the records disagree, never
 for a line without a house number), the check asks a second, independent source where the
 typed address is: the US Census Geocoder (`sources.json` `us-census-geocoder`; only the typed
@@ -95,7 +96,7 @@ nothing or takes more than 15 s is recorded in `sources` and the refusal stands.
 one request to the geocoder and one to three to the records (the footprints round its point; the
 address points when it is far from the search's; the footprints round a far address point).
 
-**The dwelling tier (`CAPTURE_PIN_DWELLING`, off; EVAL_REPORT 182).** The footprint layer gives
+**The dwelling tier (`CAPTURE_PIN_DWELLING`, on since EVAL_REPORT 194; EVAL_REPORT 182).** The footprint layer gives
 every building on a lot the lot's address, so a house, its garage and its barn all carry it and
 the records disagree (`-028` or `-030` with two or more footprints carrying the typed address).
 On those refusals only (never over a building a record named, never where two address points
@@ -318,7 +319,7 @@ per consecutive trip up to a day, and closes on the next success. Every number i
 ```bash
 uv sync --locked --group dev          # includes the capture group (playwright==1.64.1)
 uv run playwright install chromium    # once per machine (the browser is not in the lockfile)
-PROPERTY_CAPTURE=true uv run python -m basis.capture
+uv run python -m basis.capture
 ```
 
 The worker needs Postgres, Temporal and storage like the study worker, and a browser that can
@@ -327,7 +328,7 @@ rendering reports WebGL2 but has not rendered the imagery yet.
 
 In Docker Compose the `capture-worker` service runs it from `Dockerfile.capture` (Chromium
 installed in the image); since EVAL_REPORT 170 it starts with `docker compose up` (no profile)
-and waits: nothing reaches the viewer until `PROPERTY_CAPTURE=on`.
+and waits: nothing reaches the viewer until an engineer asks for a study's pictures.
 
 **Everything the viewer showed is kept** (`STEP_PICTURES`, on; EVAL_REPORT 170). Beside each
 stored view the worker keeps the full screenshot it was cropped from, panels and status bar

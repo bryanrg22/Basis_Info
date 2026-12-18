@@ -379,7 +379,8 @@ def test_labels_and_settings() -> None:
     assert view_label("current", "wi", 2020) == "current-wi-2020"
     assert view_label("current", "naip", None) == "current-naip"
     settings = Settings(env="test")
-    assert settings.public_geo is False
+    assert settings.public_geo is True  # EVAL_REPORT 194
+    assert Settings(env="test", public_geo=False).public_geo is False
     config = GatherConfig.of(settings)
     assert (config.extent_m, config.max_px, config.tolerance_pct) == (160.0, 2048, 5.0)
     assert config.history and config.lidar

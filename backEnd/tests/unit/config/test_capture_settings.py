@@ -1,6 +1,7 @@
-"""The property-capture settings (EVAL_REPORT 98, docs/api/PROPERTY_CAPTURE.md 5): off by
-default with the section's gentle values; the spacing and load caps must be ordered; the
-Chromium flags are a comma list (empty is unset); an empty text setting is its default."""
+"""The property-capture settings (EVAL_REPORT 98, docs/api/PROPERTY_CAPTURE.md 5): on by default
+since EVAL_REPORT 194 with the section's gentle values; the spacing and load caps must be
+ordered; the Chromium flags are a comma list (empty is unset); an empty text setting is its
+default."""
 
 from __future__ import annotations
 
@@ -14,9 +15,15 @@ def settings(**values: object) -> Settings:
     return Settings(_env_file=None, env="test", **values)  # type: ignore[call-arg]
 
 
-def test_the_defaults_are_off_and_gentle() -> None:
+def test_the_defaults_are_on_and_gentle() -> None:
     s = settings()
-    assert s.property_capture is False
+    assert s.property_capture is True  # EVAL_REPORT 194
+    assert (s.capture_pin_parcel, s.capture_pin_geocoder, s.capture_pin_dwelling) == (
+        True,
+        True,
+        True,
+    )
+    assert settings(property_capture=False).property_capture is False
     assert s.capture_task_queue == "basis-capture"
     assert (s.capture_spacing_min_s, s.capture_spacing_max_s) == (8.0, 20.0)
     assert (s.capture_loads_per_hour, s.capture_loads_per_day, s.capture_moves_per_hour) == (

@@ -219,7 +219,11 @@ def contract_app(database_url: str, tmp_path_factory: pytest.TempPathFactory) ->
 
     study_ids = asyncio.run(prepare())
     app = build_api_app(
-        api_settings(database_url),
+        # The property pictures and public records off, as this test was written for: on (the
+        # default since EVAL_REPORT 194) their POSTs need a pin with a point and a worker this
+        # app has none of, and answer 422 and 503 by design (tests/api/test_property_capture.py
+        # and test_public_geo.py run them on, with fake starters).
+        api_settings(database_url, property_capture=False, public_geo=False),
         sessionmaker,
         LocalStorage(tmp_path_factory.mktemp("contract-objects")),
         FakeVerifier(),

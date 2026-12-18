@@ -1147,8 +1147,8 @@ Nothing below is built in the app.
   `outline_method: "fitted"` and the route still does not return it. One thing a page could
   use later: a roof whose fitted outline fell back to the cells' has no `outline_method` on
   its shell, so the two can be told apart once the route returns the field.
-* **The squared roof outline (EVAL_REPORT 172; `GEO_LIDAR_OUTLINE=squared`, off).** Nothing
-  for the pages to do while it is off. With it on the outline the pages draw is straight
+* **The squared roof outline (EVAL_REPORT 172; `GEO_LIDAR_OUTLINE=squared`, the default
+  since EVAL_REPORT 194).** Nothing has to change on the pages. The outline the pages draw is straight
   edges and right angles only (a rectangle is four corners), and the stored gather carries
   `outline_method: "squared"` or `"grid"` where it was refused; the route does not return the
   field yet.
@@ -1160,8 +1160,9 @@ Nothing below is built in the app.
   (`lidar.structure`: its outline, area and image date) is stored with the gather and not
   returned by `GET .../property/public` yet; drawn over the public image beside the lidar
   outline it would show the disagreement at a glance.
-* **The shape check (EVAL_REPORT 173; `MEASURE_DRAFTS_SHAPE_CHECK`, off).** Nothing for the
-  pages to do while it is off. With `flag`, a drafted roof, siding or gutter row whose roof does
+* **The shape check (EVAL_REPORT 173; `MEASURE_DRAFTS_SHAPE_CHECK`, `flag` since EVAL_REPORT
+  194).** The pages have no sentence of their own for the new reason and show its code in
+  words (`web/live/review-reasons.js`). A drafted roof, siding or gutter row whose roof does
   not match the footprint on record in shape or place carries the review reason
   `measure:DRAFT_SHAPE_DIFFERS`, and every drafted row carries `inputs.shape_check`, a sentence
   saying what was compared and what failed. The fix is the engineer's look at the outline: the
@@ -1337,7 +1338,7 @@ Read in `web/live/property.js`, not run in a browser. Nothing below is built.
 
 * **The gap.** The Property page gives a pin its first point only through the property
   pictures: the address form saves an address ("Save and take pictures") and the capture's
-  search places the point. With the pictures off (`PROPERTY_CAPTURE`, the default) and public
+  search places the point. With the pictures off (`PROPERTY_CAPTURE=false`; on by default since EVAL_REPORT 194) and public
   records on (`PUBLIC_GEO`), a pin with an address and no point reads "No point yet: the address
   is searched when the pictures are taken", and nothing on the page can place one, so the
   gather has no point to look up (`POST .../property/public` answers 422 `geo-no-point`) and no
@@ -1477,7 +1478,7 @@ The backend takes dated views of the study's property in the background
 Nothing below is built in the app.
 
 * **The capability.** `GET /v1/capabilities` has `property_capture` (setting
-  `PROPERTY_CAPTURE`, default false). Show the Property area only when it is true.
+  `PROPERTY_CAPTURE`, default true since EVAL_REPORT 194). Show the Property area only when it is true.
 * **The pin, at intake.** As soon as the study has an address:
   - `PUT /v1/studies/{id}/property/pin` with `{address}` and `If-Match` (the `ETag` of
     `GET .../property`, `"0"` before the first save);
