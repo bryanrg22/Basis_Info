@@ -257,10 +257,10 @@ async def fetch_points(
 def fetch(args: argparse.Namespace) -> int:
     cases = load_cases(args.points)
     need = [c for c in cases.values() if c.box_lonlat is not None and c.points is None]
+    # The fetch is a run of its own in the verification tree, so the registry lists it.
     rec = record.EvalRun.begin(
-        args.points / "logs" / "fetch", harness=__name__, args=args, component=COMPONENT,
-        version=VERSION,
-    )  # fmt: skip
+        args.points, harness=__name__, args=args, component=COMPONENT, version=VERSION
+    )
     rows = asyncio.run(fetch_points(need, args.points))
     for row in rows:
         ok = row.get("got") is not None and row["got"] == row["asked"]
@@ -541,8 +541,10 @@ def disagreements(
 
 def score(args: argparse.Namespace) -> int:
     out: Path = args.out
+    # The run's own record (the registry lists a run by the manifest in its folder); the
+    # derive parts and the truth stage keep theirs in sub-folders.
     rec = record.EvalRun.begin(
-        out / "score", harness=__name__, args=args, component=COMPONENT, version=VERSION
+        out, harness=__name__, args=args, component=COMPONENT, version=VERSION
     )
     settings = Settings()
     cases = load_cases(args.points)
