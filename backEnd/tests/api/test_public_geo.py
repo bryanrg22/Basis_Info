@@ -124,6 +124,30 @@ async def on(
         yield Api(c)
 
 
+@pytest.fixture
+async def off_api(
+    database_url: str,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    storage: LocalStorage,
+    verifier: FakeVerifier,
+    geo_starter: FakeStarter,
+    capture_starter: FakeStarter,
+) -> AsyncIterator[Api]:
+    """A deployment that runs no geo worker: ``PUBLIC_GEO=false``, the pictures still on
+    (EVAL_REPORT 194)."""
+    app = app_with(
+        database_url,
+        sessionmaker,
+        storage,
+        verifier,
+        geo_starter,
+        capture_starter,
+        public_geo=False,
+    )
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=BASE_URL) as c:
+        yield Api(c)
+
+
 async def put_pin(api: Api, uid: str, sid: str, body: dict[str, Any]) -> Any:
     return await api.client.put(
         f"/v1/studies/{sid}/property/pin",
@@ -258,12 +282,14 @@ async def set_site_area(
 
 
 async def test_gathers_are_refused_while_off_and_without_a_point(
-    api: Api, on: Api, seed: Seed
+    api: Api, off_api: Api, on: Api, seed: Seed
 ) -> None:
-    sid = (await api.create_study("alice"))["id"]
-    off = await api.post("alice", f"/v1/studies/{sid}/property/public", {})
+    sid = (await off_api.create_study("alice"))["id"]
+    off = await off_api.post("alice", f"/v1/studies/{sid}/property/public", {})
     assert off.status_code == 409 and off.json()["code"] == E.GEO_OFF
-    assert (await api.get("alice", "/v1/capabilities")).json()["public_geo"] is False
+    assert (await off_api.get("alice", "/v1/capabilities")).json()["public_geo"] is False
+    # On as shipped (EVAL_REPORT 194).
+    assert (await api.get("alice", "/v1/capabilities")).json()["public_geo"] is True
     assert (await on.get("alice", "/v1/capabilities")).json()["public_geo"] is True
     sid = (await on.create_study("alice"))["id"]
     none = await on.post("alice", f"/v1/studies/{sid}/property/public", {})
@@ -601,6 +627,23 @@ async def test_a_capture_also_queues_a_gather_and_never_fails_for_it(
             await session.scalar(select(GeoGather).where(GeoGather.study_id == uuid.UUID(third)))
             is None
         )
+
+
+async def test_a_capture_queues_no_gather_where_the_public_records_are_off(
+    off_api: Api,
+    geo_starter: FakeStarter,
+    capture_starter: FakeStarter,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    """A deployment with the capture worker and no geo worker: the pictures are taken and no
+    gather is left waiting for a worker that never comes."""
+    sid = (await off_api.create_study("alice"))["id"]
+    await put_pin(off_api, "alice", sid, {"lat": LAT, "lon": LON})
+    captured = await off_api.post("alice", f"/v1/studies/{sid}/property/captures", {})
+    assert captured.status_code == 202 and len(capture_starter.started) == 1
+    assert geo_starter.started == []
+    async with session_scope(sessionmaker) as session:
+        assert (await session.scalars(select(GeoGather))).all() == []
 
 
 async def test_operators_read_the_incidents(

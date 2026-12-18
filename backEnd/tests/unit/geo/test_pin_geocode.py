@@ -520,8 +520,8 @@ def test_the_geocoder_is_registered_with_its_terms() -> None:
     assert entry not in registry.covering(registry.load(), 39.09, -94.42, "parcels")
 
 
-def test_the_setting_is_off_by_default() -> None:
-    assert Settings(_env_file=None).capture_pin_geocoder is False
+def test_the_setting_is_on_by_default() -> None:
+    assert Settings(_env_file=None).capture_pin_geocoder is True  # EVAL_REPORT 194
 
 
 async def test_the_worker_hands_the_geocoder_only_when_on(monkeypatch: pytest.MonkeyPatch) -> None:

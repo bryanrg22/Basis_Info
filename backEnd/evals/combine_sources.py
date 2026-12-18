@@ -76,9 +76,10 @@ M_TO_FT: Final = 1 / 0.3048
 SQM_TO_SF: Final = M_TO_FT * M_TO_FT
 
 #: The arguments the gather passes :func:`basis.geo.shell.derive` under the product's default
-#: settings (``GEO_LIDAR_OUTLINE`` grid, ``GEO_SHELL_PIECES`` one, ``GEO_SHELL_OLD_CLASSES``
-#: read, ``GEO_SHELL_WALL_PLANES`` drop; the datum move is added per house). A test holds them
-#: to ``Settings``' defaults.
+#: settings when this was measured (``GEO_LIDAR_OUTLINE`` grid, the default until EVAL_REPORT
+#: 194 made it squared, ``GEO_SHELL_PIECES`` one, ``GEO_SHELL_OLD_CLASSES``
+#: read, ``GEO_SHELL_WALL_PLANES`` drop; the datum move is added per house). A test holds the
+#: others to ``Settings``' defaults.
 PRODUCT_HOW: Final[dict[str, Any]] = {
     "outline": "grid",
     "pieces": "one",

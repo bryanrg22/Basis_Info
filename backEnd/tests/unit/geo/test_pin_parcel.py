@@ -343,9 +343,9 @@ def test_the_tier_answers_only_for_want_of_a_record() -> None:
     assert E.GEO_PIN_AMBIGUOUS not in pin_parcel.ANSWERS
 
 
-def test_the_setting_is_off_by_default() -> None:
+def test_the_setting_is_on_by_default() -> None:
     settings = Settings(_env_file=None)
-    assert settings.capture_pin_parcel is False
+    assert settings.capture_pin_parcel is True  # EVAL_REPORT 194
     assert CaptureOptions.of(settings).pin_check == "move"  # the check itself is unchanged
 
 

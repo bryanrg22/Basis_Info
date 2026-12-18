@@ -431,8 +431,8 @@ def test_the_tier_answers_only_the_refusal_for_several_carrying() -> None:
     assert not pdw.wants_dwelling(tied, None, two, "k")
 
 
-def test_the_setting_is_off_by_default() -> None:
-    assert Settings(_env_file=None).capture_pin_dwelling is False
+def test_the_setting_is_on_by_default() -> None:
+    assert Settings(_env_file=None).capture_pin_dwelling is True  # EVAL_REPORT 194
 
 
 async def test_the_worker_hands_the_rule_only_when_on(monkeypatch: pytest.MonkeyPatch) -> None:

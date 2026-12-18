@@ -36563,3 +36563,96 @@ All private, under `verification/squared_outline_rerun/v1/`. `evals.registry` li
   where squared helps (the siding is drafted only under squared); h014 is where it loses the
   siding draft.
 * `run.sh` is the run script.
+
+## 194. Outside measuring, the pin tiers, the squared outline, the shape flag and room measuring on by default (2026-12-18)
+
+Bryan went through the measuring settings on 2026-12-18 and chose which to ship on. This section is
+what was turned on, what each choice rests on, what stayed off, and one thing measured here: the
+shape flag and the squared outline **together**, because section 173 chose the flag on the grid
+outline. No paid call, no Google page, no migration, no new code, no workflow change.
+
+| Setting | Before | Now | Rests on |
+|---|---|---|---|
+| `PUBLIC_GEO` | false | true | Sections 105, 151, 159 (siding 5.8 % mean error against the formula's 32.5 % on 6 measured houses), 162 |
+| `PROPERTY_CAPTURE` | false | true | Sections 98, 174, 181. The app's pin gets its first point only from it |
+| `CAPTURE_PIN_GEOCODER`, `_PARCEL`, `_DWELLING` | false | true | Sections 177, 174, 182: few refusals fixed, no wrong building named |
+| `GEO_LIDAR_OUTLINE` | grid | squared | Sections 172, 193 |
+| `MEASURE_DRAFTS_SHAPE_CHECK` | off | flag | Section 173 and 194.1 |
+| `MEASURE_DRAFTS_INTERIOR` | false | true | Section 107; about $0.01 a room, $0.18 in live run 8 (112) |
+
+**Why section 162's reason for leaving the first two off no longer holds.** 162 kept them off
+because nothing in the shipped deployments ran their workers. `docker-compose.yml` has run both
+since section 170. The parked staging plan still runs neither, so it now sets both false
+by name (`infra/staging/variables.tf`; nothing applied). Any other deployment that does not run
+`python -m basis.capture` and `python -m basis.geo` has to do the same: the API would accept the
+request and it would wait for a worker that never comes. Neither starts by itself. An engineer asks
+for a study's pictures or records.
+
+**What stayed off, and why.** `COUNTED_SIDES` and `COUNTED_SIDES_TIE`: against one reading of the
+client's windows 10 of 11 runs are inside the range, against the other 1 of 11 (192), so a true
+count is needed first. `GEO_FACADE`: the app does not send the rest of the building, so saving one
+wall replaces the whole siding row (157.2). `CAPTURE_STREET_VIEW`, `MEASURE_DRAFTS_EARTH`,
+`MEASURE_DRAFTS_OVERHEAD_CHECK`, the sketch reader and `ROOM_OUTSIDE_MODEL`: no priced row uses it,
+or it did not pass its test.
+
+### 194.1 The flag on squared roofs
+
+The 171 drafted coverage roofs of section 193 (`run3`'s stored shells) were drafted again by
+`basis.domain.measure_drafts.exterior_drafts` under `Settings`' new defaults, with the flag and
+without it. The readings are section 193's, by picture.
+
+| | grid | squared (now the default) |
+|---|---|---|
+| Houses drafted / rows | 171 / 504 | 171 / 501 |
+| Houses marked (rows) | 11 (33) | 10 (30) |
+| Marked roofs read wrong, of 7 | 3 (h019, h096, h184) | **2** (h019, h184) |
+| Marked roofs that fit, of 118 | 1 (h158) | 2 (h158, h176) |
+| Marked roofs unclear, of 46 | 7 | 6 |
+| Quantities changed by the flag | none | none |
+
+So with both on the flag catches one wrong roof fewer than section 173's headline (2 of 7, not 3).
+It loses h096, whose squared roof lines up with the footprint at 0.63, just over the line. It is
+still one look on about 6 % of houses and changes no number. Five of the seven wrong roofs pass
+unmarked, and the engineer's check of every draft is what catches them.
+
+### 194.2 The new defaults on live sources
+
+Section 193 read stored points and never ran a live gather with the squared outline. Eight of its
+houses were gathered live here through the product's own `Gatherer` (`evals.lidar_gathers`, the
+free public sources, `Settings`' defaults): h001, h002, h004, h007, h019, h176, h184 and h190.
+
+* All 8 finished in 37 to 56 s each, 38 to 52 requests, no incident, and every stored shell says
+  `outline_method: squared`.
+* The 24 drafted rows equal section 193's to the hundredth of a unit, and the 8 roof outlines are
+  the same rings (overlap 1.0). What differs is what a gather records and the offline read does
+  not (bytes, nodes, the settings it ran under, each side's ground height).
+* The flag marked h019, h184 and h176, as in 194.1, and none of the other five.
+
+### 194.3 Tests
+
+Each of the eight defaults was put back one at a time in a copy of the tree: **8 of 8** failed a
+test (`run1/planted_defaults.json`). The off side of each setting stays tested, now by naming it:
+409 `capture-off` and `geo-off` with the setting false, a capture that queues no gather where only
+the public records are off (new), the shape check off, the grid outline, each pin tier off, and
+the room step's no-call path. Two harnesses that were measured on the grid outline
+(`evals.combine_sources`, the commercial test) keep it by name. The landing page's overhead
+figure was drawn on the grid outline too; its test now says so, and the figure was not redrawn.
+
+@@SUITES@@
+
+### 194.4 What is not verified
+
+* No study was run from upload to report under these defaults. Live run 8 (112) ran with outside
+  and room measuring on, and the grid outline and no flag.
+* No capture was made here, so the three pin tiers were not run together live. Section 177 and 182
+  ran theirs live one at a time.
+* The gutter lengths under the squared outline: 2 surveyed houses (193.6).
+* Room measuring's counters and cabinets rest on 3 to 5 kitchens (107).
+* The engineer sees the flag as its code in words: the app has no sentence of its own for it yet
+  (`web/FRONTEND_BACKLOG.md`).
+
+### 194.5 Records
+
+Private, under `verification/defaults_on/v1/`, both in `evals.registry`: `run1` (the flag on 171
+roofs, counted twice with the same file out, and the planted defaults) and `live1` (the eight
+gathers and `compare.json`). `count.py` and `compare.py` beside them are the scripts.

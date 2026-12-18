@@ -3,8 +3,8 @@
 Government imagery, parcels and lidar around a study's pin, gathered in the background by a
 worker of its own (`python -m basis.geo`) and kept with the study's files. The design and when
 each source is preferred are in `docs/review_2026-10-15/PROPERTY_CAPTURE.md` section 10; the
-measurements in EVAL_REPORT 101. Off by default (`PUBLIC_GEO=false`); `GET /v1/capabilities`
-says `public_geo`.
+measurements in EVAL_REPORT 101. On by default since 2026-12-18 (`PUBLIC_GEO`, EVAL_REPORT 194); a
+deployment that does not run the worker sets it false. `GET /v1/capabilities` says `public_geo`.
 
 ## 1. Asking for them
 
@@ -71,10 +71,10 @@ elevation of it shows it (the edges facing within 60 degrees, projected on its a
 is the whole side; a wing, block or porch on that side reads long). The measure tool offers a
 side's width as a facade's wall length, to be checked. `shell` is null without `GEO_SHELL` or for a
 gather made before it. `GEO_LIDAR_DATUM` (default `nad83` since 2026-12-15, EVAL_REPORT 132) and `GEO_LIDAR_OUTLINE`
-(default `grid`) place and draw the
+(default `squared` since 2026-12-18, EVAL_REPORT 194; `grid` until then) place and draw the
 shell's roof outline as they do the summary's; the walls, eaves and gutters follow it. The stored
 summary and shell then carry `datum_shift_m` (`[east, north]` metres the points were moved) and
-`outline_method` (`alpha` or `fitted`; absent when the cells' outline was drawn), which this route
+`outline_method` (`squared`, `alpha` or `fitted`; absent when the cells' outline was drawn), which this route
 does not return yet. `fitted` (EVAL_REPORT 139; off) is closer to county roof outlines than the
 cells' outline (overlap 0.829 against 0.805 on 33 houses) and has a building's own corners (11.8
 against 18.4, the county's 11.6; 96 % of them right angles), and the drafted roof row reads about
@@ -387,7 +387,7 @@ deployment (the spacing is per process). The measured gather made 43 requests in
 
 ```bash
 uv sync --locked --group dev          # includes the geo group (laspy, lazrs, geographiclib)
-PUBLIC_GEO=true uv run python -m basis.geo
+uv run python -m basis.geo
 uv run python -m basis.geo.retest --out results.json   # re-test every registry source live
 ```
 

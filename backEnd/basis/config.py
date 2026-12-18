@@ -793,7 +793,8 @@ class Settings(BaseSettings):
     # false: none (`draft_inputs.exterior_on`). Walls x
     # main eave less today's 15 % openings, the roof outline x its planes' slope, the eave edges
     # (section 105: wall face 32.5 -> 6.4 % mean absolute error, gutter 49 -> 6 %; the footprint
-    # stays the appraisal's). MEASURE_DRAFTS_INTERIOR (false): one vision call per kitchen,
+    # stays the appraisal's). MEASURE_DRAFTS_INTERIOR (true since
+    # EVAL_REPORT 194; false until then): one vision call per kitchen,
     # bedroom, bathroom or living room with photos (`measure_rooms`, patch measure-drafts-v1)
     # sizes its floor, wall, trim, countertop and cabinet rows (section 107: wall area 25 -> 12 %,
     # countertop 313 -> 21 %, cabinet run 270 -> 29 %, $0.009 a room); set it on the API, which
@@ -841,18 +842,20 @@ class Settings(BaseSettings):
     # 138 kept 1 moves over 10 % and none over 20 %; on the six measured houses the mean error
     # of the wall height goes from 2.3 to 2.0 %. A shell stored without re-reads drafts on its
     # one read and says so. eave: the one read, as before.
-    # MEASURE_DRAFTS_SHAPE_CHECK (off; EVAL_REPORT 173): compare the drafted roof's outline with
-    # the building footprint on record at the pin in shape and place, beyond the size check's
-    # area. The footprint is moved onto the roof by up to 4 m (it is drawn from imagery and sits
-    # off the building), and under 0.6 of the area the two cover together shared, the roof
-    # disagrees. flag: the roof, siding and gutter rows are drafted and priced as before and each
+    # MEASURE_DRAFTS_SHAPE_CHECK (flag since EVAL_REPORT 194; EVAL_REPORT 173): compare the
+    # drafted roof's outline with the building footprint on record at the pin in shape and
+    # place, beyond the size check's area. The footprint is moved onto the roof by up to 4 m
+    # (it is drawn from imagery and sits off the building), and under 0.6 of the area the two
+    # cover together shared, the roof disagrees. flag: the roof, siding and gutter rows are
+    # drafted and priced as before and each
     # is marked for the engineer (`measure:DRAFT_SHAPE_DIFFERS`, the reason on `shape_check`).
     # refuse: none is drafted and each waits for the engineer with the reason, as a size-check
     # refusal does. With no footprint on record the drafts stand and say they were not checked.
     # On the 170 coverage roofs drafted today it marks 11 (33 rows): 3 of the 7 read wrong on
     # the pictures (roofs that are not the one at the pin), 1 read as fitting and 7 unclear; no
     # rule tried caught the strips and lobes without marking a fifth of the roofs that fit.
-    # off: nothing compared, the rows byte for byte as before. Off until Bryan decides.
+    # With the squared outline it marks 10 of 171 (30 rows): 2 of the 7 wrong, 2 that fit, 6
+    # unclear (section 194). off: nothing compared, the rows byte for byte as before.
     # MEASURE_DRAFTS_EARTH (off; EVAL_REPORT 176): where the study has no lidar shell, draft the
     # roof, siding and gutter rows from the aerial 3D surface's heights the capture read round
     # the pin (CAPTURE_EARTH_SURFACE; basis.geo.earth_surface): the raised surface under the pin
@@ -892,9 +895,9 @@ class Settings(BaseSettings):
     measure_drafts_cut_roof: Literal["draft", "refuse"] = "refuse"
     measure_drafts_size_check: Literal["off", "refuse"] = "refuse"
     measure_drafts_wall_height: Literal["eave", "reread"] = "reread"
-    measure_drafts_shape_check: Literal["off", "flag", "refuse"] = "off"
+    measure_drafts_shape_check: Literal["off", "flag", "refuse"] = "flag"
     measure_drafts_overhead_check: Literal["off", "flag", "refuse"] = "off"
-    measure_drafts_interior: bool = False
+    measure_drafts_interior: bool = True
     measure_drafts_carry: bool = True
     measure_interior_model: str = "claude-sonnet-5-5"
     measure_interior_reasoning_effort: Effort = "low"
@@ -1005,7 +1008,9 @@ class Settings(BaseSettings):
     # Property pictures (docs/review_2026-10-15/PROPERTY_CAPTURE.md, docs/api/PROPERTY_CAPTURE.md,
     # EVAL_REPORT section 98): a separate worker (`python -m basis.capture`) opens the property in
     # a headless browser and stores dated views of it. PROPERTY_CAPTURE: the API accepts
-    # captures (false, the default: 409 capture-off, and GET /v1/capabilities says false).
+    # captures (true since EVAL_REPORT 194; false: 409 capture-off, and GET /v1/capabilities
+    # says false). A deployment that does not run that worker sets it false, or a capture
+    # waits for a worker that never comes.
     # CAPTURE_TASK_QUEUE: the capture workflow's own task queue, so a study worker never runs
     # it. Gentleness (section 98; not measured against the site, chosen to stay far below a
     # person's own use): one capture at a time across every worker (a lease in Postgres),
@@ -1075,21 +1080,23 @@ class Settings(BaseSettings):
     # building 24 times; from the check's points 58 and 2 (the building's own centre: 66 of
     # 124 and 1). Nothing ties a building by the pin alone: with no record the check refuses
     # and the pin stays where the search put it, unconfirmed, for the engineer to place.
-    # CAPTURE_PIN_PARCEL (false; EVAL_REPORT 174): a third record for the placement check. Where
-    # the two records refused for want of one (GEO_PIN_NO_ADDRESS_POINT, GEO_PIN_OFF_BUILDING),
-    # the state's open parcel layer is asked for the one lot within 200 m whose site address is
-    # the typed one, and the one building on record standing on it ties the address
+    # CAPTURE_PIN_PARCEL (true since EVAL_REPORT 194; EVAL_REPORT 174): a third record for
+    # the placement check. Where the two records refused for want of one
+    # (GEO_PIN_NO_ADDRESS_POINT, GEO_PIN_OFF_BUILDING), the state's open parcel layer is asked
+    # for the one lot within 200 m whose site address is the typed one, and the one building
+    # on record standing on it ties the address
     # (basis.geo.pin_parcel). Two lots or two buildings on the lot tie nothing (no guess by
     # size). On section 140's 39 refusals (400 houses) it tied 3, each the house, and none
     # wrong; 16 were in states with no open layer carrying site addresses, 16 lots held several
     # buildings (the largest would have been another building 8 times) and 4 had no lot
     # carrying the address. 20 checks that named the house were unchanged. On this section's 30
-    # typed addresses it tied none of the 7 refusals. Off: 3 of 39, all in Florida, is too
-    # little to ship yet. Section 177: the lot's site address also matches without its street
-    # direction ("52 MARKET ST" for "52 N Market St") or as a range ("351-353"), recorded as
-    # parcel.match; it tied 1 more public house in the layer probe (nc1) and no more refusals
-    # (the same 3 of 41 in section 140's set).
-    # CAPTURE_PIN_GEOCODER (false; EVAL_REPORT 177): a second source for the placement check.
+    # typed addresses it tied none of the 7 refusals. On: it fixes few (3 of 39, all in
+    # Florida) and named no wrong building. Section 177: the lot's site address also matches
+    # without its street direction ("52 MARKET ST" for "52 N Market St") or as a range
+    # ("351-353"), recorded as parcel.match; it tied 1 more public house in the layer probe
+    # (nc1) and no more refusals (the same 3 of 41 in section 140's set).
+    # CAPTURE_PIN_GEOCODER (true since EVAL_REPORT 194; EVAL_REPORT 177): a second source for
+    # the placement check.
     # Where the records refused for want of one (028, 030; never where two records disagree),
     # the free US Census Geocoder is asked for the typed line (the line only, 15 s budget; a
     # failure is recorded and the capture goes on) and the same records are read again round
@@ -1098,13 +1105,14 @@ class Settings(BaseSettings):
     # used; two places that disagree refuse (029). On section 140's 41 refusals it tied 3,
     # each the house (two of them where the first pin was 23 and 84 km off); on the 30 typed
     # addresses 1 of 7 (h005, 3.1 km off, confirmed live); none was another building and 146
-    # checks that named a building were unchanged (it is never asked there). Off: 4 of 48
-    # refusals fixed is real but small; the check's reads round a second point cost one
+    # checks that named a building were unchanged (it is never asked there). On: 4 of 48
+    # refusals fixed is small and none was wrong; the check's reads round a second point cost one
     # request to the geocoder (about 1 s) and one to three to the records.
-    # CAPTURE_PIN_DWELLING (false; EVAL_REPORT 182): the dwelling among several buildings on
-    # record carrying the typed address. Where the placement check refused because two or more
-    # footprints near the pin carry it (028, 030; never 029, never over a building a record
-    # named), the footprints recording the typed house number are read once more round them
+    # CAPTURE_PIN_DWELLING (true since EVAL_REPORT 194; EVAL_REPORT 182): the dwelling among
+    # several buildings on record carrying the typed address. Where the placement check
+    # refused because two or more footprints near the pin carry it (028, 030; never 029, never
+    # over a building a record named), the footprints recording the typed house number are
+    # read once more round them
     # and the largest is named when it is at least 3.5 times the next (basis.geo.pin_dwelling);
     # buildings over 214 m apart are two places. Measured on 16 refused houses and 31 houses
     # whose address point said which building, each labelled from the overhead picture: 4 of 23
@@ -1112,9 +1120,9 @@ class Settings(BaseSettings):
     # wrong; at 2.75 times or less a barn or shop was named (2.3 and 2.9 times the house), so
     # 3.5 keeps a fifth above the largest such barn (3.0 also named none, with 4 % to spare).
     # USA Structures' occupancy fields tell no building of a lot apart, and the building nearest
-    # the typed street caught no wrong one. Off: 4 more refusals fixed out of 48 is small; one
+    # the typed street caught no wrong one. On: 4 more refusals fixed out of 48, none wrong; one
     # more footprint request per refusal it answers (a median 0.55 s, at most 1.25 s, live).
-    property_capture: bool = False
+    property_capture: bool = True
     capture_task_queue: str = "basis-capture"
     capture_spacing_min_s: float = Field(default=8.0, ge=0, le=600)
     capture_spacing_max_s: float = Field(default=20.0, ge=0, le=600)
@@ -1148,7 +1156,7 @@ class Settings(BaseSettings):
     capture_headless: bool = True
     capture_terrain_altitude: bool = True
     capture_pin_check: Literal["off", "record", "move"] = "move"
-    capture_pin_parcel: bool = False
+    capture_pin_parcel: bool = True
     # CAPTURE_EARTH_SURFACE (false; EVAL_REPORT 176): after the views, one more camera move
     # straight down at 120 m over the footprint on record at the pin (else the pin), and the
     # pointer moved over a 51 x 51 grid 0.6 m apart round it (grown by 3 m bands where the
@@ -1159,8 +1167,8 @@ class Settings(BaseSettings):
     # The measure tool's elevation profile was tried first and reads the terrain, not the roof
     # (29 of 30 houses). false: as before.
     capture_earth_surface: bool = False
-    capture_pin_geocoder: bool = False
-    capture_pin_dwelling: bool = False
+    capture_pin_geocoder: bool = True
+    capture_pin_dwelling: bool = True
     capture_clean_views: bool = True
     capture_frame_margin_px: int = Field(default=170, ge=0, le=600)
     capture_tesseract: str | None = None
@@ -1193,7 +1201,8 @@ class Settings(BaseSettings):
     # EVAL_REPORT section 101): a worker of its own (`python -m basis.geo`) gathers government
     # imagery (the best current view and one per year), the state's open parcel layer and the
     # federal lidar around the pin. PUBLIC_GEO: the API takes gathers and the capture route
-    # starts one beside each capture (false, the default: 409 geo-off). GEO_TASK_QUEUE: its own
+    # starts one beside each capture (true since EVAL_REPORT 194; false: 409 geo-off, which a
+    # deployment without that worker sets). GEO_TASK_QUEUE: its own
     # task queue. GEO_EXTENT_M (160): the side of the square every public view covers on the
     # ground (it holds a lot of a few acres and its street, with room for a misplaced pin).
     # GEO_MAX_IMAGE_PX (2048): a view's pixels a side at most, so a
@@ -1245,7 +1254,8 @@ class Settings(BaseSettings):
     # the tiles carry NAD 83 numbers and every picture is on WGS 84. Section 128.2: the outline's
     # overlap with 33 county roof outlines rose from 0.745 to 0.805 (+0.060, 95 % +-0.011), free. No
     # shape or quantity changes; outside the plate NAD 83(2011) covers nothing moves.
-    # GEO_LIDAR_OUTLINE (grid; EVAL_REPORT 129.2): alpha draws the roof outline as the alpha
+    # GEO_LIDAR_OUTLINE (squared since EVAL_REPORT 194; grid until then): grid traces the 0.5 m
+    # cells. alpha (EVAL_REPORT 129.2) draws the roof outline as the alpha
     # shape of the roof's points at 1.5 point spacings (basis.geo.outline) instead of the
     # traced 0.5 m cells: with the datum difference, overlap 0.853 against the grid's 0.805
     # and area error 9 % against 21 % on the same houses (section 128.3). The shell's walls,
@@ -1271,9 +1281,10 @@ class Settings(BaseSettings):
     # a point spacing (basis.geo.outline.squared_outline): straight edges, right angles only,
     # the jogs of one cell taken out; refused (the cells' outline kept) under 30 roof points,
     # in two pieces, off the building's cells by over 1 m on average, or where a wall at an
-    # angle would be drawn as a staircase. Off: section 172 gives the measurements and the
-    # recommendation; Bryan decides.
-    public_geo: bool = False
+    # angle would be drawn as a staircase. The default: section 193 drafts the same 171 roofs
+    # as grid, 34 county roofs' area error 13.5 against 15.3 %, 6 fewer siding rows of 199
+    # houses (the wall-height check holds them) and 3 more gutter rows.
+    public_geo: bool = True
     geo_task_queue: str = "basis-geo"
     geo_extent_m: float = Field(default=160.0, ge=20, le=1000)
     geo_max_image_px: int = Field(default=2048, ge=256, le=4096)
@@ -1299,7 +1310,7 @@ class Settings(BaseSettings):
     # source MEASURE_DRAFTS_SIZE_CHECK compares the drafted roof with. Never drafted or
     # priced from (section 105: it loses to the lidar as an outline). A source that fails
     # is an incident and the shell is stored all the same.
-    geo_lidar_outline: Literal["grid", "alpha", "fitted", "squared"] = "grid"
+    geo_lidar_outline: Literal["grid", "alpha", "fitted", "squared"] = "squared"
     geo_shell: bool = True
     geo_shell_pieces: Literal["all", "one"] = "one"
     # GEO_SHELL_OLD_CLASSES (read; EVAL_REPORT 134.1): read lets the shell's own classification

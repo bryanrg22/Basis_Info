@@ -398,7 +398,10 @@ def test_the_setting_reaches_the_gather_config() -> None:
     from basis.config import Settings
 
     plain = Settings(_env_file=None, env="test")
-    assert plain.geo_lidar_outline == "grid" and GatherConfig.of(plain).lidar_outline == "grid"
+    assert plain.geo_lidar_outline == "squared"  # EVAL_REPORT 194
+    assert GatherConfig.of(plain).lidar_outline == "squared"
+    grid = Settings(_env_file=None, env="test", geo_lidar_outline="grid")
+    assert GatherConfig.of(grid).lidar_outline == "grid"
     on = Settings(_env_file=None, env="test", geo_lidar_outline="squared")
     assert GatherConfig.of(on).lidar_outline == "squared"
     assert "squared" in lidar.OutlineMethod.__args__

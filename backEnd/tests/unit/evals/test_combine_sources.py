@@ -44,8 +44,10 @@ def _picture(tmp: Path, groups: dict[str, list[dict[str, Any]]], size: int = 400
 
 def test_the_laser_setup_passes_the_products_default_settings() -> None:
     f = Settings.model_fields
+    # The section was measured on the grid outline; the product draws squared since 194.
+    assert f["geo_lidar_outline"].default == "squared"
     assert cs.PRODUCT_HOW == {
-        "outline": f["geo_lidar_outline"].default,
+        "outline": "grid",
         "pieces": f["geo_shell_pieces"].default,
         "old_classes": f["geo_shell_old_classes"].default,
         "wall_planes": f["geo_shell_wall_planes"].default,

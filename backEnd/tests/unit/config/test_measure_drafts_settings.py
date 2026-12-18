@@ -1,8 +1,8 @@
-"""The MEASURE_DRAFTS_* settings (EVAL_REPORT 110): the exterior drafts unset by default (a
-study that gathered public records is drafted, EVAL_REPORT 162), the interior off, the interior
-step at section 107's setup, the verify threshold at section 110.4's $250; each turned on or set
-by the environment, a bad value refused, a non-Claude effort refused for a Claude model, and the
-interior setting carried onto the workflow input the API starts."""
+"""The MEASURE_DRAFTS_* settings (EVAL_REPORT 110): the exterior drafts unset by default (a study
+that gathered public records is drafted, EVAL_REPORT 162), the interior on (EVAL_REPORT 194), the
+interior step at section 107's setup, the verify threshold at section 110.4's $250; each turned
+on or set by the environment, a bad value refused, a non-Claude effort refused for a Claude
+model, and the interior setting carried onto the workflow input the API starts."""
 
 from __future__ import annotations
 
@@ -40,7 +40,8 @@ def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[pytest.Monk
 def test_the_defaults(env: pytest.MonkeyPatch) -> None:
     s = load_settings()
     # Unset since EVAL_REPORT 162: the study's own gather decides (draft_inputs.exterior_on).
-    assert (s.measure_drafts_exterior, s.measure_drafts_interior) == (None, False)
+    assert (s.measure_drafts_exterior, s.measure_drafts_interior) == (None, True)  # 194
+    assert s.measure_drafts_shape_check == "flag"  # EVAL_REPORT 194
     assert s.measure_interior_model == "claude-sonnet-5-5"
     assert s.measure_interior_reasoning_effort == "low"
     assert s.measure_interior_max_tokens == 1200

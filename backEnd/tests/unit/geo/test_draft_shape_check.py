@@ -334,7 +334,7 @@ def test_the_buildings_walls_follow_the_shape_check(rec: dict[str, Any]) -> None
 
 def test_the_setting_its_flag_and_its_code() -> None:
     plain = Settings(_env_file=None, env="test")
-    assert plain.measure_drafts_shape_check == "off"
+    assert plain.measure_drafts_shape_check == "flag"  # EVAL_REPORT 194
     for value in ("flag", "refuse", "off"):
         got = Settings(_env_file=None, env="test", measure_drafts_shape_check=value)  # type: ignore[arg-type]
         assert got.measure_drafts_shape_check == value

@@ -138,18 +138,23 @@ async def test_every_drafted_row_names_the_draft_settings_in_force(
         on.settings.measure_drafts_cut_roof,
         on.settings.measure_drafts_size_check,
         on.settings.measure_drafts_wall_height,
+        on.settings.measure_drafts_shape_check,
     )
-    assert expected == (
-        dict(zip(NAMES, ("draft", "off", "eave"), strict=True))
-        if over
-        else dict(zip(NAMES, ("refuse", "refuse", "reread"), strict=True))
-    )
+    # The shape check is named on the row while it is on: flag by default (EVAL_REPORT 194).
+    assert expected == {
+        **(
+            dict(zip(NAMES, ("draft", "off", "eave"), strict=True))
+            if over
+            else dict(zip(NAMES, ("refuse", "refuse", "reread"), strict=True))
+        ),
+        "MEASURE_DRAFTS_SHAPE_CHECK": "flag",
+    }
     await activity_env.run(ProcessAssets(on).run, process(analyzed))
     rows = await rows_by_label(deps, analyzed.study_id, 1)
     for label in LABELS:
         inputs = rows[label][0][1].inputs
         assert inputs["quantity_source"] == "draft"
-        assert {name: inputs[name] for name in NAMES} == expected
+        assert {name: inputs[name] for name in expected} == expected
         assert inputs[md.DRAFT][md.SETTINGS] == expected
     # The quantities are the shell's, as before the names were written.
     drafts, _ = md.exterior_drafts(
@@ -189,7 +194,10 @@ async def test_the_settings_stay_on_the_record_after_the_engineer_verifies(
     assert roof_t.inputs["quantity_source"] == "engineer"
     record = roof_t.inputs[md.DRAFT]
     assert record["verified"] is True
-    assert record[md.SETTINGS] == dict(zip(NAMES, ("refuse", "refuse", "reread"), strict=True))
+    assert record[md.SETTINGS] == {
+        **dict(zip(NAMES, ("refuse", "refuse", "reread"), strict=True)),
+        "MEASURE_DRAFTS_SHAPE_CHECK": "flag",  # on by default since EVAL_REPORT 194
+    }
 
 
 async def test_with_the_exterior_drafts_off_no_row_carries_any_of_it(

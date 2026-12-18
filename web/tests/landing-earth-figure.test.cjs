@@ -14,19 +14,21 @@ const {width:W,height:H}=data.photo;
 const inside=(p,ring)=>{let c=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const [xi,yi]=ring[i],[xj,yj]=ring[j];if((yi>p[1])!==(yj>p[1])&&p[0]<(xj-xi)*(p[1]-yi)/(yj-yi)+xi)c=!c}return c};
 const rows=data.dots.rows;
 
-test('the dots are the product\'s shell under today\'s settings, from the public survey',()=>{
+test('the dots are the product\'s shell under the settings it was drawn with, from the public survey',()=>{
  assert.equal(data.engine.shell,'basis.geo.shell.derive_kept');
  assert.deepEqual(data.engine.settings,{outline:'grid',pieces:'one',old_classes:'read',wall_planes:'drop',datum:'nad83',keep:'larger'});
  assert.match(data.engine.points,/^USGS 3DEP lidar /);
  assert.equal(data.engine.datum_shift_m.length,2);
 });
 
-test('the settings the figure was drawn with are the product\'s defaults, where this checkout has them',(t)=>{
+// The figure was drawn on the grid outline, the default until EVAL_REPORT 194 made it squared;
+// every other setting it records is still the product's default.
+test('the figure records the grid outline, and its other settings are the product\'s defaults, where this checkout has them',(t)=>{
  const src=fs.existsSync(config)?fs.readFileSync(config,'utf8'):'';
  if(!/geo_shell_keep:/.test(src))return t.skip('this checkout predates the settings');
  const def=(name)=>src.match(new RegExp(`${name}:[^=]*= "([a-z0-9]+)"`))[1];
  const s=data.engine.settings;
- assert.equal(def('geo_lidar_datum'),s.datum);assert.equal(def('geo_lidar_outline'),s.outline);
+ assert.equal(def('geo_lidar_datum'),s.datum);assert.equal(s.outline,'grid');assert.equal(def('geo_lidar_outline'),'squared');
  assert.equal(def('geo_shell_pieces'),s.pieces);assert.equal(def('geo_shell_old_classes'),s.old_classes);
  assert.equal(def('geo_shell_wall_planes'),s.wall_planes);assert.equal(def('geo_shell_keep'),s.keep);
 });

@@ -239,8 +239,9 @@ async def test_off_every_row_is_todays_even_with_a_shell_and_room_drafts(
         update={"room_drafts": (kitchen_draft(kitchen, analyzed),)}
     )
     # Set to false for the run with the shell: left unset, a study with a gather is drafted
-    # (EVAL_REPORT 162; the first run, unset and with no gather, is main's rows).
-    off = settings_for(deps, measure_drafts_exterior=False)
+    # (EVAL_REPORT 162; the first run, unset and with no gather, is main's rows), and the room
+    # drafts are on by default since EVAL_REPORT 194.
+    off = settings_for(deps, measure_drafts_exterior=False, measure_drafts_interior=False)
     await activity_env.run(ProcessAssets(off).run, given)
     after = await snapshot(deps, analyzed.study_id, 1)
     assert after == before
@@ -547,10 +548,10 @@ async def test_the_shape_check_marks_or_holds_the_rows_by_the_setting(
     deps: Deps, analyzed: SeededStudy, activity_env: Env, setting: str | None
 ) -> None:
     """MEASURE_DRAFTS_SHAPE_CHECK (EVAL_REPORT 173) through ``process_assets``: the footprint
-    outline stored beside the shell reaches the check. Unset or off, the rows are the drafts
-    as before (no reason, no sentence); flag drafts the same quantities and adds
-    ``measure:DRAFT_SHAPE_DIFFERS`` to each row's review reasons; refuse drafts none and each
-    row waits for the engineer with the reason."""
+    outline stored beside the shell reaches the check. Off, the rows are the drafts as
+    before (no reason, no sentence); flag (and unset, since EVAL_REPORT 194) drafts the same
+    quantities and adds ``measure:DRAFT_SHAPE_DIFFERS`` to each row's review reasons; refuse
+    drafts none and each row waits for the engineer with the reason."""
     structure = _far_footprint()
     await seed_extraction(deps, analyzed, MEASURED_FIELDS)
     await add_exterior(deps, analyzed)
@@ -574,7 +575,7 @@ async def test_the_shape_check_marks_or_holds_the_rows_by_the_setting(
         assert takeoff.inputs["quantity_source"] == "draft"
         assert takeoff.quantity == plain[label].quantity  # nothing in dollars changes
         assert md.DRAFT_UNVERIFIED in reasons and asset.needs_review
-        if setting == "flag":
+        if setting in (None, "flag"):
             assert md.SHAPE_FLAG in reasons
             assert takeoff.inputs["shape_check"] == verdict.text
             assert takeoff.inputs["MEASURE_DRAFTS_SHAPE_CHECK"] == "flag"
@@ -861,7 +862,8 @@ async def test_interior_drafts_given_with_the_setting_off_are_ignored(
     given = process(analyzed).model_copy(
         update={"room_drafts": (kitchen_draft(kitchen, analyzed),)}
     )
-    await activity_env.run(ProcessAssets(settings_for(deps)).run, given)
+    off = settings_for(deps, measure_drafts_interior=False)  # on by default (EVAL_REPORT 194)
+    await activity_env.run(ProcessAssets(off).run, given)
     rows = await rows_by_label(deps, analyzed.study_id, 1)
     assert md.DRAFT not in rows["countertop"][0][1].inputs
     assert "input:cabinet_run" in (rows["countertop"][0][0].review_reason or "")
