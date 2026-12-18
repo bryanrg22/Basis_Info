@@ -198,7 +198,16 @@ def test_every_lidar_setting_of_the_configuration_is_recorded_by_its_name() -> N
     assert "MEASURE_DRAFTS_OVERHEAD_CHECK" not in GatherConfig().lidar_settings()
     # GEO_SOURCE_DATES (EVAL_REPORT 178) likewise: off in a bare configuration.
     assert "GEO_SOURCE_DATES" not in GatherConfig().lidar_settings()
-    recorded = GatherConfig(overhead=True, source_dates=True).lidar_settings()
+    # MEASURE_DRAFTS_OVERHEAD_SEGMENTER (EVAL_REPORT 188) only while the check is on and the
+    # segmenter is not the default.
+    assert "MEASURE_DRAFTS_OVERHEAD_SEGMENTER" not in GatherConfig(overhead=True).lidar_settings()
+    assert (
+        "MEASURE_DRAFTS_OVERHEAD_SEGMENTER"
+        not in GatherConfig(overhead_segmenter="sam3").lidar_settings()
+    )
+    recorded = GatherConfig(
+        overhead=True, source_dates=True, overhead_segmenter="sam3"
+    ).lidar_settings()
     # by the name config.py documents: the environment variable of a Settings field
     assert all(name == name.upper() and name.lower() in Settings.model_fields for name in recorded)
     not_lidar = {"extent_m", "max_px", "history", "tolerance_pct"}  # the views and the site check
@@ -206,6 +215,7 @@ def test_every_lidar_setting_of_the_configuration_is_recorded_by_its_name() -> N
     held_as = {
         "lidar_tile_max_mb": "lidar_tile_max_bytes",  # the one field in another unit
         "measure_drafts_overhead_check": "overhead",  # the drafts' setting, on or off here
+        "measure_drafts_overhead_segmenter": "overhead_segmenter",
     }
     names = {name.lower().removeprefix("geo_") for name in recorded}
     assert {held_as.get(name, name) for name in names} == lidar_fields

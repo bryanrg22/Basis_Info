@@ -552,7 +552,9 @@ def exterior_drafts(
     )
     shape_flags = (SHAPE_FLAG,) if shape_check == "flag" and shaped and not shaped.agrees else ()
     seen = (
-        overhead_verdict(shell, source.overhead, overhead_rule or OVERHEAD_RULE)
+        overhead_verdict(
+            shell, source.overhead, overhead_rule or overhead_rule_for(source.overhead)
+        )
         if overhead_check != "off"
         else None
     )
@@ -1315,6 +1317,18 @@ class OverheadRule:
 
 #: The rule the product checks with (EVAL_REPORT 175.5).
 OVERHEAD_RULE: Final = OverheadRule(outside_max=0.2)
+#: The rule for an outline SAM 3 drew (``MEASURE_DRAFTS_OVERHEAD_SEGMENTER=sam3``): the line
+#: section 188 chose on its development houses (3 of 77 fitting drafts flagged on the public
+#: pictures at 30 %, 7 of 77 at 20 %).
+OVERHEAD_RULE_SAM3: Final = OverheadRule(outside_max=0.3)
+
+
+def overhead_rule_for(overhead: Mapping[str, Any] | None) -> OverheadRule:
+    """The rule for the stored outline, by the segmenter that drew it (the record says which,
+    so a setting changed after the gather does not change how its outline is judged)."""
+    if isinstance(overhead, Mapping) and overhead.get("segmenter") == "sam3":
+        return OVERHEAD_RULE_SAM3
+    return OVERHEAD_RULE
 
 
 @dataclass(frozen=True, slots=True)
@@ -1642,6 +1656,8 @@ def sweep(
 
 
 __all__ = [
+    "OVERHEAD_RULE_SAM3",
+    "overhead_rule_for",
     "BLOCKER",
     "BLOCKER_FIX",
     "DRAFT",
