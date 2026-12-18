@@ -1751,6 +1751,20 @@ Behind `COUNTED_SIDES` (off; with `COUNTED_ITEMS=once`). Nothing on screen uses 
   Side at 18 points") with "not this side" (the engineer's count on the row
   answers it today; a per-photo "not this side" choice is not built).
 
+## 45. Room order and titles (EVAL_REPORT 198, December 2026)
+
+Rooms and Components now list rooms in the engineer's photo order and title them with the
+floor in front (`web/room-order.js`: `BasisRoomOrder.sort`, `.title`, `.floorLabel`).
+
+* **Still the bare name:** the assets and results pages, the photo viewer's breadcrumb and
+  the report and schedule name a room without its floor, so "Bed 2" in the basement and
+  "Bed 2" on the second floor read the same there. Use `BasisRoomOrder.title(room)` where a
+  room is named on screen; the report's wording is a report decision, not a page one.
+* **The API still lists rooms A to Z** (`GET /v1/studies/{id}/rooms`); a page that lists
+  rooms sorts them with `BasisRoomOrder.sort(rooms)`.
+* **Design is open:** the floor is plain text in the title ("Basement · Bed 2"). A heading
+  per floor, or a chip, is a design choice left for Bryan.
+
 ## Testing
 
 `web/tests/firm-pages.test.cjs` renders the firm pages (Home, Library, Activity, Team,

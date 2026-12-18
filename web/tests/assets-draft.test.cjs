@@ -16,7 +16,7 @@ function page(sample,api,study,{onRequest=null}={}){
  const request=async(method,p,opts={})=>{calls.push({method,path:p,headers:opts.headers||{}});if(onRequest){const r=await onRequest(method,p,opts);if(r!==undefined)return r}return api.request(method,p,opts)};
  const live={state:{study,studyId:study.id,corrections:{},cache:new Map()},api:{...api,request},STAGE:{},gates:require('../live/gates.js'),labelName:s=>String(s||''),actions:{},afterRender:[],withStudy:fn=>fn(study),load:()=>({done:false}),
   gateOpen:stage=>study.current_stage===stage&&study.status==='waiting_review',route:()=>'#',steps:()=>'',render(){},photo:()=>'',loading:()=>'',failed:()=>'',errorText:e=>e?.message||''};
- const sandbox={BasisAppraisalSource:require('../live/appraisal-source.js'),BasisApi:{newKey:()=>'k'},BasisLive:live,BasisManualAdd:require('../live/manual-add.js'),BasisVision:require('../vision-model.js'),BasisPropertyModel:PM,RoomPresentation:require('../room-model.js'),
+ const sandbox={BasisRoomOrder:require('../room-order.js'),BasisAppraisalSource:require('../live/appraisal-source.js'),BasisApi:{newKey:()=>'k'},BasisLive:live,BasisManualAdd:require('../live/manual-add.js'),BasisVision:require('../vision-model.js'),BasisPropertyModel:PM,RoomPresentation:require('../room-model.js'),
   root:{querySelector:()=>null,addEventListener(){}},render(){},state:{screen:'assets'},location:{hash:'#assets'},document:{documentElement:{classList:{toggle(){}}}},esc:s=>String(s??''),icon:()=>'',heading:t=>t,toast:t=>toasts.push(t),modal(){},closeBtn:'',viewer(){},appraisal(){},rooms(){},assets(){},assetDetail(){},complete(){}};
  vm.createContext(sandbox);vm.runInContext(fs.readFileSync(path.join(WEB,'live/live-review.js'),'utf8'),sandbox);
  return {live,toasts,calls};

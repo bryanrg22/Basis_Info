@@ -37325,3 +37325,97 @@ in that county; that was not measured here and nothing was changed.
   the what-if rows, `answers.json`, `timing.json`, the report) and `run2` (the repeat).
   `extra_sources.json` beside them names the four layers outside the registry.
 - **Ledger:** one row in `backEnd/tests/LEDGER.md`.
+
+---
+
+## 198. The Rooms and Components pages: rooms in the engineer's photo order, the floor in each title (2026-12-18)
+
+Bryan opened the Rooms page of a finished study (live run 8: 49 rooms, 52 photos) and found it
+unsorted: "Bed 2" twice side by side, "Bed 3" twice, basement and second-floor rooms mixed,
+and the basement shown as "Floor 0". Every photo was in the room its file name names (all 52
+checked against the stored grouping); what was wrong is how the list is ordered and titled.
+
+* **Order.** `GET /v1/studies/{id}/rooms` lists a revision's rooms A to Z by name
+  (`RoomRepository.list_for_revision`), and the pages drew them in that order.
+* **Title.** A room's name is its file name without the floor words (`vision/rooms.py`
+  `name_hint`), so `47_Basement Bed 2.JPG` and `29_2nd Floor Bed 2 .JPG` are both "Bed 2";
+  the floor was small text under the title, and the basement is stored as floor 0.
+
+**The pages are changed; the API, the stored rooms and what is counted are not.** No model, no
+paid call (tokens 0, $0).
+
+### 198.1 Is there a standard order
+
+None was found. InterNACHI's Standards of Practice are organised by system (roof, exterior,
+...) and set what is inspected, not how a report lists rooms (nachi.org/sop, searched
+2026-12-18; ASHI's was not read). The RESO Data Dictionary keeps a room's level as its own
+field beside its type (`RoomLevel`, "the level within the dwelling on which the given room is
+located"; section 48.2), and its `Levels` field leaves basements out of the numbered levels
+(dd.reso.org, as a web search returned it; the lookup values of `RoomLevel` were not
+retrieved). So the pages follow the one order the study itself carries, the engineer's, and
+show the level as its own words in front of the name.
+
+### 198.2 What the pages do now (`web/room-order.js`)
+
+| | Before | Now |
+|---|---|---|
+| Order | A to Z by room name | Each room where its first photo sits in file-name order (numbers compared as numbers: `9_` before `10_`) |
+| Title | `Bed 2`, with `Bedroom · Floor 0` under it | `Basement · Bed 2`, with `Bedroom` under it |
+| Floor words | `Floor 0`, `Floor 1`, `Floor 2` | `Basement`, `1st floor`, `2nd floor`; below zero `Below ground, level n`; text an engineer typed (`Attic`) as typed |
+| Move and merge dialogs | Bare names, A to Z (two entries reading `Bed 2`) | The same titles in the same order |
+
+* **Why the first photo and not a group per floor.** `49_Mechanicals.JPG` has no floor word, so
+  its room has no floor; grouped by floor it would leave the basement photos it was shot
+  between and join the outside rooms. Its place in the walk is the only thing that says where
+  it is. The cost: an engineer who shoots floors out of sequence sees them listed as shot.
+* **While editing** the order is the loaded revision's, so dragging a photo does not make a
+  card jump; a room created in the draft goes last until it holds a photo.
+* **A name that already says its floor** (a room renamed "Basement Bed 2") is not given it twice.
+* **Left alone on purpose:** the API's order. `list_for_revision` also feeds the report export,
+  the corrections, room measuring and the conventions, and a signed report's row order must not
+  move with a page fix. The stored name, `group_key`, the grouping and every count are untouched.
+
+### 198.3 The real page, before and after
+
+Study live run 8, revision 9, on the local stack (main `4906eb9f`), the branch's pages served
+beside it against the same API.
+
+| | Before | After |
+|---|---|---|
+| Cards | 49 | 49, the same rooms |
+| First four | AC Condenser, Access from 1st Floor, Access Stairs, Address | Ingress-Egress, Signage, Address, Property Front |
+| Titles used by more than one room | Bath (2), Bed 1 (2), Bed 2 (2), Bed 3 (2) | none |
+| Order against the 52 file names (01 to 52) | not in it | in it, room by room |
+| Search box "basement" | 0 rooms | 6 rooms |
+| Search box "floor 0" | 6 rooms | 0 rooms: the page now says "Basement" |
+| Components page | A to Z | the same 49 in the same order |
+
+### 198.4 Tests
+
+`web/tests/room-order.test.cjs` (new, 8 tests), three page tests added to
+`room-placement-controller.test.cjs`, one to `live-redesign-gates.test.cjs`, two expectations
+changed there (the floor is now in the title). The web suite: 727 pass (715 before). **35 of
+35 planted mistakes fail a test** (numbers compared as text, the first photo taken as the last,
+the loaded revision ignored, floor 0 not the basement, 11th to 13th, the floor said twice, a
+page or dialog left unsorted or untitled, the list from the API sorted in place, the helper
+loaded after the pages); the first pass caught 34, and a test for upper and lower case in file
+names closed the gap.
+
+### 198.5 Not verified, not done
+
+* **Other screens still show the bare name:** the assets and results pages, the photo viewer,
+  the report and the schedule (`web/FRONTEND_BACKLOG.md` section 45). Two rows there can still
+  read "Bed 2".
+* **An open rooms review by hand.** The study looked at is approved and read-only; pressing
+  "Change Rooms" starts a revision on Bryan's demo study, so the editing paths (drag, move,
+  merge, rename) rest on the page tests, not on a live study.
+* **Camera-named photos** (`IMG_1234.JPG`) and photos with no number: in tests only. File-name
+  order is then the camera's order, which is the order shot unless the files were renamed.
+* **One study**, one screen width; phones were not looked at.
+* **The grouping itself** (one room per file name: "Bed 2", "Bed 2 Bath", "Bed 2 Seating Area"
+  and "Bed 2 Tub area" are four rooms; section 27.1) is unchanged and is Bryan's to decide.
+
+### 198.6 Records
+
+`$BASIS_EVAL_DATA_DIR/verification/room_order/v1/run_2026-12-18` (the page's titles before and
+after, two pictures of the new page, notes). One row in `backEnd/tests/LEDGER.md`.

@@ -13,7 +13,7 @@ function boot(components_gate,current_stage,status='waiting_review'){
  let key=0;const calls=[];live.api.decide=async(id,body,k)=>{calls.push({id,body,key:k});return{corrections_recorded:body.corrections.length}};
  live.stopPolling=()=>{};live.invalidate=()=>{};live.reloadStudy=async()=>{};live.go=()=>{};live.guarded=(name,fn)=>live.lastAction=fn();
  const root={querySelector:()=>null,addEventListener(){}};
- const sandbox={BasisAppraisalSource:require('../live/appraisal-source.js'),BasisApi:{newKey:()=>`test-key-${++key}`},BasisLive:live,BasisManualAdd:M,BasisVision:V,RoomPresentation:require('../room-model.js'),root,render:()=>{},state:{screen:'viewer'},location:{hash:'#viewer/study/photo'},document:{documentElement:{classList:{toggle(){}}}},esc:s=>String(s??''),icon:()=>'',heading:(t,p='')=>`<h1>${t}</h1><p>${p}</p>`,toast(){},modal(){const controls={'#live-decision-comment':{value:'QA decision'},'#live-confirm':{}};const m={querySelector:s=>controls[s],remove(){}};sandbox.lastModal=m;return m},closeBtn:'',viewer(){},appraisal(){},rooms(){},assets(){},assetDetail(){},complete(){}};
+ const sandbox={BasisRoomOrder:require('../room-order.js'),BasisAppraisalSource:require('../live/appraisal-source.js'),BasisApi:{newKey:()=>`test-key-${++key}`},BasisLive:live,BasisManualAdd:M,BasisVision:V,RoomPresentation:require('../room-model.js'),root,render:()=>{},state:{screen:'viewer'},location:{hash:'#viewer/study/photo'},document:{documentElement:{classList:{toggle(){}}}},esc:s=>String(s??''),icon:()=>'',heading:(t,p='')=>`<h1>${t}</h1><p>${p}</p>`,toast(){},modal(){const controls={'#live-decision-comment':{value:'QA decision'},'#live-confirm':{}};const m={querySelector:s=>controls[s],remove(){}};sandbox.lastModal=m;return m},closeBtn:'',viewer(){},appraisal(){},rooms(){},assets(){},assetDetail(){},complete(){}};
  vm.createContext(sandbox);
  vm.runInContext(fs.readFileSync(path.join(__dirname,'../live/component-previews.js'),'utf8'),sandbox);
  vm.runInContext(fs.readFileSync(path.join(__dirname,'../live/live-review.js'),'utf8'),sandbox);
@@ -209,12 +209,14 @@ test('approval cannot bypass the placement guard and failed room saves retain th
  await live.saveRoomChanges();assert.equal(live.state.corrections.rooms_review.get('move'),change);
 });
 
-// Floor zero must remain visible alongside the distinct name and type.
-test('component room metadata preserves floor zero and labels the disclosure',()=>{
+// Floor zero must remain visible alongside the distinct name and type: it is the basement, and
+// the room's title says so (web/room-order.js).
+test('component room title names floor zero as the basement and labels the disclosure',()=>{
  const {live,room}=boot(true,'components_review');room.floor=0;room.name='Kitchen';room.room_type='kitchen';
- const html=live.componentsScreen();assert.match(html,/Type <strong>kitchen<\/strong>/);assert.match(html,/Floor <strong>0<\/strong>/);
+ const html=live.componentsScreen();assert.match(html,/Type <strong>kitchen<\/strong>/);assert.match(html,/<h2 id="live-room-0">Basement · Kitchen<\/h2>/);
  assert.match(html,/Show components/);assert.match(html,/Hide components/);assert.match(html,/Rooms in this study/);assert.match(html,/Total photos/);
- room.floor=null;assert.doesNotMatch(live.componentsScreen(),/Floor <strong>/);
+ room.floor=2;assert.match(live.componentsScreen(),/<h2 id="live-room-0">2nd floor · Kitchen<\/h2>/);
+ room.floor=null;assert.match(live.componentsScreen(),/<h2 id="live-room-0">Kitchen<\/h2>/);
 });
 
 test('inventory overrides: the AI value struck beside the engineer value, Edited and Removed rows, and the unit price only when offered',()=>{
@@ -256,4 +258,13 @@ test('Study progress returns to the review only after the send succeeds',async()
  live.api.decide=async(id,body)=>({corrections_recorded:body.corrections.length});
  live.actions.reject(null,stage);ctx.lastModal.querySelector('#live-confirm').onclick();await live.lastAction;
  assert.deepEqual({...live.state.reopenTarget},{studyId:'study',stage});
+});
+
+// EVAL_REPORT 198: the API lists rooms A to Z and a room's name drops its floor.
+test('Components lists rooms in photo order and names the floor in each title',()=>{
+ const {live,rooms}=boot(true,'components_review'),items=rooms.items,r=(id,name,floor,file,room_type='bedroom')=>({id,name,room_type,floor,photos:[{document_id:id,filename:file}],inventory:[],suggested_counts:[]});
+ items.length=0;items.push(r('b0','Bed 2','0','47_Basement Bed 2.JPG'),r('b2','Bed 2','2','29_2nd Floor Bed 2 .JPG'),r('k','Kitchen','1','21_1st Floor Kitchen photo 1.JPG','kitchen'),r('s','Shed',null,'13_Shed.JPG','exterior'));
+ const html=live.componentsScreen();
+ assert.deepEqual([...html.matchAll(/<h2 id="live-room-[0-9]+">([^<]*)<\/h2>/g)].map(m=>m[1]),['Shed','1st floor · Kitchen','2nd floor · Bed 2','Basement · Bed 2']);
+ assert.doesNotMatch(html,/Floor <strong>/);assert.deepEqual(items.map(x=>x.id),['b0','b2','k','s']);
 });
