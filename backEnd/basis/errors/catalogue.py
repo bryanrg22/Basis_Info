@@ -2930,6 +2930,21 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         signal="measure:COARSE",
     ),
     _e(
+        E.ASSETS_MEASURE_SIDE_DISAGREES,
+        "flag",
+        "process_assets",
+        "basis.domain.traced",
+        "A wall photo sized by the side of the building it is tied to measured a length more "
+        "than 10 % from that side's width: the photo shows part of the side (a wing, a wall "
+        "behind a porch), or the side's height is not this wall's (EVAL_REPORT 186).",
+        "`review_reasons` `measure:SIDE_DISAGREES`; the measurement's `facade.side` has "
+        "`whole_side` false and the gap.",
+        "Check the wall's corners and its side; give the wall's own length or height where "
+        "the side's is not this wall's.",
+        "no",
+        signal="measure:SIDE_DISAGREES",
+    ),
+    _e(
         E.ASSETS_BUDGET_FLAGGED,
         "outcome",
         "process_assets",

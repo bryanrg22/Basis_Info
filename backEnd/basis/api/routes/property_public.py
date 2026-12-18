@@ -25,8 +25,9 @@ from typing import Annotated, Final
 
 from fastapi import Depends, Header, Path, Request, Response, status
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from basis.activities.draft_inputs import exterior_source
+from basis.activities.draft_inputs import exterior_source, shell_options
 from basis.api.errors import Conflict, NotFound, ServiceUnavailable, Unprocessable
 from basis.api.operators import require_operator
 from basis.api.routes.common import get_storage, problems, read_router, write_router
@@ -59,7 +60,6 @@ from basis.db.repositories.public_geo import GeoActiveError, PublicGeoRepository
 from basis.db.repositories.room import RoomRepository
 from basis.db.session import SessionDep, session_scope
 from basis.domain import measure_drafts as md
-from basis.domain import traced
 from basis.errors.catalogue import BY_CODE
 from basis.errors.codes import E
 from basis.geo import facade, photo_walls, source_dates
@@ -227,11 +227,8 @@ def _shell_out(record: object) -> dict[str, object] | None:
 def _ring_metres(ring: list[list[float]], *extra: tuple[float, float]) -> list[tuple[float, float]]:
     """The wall outline's ``[lon, lat]`` corners in metres east and north of its first corner
     (the plane the sides are measured in), followed by any ``extra`` ``(lon, lat)`` points in
-    the same plane."""
-    points = [(float(lon), float(lat)) for lon, lat in ring]
-    lats = [lat for _, lat in points]
-    feet = traced.plane([*points, *extra], points[0], (min(lats) + max(lats)) / 2)
-    return [(x * 0.3048, y * 0.3048) for x, y in feet]
+    the same plane (:func:`basis.domain.measure_drafts.wall_ring_m`)."""
+    return md.wall_ring_m(ring, *extra)
 
 
 def photo_walls_out(
@@ -292,6 +289,17 @@ async def _photo_walls_inputs(
 ) -> tuple[tuple[float, float] | None, source_dates.Captured | None, list[tuple[uuid.UUID, str]]]:
     """The newest succeeded capture's street picture (its camera ``(lon, lat)`` and date) and
     the outside photo groups of the study's current revision, for :func:`photo_walls_out`."""
+    camera, taken = await street_camera(session, study_id)
+    rooms = await RoomRepository(session).list_for_revision(study_id, revision)
+    groups = [(r.id, r.name) for r in rooms if r.room_type == RoomType.EXTERIOR]
+    return camera, taken, groups
+
+
+async def street_camera(
+    session: AsyncSession, study_id: uuid.UUID
+) -> tuple[tuple[float, float] | None, source_dates.Captured | None]:
+    """The newest succeeded capture's street picture: its camera ``(lon, lat)`` and its date
+    (EVAL_REPORT 180 and 183); ``(None, None)`` without one."""
     camera: tuple[float, float] | None = None
     taken: source_dates.Captured | None = None
     capture = await session.scalar(
@@ -340,9 +348,7 @@ async def _photo_walls_inputs(
                     source_dates.STREET,
                     view.imagery_date_note or "the capture read no date for the street picture",
                 )
-    rooms = await RoomRepository(session).list_for_revision(study_id, revision)
-    groups = [(r.id, r.name) for r in rooms if r.room_type == RoomType.EXTERIOR]
-    return camera, taken, groups
+    return camera, taken
 
 
 def _own_heights(found: list[dict[str, object]], record: dict[str, object]) -> None:
@@ -374,6 +380,7 @@ def _lidar_out(
         list[tuple[uuid.UUID, str]],
     ]
     | None = None,
+    rulers: dict[str, md.SideRuler] | None = None,
 ) -> LidarOut | None:
     if not summary:
         return None
@@ -383,6 +390,11 @@ def _lidar_out(
     shell = _shell_out(summary.get("shell"))
     if shell is not None and walls is not None:
         shell["building_walls"] = {**walls.body(), "gross_sf": float(walls.gross_sf)}
+    sides = None if shell is None else shell.get("sides")
+    if rulers and isinstance(sides, list):
+        for side in sides:
+            if isinstance(side, dict) and side.get("side") in rulers:
+                side["ruler"] = rulers[str(side["side"])].body()
     if shell is not None and photos is not None:
         photo_walls_out(shell, *photos)
     return LidarOut.model_validate(
@@ -418,23 +430,21 @@ def _lidar_dates(value: object) -> dict[str, object] | None:
 
 async def _building_walls(
     session: SessionDep, study_id: uuid.UUID, gather_id: uuid.UUID, settings: Settings
-) -> md.BuildingWalls | None:
-    """The building's walls for a facade measurement (EVAL_REPORT 157), when ``GEO_FACADE`` is
-    on and this gather's shell is the one the exterior drafts would use; None otherwise."""
+) -> tuple[md.BuildingWalls | None, dict[str, md.SideRuler] | None]:
+    """The building's walls for a facade measurement (EVAL_REPORT 157) and each side as a wall
+    photo's ruler (EVAL_REPORT 186), when ``GEO_FACADE`` is on and this gather's shell is the
+    one the exterior drafts would use; ``(None, None)`` otherwise."""
     if not settings.geo_facade:
-        return None
+        return None, None
     source, _ = await exterior_source(session, study_id)
     if source is None or source.gather_id != str(gather_id):
-        return None
-    walls = md.building_walls(
-        source,
-        cut_roof=settings.measure_drafts_cut_roof,
-        size_check=settings.measure_drafts_size_check,
-        wall_height=settings.measure_drafts_wall_height,
-        shape_check=settings.measure_drafts_shape_check,
-        overhead_check=settings.measure_drafts_overhead_check,
+        return None, None
+    walls = md.building_walls(source, **shell_options(settings))
+    rulers = md.side_rulers(source, **shell_options(settings))
+    return (
+        None if isinstance(walls, str) else walls,
+        None if isinstance(rulers, str) else rulers,
     )
-    return None if isinstance(walls, str) else walls
 
 
 @reads.get(
@@ -483,6 +493,7 @@ async def get_public(
                 "parcels": list(result.parcels),
             }
         )
+    walls, rulers = await _building_walls(session, access.study.id, row.id, settings)
     return PublicPropertyOut(
         enabled=settings.public_geo,
         gather=_gather_out(row, pin),
@@ -492,10 +503,11 @@ async def get_public(
         site_check=site,
         lidar=_lidar_out(
             row.lidar,
-            await _building_walls(session, access.study.id, row.id, settings),
+            walls,
             await _photo_walls_inputs(session, access.study.id, access.study.revision)
             if settings.geo_photo_walls and row.lidar
             else None,
+            rulers,
         ),
         source_dates=await _source_dates(session, row, list(parcels)),
     )

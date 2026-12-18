@@ -31,7 +31,9 @@ ReviewStage = Literal["appraisal_review", "rooms_review", "components_review", "
 CorrectionText = Annotated[str, Field(max_length=MAX_CORRECTION_TEXT, pattern=NO_NUL_PATTERN)]
 CorrectionScalar = CorrectionText | StrictBool | int | FiniteFloat | None
 OBJECT_FIELDS: Final = frozenset({"measurement"})
-MAX_OBJECT_DEPTH: Final = 8  # measurement > shapes > shape > cutouts > ring > point > number
+# measurement > original > facade > other_walls > wall > openings > opening > corners > point >
+# number: a draft's edit of several walls on photos (EVAL_REPORT 186; 8 before).
+MAX_OBJECT_DEPTH: Final = 10
 CorrectionObject = Annotated[
     dict[str, Any],
     Field(

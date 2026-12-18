@@ -169,7 +169,10 @@ def test_only_measurement_takes_an_object() -> None:
     [
         ({"image": {"source": "a\x00b"}}, "a string with NUL"),
         ({"shapes": [[float("nan"), 0]]}, "a number that is not finite"),
-        ({"a": {"b": {"c": {"d": {"e": {"f": {"g": {"h": 1}}}}}}}}, "nested deeper than 8 levels"),
+        (
+            {"a": {"b": {"c": {"d": {"e": {"f": {"g": {"h": {"i": {"j": 1}}}}}}}}}},
+            "nested deeper than 10 levels",
+        ),
         ({"k\x00": 1}, "a key with NUL"),
     ],
 )

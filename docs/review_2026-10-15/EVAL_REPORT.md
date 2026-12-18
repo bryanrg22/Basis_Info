@@ -8410,7 +8410,7 @@ header tests in `test_document_content.py` are unchanged.
 | Uploads | At most 50 MiB per file, declared size and sha256 verified at completion, content type per kind (`PdfType`, `Uad36Type`, `ImageType`, `TextType`), filename a name not a path (`FILENAME_PATTERN`), an appraisal must be a PDF, a MISMO XML or a safe ZIP | `tests/api/test_uploads.py`, `test_uad36_api.py` |
 | Logo and text | `logo_png` at most 512 KB and a PNG by signature; every text field one line, bounded, no control characters | `tests/api/test_report_signing.py`, `tests/unit/domain/test_intake.py` |
 | Pagination | Every list route caps `limit` (`le=MAX_*`) and the cursor's length | `tests/api/test_studies.py`, `test_evidence.py`, `test_outputs.py`, `test_timeline.py`, `test_spend.py`, `test_cost_indices.py` |
-| Secrets in settings | Every `*_key`, `*_token`, `*_secret`, `*_password` field is a `SecretStr`; `database_url` is `repr=False`; no sentinel leaks through `repr`, `str` or `model_dump_json`; validation errors hide input | `tests/unit/config/test_secrets_in_repr.py` (new), `test_settings.py` |
+| Secrets in settings | Every `*_key`, `*_token`, `*_secret`, `*_password` field is a `SecretStr`; `database_url` is `repr=False`; no sentinel leaks through `repr`, `str` or `model_dump_json`; validation errors hide input | `tests/unit/config/test_secrets_in_repr.py` (new), `test_settings.py` <!-- pragma: allowlist secret --> |
 | Repository hygiene | `.env.example` carries names only (read line by line); `tooling/check_no_client_data.py --ci` passes on the whole tree, the report templates and fixtures included; gitleaks runs on every PR's commits in CI (`secrets-scan`) and `detect-secrets` as a pre-commit hook | run in this review (56.6) |
 
 ### 56.6 Gates
@@ -34605,3 +34605,173 @@ an engineer's misses of 2 or 3 windows on one side. **Not built.** The plan:
 Founder pictures (private): `verification/street_measure/v2/compare_2026-12-17/founder/mo1222/`
 (every model on the gutter line, within 2 % of the drawings, and SAM 3's masks) and
 `founder/md1464/` (the porch misread).
+
+## 186. A wall photo sized by its side, carried into the siding row (2026-12-17)
+
+**The question.** Section 180 tied each outside photo group to one side of the lidar outline
+("Property Left Side" is the east side). Section 157 completed the siding row from a wall measured
+on a photo, but sized every photo by the building's one eave height. This section sends the tied
+side itself (its own height, section 153, and its width) with the photo, carries the result into
+the report's siding row end to end on the client study, and scores the change on the HABS houses
+with drawings (section 157's set). No model call, no SAM 3, no Google page; behind `GEO_FACADE`
+(off), no new setting.
+
+### 186.1 The standard
+
+* **Single-view metrology with a known reference** (Criminisi, Reid and Zisserman 2000; Hartley
+  and Zisserman ch. 8), the method `basis.geo.facade` already uses (sections 109, 152): one
+  known length on the wall's plane scales the plane's homography. Two consequences matter here.
+  The reference has to be a dimension of the plane photographed (this wall's height, not the
+  building's), and a height alone fixes the scale only when the camera's focal length is known,
+  from the photo's file or from the wall's own converging lines. A level, straight-on photo with
+  no lens recorded has parallel verticals and no vanishing point to solve one from: a known
+  height cannot size it. Both a length and a height can (the aspect ratio fixes the rest).
+* **Net siding.** Section 157.1's sources (an estimating text, Hover, contractor guides): siding
+  is the wall's face less its openings, perimeter times height for walls not measured, gables
+  separately; there is no one rule on which openings to deduct. Basis keeps 157's rule: the
+  measured walls net of the openings placed on them, the rest of the building at 15 % openings,
+  with the row saying in words which walls were measured.
+* **Openings per elevation.** Property condition assessments (ASTM E2018) and cost segregation
+  site visits count windows and doors per elevation, from the elevation's photos. A single
+  photo of a wall shows part of a group's openings: a group's rows are the count over all its
+  photos (sections 119, 123). So a wall photo's opening counts stay in the measurement's own
+  formula and do not replace a group's window or door rows (186.7).
+* **Matching a side's width.** Section 152.3 accepted a wall as a whole side when its length on
+  the photo was within 10 % of the side's width (`facade.SIDE_MATCH_PCT`), and section 180.5
+  measured that rule on placings known to be whole sides or parts. The same rule is used here.
+
+### 186.2 What was built
+
+* **`measurement.facade.side`** (`basis.domain.traced`): `{side, width_ft, height_ft, from,
+  gather_id, captured, tied_by}`. The wall is sized by the side's height; the length the photo
+  then gives is compared with the side's width; within 10 % the wall is measured again with both
+  (the photo's length then equals the side's width to the cent) and stored as a whole side,
+  otherwise it keeps the height-only size and the row is flagged `measure:SIDE_DISAGREES`
+  (`BASIS-ASSETS-025`): "the photo shows part of that side, a wing or a wall behind a porch, or
+  the side's height is not this wall's: check it". The stored `facade.side` records the photo's
+  length, the side's width and height, the gap, `whole_side` and the tolerance. A side does not
+  go with a typed `wall_length_ft` or `wall_height_ft` (one ruler per wall). A refusal of the
+  metrology stands; on `BASIS-GEO-024` the message adds that a height needs the lens or a
+  wall whose lines converge.
+* **`measurement.facade.other_walls[]`** (up to 11): the building's other tied photos, each with
+  its own document, corners, openings and side. The row is the measured walls net, plus the
+  rest of the building's walls at the lidar height less 15 %. Refused when one side is sent
+  twice, when the walls' lengths come to the building's walls or more, or when their gross
+  comes to the building's or more. A one-wall record is unchanged member for member.
+* **The rulers** (`basis.domain.measure_drafts.side_rulers`): one per lidar side from the same
+  shell and the same refusals as the siding draft, the height adjusted per side where the
+  study's side grades were read (section 153), the source named in words with the survey, and
+  `captured` from `basis.geo.source_dates`: the gather's flight dates, else the survey's year
+  from its name (`how: name`, said in the note), else unknown. `GET .../property/public` offers
+  each side's `ruler`.
+* **The route** (`POST .../decisions`): a side with a `gather_id` must match the study's shell's
+  ruler (width, height and `captured`, to the cent), else 422 naming what differs; a side tied
+  by `street side` or `compass word` must be the side the photo's own outside group ties to on
+  that revision (`photo_walls.tie`), else 422; `tied_by: engineer` is the engineer's word and is
+  not checked. Each other wall's photo must be a document of the study. `MAX_OBJECT_DEPTH` of a
+  correction rose from 8 to 10 (an other wall's opening corners are 10 levels deep).
+* **Not built.** No screen (web/FRONTEND_BACKLOG.md 42). No step drafts the corners: the
+  engineer places them (section 152.6, no EXIF on the client's photos). No change to the
+  window or door rows (186.7).
+
+### 186.3 Tests
+
+| File | Tests | Planted mistakes caught |
+|---|---|---|
+| `tests/unit/domain/test_traced_facade_side.py` (new) | 35 | a whole side never recorded (5 failed); the building's measured gross taken as the first wall's only (1); the flag dropped from `review_flags` (1); the lens hint on every refusal (1) |
+| `tests/unit/geo/test_side_rulers.py` (new) | 6 | a side's grade ignored (1) |
+| `tests/api/test_facade_side_api.py` (new, Postgres) | 4 | the ruler check removed (1); the tie check removed (1) |
+| `tests/unit/evals/test_wall_photo_sized.py` (new) | 5 | refused placings scored (1); refused rows counted in the width check (1) |
+| `tests/unit/activities/test_traced_corrections.py` (changed) | 24 | the depth refusal's case moved to the new limit of 10 |
+
+The regression: with no `side` and no `other_walls`, every facade test from sections 109, 152
+and 157 passes unchanged (436 facade, traced and photo-wall unit tests), and the existing
+facade, photo-wall and public-geo API tests pass on Postgres.
+
+### 186.4 The HABS houses: the side against the building's eave
+
+`evals.wall_photo_sized` (record `verification/wall_photo_sized/v1/habs_2026-12-17/`): the
+engineer's recorded corners (13 placings on 8 walls) and the models' recorded answers (78), each
+with the photo file's lens and with none, through the product end to end with both methods on
+the same placings. "Today" is what the lidar row is wrong by on the wall's account before any
+photo; "left" is what it is still wrong by after (section 157's measure); "wall's own net" is
+the measured wall's net face against its drawing.
+
+| Corners | Lens | Measured by both | Today | Eave method, left | Side method, left | Side nearer / farther / same | Wall's own net, eave / side |
+|---|---|---|---|---|---|---|---|
+| Engineer | file | 9 of 13 | 10.8 SF | 4.2 SF (1.0 %) | 4.3 SF (1.0 %) | 1 / 2 / 6 | 2.9 % / 3.1 % |
+| Engineer | none | 9 of 13 | 10.8 SF | 4.5 SF (1.1 %) | 4.4 SF (1.1 %) | 1 / 3 / 5 | 5.1 % / 4.5 % |
+| Models | file | 50 of 78 | 13.0 SF | 9.2 SF (2.7 %) | 9.2 SF (2.7 %) | 6 / 8 / 36 | 11.0 % / 10.9 % |
+| Models | none | 23 of 78 | 12.7 SF | 6.6 SF (1.6 %) | 6.6 SF (1.6 %) | 2 / 2 / 19 | 26.4 % / 26.5 % |
+
+* **No regression, and no gain on the row.** The two methods are within 0.1 SF of each other
+  on every line. The eave numbers reproduce section 157's exactly.
+* **Why so close.** Every HABS house stands on ground that slopes under 0.5 m along a side, so
+  each side's height is the eave (section 153's threshold); the methods differ only where a
+  whole side is re-measured by both rulers. That happens on one wall with drawings: mo1857-west.
+  There, the engineer's wall net moves from +2.5 % to -2.9 % of its drawing with the file's
+  lens and from +4.5 % to -2.9 % with none; the row's own error does not move (the rest of the
+  building absorbs the wall's length either way).
+* **The width check.** Of 47 measured placings of a whole side, 26 agree within 10 % (the
+  engineer's 8 of 8; the models' 18 of 31 on mo1857-west and 0 of 8 on mo1222-north). Of 44
+  placings of part of a side, none agree: no wing or porch wall was taken for a whole side. A
+  sloping lot, where the side's own height differs from the eave, is not in the set; it is
+  covered by the unit tests only.
+
+### 186.5 The client study end to end
+
+On a private copy of live run 8's database (migrated to head, dropped after), carried forward
+at the assets review by the product's own activities (carry, apply corrections, process
+assets, export) with no model call and the run's storage read-only. The four outside groups tie
+by the street side (the street picture's camera faces the north side): Front north, Left Side
+east, Rear south, Right Side west. The lidar gather stored no flight dates (made before
+`GEO_SOURCE_DATES`), so each ruler's `captured` is the survey's year from its name. The corners
+and openings were placed by eye on one photo per side (private: `placements.json`). Client
+figures are in the private report (`verification/wall_photo_sized/v1/run_2026-12-17/`).
+
+| Side | The photo | Through the route | In the siding row |
+|---|---|---|---|
+| North (front) | Level and straight on, no lens in the file; the porch roof hides the first floor | 422, `BASIS-GEO-024` | the lidar draft |
+| East (left side) | The garage wing, from the driveway | accepted; the photo's length is 60 % short of the side's width, flagged `SIDE_DISAGREES`, `COARSE` and `IMAGE_UNDATED` | measured |
+| South (rear) | Level, no lens in the file | 422, `BASIS-GEO-024` | the lidar draft |
+| West (right side) | Taken from the front corner: the west face is a sliver | 422, `BASIS-GEO-023` (under 120 px) | the lidar draft |
+
+* **The siding row** moved 6.3 % down with the east photo sent (the east wall measured net,
+  the rest at the lidar height less 15 %), with three flags on it and its formula saying the
+  photo shows part of the east side. No blocker was added or removed; the report was withheld in
+  both revisions by blockers already on the study (an unmeasured lawn, material rows), as before.
+* **It should not be accepted, and the flags say so.** The garage door measures about twice a
+  two-car door's face: the lens solved from the wall's lines is unsteady (an expected error over
+  60 %), and the shell's one eave is the porch and wing eave, not the two-storey main wall's or
+  the garage gable's. The width check caught it; an engineer reading the row would reject it.
+* **Partial walls.** Every one of the four photos shows part of its side: the north photo's wall
+  is two storeys behind a porch; the east photo is the garage wing (40 % of the side's width);
+  the west photo a sliver; the south photo does not hold the whole rear. On this study the
+  engineer's package photographs groups, not whole elevations square on.
+* **Counts.** The windows and doors placed on each wall are fewer than the group's rows on every
+  side (one photo is part of a group); no row was changed.
+
+### 186.6 What still needs an engineer or a paid call
+
+* **A lens for level photos.** The client's photos have no EXIF (152.6). Three of four sides
+  refused for it. The engineer typing the camera's lens, or a second ruler (the wall's length
+  from the lidar side when the photo is known to show the whole side), would size them; the
+  second is `wall_length_ft` with `wall_height_ft` today, typed by the engineer.
+* **Each storey's eave.** The shell stores one main eave; a two-storey wall behind a one-storey
+  porch has two. Section 184's street read gives eave points per wall (paid, awaiting approval).
+* **Corners on the photos.** Placed by an engineer here; a model drafting them is section 152.5's
+  M3, measured on HABS only.
+
+### 186.7 Not verified
+
+* No sloping-lot wall with drawings: the side height's effect on a real wall is unit-tested,
+  not measured.
+* The client placements are mine, by eye, once; not an engineer's, not repeated.
+* Opening counts per side were not carried into window and door rows: a rule for merging one
+  wall's counts with a group's count over several photos is a decision for Bryan, not built.
+* No screen; no live stack run; the API was exercised by the integration tests and by the
+  route's own checks called on the copy.
+
+Founder pictures (private): `verification/wall_photo_sized/v1/run_2026-12-17/founder/`, in
+order: the outline with each side's group and ruler; the four tied photos with the placed corners
+and what each gave; the siding row before and after.

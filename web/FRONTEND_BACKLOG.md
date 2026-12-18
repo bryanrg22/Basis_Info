@@ -1672,6 +1672,35 @@ an engineer's screen needs from it:
   position. If the engineer says a group shows another side, the screen needs a way to say so;
   the API has no override for it yet (backend work, section 180.9).
 
+## 42. A wall photo sized by its side (EVAL_REPORT 186, December 2026)
+
+The measure screen's facade tool (behind `GEO_FACADE`, off) can now size a wall photo by the
+side of the building the photo's group is tied to. Nothing on screen uses it yet.
+
+* **The ruler to offer.** `GET .../property/public` gives each lidar side a `ruler`:
+  `{side, width_ft, height_ft, from, gather_id, captured}`. When the engineer opens a photo of
+  a group tied to a side (the entry above, EVAL_REPORT 180), prefill `measurement.facade.side` with that ruler and
+  `tied_by` from the tie (`street side` or `compass word`). The API checks the numbers against
+  the gather and the tie against the photo's group, so send the ruler as given. `tied_by:
+  engineer` is the engineer's own word that the photo shows that side; the API does not check
+  the tie then. This is the override the entry above asked for, for this tool only.
+* **The answer to show.** The stored `facade.side` says what the photo gave:
+  `photo_length_ft`, the side's `width_ft`, `gap_pct`, and `whole_side` (true when the two
+  agree within `tolerance_pct`, 10 %, and the wall was then sized by both). Say it in words: "the
+  photo shows 39.5 ft of the east side's 98.4 ft: part of that side". A row with
+  `measure:SIDE_DISAGREES` needs that sentence next to the flag; it is not an error.
+* **A refusal to explain.** A level photo with no lens in its file and parallel walls cannot be
+  sized by a height alone (`BASIS-GEO-024`; the message says to give the lens or the wall's
+  length and height). Offer the lens field there, not a retry.
+* **More walls of the same building.** `measurement.facade.other_walls[]` (up to 11) takes
+  the other tied photos, each with its own `image.document_id` and `side`; the row then counts
+  every measured wall and the rest from the lidar. One screen to add the next photo of the
+  building would use it.
+* **Counts per side.** Openings placed on a wall are counted in the measurement's formula only
+  (`n windows, n doors`). They do not change the group's window and door rows: a group's rows
+  count every photo of the group and one wall photo shows part of it. Carrying them into rows
+  needs a decision first (section 186.7).
+
 ## Testing
 
 `web/tests/firm-pages.test.cjs` renders the firm pages (Home, Library, Activity, Team,
