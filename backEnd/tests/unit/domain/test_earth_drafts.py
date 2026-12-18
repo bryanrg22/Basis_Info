@@ -108,7 +108,8 @@ def test_a_surface_drafts_the_roof_siding_and_gutters_and_says_where_from() -> N
         assert d.inputs["capture_id"] == "c-176" and "gather_id" not in d.inputs
         assert "from the aerial 3D surface" in d.formula and "lidar" not in d.formula
         assert all("lidar" not in a for a in d.assumptions)
-        assert d.record["error_source"].startswith("EVAL_REPORT 176")
+        assert d.record["error_source"].startswith("EVAL_REPORT 181")
+        assert d.record["expected_error_pct"] == format(ed.EARTH_ERROR_PCT[label][0], "f")
         assert d.record["replaces"] == {"missing_input": MISSING[label]}
         assert d.inputs["quantity_source"] == md.QUANTITY_SOURCE
     shell_ = source.shell

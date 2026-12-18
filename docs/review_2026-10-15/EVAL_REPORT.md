@@ -33725,3 +33725,141 @@ Not verified:
 Run files: `$BASIS_EVAL_DATA_DIR/verification/photo_walls/v1/photo_walls_2026-12-16/`
 (`photo_walls.json`, `photo_walls.md`, the run record, `founder/`); labels
 `$BASIS_EVAL_DATA_DIR/labels/photo_walls_v1.json`.
+
+## 181. The aerial 3D surface on the held-out houses: errors with intervals, the fixes ranked, the strip check on the four strip houses (2026-12-17)
+
+Section 179 froze the method and read two of its 26 houses before a failed capture stopped the
+batch. This section resumes that batch with the method unchanged (the code read is section
+179's, byte for byte, as merged in PR 282), and scores what was read. Settings
+`CAPTURE_EARTH_SURFACE` and `MEASURE_DRAFTS_EARTH` stay off. Run files:
+`$BASIS_EVAL_DATA_DIR/verification/earth_heldout/v1/` (`run_2026-12-17/surface/`,
+`run_2026-12-17/strip/`, `run_2026-12-17/founder/` with the strip houses h171 and h188, `live/`).
+
+### 181.1 What was read
+
+The batch resumed at h171 at 00:04 and ran to 05:57, one capture at a time, through the
+product (typed address, capture, confirm, gather) on section 179's own stack, with the watchdog
+and the governor's breaker as before.
+
+| | Houses |
+|---|---|
+| Read, surface stored | 22: h171 (retried once, 4 hours after its timeout; it read), h003, h188, h006, h090, md1464, h120, h008, h014, h021, h043, h035, h042, h054, h062, h072, h082, h089, h109, h134, h157, h174 |
+| Read, no surface | h123: `BASIS-AERIAL-001`, the heights could not be read (the capture succeeded, the rows would wait) |
+| Not read | h196: the product's daily cap of 30 page loads (`CAPTURE_LOADS_PER_DAY`) paused its capture before any load (`BASIS-CAPTURE-010`); h010's third read (179.5) for the same reason |
+
+Page loads: 23 on the 17th, 30 in the trailing 24 hours, never more than five in any hour, one
+per capture (no retry, the watchdog never fired). No block signal, the breaker never opened.
+A capture took 741 s at the median (721 to 1,082 s); 2,601 of 2,601 points read on 20 houses,
+2,600 on one, 2,795 of 2,856 on h157 (the grid grew).
+
+### 181.2 Errors on the held-out houses, the product
+
+The references, as frozen in section 179.2: the drawings for va1914 and md1464 (HABS), the lidar
+shell for the 17 coverage houses whose lidar draft section 173 reads as fitting. The four strip
+houses are left out of this score (their lidar draft is the mistake under test, not a
+reference) and scored in 181.4. The lidar is a reference with its own error (roof 10.4 %, walls
+6.4 %, section 105.1), not a truth.
+
+Of the 20 houses read and scored (h123 included), **8 drafted a roof, siding and gutters**; 3
+found nothing raised under the pin (`BASIS-AERIAL-002`: h003, h042, h054); 8 found the building
+but no roof shape fits it (`BASIS-AERIAL-004`, among them both drawn houses); h123's heights
+were unread. Mean absolute error against the reference, 95 % bootstrap interval (10,000
+resamples, seed 179):
+
+| Quantity | Houses | Mean absolute % | 95 % interval | Mean signed % |
+|---|---|---|---|---|
+| roof plan | 14 | 10.2 | 5.6 to 15.5 | +1.1 |
+| perimeter | 16 | 10.4 | 4.6 to 20.2 | +2.3 |
+| eave height | 8 | 9.8 | 4.1 to 16.4 | -3.8 |
+| roof surface (roof row) | 8 | 8.7 | 5.2 to 13.1 | -5.3 |
+| wall face (siding row) | 8 | 10.9 | 4.0 to 20.0 | -6.7 |
+| gutter (gutter row) | 8 | 19.9 | 9.2 to 31.5 | -1.7 |
+| pitch (degrees) | 8 | 6.2 | 3.6 to 8.7 | -5.5 |
+
+The worst house is h157 (a compound roof under trees: wall face -38 %, gutter -50 %); without it
+the wall face is 7.0 %. The gutter is the weakest row: on h134 and h174 the surface's gutter is a third longer than the lidar's
+(+34 %, +35 %); why was not looked into. va1914's outline takes in the house
+next door (perimeter +77 % against the drawings), as section 179.5 showed; md1464's roof fits no
+shape (residual 0.97 m against the 0.9 m limit).
+
+`EARTH_ERROR_PCT`, the error a drafted row carries, is now these values: siding 10.9, roof 8.7,
+gutter 19.9 (section 176.10's were 18.1, 17.4 and 11.3 on two held-out houses). Eight houses
+is still few: each interval is wide, and the gutter's upper end is above 30 %.
+
+### 181.3 The fixes, ranked on the held-out houses
+
+The four fixes section 179.6 measured only on development grids, now paired against the
+product on the same 19 held-out houses (mean change in absolute error, percentage points; a
+negative change is better):
+
+| Fix | Drafted (product 8) | roof surface | wall face | gutter | eave | Derive (s) |
+|---|---|---|---|---|---|---|
+| raised at 1.5 m | 9 | +0.95 (-2.46 to +5.60) | +1.23 (-5.71 to +10.25) | +18.0 (-0.1 to +45.0) | +2.63 | 0.0052 |
+| rim of two cells left out of the fit | 11 | -0.74 (-1.25 to -0.27) | +1.71 (+0.19 to +3.22) | +4.4 (0.0 to +13.2) | -0.68 | 0.0049 |
+| eave from the mesh's edge | 8 | 0.0 | -0.61 (-4.99 to +4.49) | 0.0 | +3.28 (-1.29 to +8.39) | 0.0049 |
+| keep margin 1.2 m | 10 | +2.09 (+0.41 to +3.96) | +0.64 (-1.12 to +2.56) | +1.91 | +0.42 | 0.0048 |
+| raised 1.5 m and rim of two | 11 | +1.10 | +2.94 | +6.38 | +3.01 | 0.0052 |
+
+**None beats the product, and none is adopted.** The rim of two cells drafts three more houses
+(11 against 8) at about the same error on the houses it drafts (wall face 12.6 % on 11), is
+slightly better on the roof surface and slightly worse on the wall face, both outside the noise;
+it is the one to look at with more houses, not a win. The eave from the mesh's edge, the
+literature's suggestion (179.1), makes the eave worse here on six of eight houses. The 1.5 m
+threshold makes the gutter much worse. The keep margin is worse on the roof surface. Every
+derivation takes about 5 ms; time does not separate them.
+
+### 181.4 The strip check on the four strip houses
+
+All four strip houses read. `evals.earth_strip_check` (section 179.7) on the 23 houses whose
+lidar draft fits (17 held out here and section 176's six; 3 could not be checked, no surface
+outline, so the counts are of 20) and the 4 whose draft is wrong:
+
+| Outline, reach, flag line | Wrong drafts caught | Fitting drafts flagged | Planted strip / third out / next lot |
+|---|---|---|---|
+| product, 0 m, 10 % | 3 of 4 (h090, h120, h171) | 12 of 20 | 19 / 7 / 20 of 20 |
+| product, 1 m, 15 % | 2 of 4 (h120, h171) | 2 of 20 | 18 / 1 / 20 |
+| product, 1 m, 20 % | 2 of 4 (h120, h171) | 1 of 20 (h020) | 18 / 1 / 20 |
+| product, 2 m, 20 % | 1 of 4 (h171) | 1 of 20 (h020) | 18 / 1 / 20 |
+| product, 2 m, 25 % | 0 of 4 | 0 of 20 | 17 / 0 / 20 |
+
+What each strip house shows (the founder pictures for h171 and h188):
+
+* **h171:** the lidar draft takes in a strip of the next roof; 21 % of it lies outside the Earth
+  outline, which traces this house alone. Caught at every line up to 20 %.
+* **h120:** 18 % outside; caught at 15 and 20 % with a reach of 0 or 1 m.
+* **h090:** 12 % outside; caught only at 10 %, where 12 of 20 fitting drafts are flagged too.
+* **h188:** the lidar draft is too small, not too big (trees over half the roof): 0 % outside,
+  44 % of the Earth outline left out. A one-sided check cannot see it, by design; the other side
+  would, but fitting drafts leave out up to 24 % (h089) of the Earth outline.
+
+At the best line (reach 1 m, 20 %) the check catches 2 of 4 wrong drafts and flags 1 of 20
+fitting ones, and the line was chosen on these same houses: an in-sample result on four
+mistakes. It catches a draft that takes in a neighbour's strip and misses a draft that is too
+small or a removed third (1 of 20 planted). **Not built into the product**: no setting and no
+`measure:` code. It belongs next to section 175's overhead check, as a second outline, when more
+wrong drafts are read.
+
+### 181.5 Rows through process_assets on the live captures
+
+Each captured study's pin, capture, views and gather were copied into a test database and
+`process_assets` run with `MEASURE_DRAFTS_EARTH` off and on (rows in `live/rows/`):
+
+* **Lidar houses unchanged (verified, three houses).** h003, h021 and h043 have a lidar shell:
+  off and `no_lidar` write the same rows (quantities, reasons, inputs; only the asset ids
+  differ), drafted from the lidar with its `source_dates`.
+* **Drafted rows from the live surface (verified, with the lidar taken out by hand).** No
+  held-out house is without lidar, so the gathers of h021, h043 and h109 were copied with their
+  lidar removed and `no_shell` set: each wrote roof, siding and gutter rows `drawn_by`
+  `model:earth-surface@v1` with `source_dates` "Google Earth imagery <date> (published)"
+  (2024-02-24, 2023-11-23, 2025-08-02). Against the same houses' lidar rows: roof -0.9 %, -1.7 %;
+  siding -6.0 %, +1.0 %; gutter -11.3 %, -9.1 % (h021, h043). With the lidar removed and
+  `no_lidar` set, the rows wait ("the lidar could not be read"), as the setting says.
+
+### 181.6 Recommendation
+
+Keep both settings off. The surface drafts a roof on 8 of 20 houses read (40 %), at about 9 to
+11 % from the lidar on the roof and walls and 20 % on gutters; a refusal is common and safe (the
+rows wait). No fix is adopted, the strip check is not built, and `EARTH_ERROR_PCT` carries the
+held-out values. Still open: h196 and h010's third read (the daily cap), the cause of h010's
+read-to-read difference (179.5), more held-out houses to narrow the intervals, and more wrong
+lidar drafts to test the strip check out of sample.
