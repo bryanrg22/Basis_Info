@@ -219,6 +219,11 @@ def test_a_side_on_lower_ground_carries_its_own_taller_wall() -> None:
     assert rear is not None and rear.wall_height_m == pytest.approx(3.0)  # under 0.5 m: the eave
     right = pw.tie("Property Right Side", HOUSE, f, eave_main_m=3.0, grades=grades)
     assert right is not None and right.wall_height_m == pytest.approx(3.0)  # not read: the eave
+    # Grounds stored for the ramp (EVAL_REPORT 200): 0.3 m takes a fifth of itself.
+    ramp = pw.tie("Property Rear", HOUSE, f, eave_main_m=3.0, grades=grades, grade_rule="ramp")
+    assert ramp is not None and ramp.wall_height_m == pytest.approx(3.0 - 0.2 * 0.3)
+    same = pw.tie("Property Front", HOUSE, f, eave_main_m=3.0, grades=grades, grade_rule="ramp")
+    assert same is not None and same.wall_height_m == pytest.approx(4.2)
 
 
 @pytest.mark.parametrize("eave", [None, 0.0, -1.0])

@@ -157,6 +157,10 @@ REREAD_STEADY: Final = 0.85  # of nine: eight
 # taller. When a side's ground replaces the building's is
 # :data:`basis.geo.facade.SIDE_GRADE_MIN_M`.
 SIDE_GRADE_STRIP_M: Final = (0.5, 2.0)
+# ``GEO_SHELL_SIDE_GRADE_RULE=ramp`` (EVAL_REPORT 200): the strip a side's ground is read in
+# under the ramp rule, a metre deeper, where the grid and the squared outline's readings of
+# one side lie closer together.
+SIDE_GRADE_RAMP_STRIP_M: Final = (0.5, 3.0)
 SIDE_GRADE_MIN_POINTS: Final = 5
 SIDE_GRADE_FACING_DEG: Final = 45.0
 
@@ -1810,11 +1814,21 @@ def side_grades(
     return tuple(out)
 
 
-def side_grades_record(grades: Sequence[SideGrade]) -> dict[str, Any]:
-    """The sides' ground as the gather stores it beside the shell (``shell["side_grades"]``)."""
+def side_grades_record(
+    grades: Sequence[SideGrade],
+    *,
+    strip_m: tuple[float, float] = SIDE_GRADE_STRIP_M,
+    rule: Literal["line", "ramp"] = "line",
+) -> dict[str, Any]:
+    """The sides' ground as the gather stores it beside the shell (``shell["side_grades"]``).
+    ``strip_m`` is the strip the ground was read in; ``rule="ramp"`` marks the record as read
+    for the ramp rule (``GEO_SHELL_SIDE_GRADE_RULE``, EVAL_REPORT 200), and whoever turns a
+    side's ground into its height reads the mark (:func:`basis.geo.facade.side_grade_rule`).
+    The default record is the record as it was."""
     return {
         "method": "basis.geo.shell.side_grades (EVAL_REPORT 153)",
-        "strip_m": list(SIDE_GRADE_STRIP_M),
+        "strip_m": list(strip_m),
+        **({"rule": rule} if rule != "line" else {}),
         "sides": [
             {
                 "side": g.side,
@@ -1907,6 +1921,7 @@ __all__ = [
     "side_grades",
     "side_grades_record",
     "SideGrade",
+    "SIDE_GRADE_RAMP_STRIP_M",
     "SIDE_GRADE_STRIP_M",
     "wall_height_record",
     "weigh_rereads",

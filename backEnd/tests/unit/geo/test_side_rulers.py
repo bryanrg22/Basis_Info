@@ -75,6 +75,19 @@ def test_a_sloping_side_has_its_own_height() -> None:
     assert "its own height on a sloping lot" in rulers["south"].source
     for name in ("north", "east", "west"):
         assert rulers[name].height_ft == walls.height_ft
+    # The same sides stored for the ramp (EVAL_REPORT 200): 0.3 m is a fifth of the way up it.
+    rec["side_grades"] = {**rec["side_grades"], "rule": "ramp"}
+    ramp = md.side_rulers(source(rec))
+    assert isinstance(ramp, dict)
+    metres = float(walls.height_ft) * 0.3048
+    assert float(ramp["north"].height_ft) == pytest.approx((metres - 0.2 * 0.3) * FT, abs=0.006)
+    assert "its own height on a sloping lot" in ramp["north"].source
+    assert ramp["south"].height_ft == rulers["south"].height_ft  # past the ramp: as the line
+    for name in ("east", "west"):
+        assert ramp[name].height_ft == walls.height_ft
+    # The siding draft's own wall is the building's one height under either rule, and with no
+    # sides' ground stored at all.
+    assert md.building_walls(source(rec)) == walls == md.building_walls(source(record()))
 
 
 def test_the_ruler_is_refused_wherever_the_siding_draft_is() -> None:

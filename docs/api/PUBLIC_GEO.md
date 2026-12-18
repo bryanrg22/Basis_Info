@@ -145,6 +145,16 @@ setting `off`. On the walls measured another way the rule is 3.3 % off against 7
 one height, and changes nothing on a level lot; about a third of houses have a side over the
 line. The siding draft still uses the building's height (docs/api/MEASURE_DRAFTS.md).
 
+**The ramp in place of the one line** (`GEO_SHELL_SIDE_GRADE_RULE`, default `line`, with
+`GEO_SHELL_SIDE_GRADES`; EVAL_REPORT 200): under the squared roof outline a side read just
+under 0.5 m keeps the building's height, and one measured sloped wall is 19 % short that way.
+With `ramp` the gather reads each side's ground 0.5 to 3 m outside the roof outline and stores
+`shell.side_grades` with `strip_m: [0.5, 3.0]` and `rule: "ramp"`; this route then returns
+`wall_height_m` as `eave_main_m` less a share of `grade_m` that rises from none at 0.25 m to
+all of it at 0.5 m. The rule is read from the stored record, not from the setting in force
+when the route answers, so a record gathered under `line` (no `rule` member) is served as
+before. The gather's `settings` carry `GEO_SHELL_SIDE_GRADE_RULE` only when it is `ramp`.
+
 **A roof kept to the footprint on record** (`GEO_SHELL_KEEP`, default `larger`, with `GEO_SHELL`
 and `GEO_STRUCTURE`; EVAL_REPORT 154): the lidar joins a roof to a neighbour's roof or to a tree
 crown that touches it. Where the roof's outline holds over 1.5 times the footprint on record,

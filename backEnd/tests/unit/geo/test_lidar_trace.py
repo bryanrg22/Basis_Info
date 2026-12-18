@@ -205,9 +205,12 @@ def test_every_lidar_setting_of_the_configuration_is_recorded_by_its_name() -> N
         "MEASURE_DRAFTS_OVERHEAD_SEGMENTER"
         not in GatherConfig(overhead_segmenter="sam3").lidar_settings()
     )
+    # GEO_SHELL_SIDE_GRADE_RULE (EVAL_REPORT 200) only while it is not section 153's line.
+    assert "GEO_SHELL_SIDE_GRADE_RULE" not in GatherConfig().lidar_settings()
     recorded = GatherConfig(
-        overhead=True, source_dates=True, overhead_segmenter="sam3"
+        overhead=True, source_dates=True, overhead_segmenter="sam3", shell_side_grade_rule="ramp"
     ).lidar_settings()
+    assert recorded["GEO_SHELL_SIDE_GRADE_RULE"] == "ramp"
     # by the name config.py documents: the environment variable of a Settings field
     assert all(name == name.upper() and name.lower() in Settings.model_fields for name in recorded)
     not_lidar = {"extent_m", "max_px", "history", "tolerance_pct"}  # the views and the site check

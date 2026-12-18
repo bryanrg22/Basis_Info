@@ -195,11 +195,13 @@ def tie(
     *,
     eave_main_m: float | None = None,
     grades: dict[str, float | None] | None = None,
+    grade_rule: facade.SideGradeRule = "line",
 ) -> PhotoWall | None:
     """The side of the outline a photo named ``name`` shows, with its measurements, or
     ``None``: the name says no one side, a relative word with no known front, or the outline
     has no side there. ``grades`` is each side's ground less the building's (``side_grades``,
-    EVAL_REPORT 153) where the gather kept it."""
+    EVAL_REPORT 153) where the gather kept it, and ``grade_rule`` the rule that record was
+    read for (:func:`basis.geo.facade.side_grade_rule`)."""
     word = view_of(name)
     if word is None:
         return None
@@ -222,7 +224,7 @@ def tie(
     side, azimuth, width, _ = found
     height = None
     if eave_main_m is not None and eave_main_m > 0:
-        height = facade.side_height_m(eave_main_m, (grades or {}).get(side))
+        height = facade.side_height_m(eave_main_m, (grades or {}).get(side), grade_rule)
     return PhotoWall(
         name=name,
         word=word,

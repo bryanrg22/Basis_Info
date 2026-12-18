@@ -84,7 +84,7 @@ the wall's rectangle is left out and named.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Final, Literal
 
@@ -741,6 +741,12 @@ SIDE_MATCH_PCT: Final = 10.0
 # sloped lots that a street picture measured, 0.63 and 1.18 m off, the side's own height was
 # (-2 and -3 % against -22 and -28 %). Between 0.37 and 0.63 m these walls do not choose.
 SIDE_GRADE_MIN_M: Final = 0.5
+# ``GEO_SHELL_SIDE_GRADE_RULE=ramp`` (EVAL_REPORT 200): a side takes a share of its own ground
+# that rises from none where it is 0.25 m from the building's to all of it at 0.5 m, so a side
+# read a few centimetres either side of one line no longer changes by its whole ground. The
+# ground is then read 0.5 to 3 m out (:data:`basis.geo.shell.SIDE_GRADE_RAMP_STRIP_M`).
+SIDE_GRADE_RAMP_M: Final = (0.25, 0.5)
+SideGradeRule = Literal["line", "ramp"]
 
 
 def side_width(
@@ -814,15 +820,31 @@ def sides(walls: Sequence[Point]) -> list[tuple[str, float, float, int]]:
     return sorted(out, key=lambda s: [n for n, _ in SIDES].index(s[0]))
 
 
-def side_height_m(eave_main_m: float, grade_m: float | None) -> float:
+def side_height_m(eave_main_m: float, grade_m: float | None, rule: SideGradeRule = "line") -> float:
     """One side's own wall height, the ruler for a photo of that wall: the building's main
     eave above that side's ground where the side's ground (``grade_m``: less the building's,
     :func:`basis.geo.shell.side_grades`) is at least :data:`SIDE_GRADE_MIN_M` from the
     building's (a sloping lot); else the building's one height (a level lot, where the
-    difference is noise; or no ground read at that side)."""
+    difference is noise; or no ground read at that side). ``rule="ramp"`` (EVAL_REPORT 200,
+    the rule the sides' ground was stored under, :func:`side_grade_rule`): the side's ground
+    is taken in a share rising from none at the first of :data:`SIDE_GRADE_RAMP_M` to all of
+    it at the second."""
+    if rule == "ramp":
+        if grade_m is None:
+            return eave_main_m
+        low, high = SIDE_GRADE_RAMP_M
+        share = min(1.0, max(0.0, (abs(grade_m) - low) / (high - low)))
+        return eave_main_m - share * grade_m
     if grade_m is None or abs(grade_m) < SIDE_GRADE_MIN_M:
         return eave_main_m
     return eave_main_m - grade_m
+
+
+def side_grade_rule(kept: object) -> SideGradeRule:
+    """The rule a stored ``shell["side_grades"]`` record's ground was read for: ``ramp`` where
+    the gather marked it (``GEO_SHELL_SIDE_GRADE_RULE``, EVAL_REPORT 200), else ``line``, which
+    is every record stored before the setting or with it at its default."""
+    return "ramp" if isinstance(kept, Mapping) and kept.get("rule") == "ramp" else "line"
 
 
 def matching_sides(
@@ -854,6 +876,8 @@ __all__ = [
     "MAX_VIEW_DEG",
     "MIN_WALL_PX",
     "SIDE_GRADE_MIN_M",
+    "SIDE_GRADE_RAMP_M",
+    "SideGradeRule",
     "SIDE_MATCH_PCT",
     "NO_LENS_MAX_FOCAL_35MM",
     "NO_LENS_TOLERANCE_PCT",
@@ -873,6 +897,7 @@ __all__ = [
     "max_focal_px",
     "measure",
     "no_lens_shape",
+    "side_grade_rule",
     "side_height_m",
     "shape_at_focal",
     "side_width",

@@ -113,6 +113,9 @@ class GatherConfig:
     #: ``GEO_SHELL_SIDE_GRADES`` (EVAL_REPORT 153): the ground at each side of the building,
     #: kept beside the shell. ``off``: the shell as it was.
     shell_side_grades: Literal["off", "read"] = "off"
+    #: ``GEO_SHELL_SIDE_GRADE_RULE`` (EVAL_REPORT 200): ``ramp`` reads each side's ground 0.5 to
+    #: 3 m out and marks the record for the ramp rule. ``line``: the record as it was.
+    shell_side_grade_rule: Literal["line", "ramp"] = "line"
     #: ``GEO_SHELL_KEEP`` (EVAL_REPORT 154): a roof over 1.5 times the footprint on record is
     #: read again with its points kept to that footprint. ``off``: the shell as it was.
     shell_keep: KeepWhen = "off"
@@ -156,6 +159,7 @@ class GatherConfig:
             shell_old_classes=settings.geo_shell_old_classes,
             shell_wall_planes=settings.geo_shell_wall_planes,
             shell_side_grades=settings.geo_shell_side_grades,
+            shell_side_grade_rule=settings.geo_shell_side_grade_rule,
             shell_keep=settings.geo_shell_keep,
             lidar_suffix_year=settings.geo_lidar_suffix_year,
             structure=settings.geo_structure,
@@ -197,6 +201,11 @@ class GatherConfig:
             "GEO_SHELL_HEIGHT_READS": self.shell_height_reads,
             "GEO_STRUCTURE": self.structure,
             # Written only when on, so a gather made with it off stores the record as before.
+            **(
+                {"GEO_SHELL_SIDE_GRADE_RULE": self.shell_side_grade_rule}
+                if self.shell_side_grade_rule != "line"
+                else {}
+            ),
             **({"MEASURE_DRAFTS_OVERHEAD_CHECK": True} if self.overhead else {}),
             **(
                 {"MEASURE_DRAFTS_OVERHEAD_SEGMENTER": self.overhead_segmenter}
@@ -1172,7 +1181,15 @@ class Gatherer:
             # GEO_SHELL_SIDE_GRADES (EVAL_REPORT 153): each side's own ground, kept beside the
             # shell; the shell itself is the shell it was.
             named = [(name, az) for name, az, _, _ in facade.sides(list(got.wall_outline_m))]
-            if named:
+            if named and self._config.shell_side_grade_rule == "ramp":
+                # GEO_SHELL_SIDE_GRADE_RULE (EVAL_REPORT 200): the ground a metre deeper, and
+                # the record marked so its readers take it by the ramp.
+                strip = shell.SIDE_GRADE_RAMP_STRIP_M
+                grades = await asyncio.to_thread(
+                    shell.side_grades, read.points, row.lon, row.lat, got, named, strip_m=strip
+                )
+                record["side_grades"] = shell.side_grades_record(grades, strip_m=strip, rule="ramp")
+            elif named:
                 grades = await asyncio.to_thread(
                     shell.side_grades, read.points, row.lon, row.lat, got, named
                 )

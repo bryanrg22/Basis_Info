@@ -934,7 +934,8 @@ def side_rulers(
     """Each side of the stored shell as a photo's ruler (:class:`SideRuler`), or why there is
     none. The height is the siding draft's own (:func:`building_walls`, under the same
     settings, refused where it is), less the side's ground where the gather kept it and it is
-    :data:`basis.geo.facade.SIDE_GRADE_MIN_M` or more from the building's (EVAL_REPORT 153);
+    :data:`basis.geo.facade.SIDE_GRADE_MIN_M` or more from the building's (EVAL_REPORT 153; by
+    the ramp where the gather marked the record for it, EVAL_REPORT 200);
     the width is the side's (``basis.geo.facade.sides``, EVAL_REPORT 109.4)."""
     from basis.geo import facade
 
@@ -967,7 +968,7 @@ def side_rulers(
     out: dict[str, SideRuler] = {}
     for side, _, width_m, _ in facade.sides(wall_ring_m(ring)):
         grade = grades.get(side)
-        own = facade.side_height_m(height_m, grade)
+        own = facade.side_height_m(height_m, grade, facade.side_grade_rule(kept))
         sloped = own != height_m
         how = "its own height on a sloping lot" if sloped else "the building's wall height"
         text = f"the lidar shell's {side} side ({how}), {name}"
