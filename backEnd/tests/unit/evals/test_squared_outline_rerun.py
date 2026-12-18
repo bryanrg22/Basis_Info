@@ -76,6 +76,9 @@ def test_points_are_found_only_for_the_survey_and_area_the_gather_read(
     write_points(tmp_path / "fetched" / "h4", "D", box)
     fetched = tmp_path / "fetched"
     assert sor.locate("h1", "A", box, fetched)[1] == "coverage run"
+    # Stored points are preferred to points fetched again for the same survey and area.
+    write_points(fetched / "h1", "A", box)
+    assert sor.locate("h1", "A", box, fetched)[1] == "coverage run"
     assert sor.locate("h2", "B", box, fetched)[1] == "coverage run, newer survey"
     assert sor.locate("h3", "NOAA 1", box, fetched)[1] == "second source (NOAA)"
     # The coverage run read another area: the points fetched again for the gather's are used.
@@ -163,6 +166,9 @@ def test_the_squared_shell_is_drawn_squared_and_says_so() -> None:
     rows = {o: sor.row_of(r, case(), Settings()) for o, r in recs.items()}
     assert rows["grid"]["labels"] == rows["squared"]["labels"] == ["siding", "roof", "gutter"]
     assert rows["squared"]["corners"] == 4 and rows["grid"]["corners"] >= 4
+    # A ring that repeats its first corner at the end counts it once.
+    assert sor.corners([[0, 0], [1, 0], [1, 1], [0, 0]]) == 3
+    assert sor.corners([[0, 0], [1, 0], [1, 1]]) == 3
 
 
 # ------------------------------------------------------------------ comparing the two
@@ -242,7 +248,7 @@ def test_the_spread_is_the_mean_sd_mean_abs_and_worst() -> None:
 
 
 def test_the_truth_table_pairs_only_houses_both_draft() -> None:
-    houses = {
+    houses: dict[str, Any] = {
         "a": {"grid": {"errors_pct": {"roof": 10.0}}, "squared": {"errors_pct": {"roof": 5.0}}},
         "b": {"grid": {"errors_pct": {"roof": -4.0}}, "squared": {"errors_pct": {"roof": -2.0}}},
         "c": {"grid": {"errors_pct": {"roof": 50.0}}, "squared": {"errors_pct": {}}},
@@ -261,14 +267,17 @@ def test_two_identical_runs_are_the_same_and_one_changed_byte_is_not(tmp_path: P
     for name in ("a", "b"):
         (tmp_path / name / "derived").mkdir(parents=True)
         (tmp_path / name / "truth").mkdir()
-        (tmp_path / name / "derived" / "h1.json").write_text('{"grid": 1}')
-        doc = {"rows": {}, "readings": {}, "comparison": {}, "disagreements": {}}
+        seconds = 1.5 if name == "a" else 2.5  # the timing differs between runs
+        (tmp_path / name / "derived" / "h1.json").write_text(
+            json.dumps({"grid": 1, "grid_seconds": seconds})
+        )
+        doc: dict[str, Any] = {"rows": {}, "readings": {}, "comparison": {}, "disagreements": {}}
         (tmp_path / name / "score.json").write_text(json.dumps(doc))
-        tables = {"fairfax": {}, "habs": {}, "tables": {}}
+        tables: dict[str, Any] = {"fairfax": {}, "habs": {}, "tables": {}}
         (tmp_path / name / "truth" / "truth.json").write_text(json.dumps(tables))
     args = type("A", (), {"out": tmp_path / "a", "other": tmp_path / "b"})
     assert sor.same(args) == 0  # type: ignore[arg-type]
-    (tmp_path / "b" / "derived" / "h1.json").write_text('{"grid": 2}')
+    (tmp_path / "b" / "derived" / "h1.json").write_text('{"grid": 2, "grid_seconds": 2.5}')
     assert sor.same(args) == 1  # type: ignore[arg-type]
     got = json.loads((tmp_path / "a" / "same_as_b.json").read_text())
     assert got["derived_differ"] == ["h1.json"]
@@ -282,3 +291,23 @@ def test_fetched_points_round_trip_through_the_stored_format(tmp_path: Path) -> 
     (tmp_path / "points.json").write_text(json.dumps({"project": "TEST_2020"}))
     back = measure_points.load_points(tmp_path)
     assert np.array_equal(back.x, pts.x) and np.array_equal(back.cls, pts.cls)
+
+
+def test_every_house_is_one_line_with_its_reason_and_rows() -> None:
+    drafted = sor.row_of(REC, case(foot(REC["roof_outline"])), Settings())
+    refused = sor.row_of(REC, case(foot(REC["roof_outline"], scale=2.0)), Settings())
+    doc = {
+        "origins": {"h1": "coverage run", "h2": "second source (NOAA)", "h3": "none"},
+        "rows": {
+            "grid": {"h1": drafted, "h2": refused, "h3": {"outcome": "no shell", "why": "x"}},
+            "squared": {"h1": drafted, "h2": drafted, "h3": {"outcome": "no shell", "why": "x"}},
+        },
+        "readings": {"grid": {"h1": {"reading": "fits"}}, "squared": {"h1": {"reading": "fits"}}},
+    }
+    text = sor.per_house(doc)
+    lines = [line for line in text.splitlines() if line.startswith("| h")]
+    assert len(lines) == 3 and "fits / fits" in lines[0]
+    assert "refused: siding,roof,gutter wait (size check)" in lines[1]
+    assert "no shell (x)" in lines[2]
+    roof = f"{drafted['rows']['roof']['quantity']:,.0f}"
+    assert lines[0].count(roof) == 2

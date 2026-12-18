@@ -671,6 +671,46 @@ def markdown(doc: Mapping[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def outcome_words(row: Mapping[str, Any]) -> str:
+    """A house's outcome under one outline: drafted, or what waits and why."""
+    if row["outcome"] == "no shell":
+        return f"no shell ({row.get('why')})"
+    if row["outcome"] == "drafted":
+        return "drafted"
+    kinds = sorted(set(row.get("skipped_kind", {}).values()))
+    waits = ",".join(label for label in lc.LABELS if label in row.get("skipped_kind", {}))
+    return f"{row['outcome']}: {waits} wait ({'; '.join(kinds)})"
+
+
+def per_house(doc: Mapping[str, Any]) -> str:
+    """Every house: its outcome under each outline with the reason, the three rows' quantities
+    under each, and the drafted roof's reading under each."""
+    head = ["House", "points from"]
+    for o in OUTLINES:
+        head += [f"{o}: outcome", f"{o}: roof SF", f"{o}: siding SF", f"{o}: gutter LF"]
+    head += ["reading grid / squared"]
+    body = []
+    for h in sorted(doc["rows"]["grid"]):
+        line = [h, doc["origins"][h]]
+        for o in OUTLINES:
+            r = doc["rows"][o][h]
+            line.append(outcome_words(r))
+            for label in lc.LABELS:
+                got = (r.get("rows") or {}).get(label)
+                line.append(f"{got['quantity']:,.0f}" if got else "")
+        reads = [(doc["readings"][o].get(h) or {}).get("reading", "") for o in OUTLINES]
+        line.append(" / ".join(reads) if any(reads) else "")
+        body.append(line)
+    return "\n".join(["# Every house, grid and squared", "", *lc._table(head, body)])
+
+
+def houses(args: argparse.Namespace) -> int:
+    doc = lc._read(args.out / "score.json")
+    (args.out / "per_house.md").write_text(per_house(doc), encoding="utf-8")
+    print(args.out / "per_house.md")
+    return 0
+
+
 # ------------------------------------------------------------------ truth
 
 
@@ -877,11 +917,14 @@ def truth(args: argparse.Namespace) -> int:
 
 
 def digest(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    """The sha256 of a derived file's shells: everything but the seconds each read took."""
+    doc = {k: v for k, v in lc._read(path).items() if not k.endswith("_seconds")}
+    return hashlib.sha256(json.dumps(doc, sort_keys=True).encode()).hexdigest()
 
 
 def same(args: argparse.Namespace) -> int:
-    """Two runs compared file by file: every derived shell and the scored rows."""
+    """Two runs compared house by house: every derived shell (not its timing), the scored rows,
+    readings and tables, and the surveyed houses' rows and errors."""
     a, b = args.out, args.other
     names = sorted(p.name for p in (a / "derived").glob("*.json"))
     other = sorted(p.name for p in (b / "derived").glob("*.json"))
@@ -1106,6 +1149,8 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     sub = parser.add_subparsers(dest="stage", required=True)
     f = sub.add_parser("fetch")
     f.add_argument("--points", type=Path, required=True)
+    h = sub.add_parser("houses")
+    h.add_argument("--out", type=Path, required=True)
     for name in ("derive", "score", "pictures", "founder"):
         p = sub.add_parser(name)
         p.add_argument("--out", type=Path, required=True)
@@ -1132,6 +1177,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "score": score,
         "truth": truth,
         "same": same,
+        "houses": houses,
         "pictures": pictures,
         "founder": founder,
     }
