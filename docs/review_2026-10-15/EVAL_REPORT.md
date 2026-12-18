@@ -35258,3 +35258,212 @@ Founder pictures (private): `verification/wall_photo_no_lens/v1/run_2026-12-17/f
 `01_habs_west_no_lens.png` (a HABS wall with its lens removed: the photo, the wall made square,
 what it measured) and `02_client_north_no_lens.png` (the north photo, the wall made square, the
 siding row).
+
+## 188. SAM 3 as the second roof outline: the neighbour-strip check (2026-12-17)
+
+**The question.** Section 175's overhead check compares the lidar roof draft with the roof the
+gather's own straight-down picture shows at the pin, using Mask2Former's ADE20K `building`
+class. That class is one segment for every touching roof, so a neighbour's roof joined to the
+house is inside "the picture's roof", and a draft that took a strip of it passes; and it reads
+only pictures of 0.16 m a pixel or finer, so 128 of the 170 drafted coverage roofs were not
+checked. SAM 3 returns instances: each building its own mask. Does SAM 3's instance at the pin
+catch the strip houses, at what noise on fitting drafts, at what cost?
+
+Approved: SAM 3 calls only, cap $2.00 (Bryan, 2026-12-17). Spent: **$0.0922 over 243 calls**
+(pilot 4, full run 203, repeat 28, product path 8), every call in the run's `llm_calls.jsonl`.
+No model calls, no paid Google calls, no new Google page loads: the Google top views are the
+ones sections 174, 179 and 181 captured and stored, checked by sha256.
+
+### 188.1 The standard, written before any answer was read
+
+`verification/sam3_strip_check/v1/research.md` (private), written before scoring:
+
+| Work | What it says | What this check takes |
+|---|---|---|
+| SAM 3, "Segment Anything with Concepts" (Carion et al., arXiv 2511.16719) | a noun phrase returns every instance of it, each with a mask and a score; points and boxes are visual prompts | the instance at the pin, not a class mask |
+| Wherobots RasterFlow with SAM 3 (product notes) | "roofs" over aerial mosaics gives vector outlines; 0.3 confidence suggested | phrases "roof" and "building"; instances kept at 0.5 and at 0.3 side by side |
+| Textual prompting of SAM 3 in remote sensing (arXiv 2512.15564) | text alone is the weakest prompt; text with a geometric cue the best | a point on the pin beside the phrases (no lidar box: it would carry the strip into the prompt) |
+| Promptable concept segmentation from above (arXiv 2607.09583) | SAM 3 is limited by coarse pixels from above | the 0.6 m federal pictures read and reported apart from 0.16 m or finer |
+| Sections 171 and 175 | the one-sided share of the draft outside the picture's roof after a 2 m slide; SAM 3 "roof" may be too tight | the measure unchanged (`overhead_measures`) |
+
+The rule, fixed before scoring: per picture source, on the development houses only, keep the
+lines (10 to 40 % outside, 5 % steps) that flag at most 1 in 20 fitting drafts; among them take
+the candidate and line that catch the most planted neighbour strips (a tie to the higher line);
+score the held-out houses once with that choice. Held out: the drafted houses of section 179's
+`held_out.json` (frozen 2026-12-16), 23 houses, 19 fitting and 4 wrong (h090, h120, h171, h188).
+Development: the other 147 (97 fitting, 3 wrong: h019, h096, h184; 47 unclear or unread).
+Readings are section 173's look over section 159's. Planted mistakes are section 171's three
+(`combine_sources.BREAKS`) on every fitting draft.
+
+### 188.2 What was run
+
+`evals.overhead_sam3` (`pictures`, `run`, `score`, `repeat`, `draw`, `product`, `founder`).
+One prediction per house and picture asks three prompts at once ("roof", "building", a point on
+the pin), instances down to 0.3, on an 80 m square cut round the pin (sent at up to 1024 px).
+Candidates: "roof" at 0.5 and at 0.3, "building" at 0.5, either phrase at 0.5, the pin point at
+0.5. The outline is the product's own (`basis.geo.overhead.outline_of_instances`): the instance
+holding the pin (or the nearest within 3 m), holes filled, placed on the ground by the cut.
+
+Pictures: the public aerial view of section 175 for all 170 drafted houses (58 of them 0.16 m
+or finer, the rest the 0.6 m federal picture); Google's stored top view for 35 (22 held out);
+2 of those 35 did not cut round the pin (h015, h123), so 203 calls.
+
+| Picture | Calls | Cost a call (median, max) | Wall seconds a call (median, p90) | Billed seconds (median) |
+|---|---|---|---|---|
+| Public aerial | 170 | $0.00026, $0.0012 | 1.20, 1.38 | 0.27 |
+| Google top view | 33 | $0.00062, $0.00104 | 1.47, 1.99 | 0.64 |
+
+The first calls of a run were cold (up to 24 s). Scoring is about 0.3 s a house on this machine.
+Section 175 recorded Mask2Former at 0.33 s median on CPU and no cost; section 181's Earth
+outline is 0.005 s to derive but its capture 741 s median.
+
+**Repeats.** The 28 house-pictures of the repeat (84 prompt rows) gave the same instances, the
+same scores and masks of IoU 1.0 both times (84 of 84; 4 rows empty both times); the pilot's 12
+prompt rows matched the full run's exactly. **The product path.** `outline_at_sam3` with
+"building" alone, called on 8 house-pictures, drew the same outline as the three-prompt
+harness on all 8 (ring IoU 1.0, the same share outside; two "no roof" in both).
+
+### 188.3 Looking at the masks
+
+Every house-picture was drawn (draft red, SAM 3 roof, building and pin outlines) and read
+(private `score_full/pictures/`, 203 pictures). What the pictures show:
+
+* "roof" splits one house into roof sections (h001, h003, h004, h007, h066): the instance at the
+  pin is one section, so a fitting draft lies half outside it. That is why "roof" is noisy.
+* "building" keeps a house whole and a touching neighbour apart (h171: the neighbour's roof is
+  its own instance), but splits a wing or garage with a different roof (h167, h198): those are
+  the fitting drafts it flags.
+* Some flagged "fits" may be real lobes into trees (h070, h124), which section 173's reading did
+  not mark.
+* The pin point gives small parts of a roof; it is the noisiest candidate (35 of 88 fits
+  flagged at 20 %).
+
+### 188.4 The sweep on the development houses
+
+Public picture, any pixel size; fits flagged out of the fitting drafts with an outline; planted
+neighbour strips caught out of the same:
+
+| Candidate | 15 % | 20 % | 25 % | 30 % | Real wrong caught (of 3) |
+|---|---|---|---|---|---|
+| "roof" at 0.5 | 33 of 85 fits | 22 of 85 fits; strips 72 of 85 | 17 of 85 | 13 of 85 | h096, h184 at 10 % |
+| "building" at 0.5 | 11 of 77 | 7 of 77 (9 %); strips 57 of 77 | 6 of 77 (8 %); strips 48 | **3 of 77 (4 %); strips 27 of 77** | h184 at every line |
+| pin point at 0.5 | | 35 of 88 | | | |
+
+The rule's choice: public, "building" at 30 %; public 0.16 m or finer, nothing (no line at or
+under 1 in 20 on its 31 fitting drafts with an outline); Google, "building" at 20 % (0 of 7
+fitting development drafts flagged, 7 of 7 strips; only 13 development houses have a Google
+view, so this choice rests on 7 houses).
+
+### 188.5 The held-out houses, scored once
+
+| Picture | Choice | Wrong caught (of the strip houses) | Fits flagged | Planted strips |
+|---|---|---|---|---|
+| Public | "building", 30 % | **0 of 3** (h171 lies 26.1 % outside) | 0 of 14 | 7 of 14 |
+| Google | "building", 20 % | **1 of 4** (h171) | 0 of 17 | 14 of 17 |
+
+Other lines, for the record (not chosen): public "building" at 25 % catches h171 with 0 of 14
+fits; at 20 % h171 with 1 of 14 fits. Public "roof" at 20 % catches all 3 (h090, h120, h171) but
+flags 5 of 17 fits, far over 1 in 20.
+
+Each strip house, share of the draft outside SAM 3's outline:
+
+| House | Public "roof" | Public "building" | Google "roof" | Google "building" | What the picture shows |
+|---|---|---|---|---|---|
+| h171 (held out) | 26.7 % | 26.1 % | 26.4 % | 26.2 % | the neighbour's roof strip on the west side; SAM 3 keeps the neighbour apart |
+| h090 (held out) | 22.7 % | 14.5 % | 17.4 % | 8.5 % | lobes into trees and the drive |
+| h120 (held out) | 26.1 % | 12.2 % | 11.1 % | 6.6 % | lobes into trees |
+| h188 (held out) | none | no roof at the pin | 10.0 % | 9.5 % | the draft is too small (it leaves roof out); a one-sided measure cannot see it |
+| h096 (development) | 12.8 % | no outline | no view | no view | |
+| h184 (development) | 94.3 % | 42.5 % | no view | no view | the draft on the wrong building |
+| h019 (development) | no roof | no roof | no roof | no roof | |
+
+### 188.6 Side by side
+
+Each method on the houses it outlines (all drafted houses, both splits), at its own line and at
+20 %:
+
+| Method | Houses outlined | Line | Real wrong caught | Fits flagged | Planted strips | Cost and seconds a house |
+|---|---|---|---|---|---|---|
+| Mask2Former, public 0.16 m or finer (section 175) | 45 | 20 % | 1 of 3 (h184) | 1 of 34 | 19 of 34 | $0, 0.33 s |
+| SAM 3 "building", public any pixel | 128 | 30 % | 1 of 4 (h184) | 3 of 91 (3 %) | 34 of 91 | about $0.0003, 1.2 s |
+| SAM 3 "building", public any pixel | 128 | 20 % | 2 of 4 (h171, h184) | 8 of 91 (9 %) | 70 of 91 | about $0.0003, 1.2 s |
+| SAM 3 "building", public 0.16 m or finer | 52 | 30 % | 1 of 2 | 2 of 40 | 16 of 40 | about $0.0003, 1.2 s |
+| SAM 3 "building", Google top view | 31 | 20 % | 1 of 4 (h171) | 0 of 24 | 21 of 24 | about $0.0006, 1.5 s, plus a stored capture |
+| Earth outline, 1 m reach (section 181) | 24 | 20 % | 2 of 4 (h120, h171) | 1 of 20 | 18 of 20 | $0, 741 s capture |
+
+On the same houses:
+
+| Houses | Method | Line | Real wrong caught | Fits flagged | Planted strips |
+|---|---|---|---|---|---|
+| 41 with both a Mask2Former and a SAM 3 sharp outline | Mask2Former | 20 % | 1 of 2 | 1 of 33 | 19 of 33 |
+| | SAM 3 "building" | 20 % | 1 of 2 | 3 of 33 | 27 of 33 |
+| | SAM 3 "building" | 30 % | 1 of 2 | 2 of 33 | 13 of 33 |
+| 24 with both an Earth outline and a SAM 3 Google outline | Earth, 1 m | 20 % | 2 of 4 | 1 of 20 | 18 of 20 |
+| | SAM 3 Google | 20 % | 1 of 4 | 0 of 20 | 18 of 20 |
+| 25 with both pictures for SAM 3 | public | 30 % | 0 of 3 | 0 of 19 | 9 of 19 |
+| | Google | 20 % | 1 of 3 | 0 of 19 | 18 of 19 |
+
+### 188.7 What was built
+
+* `MEASURE_DRAFTS_OVERHEAD_SEGMENTER` (`mask2former` default, `sam3`), read only when
+  `MEASURE_DRAFTS_OVERHEAD_CHECK` is on. With `sam3` the geo worker builds a `Sam3Outliner`
+  (`basis.geo.overhead`) on the localizer: one prompt, "building" at 0.5, the instance at the
+  pin, the 0.6 m picture read (up to 0.65 m a pixel). Every call is a `localization` row in the
+  study's `llm_calls` (seconds, unit price, cost, latency, the response id) and is charged to
+  `STUDY_BUDGET_USD`; a spent budget is no call. A failed call (bad response, budget, any
+  error) is no outline with "the segmenter failed: ..." in `why`, so the rows stand unchecked
+  and say why (`BASIS-GEO-033` on the record; `BASIS-MEASURE-014` stays the flag code).
+* A SAM 3 record names `segmenter: "sam3"` and is judged at 30 % outside
+  (`OVERHEAD_RULE_SAM3`, the development choice); a Mask2Former record keeps section 175's 20 %.
+* The gather's `lidar.settings` names the segmenter only when it is not the default, so a
+  default gather's record is byte for byte as before.
+
+**Regression.** Every coverage house's exterior drafts hashed under the default settings, with
+section 173's shape check off, flag and refuse and section 175's overhead check off, flag and
+refuse on the stored Mask2Former outlines: main (da15b69e) and this branch give the same 975
+hashes over 2,447 rows. Mask2Former's outline on 12 public views at both pixel limits: the same
+24 records on main and the branch (the outline code was refactored to share its tail with
+SAM 3's).
+
+**Tests.** `tests/unit/geo/test_overhead_sam3.py` (14) and `tests/unit/evals/test_overhead_sam3.py`
+(8), with scripted SAM 3 answers. 19 planted code mistakes (the farther or lower-scored instance
+taken, every instance unioned into a class mask, masks placed at the wrong scale, calls not
+ledgered, scores ignored, the 0.6 m picture refused, no budget check, the gather ignoring SAM 3,
+the setting written by default, SAM 3 judged at 20 %, the spend of one run only, no cap check,
+planted mistakes counted on unclear houses, the noise limit ignored, a tie to the lower line):
+19 caught (private `regression/planted_code_mutations.json`).
+
+### 188.8 Recommendation: keep it off
+
+SAM 3 "building" is cheap (about $0.0003 a gather), repeatable (84 of 84), reads the 0.6 m
+pictures (an outline on 128 of 170 drafted roofs against Mask2Former's 45), and keeps a
+touching neighbour's roof apart, which is the failure section 175 could not see. But on the
+houses held out:
+
+* at the line the development houses chose (30 %), it catches none of the 3 strip houses with a
+  public picture; h171, the one real neighbour strip, lies 26 % outside on every picture and
+  prompt;
+* at 20 % it catches h171 but flags 8 of 91 fitting drafts (9 %), over the 1 in 20 limit, mostly
+  wings and garages "building" splits off;
+* the other wrong drafts are lobes into trees and drives (h090, h120: under 15 % with "building")
+  and a draft that is too small (h188), which a one-sided "outside" share cannot see;
+* Google's view at 20 % flagged 0 of 24 fitting drafts and caught h171, but rests on 31 houses,
+  and the gather does not store Google views.
+
+So the setting ships off with `mask2former` the default. What would change this: a second side
+of the measure (the picture's roof missing from the draft) for h188, and a rule that merges an
+instance touching the pin's instance along a shared wall (a wing) while keeping one across a
+gap (a neighbour), measured on the same houses.
+
+**Not verified.** No live gather was run with `sam3` (the worker path is tested with a stand-in
+localizer and the ledger row's fields; the product path's outline was checked against the
+harness on 8 pictures with the real SAM 3). The 30 % line rests on 3 real wrong development
+houses; the Google choice on 7 fitting houses. Readings of "fits" are section 173's, and the
+pictures suggest a few are lobes.
+
+Run files (private): `verification/sam3_strip_check/v1/` (`research.md`, `pictures.json`,
+`run_pilot`, `run_full`, `run_repeat`, `product_check`, `score_full` with `score.json`,
+`compare.json` and the pictures, `repeat.json`, `regression/`), listed by `evals.registry`.
+Founder pictures (private): `verification/sam3_strip_check/v1/founder/h171_google/` (a
+neighbour's strip caught at 20 %, five numbered steps) and `founder/h003_google/` (a fitting
+house that passes, 4 % outside).

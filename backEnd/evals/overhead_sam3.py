@@ -1062,6 +1062,171 @@ def draw_stage(args: argparse.Namespace) -> int:
     return 0
 
 
+# ------------------------------------------------------------------ founder pictures (free)
+
+
+def founder_stage(args: argparse.Namespace) -> int:
+    """Numbered steps for one house and picture, from the picture at the pin to the sentence
+    the engineer reads: the draft, SAM 3's "building" instances and the one at the pin, the
+    part of the draft outside it after the slide, the verdict at the line."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    from basis.geo import polygons
+
+    pictures = lc._read(args.root / "pictures.json")
+    runs = [Path(r) for r in args.runs.split(",")]
+    h, pic = args.house.split("/")
+    folder = first_file(runs, h, pic, "sam.json")
+    assert folder is not None
+    folder = folder.parent
+    d = lc._read(folder / "sam.json")
+    roof = pictures[h]["roof"]
+    cand = next(c for c in CANDIDATES if c.id == args.candidate)
+    rec = outline_record(d, cand)
+    rule = md.OverheadRule(outside_max=args.line)
+    verdict = md.overhead_verdict({"roof_outline": roof}, rec, rule)
+    assert verdict is not None
+    out = Path(args.out) / f"{h}_{pic}"
+    out.mkdir(parents=True, exist_ok=True)
+    with Image.open(folder / "sent.jpg") as im:
+        base = im.convert("RGB")
+    scale = max(1, math.ceil(900 / base.width))
+    base = base.resize((base.width * scale, base.height * scale), Image.Resampling.LANCZOS)
+    w = max(3, base.width // 250)
+
+    def px(ring: Sequence[Sequence[float]]) -> list[tuple[float, float]]:
+        return [(x * scale, y * scale) for x, y in to_sent_px(d, ring)]
+
+    def caption(img: Any, lines: Sequence[str], name: str) -> None:
+        band = 22 * len(lines) + 12
+        c = Image.new("RGB", (img.width, img.height + band), (255, 255, 255))
+        c.paste(img, (0, 0))
+        dd = ImageDraw.Draw(c)
+        for i, t in enumerate(lines):
+            dd.text((10, img.height + 6 + 22 * i), t, fill=(0, 0, 0), font_size=17)
+        c.save(out / name, quality=90)
+
+    c = d["cut"]
+    sw, sh = d["sent"]
+    pin = (
+        (c["col"] + 0.5) * sw / c["size"][0] * scale,
+        (c["row"] + 0.5) * sh / c["size"][1] * scale,
+    )
+
+    def with_pin(img: Any) -> Any:
+        dd = ImageDraw.Draw(img)
+        dd.ellipse(
+            (pin[0] - 7, pin[1] - 7, pin[0] + 7, pin[1] + 7), outline=(255, 255, 255), width=3
+        )
+        return img
+
+    where = "Google's straight-down view (8.4 cm)" if pic == "google" else "the public aerial photo"
+    caption(
+        with_pin(base.copy()),
+        [
+            f"1. {h}: {where}, 80 m round the pin (the white circle).",
+            f"   Reading: the lidar draft {pictures[h]['reading']}.",
+        ],
+        "1_picture.jpg",
+    )
+    img = with_pin(base.copy())
+    ImageDraw.Draw(img).line([*px(roof), px(roof)[0]], fill=COLOURS["draft"], width=w)
+    caption(
+        img, ["2. The lidar roof draft (red): what Basis would price the roof from."], "2_draft.jpg"
+    )
+    img = with_pin(base.copy())
+    from basis.vision.localize import Instance
+
+    k = d["prompts"].index("building")
+    for raw in d["instances"][k]:
+        i = Instance.model_validate(raw)
+        if i.mask is None or i.score < cand.min_score:
+            continue
+        m = np.asarray(i.mask.decode(), dtype=bool)
+        mm = Image.fromarray((m * 90).astype("uint8")).resize(img.size, Image.Resampling.NEAREST)
+        tint = Image.new("RGBA", img.size, (255, 220, 0, 0))
+        tint.putalpha(mm)
+        img = Image.alpha_composite(img.convert("RGBA"), tint).convert("RGB")
+    if rec.get("outline"):
+        dd = ImageDraw.Draw(img)
+        dd.line([*px(rec["outline"]), px(rec["outline"])[0]], fill=COLOURS["building"], width=w)
+    caption(
+        img,
+        [
+            '3. SAM 3 asked for "building": each building it found is tinted yellow;',
+            "   the one at the pin is outlined. A neighbour's roof is its own building.",
+        ],
+        "3_sam3.jpg",
+    )
+    # 4: the part of the draft outside SAM 3's building after the slide.
+    lon0, lat0 = roof[0]
+    g = md._local_m(roof, lon0, lat0)
+    p = md._local_m(rec["outline"], lon0, lat0)
+    _, (de, dn) = polygons.aligned_iou(g, p, md.OVERHEAD_REACH_M)
+    kk = 6_371_008.8 * math.cos(math.radians(lat0))
+    moved = [
+        [lon0 + math.degrees((e + de) / kk), lat0 + math.degrees((n + dn) / 6_371_008.8)]
+        for e, n in p
+    ]
+    a = Image.new("L", img.size, 0)
+    ImageDraw.Draw(a).polygon(px(roof), fill=255)
+    b = Image.new("L", img.size, 0)
+    ImageDraw.Draw(b).polygon(px(moved), fill=255)
+    outside_mask = (np.asarray(a) > 0) & ~(np.asarray(b) > 0)
+    img = with_pin(base.copy())
+    shade = Image.new("RGBA", img.size, (230, 40, 40, 0))
+    shade.putalpha(Image.fromarray((outside_mask * 150).astype("uint8")))
+    img = Image.alpha_composite(img.convert("RGBA"), shade).convert("RGB")
+    dd = ImageDraw.Draw(img)
+    dd.line([*px(moved), px(moved)[0]], fill=COLOURS["building"], width=w)
+    dd.line([*px(roof), px(roof)[0]], fill=COLOURS["draft"], width=max(2, w // 2))
+    share = verdict.measures.draft_outside
+    caption(
+        img,
+        [
+            f"4. SAM 3's building slid onto the draft by {math.hypot(de, dn):.1f} m "
+            "(registration),",
+            f"   the draft outside it shaded red: {share:.0%} of the drafted roof.",
+        ],
+        "4_outside.jpg",
+    )
+    said = verdict.text
+    lines = (
+        [
+            f"5. {share:.0%} is over the {args.line:.0%} line: "
+            "the roof row is flagged for the engineer."
+        ]
+        if verdict.problems
+        else [f"5. {share:.0%} is under the {args.line:.0%} line: the roof passes this check."]
+    )
+    words = said.split()
+    chunk: list[str] = []
+    for word in words:
+        if len(" ".join([*chunk, word])) > 90:
+            lines.append("   " + " ".join(chunk))
+            chunk = []
+        chunk.append(word)
+    if chunk:
+        lines.append("   " + " ".join(chunk))
+    caption(img, lines, "5_verdict.jpg")
+    lc._write(
+        out / "numbers.json",
+        {
+            "house": h,
+            "picture": pic,
+            "candidate": cand.id,
+            "line": args.line,
+            "draft_outside": round(share, 4),
+            "move_m": round(math.hypot(de, dn), 3),
+            "flagged": bool(verdict.problems),
+            "text": said,
+        },
+    )
+    print(json.dumps({"house": h, "outside": round(share, 4), "flagged": bool(verdict.problems)}))
+    return 0
+
+
 # ------------------------------------------------------------------ cli
 
 
@@ -1092,6 +1257,12 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     pr.add_argument("--cap-usd", type=float, default=CAP_USD)
     pr.add_argument("--env-file", default=None)
     pr.add_argument("--version", default=None)
+    fo = sub.add_parser("founder")
+    fo.add_argument("--runs", required=True)
+    fo.add_argument("--out", required=True)
+    fo.add_argument("--house", required=True)
+    fo.add_argument("--candidate", default="building")
+    fo.add_argument("--line", type=float, default=0.2)
     q = sub.add_parser("repeat")
     q.add_argument("--first", required=True)
     q.add_argument("--second", required=True)
@@ -1113,6 +1284,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "repeat": repeat_stage,
         "draw": draw_stage,
         "product": product_stage,
+        "founder": founder_stage,
     }[args.stage]
     return stage(args)
 
