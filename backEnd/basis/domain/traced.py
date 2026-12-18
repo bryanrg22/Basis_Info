@@ -135,6 +135,18 @@ photo's group. With ``building``, ``other_walls`` adds walls measured on other p
 with its own ``image``, ``view`` and ``side``, one wall a side): every measured wall's net face
 is counted and taken out of the building's face, which completes the rest as before.
 
+**A wall photo without its lens** (``facade.no_lens``, EVAL_REPORT 187; the API refuses it
+unless ``GEO_FACADE_NO_LENS`` is on): the version of the method (``v1``) that sizes a wall whose
+photo has no lens, instead of solving a focal length from the wall's vanishing points (which a
+level, square-on photo does not have: ``BASIS-GEO-024``). With one known dimension (a side's
+height, or a typed length or height) the wall is sized near square-on, within a bound that
+holds for every lens up to :data:`basis.geo.facade.NO_LENS_MAX_FOCAL_35MM`, and refused past
+:data:`basis.geo.facade.NO_LENS_TOLERANCE_PCT` (``BASIS-GEO-039``); the bound is added to the
+expected error. With a side the photo shows whole (the width check above), or both dimensions
+typed, the four corners of the known rectangle size it with no camera at all. It goes on a
+wall without ``lens``; the record's ``facade_measured.no_lens`` says which of the two sized the
+wall, the bound, and what the known dimension is, with its source and date.
+
 **Limits** (a bad value is a 422 naming it): 1 to 50 shapes; a ring 3 to 500 points (the
 closing point is not needed; a repeated first point at the end is dropped), a path 2 to 500,
 up to 20 cutouts per ring, and at most :data:`MAX_POINTS` points in all (so checking a
@@ -212,6 +224,7 @@ FACADE_KEYS: Final = frozenset(
         "building",
         "side",
         "other_walls",
+        "no_lens",
     }
 )
 # The side of the building's outline a wall photo shows (EVAL_REPORT 186): its width and own
@@ -237,9 +250,13 @@ _OTHER_WALL_KEYS: Final = frozenset(
         "wall_height_from",
         "image",
         "view",
+        "no_lens",
     }
 )
 MAX_OTHER_WALLS: Final = 11
+# A wall photo sized without its lens (EVAL_REPORT 187; the route refuses it unless
+# ``GEO_FACADE_NO_LENS`` is on): the method's version, which the record keeps.
+NO_LENS_METHODS: Final = ("v1",)
 # The rest of the building beside the wall on the photo (EVAL_REPORT 157): every wall's length
 # together and their height, where they come from, the gather whose shell they are (the route
 # checks them against it) and that draft's measured error.
@@ -1150,6 +1167,7 @@ class _WallIn:
     side: _Side | None
     image: dict[str, Any] | None = None  # another wall's own photo
     view: dict[str, Any] | None = None
+    no_lens: str | None = None  # NO_LENS_METHODS: sized without a lens (EVAL_REPORT 187)
 
     def stored(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -1162,6 +1180,8 @@ class _WallIn:
             out |= {"wall_height_ft": self.height, "wall_height_from": self.height_from}
         if self.lens is not None:
             out["lens"] = self.lens
+        if self.no_lens is not None:
+            out["no_lens"] = self.no_lens
         if self.side is not None:
             out["side"] = self.side.stored()
         if self.image is not None:
@@ -1272,6 +1292,22 @@ def _wall_in(
                 )
             elif focal35 is not None:
                 stored_lens = {"focal_length_35mm": focal35, "from": lens["from"]}
+    no_lens: str | None = None
+    raw_no_lens = body.get("no_lens")
+    if raw_no_lens is not None:
+        if raw_no_lens not in NO_LENS_METHODS:
+            check.add(
+                f"{where}.no_lens",
+                f"must be {' or '.join(NO_LENS_METHODS)} (the version of the method that sizes "
+                f"a wall photo without its lens), got {_short(raw_no_lens)}",
+            )
+        elif lens is not None:
+            check.add(
+                f"{where}.no_lens",
+                "does not go with lens: a photo with its lens is sized by it (EVAL_REPORT 187)",
+            )
+        else:
+            no_lens = str(raw_no_lens)
     no_ruler = length is None and height is None and side is None
     if wall is None or no_ruler or frame is None:
         return None
@@ -1288,6 +1324,7 @@ def _wall_in(
         focal35,
         stored_lens,
         side,
+        no_lens=no_lens,
     )
 
 
@@ -1372,6 +1409,7 @@ class _Sized:
     got: Any  # basis.geo.facade.Facade
     camera: Any  # basis.geo.facade.Camera
     side_check: dict[str, Any] | None
+    square_on: Any = None  # without a lens: the square-on sizing the side's width was checked by
 
     @property
     def length_ft(self) -> float:
@@ -1403,9 +1441,13 @@ def _size(check: _Check, w: _WallIn) -> _Sized | None:
         None if w.focal35 is None else hfov_deg(w.focal35, frame[0], frame[1]),
     )
     side_check: dict[str, Any] | None = None
+    no_lens = w.no_lens is not None
+    square_on: Any = None  # the square-on sizing the width check used, without a lens
     if w.side is not None:
         height_m = w.side.height_ft / FT_PER_M
-        got = fc.measure(camera, w.wall, None, w.openings, wall_height_m=height_m)
+        got = fc.measure(camera, w.wall, None, w.openings, wall_height_m=height_m, no_lens=no_lens)
+        if got.code is None and got.no_lens_bound_pct is not None:
+            square_on = got
         if got.code is None:
             assert got.wall_length_m is not None
             length_ft = got.wall_length_m * FT_PER_M
@@ -1438,6 +1480,7 @@ def _size(check: _Check, w: _WallIn) -> _Sized | None:
             None if w.length is None else w.length / FT_PER_M,
             w.openings,
             wall_height_m=None if w.height is None else w.height / FT_PER_M,
+            no_lens=no_lens,
         )
     if got.code is not None:
         for part, code, why in got.refusals:
@@ -1456,7 +1499,7 @@ def _size(check: _Check, w: _WallIn) -> _Sized | None:
         return None
     assert got.height_m is not None and got.gross_m2 is not None and got.net_m2 is not None
     assert got.wall_length_m is not None
-    return _Sized(w, got, camera, side_check)
+    return _Sized(w, got, camera, side_check, square_on)
 
 
 def _measured(sized: _Sized) -> dict[str, Any]:
@@ -1499,7 +1542,42 @@ def _measured(sized: _Sized) -> dict[str, Any]:
         }
     if sized.side_check is not None:
         measured["side"] = sized.side_check
+    if sized.wall.no_lens is not None:
+        measured["no_lens"] = _no_lens_record(sized)
     return measured
+
+
+def _no_lens_record(sized: _Sized) -> dict[str, Any]:
+    """How a wall photo without its lens was sized (EVAL_REPORT 187): by the four corners of a
+    known rectangle (both dimensions known: a side the photo shows whole, or both typed), or
+    near square-on by one known dimension within the stated bound; and what sized it, with its
+    source and that source's date."""
+    from basis.geo import facade as fc
+
+    got, w = sized.got, sized.wall
+    out: dict[str, Any] = {"method": w.no_lens}
+    if w.lens is not None or sized.camera.hfov_deg is not None:  # pragma: no cover - refused
+        out["sized"] = "by the lens"
+        return out
+    whole = got.ruler == "both"
+    out["sized"] = "four corners" if whole else "near square-on"
+    bounded = got if got.no_lens_bound_pct is not None else sized.square_on
+    if bounded is not None and bounded.no_lens_bound_pct is not None:
+        out["bound_pct"] = format(_q(bounded.no_lens_bound_pct), "f")
+        out["max_focal_35mm"] = format(_q(fc.NO_LENS_MAX_FOCAL_35MM), "f")
+        out["tolerance_pct"] = format(_q(fc.NO_LENS_TOLERANCE_PCT), "f")
+    if w.side is not None:
+        side = w.side
+        what = f"the {side.side} side's height" + (" and width" if whole else "")
+        out["sized_by"] = f"{what}: {side.source}, {side.flown}"
+    else:
+        parts = []
+        if w.length is not None:
+            parts.append(f"the wall's length: {w.length_from}")
+        if w.height is not None:
+            parts.append(f"the wall's height: {w.height_from}")
+        out["sized_by"] = "; ".join(parts)
+    return out
 
 
 def _corners_sf(sized: _Sized) -> float:
@@ -1725,7 +1803,7 @@ def _facade(
         stored_facade["other_walls"] = [w.stored() for w in others]
     # The keys in the order a body without the new members always stored them.
     order = ["wall", "openings", "building", "wall_length_ft", "wall_length_from"]
-    order += ["wall_height_ft", "wall_height_from", "lens", "side", "other_walls"]
+    order += ["wall_height_ft", "wall_height_from", "lens", "no_lens", "side", "other_walls"]
     stored_facade = {k: stored_facade[k] for k in order if k in stored_facade}
     stored: dict[str, Any] = {"unit": unit, "space": FACADE, FACADE: stored_facade, "image": image}
     if drawn_by is not None:
@@ -2083,6 +2161,9 @@ def _facade_formula(traced: Traced, when: str, tail: str) -> str:
     )
     focal = m.get("focal_from")
     lens = "" if focal == "field of view" else f", lens from {focal}" if focal else ", no lens"
+    sized_without = m.get("no_lens")
+    if isinstance(sized_without, Mapping):
+        lens = _no_lens_words(sized_without)
     has_length = body.get("wall_length_ft") is not None
     has_height = body.get("wall_height_ft") is not None
     long = (
@@ -2165,6 +2246,17 @@ def _facade_formula(traced: Traced, when: str, tail: str) -> str:
         f"{long} x {high}, {n} opening{'s' if n != 1 else ''} ({kinds}) "
         f"{m.get('openings_sf')} SF out, trim {m.get('trim_lf')} LF{lens}{gap}; {error} (the "
         f"wall's {ruler} not counted){tail}"
+    )
+
+
+def _no_lens_words(record: Mapping[str, Any]) -> str:
+    """How a wall photo without its lens was sized, in words (EVAL_REPORT 187)."""
+    if record.get("sized") == "four corners":
+        return ", no lens: sized by the four corners of the known rectangle"
+    return (
+        f", no lens: sized near square-on, within {record.get('bound_pct')} % for any lens up "
+        f"to {Decimal(str(record.get('max_focal_35mm'))).normalize():f} mm (counted in the "
+        "expected error)"
     )
 
 

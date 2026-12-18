@@ -496,6 +496,8 @@ class E:
     GEO_PIN_DWELLING_CLOSE = "BASIS-GEO-036"
     GEO_PIN_DWELLING_SPREAD = "BASIS-GEO-037"
     GEO_PIN_DWELLING_UNREAD = "BASIS-GEO-038"
+    # GEO: a wall photo sized without its lens (GEO_FACADE_NO_LENS, EVAL_REPORT 187)
+    GEO_FACADE_NO_LENS_OBLIQUE = "BASIS-GEO-039"
 
     # SITE: AI-drafted site-item outlines on a top-down view (basis.vision.site_items)
     SITE_NOT_TOP_DOWN = "BASIS-SITE-001"
