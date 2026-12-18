@@ -1358,8 +1358,10 @@ class Settings(BaseSettings):
     # two sloped walls -1.8 and +2.5 % (today's rule -19.2 and +0.1 %), no other wall more
     # than 2.0 points worse, 18 sides of 660 moved over 5 % by the outline against 22; it
     # gives 218 sides their own height where today's rule gives 87, by 0.33 m at the median,
-    # and no side of the 58 level houses moves over 0.15 m. Both sloped walls were seen before
-    # the rule was frozen. line: section 153's rule, as before. Nothing priced uses either.
+    # and no side of the 58 level houses moves over 0.15 m. The largest change is 1.59 m, at a
+    # side where the deeper strip reaches other ground than the 2 m strip. Both sloped walls
+    # were seen before the rule was frozen. line: section 153's rule, as before. Nothing priced
+    # uses either.
     # GEO_SHELL_KEEP (larger; EVAL_REPORT 154; needs GEO_STRUCTURE): the lidar joins a roof to
     # a neighbour's or to a tree crown that touches it, and the size check then refuses the
     # building (or, under twice the footprint, drafts it too large). larger: a roof whose

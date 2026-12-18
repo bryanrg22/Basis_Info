@@ -37786,3 +37786,445 @@ changed; section 153's line and the squared outline's sides are worth a look tog
   `$BASIS_EVAL_DATA_DIR/verification/side_eaves/v1/`: `frozen.json`, `dev_run1`,
   `heldout_run1`, `population_run1`, `report_run1`, the repeats `*_run2`,
   `planted_code_mutations.json` and `run.sh`.
+
+## 200. Has the side-ground rule regressed under the squared roof outline? (2026-12-18)
+
+Section 153 gave each side of a building its own wall height on a sloping lot: the main eave
+above the ground beside that side, used only where that ground is 0.5 m or more from the
+building's one ground (`GEO_SHELL_SIDE_GRADES`, on). It chose the 0.5 m line on 11 walls under
+the grid roof outline, in a gap between 0.37 m (the largest level wall) and 0.63 m (the
+smallest sloped one). Section 194 made the squared outline the default, and section 199 saw in
+passing that the smaller sloped wall, h001's east side, now reads 0.46 m and is 19 % short
+again. This section measures that: the same stored points under both outlines, today's rule
+and 50 other setups, on 16 walls measured another way and on every stored drafted house. No
+model was called, no page was loaded, nothing was spent. One setup passed the rule frozen
+before the held-out half was read, so it is built behind a new setting that ships off
+(`GEO_SHELL_SIDE_GRADE_RULE`, default `line`): nothing changes until it is turned on.
+
+| | The answer |
+|---|---|
+| Has the rule regressed under the squared outline? | On one of the two sloped walls, yes: h001's street wall goes from -1.9 % to -19.2 %. The other, h002's, goes from -3.1 % to +0.1 %. The 14 other walls are a little better (2.8 % to 2.4 % at the mean), from the eave, not the ground |
+| Why h001 | Its squared outline is another shape: 184.7 m2 of roof against 226.0 (-18 %), 4 corners against 26, the sides turned 15 degrees. The strip of ground follows the outline, and the east side's ground reads 0.46 m instead of 0.63 m. It is the only one of 165 houses whose roof area differs by more than 1 % between the outlines |
+| How widely | 17 of 660 sides (2.6 %), on 11 of 165 houses, are over the 0.5 m line under one outline and under it under the other. 22 sides on 15 houses get a wall height that differs by more than 5 % between the outlines. 34 sides sit between 0.4 and 0.5 m under the squared outline |
+| Is it the squared outline's fault? | Not in particular. Any one line turns a few centimetres of difference in the ground reading into the side's whole ground; any change to the outline moves some sides across it. 4 of the 17 sides read within 0.05 m of each other on either side of the line |
+| What fixes it | The setup the frozen rule picked: the side's ground read 0.5 to 3 m out (a metre deeper) and taken in a share that rises from none at 0.25 m to all of it at 0.5 m. h001 -1.8 %, h002 +2.5 %; no other wall more than 2.0 points worse; 18 sides moved over 5 % by the outline against 22 |
+| What it costs | It is a wider rule: 218 sides get their own height where today's rule gives 87, 209 sides get a height unlike today's (0.07 m at the median, 0.36 m at the 90th percentile, 1.59 m the largest, at a side where the deeper strip reaches other ground). On the three measured walls whose ground reads 0.25 to 0.35 m, two are a little worse and one a little better |
+| Level houses | 58 houses whose every side reads under 0.25 m: none of their 232 sides moves, under the picked setup or today's |
+| Siding rows | None moves under any setup: the siding row uses the building's one height (153.5), tested here again |
+| Time | 0.0006 s a house for today's reading at the median, 0.0027 s for all five readings |
+| How strong is this | Thin. Two sloped walls, both measured from a street picture, both seen before the freeze. The setup passes "steadier between the outlines" by 18 sides against 22 |
+| What changed in the product | A setting, off. With it off the stored record, the settings record and every height are as before |
+
+### 200.1 The standard
+
+| Who | What they do | What we take from it |
+|---|---|---|
+| 3DBAG, the Dutch national 3D building set (docs.3dbag.nl, the attribute page, read today) | One ground level a building, `b3_h_maaiveld`: "the 5th percentile of the ground points found within a 4 meter radius of the building". Exterior wall area (`b3_opp_buitenmuur`) is one figure a building | There is no ground level a facade. The ground is taken close to the building, within 4 m, and low |
+| OGC CityGML 3.0 Conceptual Model (OGC 20-010, section 6.4.6, read today) | The Terrain Intersection Curve: the curves that "denote the exact position where the terrain touches the 3D object", one per level of detail, used to pull the terrain model up or down to the building | The standard says where a wall meets the ground is a line that follows the terrain round the building, so a wall's base is not one number a building. It does not say how to find it from points |
+| The building codes (IBC and IRC "grade plane", as section 153.1 read them; not read again) | Height from the ground adjoining the exterior walls; on a slope, from the lowest points within 6 ft (1.83 m) of the building | Grade is read next to the wall. Section 153 chose the 0.5 to 2 m strip for this; the 3 m and 5 m strips here reach past it |
+
+Known failure cases, from these and from our own sections: planting beds, decks, stoops and
+retaining walls inside the strip (section 153: mo1857's west side reads 0.37 m high on a level
+lot);
+ground returns missing under trees and beside paving; a roof outline that is not the wall line
+(the overhang; and here, an outline squared into another shape); a side whose ground slopes
+along the wall, where one number cannot be right for both ends.
+
+Could not be read: FEMA's page on the lowest adjacent grade (the page came back without its
+text). Seen only as search summaries, pages not opened: a 2018 article on the first 3D BAG
+(several percentiles of the ground points in a 0.5 m buffer round each building), and a study
+for FEMA that reads the lowest and highest adjacent grade of a building from lidar and
+footprints (0.59 ft at 95 % in one county). Not found: a published accuracy for the ground at
+one facade from airborne lidar, or any published rule for when a facade's ground should
+replace the building's. Not tried from what was read: a low percentile of the strip instead
+of its median (3DBAG's 5th percentile is a building's lowest ground, for extruding from).
+
+### 200.2 The rule as the code has it
+
+Read in the code, not assumed. `basis.geo.shell.side_grades` reads, for each of the outline's
+four sides, the median of the ground-class points 0.5 to 2 m outside the roof outline
+(`SIDE_GRADE_STRIP_M`) that lie out from it within 45 degrees of the side's bearing, at least
+5 points, less the shell's one ground. The gather stores it as `shell["side_grades"]`.
+`basis.geo.facade.side_height_m` turns it into a height: the eave less the side's ground where
+that ground is 0.5 m or more from the building's (`SIDE_GRADE_MIN_M`), else the eave. Three
+readers call it: the public-records route (`grade_m`, `wall_height_m` on each side), the photo
+ruler (`basis.domain.measure_drafts.side_rulers`) and a named photo's wall
+(`basis.geo.photo_walls.tie`). The siding row does not: it keeps the building's height.
+
+### 200.3 The walls, the split, and what had been seen
+
+The truth is section 199's file (`evals/fixtures/side_eaves/walls_v1.json`) and section 145's
+street walls, main walls only: a wall under a lower eave or at a gable end has another eave
+(section 199) and would be scored on the eave, not the ground. 16 walls on 9 houses, 14 on
+level ground and the 2 on sloping lots that section 153 had. md1464 has drawn walls and no
+stored points.
+
+The split is by house, from the truth files alone: the two houses with a sloped wall sorted by
+id and dealt in turn (h001 to the development half, h002 held out), then the other houses the
+same way. Development: 7 walls on 4 houses. Held out: 9 walls on 5 houses.
+
+What had been seen before the freeze, said plainly:
+
+* h001's side ground under both outlines (section 199 printed 0.46 and 0.63 m) and h002's
+  under the grid (section 153: 1.18 m). No sloped wall is blind.
+* Section 199.4 printed every one of these 16 walls under today's rule on the squared outline
+  (its `building` column), including the held-out ones. The frozen rule's own note says the
+  held-out half is blind "for its squared readings"; that is true of every setup but today's,
+  not of today's.
+* The readings, the rules and the adopt lines were written after the development half had
+  been run under both outlines, h001 included. The margin line (200.6) was written because
+  two readings were seen to clear the 0.5 m line at h001 by 0.05 m.
+* Not seen before the freeze: the held-out walls under any setup but today's, h002 under the
+  squared outline for the other readings, and the 165 houses.
+
+### 200.4 The candidates
+
+A setup is a reading of the side's ground and a rule that turns it into a height: 5 readings
+by 10 rules, and the building's one height, 51 in all.
+
+| Reading | What it is |
+|---|---|
+| strip | Today's: the median ground 0.5 to 2 m outside the roof outline in front of the side (the product's function) |
+| strip 3 m, strip 5 m | The same, 0.5 to 3 m and 0.5 to 5 m out |
+| box strip | 0.5 to 2 m beyond the outline's farthest reach along the side's bearing, no wider than the outline: the bounding rectangle's side, so the outline's steps and notches do not shape the strip |
+| plane | One plane through the ground 0.5 to 5 m outside the outline (least squares, refitted once without the points over 2.5 robust deviations off it, at least 30 points), read 1.25 m beyond the middle of the side |
+
+| Rule | What it is |
+|---|---|
+| building | One height a building: section 153's baseline |
+| line 0.2, 0.25, 0.3, 0.4, 0.5, 0.6 m | The side's own ground only at or past the line. `strip, line 0.5 m` is today's |
+| always | Every side its own ground |
+| ramp 0.25 to 0.5 m, ramp 0.3 to 0.6 m | A share of the side's ground that rises from none at the first figure to all of it at the second: no step anywhere |
+| across | Today's line, and also a side from 0.25 m where the opposite side reads the other way and the two are 0.75 m or more apart: a lot that slopes through the house |
+
+The box strip and the plane were tried because the regression came from the outline's shape:
+one does not follow the outline's edges, the other does not read beside one edge at all. The
+ramp was tried because the trouble is a step. The harness asserts that its `strip` reading is
+the product's own on every house it reads.
+
+### 200.5 Wall by wall
+
+Error is the setup less the truth, as a percentage of the truth. Ground is the side's ground
+less the building's, today's reading.
+
+| Wall | Half | Truth m | Measured by | Ground, grid / squared, m | Ground 0.5 to 3 m, squared | Today's rule, grid | Today's rule, squared | Picked setup, squared | Every side its own, squared |
+|---|---|---:|---|---|---:|---:|---:|---:|---:|
+| ga0157-east | dev | 2.99 | drawn (printed) | +0.03 / +0.01 | +0.04 | +10.6 | +6.9 | +6.9 | +6.6 |
+| ga0157-west | dev | 3.01 | drawn (printed) | -0.03 / -0.03 | -0.03 | +9.9 | +6.3 | +6.3 | +7.3 |
+| mo1857-north | dev | 6.04 | drawn (derived) | +0.19 / +0.19 | +0.18 | +1.1 | -1.2 | -1.2 | -4.4 |
+| mo1857-south | dev | 6.04 | drawn (derived) | +0.22 / +0.19 | +0.14 | +1.1 | -1.2 | -1.2 | -4.4 |
+| mo1857-west | dev | 6.04 | drawn (derived) | +0.37 / +0.35 | +0.34 | +1.0 | -1.3 | -3.3 | -7.1 |
+| **h001-street** (sloped) | dev | 3.18 | street picture | **-0.63 / -0.46** | -0.55 | **-1.9** | **-19.2** | **-1.8** | -4.6 |
+| mo1223-street | dev | 2.99 | street picture | -0.04 / -0.06 | -0.05 | -2.8 | -6.1 | -6.1 | -4.1 |
+| mo1222-north | held out | 4.06 | drawn (derived) | -0.23 / -0.21 | -0.22 | +0.6 | -1.6 | -1.6 | +3.7 |
+| mo1224-east | held out | 6.55 | drawn (derived) | -0.03 / -0.04 | -0.02 | -1.6 | -1.5 | -1.5 | -0.9 |
+| mo1224-south-main | held out | 6.55 | drawn (derived) | -0.03 / -0.03 | -0.03 | -1.5 | -1.4 | -1.4 | -0.9 |
+| mo1224-west-rear | held out | 6.41 | drawn (derived) | +0.25 / +0.25 | +0.27 | +0.6 | +0.7 | +0.3 | -3.2 |
+| va1914-south-main | held out | 7.13 | drawn (scaled) | +0.33 / +0.30 | +0.28 | -1.4 | -1.2 | -1.6 | -5.4 |
+| il0491-east-main | held out | 6.93 | drawn (printed) | +0.01 / +0.01 | -0.02 | -2.6 | -2.0 | -2.0 | -2.2 |
+| il0491-south-main | held out | 6.93 | drawn (printed) | -0.04 / -0.03 | -0.04 | -2.6 | -2.0 | -2.0 | -1.6 |
+| **h002-street** (sloped) | held out | 4.65 | street picture | **-1.18 / -1.67** | -1.79 | **-3.1** | **+0.1** | **+2.5** | +0.1 |
+| mo1222-street | held out | 3.99 | street picture | -0.23 / -0.21 | -0.22 | +2.5 | +0.3 | +0.3 | +5.7 |
+
+* **The grid columns reproduce section 153** (h001 -1.9 %, h002 -3.1 %, mo1857-west 0.37 m).
+* **h001.** Under the grid outline its roof is 226.0 m2 with 26 corners and the east side faces
+  64 degrees; squared it is 184.7 m2 with 4 corners and the side faces 49 degrees. The east
+  side's ground by reading, grid then squared: strip -0.63, -0.46; strip 3 m -0.67, -0.55;
+  strip 5 m -0.75, -0.66; box strip -0.68, -0.46; plane -0.71, -0.56. Every reading reads
+  less fall under the squared outline; only the two 2 m strips fall under the line. The west
+  side goes from +0.57 to +0.17 m and falls under the line too.
+* **h002 moved the other way.** Its squared outline has the same roof area; the eave reads
+  2.99 m instead of 3.33 m and the west side's ground -1.67 m instead of -1.18 m. The two
+  nearly cancel: 4.66 m against 4.65 m measured.
+* **The gap the line sits in has narrowed.** Under the grid outline the largest level wall
+  reads 0.37 m and the smallest sloped one 0.63 m. Under the squared: 0.35 m and 0.46 m.
+  A line at 0.4 m would take both sloped walls and keep every level one (2.4 % over the 16),
+  in a gap of 0.11 m.
+* **Every side its own is still wrong on level lots**, as in section 153: 3.9 % over the 16
+  walls against 3.3 % for today's rule, and worse on 9 of the 14 level walls.
+
+### 200.6 The setups side by side
+
+Under the squared outline, today's default. Mean absolute error in % with the worst wall; the
+sloped wall's error; how many of the 16 are within 5 %. 17 of the 51 setups are shown; the
+rest are in the run files.
+
+| Setup | Dev, 6 other walls | Dev, h001 | Held out, 8 other walls | Held out, h002 | All 16 | Within 5 % | Frozen rule |
+|---|---|---:|---|---:|---|---:|---|
+| building (no side ground) | 3.8 (+6.9 ga0157-east) | -19.2 | 1.3 (-2.0 il0491-east-main) | -35.8 | 5.5 (-35.8 h002-street) | 11 | no: sloped |
+| **strip, line 0.5 m (today's)** | 3.8 (+6.9 ga0157-east) | **-19.2** | 1.3 (-2.0 il0491-east-main) | +0.1 | **3.3** (-19.2 h001-street) | 12 | it is the baseline |
+| strip, line 0.4 m | 3.8 (+6.9 ga0157-east) | -4.6 | 1.3 (-2.0 il0491-east-main) | +0.1 | 2.4 (+6.9 ga0157-east) | 13 | no: margin, steadier |
+| strip, always | 5.6 (+7.3 ga0157-west) | -4.6 | 3.0 (+5.7 mo1222-street) | +0.1 | 3.9 (+7.3 ga0157-west) | 11 | no: level, steadier, level houses |
+| strip, ramp 0.25 to 0.5 m | 4.2 (+6.9 ga0157-east) | -6.6 | 1.4 (-2.0 il0491-east-main) | +0.1 | 2.7 (+6.9 ga0157-east) | 12 | no: sloped |
+| strip, across | 3.8 (+6.9 ga0157-east) | -19.2 | 1.3 (-2.0 il0491-east-main) | +0.1 | 3.3 (-19.2 h001-street) | 12 | no: sloped, steadier |
+| strip 3 m, line 0.5 m | 3.8 (+6.9 ga0157-east) | -1.8 | 1.3 (-2.0 il0491-east-main) | +2.5 | 2.4 (+6.9 ga0157-east) | 13 | no: margin |
+| **strip 3 m, ramp 0.25 to 0.5 m (picked)** | 4.2 (+6.9 ga0157-east) | **-1.8** | 1.3 (-2.0 il0491-east-main) | +2.5 | **2.5** (+6.9 ga0157-east) | 13 | **yes** |
+| strip 3 m, ramp 0.3 to 0.6 m | 4.0 (+6.9 ga0157-east) | -4.5 | 1.3 (-2.0 il0491-east-main) | +2.5 | 2.6 (+6.9 ga0157-east) | 13 | yes |
+| strip 3 m, across | 3.8 (+6.9 ga0157-east) | -1.8 | 1.3 (-2.0 il0491-east-main) | +2.5 | 2.4 (+6.9 ga0157-east) | 13 | yes |
+| strip 5 m, line 0.5 m | 3.8 (+6.9 ga0157-east) | +1.6 | 1.3 (-2.0 il0491-east-main) | +3.3 | 2.4 (+6.9 ga0157-east) | 13 | yes |
+| strip 5 m, line 0.6 m | 3.8 (+6.9 ga0157-east) | +1.6 | 1.3 (-2.0 il0491-east-main) | +3.3 | 2.4 (+6.9 ga0157-east) | 13 | yes |
+| strip 5 m, ramp 0.25 to 0.5 m | 4.0 (+6.9 ga0157-east) | +1.6 | 1.3 (-2.0 il0491-east-main) | +3.3 | 2.5 (+6.9 ga0157-east) | 13 | yes |
+| strip 5 m, across | 3.8 (+6.9 ga0157-east) | +1.6 | 1.3 (-2.0 il0491-east-main) | +3.3 | 2.4 (+6.9 ga0157-east) | 13 | yes |
+| box strip, line 0.5 m | 3.8 (+6.9 ga0157-east) | -19.2 | 1.3 (-2.0 il0491-east-main) | +3.1 | 3.5 (-19.2 h001-street) | 12 | no: sloped, margin, steadier |
+| plane, line 0.5 m | 3.8 (+6.9 ga0157-east) | -1.6 | 1.3 (-2.0 il0491-east-main) | -11.7 | 2.9 (-11.7 h002-street) | 12 | no: sloped, margin |
+| plane, ramp 0.25 to 0.5 m | 3.9 (+6.9 ga0157-east) | -1.6 | 1.3 (-2.0 il0491-east-main) | -11.7 | 3.0 (-11.7 h002-street) | 12 | no: sloped, steadier |
+
+The same setups under the grid outline, for the regression: today's rule 2.8 % over the 16
+(h001 -1.9, h002 -3.1, 14 within 5 %); the picked setup 2.8 % (h001 -0.7, h002 +4.1, 14 within
+5 %); the building's one height 5.6 %.
+
+* **The two readings made for the outline's shape did not help.** The box strip reads h001's
+  east side at -0.46 m, the same as today's strip. The plane fixes h001 and loses h002
+  (-11.7 %): one plane through a lot that falls away steeply on one side reads too little fall
+  at that side.
+* **A deeper strip fixes h001 and costs h002 a little.** 3 m: -1.8 and +2.5 %. 5 m: +1.6 and
+  +3.3 %. Section 153.4 found the same direction under the grid outline (a deeper strip reads a
+  downhill wall taller) and kept the 2 m strip because the codes read grade within 6 ft.
+* **The ramp on today's strip is not enough** (h001 -6.6 %): at 0.46 m it takes 84 % of the
+  ground.
+
+### 200.7 The frozen rule
+
+Frozen in `frozen.json` (rule hash `ade934e1c58a`, at commit `54133503f1`) after the development
+half and before the held-out half; the harness refuses the held-out half without it and was
+shown to. A setup other than today's is worth building, behind a setting that ships off, only
+if every line holds, under the squared outline:
+
+1. **Sloped:** both sloped walls within 5 % of their truth.
+2. **Margin** (a rule with one line): each sloped wall's side reads beyond the line, and each
+   other wall's side short of it, by at least the 90th percentile of how far the two outlines
+   read one side apart under that reading. A line a known wall clears by less is the same
+   knife-edge again.
+3. **Level:** no other wall, in either half, more than 3 points worse than under today's
+   rule; and the held-out other walls no more than 1 point worse at the mean.
+4. **Steadier:** fewer sides whose height differs by more than 5 % between the two outlines
+   than under today's rule, over the drafted houses.
+5. **Level houses:** on houses whose every side reads under 0.25 m under both outlines, at
+   most 1 % of sides move more than 0.15 m.
+6. **Time:** 0.05 s a house at the median.
+
+Among those that pass, the one nearest today's: today's reading first, then the readings in
+the order above; within a reading the highest line, then the rules in their order.
+
+**7 of 51 pass. The pick is `strip 3 m, ramp 0.25 to 0.5 m`.** Lines failed, over the 51:
+steadier 32, margin 26, sloped 22, level 19, level houses 12; none on time.
+
+| | Today's rule | The picked setup | The line |
+|---|---|---|---|
+| h001-street | -19.2 % | -1.8 % | within 5 % |
+| h002-street | +0.1 % | +2.5 % | within 5 % |
+| Worst other wall against today's | - | +2.0 points (mo1857-west, -1.3 to -3.3 %) | 3 points |
+| Held-out other walls, mean absolute | 1.3 % | 1.3 % | 1 point over |
+| Sides the outline moves over 5 % | 22 | 18 | fewer |
+| Level houses' sides moved over 0.15 m | 0 of 232 | 0 of 232 | 1 % |
+| Seconds a house, all five readings | 0.0027 | | 0.05 |
+
+Where the rule is weaker than it reads:
+
+* `strip 3 m, line 0.5 m` is as accurate on the walls (2.4 %) and changes far fewer sides. It
+  fails only the margin line: h001's side reads 0.55 m, 0.05 m past the line, and the two
+  outlines read a side 0.06 m apart at the 90th percentile under that reading. That is the
+  line doing what it was written for.
+* `across` holds today's 0.5 m line inside it and was not asked to clear the margin, because
+  the margin line names rules "with one line". `strip 3 m, across` passes with the same 0.05 m
+  at h001. It is a hole in the rule as written; it did not decide the pick, which comes
+  earlier in the order.
+* Steadier is passed by 18 against 22. Of the 18, 12 are sides today's rule also lets the
+  outline move and 6 are new.
+
+### 200.8 Every stored drafted house
+
+The 182 coverage houses with stored points (section 199.7's population), each drafted as the product drafts it
+under the grid and under the squared outline from the same points. 165 draft under both (17
+are refused under both: `BASIS-GEO-018` 14, `BASIS-GEO-022` 2, `BASIS-GEO-017` 1), 660 sides.
+Between the outlines the building's ground differs by 0.00 m at the median (0.08 m the
+largest), its eave by 0.05 m at the median and 0.34 m at the 90th percentile, a side's bearing
+by 2.4 degrees at the median and 10.3 at the 90th.
+
+**Today's rule.** Over the 0.5 m line: 90 sides under the grid outline, 87 under the squared,
+80 under both; 10 under the grid only, 7 under the squared only. Between 0.4 and 0.5 m: 29
+sides under the grid, 34 under the squared; between 0.5 and 0.6 m: 25 and 21.
+
+| Side over the line under one outline only | Ground, grid / squared, m | Roof area, squared against grid | Side's bearing turned |
+|---|---|---:|---:|
+| h001-east | -0.63 / -0.46 | -18.3 % | 15.0 |
+| h001-south | -0.45 / -0.56 | -18.3 % | 15.0 |
+| h001-west | +0.57 / +0.17 | -18.3 % | 15.0 |
+| h049-north | +0.63 / +0.44 | 0.0 % | 3.0 |
+| h077-south | +0.01 / +0.68 | 0.0 % | 4.9 |
+| h099-north | +0.29 / +0.83 | 0.0 % | 87.4 |
+| h099-east | +0.77 / +0.46 | 0.0 % | 87.4 |
+| h099-west | -1.50 / +0.32 | 0.0 % | 87.4 |
+| h114-west | -0.50 / -0.49 | 0.0 % | 7.7 |
+| h115-west | +0.54 / +0.32 | 0.0 % | 8.9 |
+| h129-west | +0.51 / +0.49 | 0.0 % | 1.2 |
+| h133-west | +0.47 / +0.52 | 0.0 % | 1.0 |
+| h149-south | +0.31 / -0.62 | 0.0 % | 5.4 |
+| h174-north | +0.74 / +0.07 | 0.0 % | 24.9 |
+| h174-south | -0.58 / -0.34 | 0.0 % | 24.9 |
+| h188-north | none / +0.57 | 0.0 % | 0.6 |
+| h190-south | +0.50 / +0.51 | 0.0 % | 2.5 |
+
+Three kinds. 4 sides read within 0.05 m of each other and happen to straddle the line (h114,
+h129, h133, h190). 8 sides are on 3 houses whose outline itself is another shape or another
+way round (h001; h099, whose main axis is a quarter turn off, so "north" is not the same wall;
+h174, turned 25 degrees). 5 sides read 0.19 to 0.93 m apart with the outline nearly in place
+(h049, h077, h115, h149, h188): the strip is tied to the outline's edge, and where the edge
+moves a metre the strip takes in a bank, a bed or a drive.
+
+How far the two outlines read one side apart, by reading:
+
+| Reading | Sides read under both | Median m | 90th percentile m | Largest m | Over 0.1 m | Over 0.25 m |
+|---|---:|---:|---:|---:|---:|---:|
+| strip (today's) | 650 | 0.01 | 0.08 | 2.00 | 50 | 13 |
+| strip 3 m | 658 | 0.01 | 0.06 | 2.06 | 39 | 17 |
+| strip 5 m | 660 | 0.01 | 0.06 | 2.12 | 42 | 16 |
+| box strip | 645 | 0.02 | 0.12 | 1.90 | 80 | 23 |
+| plane | 660 | 0.01 | 0.08 | 1.27 | 53 | 16 |
+
+No reading is plainly steadier: the deeper strips agree better in the middle and no better in
+the tail. The box strip is the least steady; it was built to be the most.
+
+What each setup does on the 660 sides, under the squared outline. *Own height*: sides whose
+height is not the building's. *Outline moves*: sides whose height, against the building's,
+differs by more than 5 % of the wall between the two outlines. *Unlike today's*: sides whose
+height is not today's rule's, and by how much.
+
+| Setup | Own height: sides (houses) | Median change m | Outline moves | Level houses: sides moved over 0.15 m | Unlike today's: sides | by, median / 90th / largest m |
+|---|---:|---:|---:|---:|---:|---|
+| building | 0 (0) | - | 0 | 0 of 232 | 87 | 0.79 / 1.81 / 3.16 |
+| **strip, line 0.5 m (today's)** | 87 (52) | 0.79 | 22 (3.3 %) | 0 of 232 | 0 | - |
+| strip, line 0.4 m | 121 (64) | 0.65 | 23 (3.5 %) | 0 of 232 | 34 | 0.44 / 0.48 / 0.49 |
+| strip, always | 640 (165) | 0.15 | 23 (3.5 %) | 40 of 232 | 553 | 0.12 / 0.36 / 0.49 |
+| strip, ramp 0.25 to 0.5 m | 217 (98) | 0.31 | 20 (3.0 %) | 0 of 232 | 130 | 0.12 / 0.36 / 0.48 |
+| strip 3 m, line 0.5 m | 94 (56) | 0.76 | 19 (2.9 %) | 0 of 232 | 88 | 0.05 / 0.57 / 1.59 |
+| **strip 3 m, ramp 0.25 to 0.5 m (picked)** | 218 (97) | 0.33 | 18 (2.7 %) | 0 of 232 | 209 | 0.07 / 0.36 / 1.59 |
+| strip 3 m, ramp 0.3 to 0.6 m | 174 (87) | 0.37 | 19 (2.9 %) | 0 of 232 | 168 | 0.08 / 0.30 / 1.59 |
+| strip 3 m, across | 112 (58) | 0.70 | 21 (3.2 %) | 0 of 232 | 106 | 0.07 / 0.56 / 1.59 |
+| strip 5 m, line 0.5 m | 93 (57) | 0.82 | 21 (3.2 %) | 0 of 232 | 103 | 0.12 / 0.86 / 1.69 |
+| strip 5 m, ramp 0.25 to 0.5 m | 218 (101) | 0.35 | 21 (3.2 %) | 2 of 232 | 218 | 0.12 / 0.57 / 1.69 |
+| box strip, line 0.5 m | 95 (58) | 0.78 | 31 (4.7 %) | 0 of 232 | 77 | 0.04 / 0.67 / 1.62 |
+| plane, line 0.5 m | 90 (52) | 0.75 | 21 (3.2 %) | 0 of 232 | 109 | 0.27 / 0.76 / 1.83 |
+
+* **Level houses do not move.** 58 houses have every side under 0.25 m by today's reading
+  under both outlines. Under the picked setup none of their 232 sides moves by a centimetre.
+  Under "always" 40 move over 0.15 m.
+* **Siding rows do not move, under any setup.** The siding draft's wall height is the
+  building's (`basis.domain.measure_drafts.building_walls`); a test here draws it with no
+  sides' ground, with today's record and with a record stored for the ramp and gets the same
+  walls.
+* **The picked setup is a wider rule than today's.** 218 sides on 97 houses against 87 on 52.
+  The 209 sides it changes move little at the median (0.07 m): 124 read 0.25 to 0.5 m in the
+  deeper strip and are on the ramp, 84 read 0.5 m or more, and one reads under 0.25 m where
+  the 2 m strip had it past the line. 20 move more than 0.36 m. The largest, 1.59 m, is
+  h096's east side: 0.01 m in the 2 m strip and 1.59 m in the 3 m one, so the deeper strip
+  has reached other ground there (what it is was not looked at), and that wall would be read
+  1.59 m shorter. No truth says which is right at that side.
+* **It does not end the outline's effect.** 18 sides on 12 houses still move over 5 % between
+  the outlines (today's rule: 22 on 15). h001's west side is one of them under both: its
+  ground reads +0.60 m under the grid outline and +0.17 m under the squared in the 3 m strip,
+  as it does in the 2 m one (+0.57 and +0.17).
+* **Time.** Median a house: 0.0006 s for today's reading, 0.0027 s for all five. The 3 m strip
+  is the same function over a few more points.
+
+### 200.9 What was built
+
+`GEO_SHELL_SIDE_GRADE_RULE`, default `line`: section 153's rule, the gather's record, its
+settings record and every height exactly as before (tests compare the records member by
+member). With `ramp`, and `GEO_SHELL_SIDE_GRADES` reading the sides' ground:
+
+* the gather reads each side's ground 0.5 to 3 m out (`basis.geo.shell.SIDE_GRADE_RAMP_STRIP_M`)
+  and stores `shell["side_grades"]` with `strip_m: [0.5, 3.0]` and `rule: "ramp"`; its
+  settings record carries `GEO_SHELL_SIDE_GRADE_RULE` only then;
+* `basis.geo.facade.side_height_m(eave, grade, "ramp")` takes the share
+  (`SIDE_GRADE_RAMP_M = (0.25, 0.5)`);
+* the three readers take the rule from the stored record (`basis.geo.facade.side_grade_rule`),
+  not from the setting in force when they run, so a record gathered under one rule is never
+  read under the other.
+
+The harness's picked setup calls these same functions and constants, so the numbers above are
+the product's own code on the stored points. The setting is documented in `config.py`'s header
+and `.env.example`; `docs/api/PUBLIC_GEO.md` and the two field descriptions in the OpenAPI
+document say what `wall_height_m` is under it. Nothing priced reads either rule.
+
+### 200.10 Tests, planted mistakes and the repeat
+
+* **Harness:** `tests/unit/evals/test_side_ground.py`, 30 tests on synthetic clouds whose
+  ground is known (a level lot, a 1-in-5 and a 1-in-25 slope, a raised bed beside one wall,
+  a notched outline, a strip along a bearing 45 degrees off the outline, too few ground returns,
+  a datum shift), the
+  split, the tables, the population counts, each adopt line, the pick, the freeze (once, on
+  committed code; the held-out half refused before it) and the repeat check.
+* **Product:** the ramp's values and that it has no step, the default still the line, the
+  stored mark and its odd forms, the gather under `line` (the record as before, to the
+  member), under `ramp` (deeper strip, marked, the shell itself unchanged) and with the sides'
+  ground off, the settings record, the setting's default and a refused value, the route (unit
+  and against Postgres), the photo ruler, a photo's wall, and the siding draft's wall unchanged.
+* **Planted mistakes:** 56 in the harness and 26 in the product's rule and the harness's later
+  figures, one at a time; every one fails a test. On the way: the first 57 left 7 standing (5
+  got a test; 2 were lines that changed nothing and were removed), a later one got its test
+  and was planted again alone, and of the 26 one stood (the roof-area change the wrong way
+  round) until it had a test.
+* **Repeat:** the walls were run three times and the population three times. Runs 2 and 3,
+  on the same commit, are the same but for their seconds, and their reports are the same
+  file. Run 1 was made at the freeze commit, before the harness printed the last two columns
+  of 200.8 and the table of sides: its wall files are the same as run 2's and its verdict
+  table is the same text.
+* **Regression:** the grid columns reproduce section 153's table; the harness asserts on every
+  house that its `strip` reading is `shell.side_grades` untouched; the full suites ran (see the
+  pull request).
+
+### 200.11 What this says
+
+* The 0.5 m line has not broken in general under the squared outline; it broke on the one
+  measured wall that sat nearest to it, at a house whose squared outline is another shape. In
+  the population the outline alone decides the side's height on about 3 sides in 100.
+* The cause is the step, not the outline. A rule that gives a side all of its ground or none
+  at one line will do this at every change to the outline, the strip or the lidar.
+* The ramp on a deeper strip passed the rule frozen for it and is built, off. It is a
+  judgement to turn on, and not made here: it trades a step that is wrong on a few sides for
+  a small change on many (209 of 660), and the measured walls between 0.25 and 0.35 m do not
+  favour it (two a little worse, one a little better).
+* The deeper strip has its own risk: a metre farther from the wall it can reach ground that
+  is not the wall's (h096's east side, 200.8). Section 153 kept the 2 m strip for that reason.
+* What would settle it is walls measured on lots where a side's ground reads 0.3 to 0.7 m.
+  There is one (h001) and it has been seen.
+* h001's squared outline (18 % less roof, the only such house of 165) is a question for the
+  outline, not for this rule; it is not looked into here.
+
+### 200.12 Not verified
+
+* No sloped wall is blind, and there are two. Both are street-picture measurements (section
+  145), not drawings. The pass rests on them.
+* The adopt lines were written after the development half was seen under both outlines. The
+  5 % and 0.15 m figures, the ramp's two figures, the `across` figures, the plane's ring and
+  trim and the 0.25 m "level" figure were set by hand and not swept. The 3 m strip is past the
+  6 ft the codes read grade in.
+* The `across` hole in the margin line (200.7).
+* Sides are paired between the two outlines by name; where the outline's axis turned far
+  (h099) the pair is not the same wall. Those sides are counted as the outline moving them,
+  which is what an engineer would see, but the figure is not a like-for-like ground.
+* No gather was run with `ramp` against a live source: the gather is tested on synthetic
+  points with the sources faked. No stored result was re-gathered; a study gathered before
+  the setting is turned on keeps its record and its rule until it is gathered again.
+* The photo ruler's effect on a traced wall under the ramp was not measured on a photo.
+* md1464's walls (no stored points); commercial buildings (none here).
+* No screen, no live stack, no database but the test one.
+
+### 200.13 Records
+
+- **Harness:** `backEnd/evals/side_ground.py` (stages `walls`, `population`, `freeze`, `report`,
+  `compare`). **Truth:** `backEnd/evals/fixtures/side_eaves/walls_v1.json` and section 145's
+  street run, as section 199 reads them.
+- **Product:** `basis/geo/facade.py` (`side_height_m`, `side_grade_rule`, `SIDE_GRADE_RAMP_M`),
+  `basis/geo/shell.py` (`SIDE_GRADE_RAMP_STRIP_M`, `side_grades_record`), `basis/geo/gather.py`,
+  `basis/config.py`, `basis/api/routes/property_public.py`, `basis/domain/measure_drafts.py`,
+  `basis/geo/photo_walls.py`, `basis/api/schemas/public_geo.py`; `.env.example`,
+  `docs/api/PUBLIC_GEO.md`, `docs/api/openapi.json`.
+- **Tests:** `backEnd/tests/unit/evals/test_side_ground.py` (new, 30 tests); changed:
+  `tests/unit/geo/test_side_grades.py`, `test_side_rulers.py`, `test_photo_walls.py`,
+  `test_lidar_trace.py`, `tests/api/test_public_geo.py`. Rows in `backEnd/tests/LEDGER.md`.
+- **Run files** (private; `evals.registry --component side_ground` lists them):
+  `$BASIS_EVAL_DATA_DIR/verification/side_ground/v1/`: `frozen.json`, `dev_run1` to `dev_run3`,
+  `heldout_run1` to `heldout_run3`, `population_run1` to `population_run3`, `report_run1` to
+  `report_run3`, `planted_code_mutations.json` and `run.sh`.
