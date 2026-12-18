@@ -2,7 +2,8 @@
 re-test of every entry).
 
 One entry per source: its ``kind`` (``imagery``, ``parcels``, ``address-points`` for the
-placement check's address points, EVAL_REPORT 140, or ``geocoder`` for its geocoder tier, 177),
+placement check's address points, EVAL_REPORT 140, ``geocoder`` for its geocoder tier, 177,
+or ``streets`` for its dwelling tier's road lines, 182),
 the box it covers (``bbox``, lon/lat; for ArcGIS services the service's own full extent, read at
 the re-test), how to ask it (``protocol``, ``url``, ``params``), the imagery's native pixel
 size, year and season, the terms as the provider states them (``terms_class``, a short
@@ -44,7 +45,7 @@ SHARP_M: Final = 0.1525
 FAIR_M: Final = 0.35
 LEAF_OFF_YEARS: Final = 4
 
-Kind = Literal["imagery", "parcels", "address-points", "geocoder"]
+Kind = Literal["imagery", "parcels", "address-points", "geocoder", "streets"]
 Protocol = Literal[
     "arcgis-imageserver",
     "arcgis-mapserver",

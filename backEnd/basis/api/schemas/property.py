@@ -109,6 +109,39 @@ class PlacementGeocoderOut(ResponseModel):
     why: str | None = Field(description="Why nothing was tied; null when tied.")
 
 
+class PlacementDwellingOut(ResponseModel):
+    """The dwelling tier of the placement check (`CAPTURE_PIN_DWELLING`, EVAL_REPORT 182): which
+    of several buildings carrying the typed address is the house."""
+
+    tied: bool = Field(description="The rule named one building as the dwelling (`by: dwelling`).")
+    rule: str = Field(description="The rule that decided (`largest_nearest_street`).")
+    min_ratio: float = Field(
+        description="How many times the next building's area the largest had to be."
+    )
+    street_margin_m: float | None = Field(
+        description="How much nearer the typed street than any other the largest had to be, "
+        "metres (null: the street was not asked)."
+    )
+    buildings: int = Field(description="Buildings on record (40 m2 or more) carrying the address.")
+    areas_m2: list[float] = Field(description="Their areas, largest first (at most 20), m2.")
+    ratio: float | None = Field(
+        description="The largest building's area over the next's: the size margin."
+    )
+    spread_m: float | None = Field(
+        description="The greatest distance between two of the buildings, metres."
+    )
+    street_gap_m: float | None = Field(
+        description="How much nearer the typed street the nearest building is than the next, "
+        "metres: the street margin. Null when the street step was not reached or no street of "
+        "the typed name was found."
+    )
+    why: str | None = Field(description="Why nothing was named; null when tied.")
+    code: str | None = Field(
+        description="The tier's reason code when nothing was named (BASIS-GEO-036 to -040); "
+        "the check's own `code` stays the refusal it answered."
+    )
+
+
 class PlacementCheckOut(ResponseModel):
     """Which building the typed address names near the search's point (EVAL_REPORT 140,
     `CAPTURE_PIN_CHECK`). Null when nothing checked the point: the engineer placed it, the
@@ -121,11 +154,13 @@ class PlacementCheckOut(ResponseModel):
         "address; the pin is where the search put it (`why`). `unchecked`: the footprints "
         "could not be read."
     )
-    by: Literal["address_point", "recorded_address", "parcel", "pin"] | None = Field(
+    by: Literal["address_point", "recorded_address", "parcel", "dwelling", "pin"] | None = Field(
         description="What tied the address to the building: the address point for the typed "
-        "number and street, the footprint's recorded address, or `parcel` (`CAPTURE_PIN_PARCEL` "
+        "number and street, the footprint's recorded address, `parcel` (`CAPTURE_PIN_PARCEL` "
         "on: the one lot near carrying the typed address and the one building on it, "
-        "EVAL_REPORT 174). `pin` (the point's position alone) is never produced by the "
+        "EVAL_REPORT 174), or `dwelling` (`CAPTURE_PIN_DWELLING` on: of several buildings "
+        "carrying the address, the one clearly largest and nearest the typed street, "
+        "EVAL_REPORT 182). `pin` (the point's position alone) is never produced by the "
         "product's check, which refuses instead (EVAL_REPORT 140.4); null when refused or "
         "unchecked."
     )
@@ -157,6 +192,13 @@ class PlacementCheckOut(ResponseModel):
         "when the tier is off or was not asked. When `tied`, the building was found by reading "
         "the records round the geocoder's point: show that the search's point was elsewhere "
         "(`moved_m`).",
+    )
+    dwelling: PlacementDwellingOut | None = Field(
+        default=None,
+        description="The dwelling tier's answer (`CAPTURE_PIN_DWELLING`, EVAL_REPORT 182); null "
+        "when the tier is off or was not asked (fewer than two buildings carry the address). "
+        "When `tied`, say that several buildings carry the address and the largest one on the "
+        "street was taken for the house, so the engineer looks before confirming.",
     )
 
 

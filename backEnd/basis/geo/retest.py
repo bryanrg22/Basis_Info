@@ -197,6 +197,9 @@ async def run(only: set[str] | None, host_interval_s: float) -> dict[str, dict[s
         if source.kind == "geocoder":
             results[source.id] = {"skipped": "tested by evals.pin_geocoder (EVAL_REPORT 177)"}
             return
+        if source.kind == "streets":
+            results[source.id] = {"skipped": "tested by evals.pin_dwelling (EVAL_REPORT 182)"}
+            return
         point = TEST_POINTS[source.states[0]]
         if source.kind == "imagery":
             results[source.id] = await test_imagery(client, source, point)

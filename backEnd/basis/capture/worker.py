@@ -29,7 +29,7 @@ from basis.capture.workflow import PropertyCaptureWorkflow
 from basis.config import Settings, load_settings
 from basis.db.engine import create_engine
 from basis.db.session import create_sessionmaker
-from basis.geo import pin_check, pin_geocode, registry
+from basis.geo import pin_check, pin_dwelling, pin_geocode, registry
 from basis.geo.http import PoliteClient
 from basis.obs.logging import configure_logging
 from basis.pictures import Pictures
@@ -51,6 +51,8 @@ def pin_checker(settings: Settings) -> tuple[PinChecker | None, PoliteClient | N
     parcels = list(registry.load()) if settings.capture_pin_parcel else None
     # CAPTURE_PIN_GEOCODER (EVAL_REPORT 177): the Census Geocoder's point, where to look again.
     geocoder = pin_geocode.census_geocoder(client) if settings.capture_pin_geocoder else None
+    # CAPTURE_PIN_DWELLING (EVAL_REPORT 182): the dwelling among buildings carrying the address.
+    dwelling = pin_dwelling.DEFAULT if settings.capture_pin_dwelling else None
 
     async def check(address: str | None, lat: float, lon: float) -> dict[str, Any]:
         return await pin_check.check_pin(
@@ -62,6 +64,7 @@ def pin_checker(settings: Settings) -> tuple[PinChecker | None, PoliteClient | N
             use_pin=pin_check.PIN_DECIDES,
             parcels=parcels,
             geocoder=geocoder,
+            dwelling=dwelling,
         )
 
     return check, client

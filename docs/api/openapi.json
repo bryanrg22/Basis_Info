@@ -28052,6 +28052,7 @@
                   "address_point",
                   "recorded_address",
                   "parcel",
+                  "dwelling",
                   "pin"
                 ]
               },
@@ -28060,7 +28061,7 @@
               }
             ],
             "title": "By",
-            "description": "What tied the address to the building: the address point for the typed number and street, the footprint's recorded address, or `parcel` (`CAPTURE_PIN_PARCEL` on: the one lot near carrying the typed address and the one building on it, EVAL_REPORT 174). `pin` (the point's position alone) is never produced by the product's check, which refuses instead (EVAL_REPORT 140.4); null when refused or unchecked."
+            "description": "What tied the address to the building: the address point for the typed number and street, the footprint's recorded address, `parcel` (`CAPTURE_PIN_PARCEL` on: the one lot near carrying the typed address and the one building on it, EVAL_REPORT 174), or `dwelling` (`CAPTURE_PIN_DWELLING` on: of several buildings carrying the address, the one clearly largest and nearest the typed street, EVAL_REPORT 182). `pin` (the point's position alone) is never produced by the product's check, which refuses instead (EVAL_REPORT 140.4); null when refused or unchecked."
           },
           "applied": {
             "type": "boolean",
@@ -28178,6 +28179,17 @@
               }
             ],
             "description": "The geocoder tier's answer (`CAPTURE_PIN_GEOCODER`, EVAL_REPORT 177); null when the tier is off or was not asked. When `tied`, the building was found by reading the records round the geocoder's point: show that the search's point was elsewhere (`moved_m`)."
+          },
+          "dwelling": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlacementDwellingOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The dwelling tier's answer (`CAPTURE_PIN_DWELLING`, EVAL_REPORT 182); null when the tier is off or was not asked (fewer than two buildings carry the address). When `tied`, say that several buildings carry the address and the largest one on the street was taken for the house, so the engineer looks before confirming."
           }
         },
         "type": "object",
@@ -28196,6 +28208,126 @@
         ],
         "title": "PlacementCheckOut",
         "description": "Which building the typed address names near the search's point (EVAL_REPORT 140,\n`CAPTURE_PIN_CHECK`). Null when nothing checked the point: the engineer placed it, the\ncheck is off, or the pin predates it."
+      },
+      "PlacementDwellingOut": {
+        "properties": {
+          "tied": {
+            "type": "boolean",
+            "title": "Tied",
+            "description": "The rule named one building as the dwelling (`by: dwelling`)."
+          },
+          "rule": {
+            "type": "string",
+            "title": "Rule",
+            "description": "The rule that decided (`largest_nearest_street`)."
+          },
+          "min_ratio": {
+            "type": "number",
+            "title": "Min Ratio",
+            "description": "How many times the next building's area the largest had to be."
+          },
+          "street_margin_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Street Margin M",
+            "description": "How much nearer the typed street than any other the largest had to be, metres (null: the street was not asked)."
+          },
+          "buildings": {
+            "type": "integer",
+            "title": "Buildings",
+            "description": "Buildings on record (40 m2 or more) carrying the address."
+          },
+          "areas_m2": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Areas M2",
+            "description": "Their areas, largest first (at most 20), m2."
+          },
+          "ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ratio",
+            "description": "The largest building's area over the next's: the size margin."
+          },
+          "spread_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spread M",
+            "description": "The greatest distance between two of the buildings, metres."
+          },
+          "street_gap_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Street Gap M",
+            "description": "How much nearer the typed street the nearest building is than the next, metres: the street margin. Null when the street step was not reached or no street of the typed name was found."
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why",
+            "description": "Why nothing was named; null when tied."
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code",
+            "description": "The tier's reason code when nothing was named (BASIS-GEO-036 to -040); the check's own `code` stays the refusal it answered."
+          }
+        },
+        "type": "object",
+        "required": [
+          "tied",
+          "rule",
+          "min_ratio",
+          "street_margin_m",
+          "buildings",
+          "areas_m2",
+          "ratio",
+          "spread_m",
+          "street_gap_m",
+          "why",
+          "code"
+        ],
+        "title": "PlacementDwellingOut",
+        "description": "The dwelling tier of the placement check (`CAPTURE_PIN_DWELLING`, EVAL_REPORT 182): which\nof several buildings carrying the typed address is the house."
       },
       "PlacementGeocoderOut": {
         "properties": {

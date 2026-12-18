@@ -1099,6 +1099,7 @@ class Settings(BaseSettings):
     # (29 of 30 houses). false: as before.
     capture_earth_surface: bool = False
     capture_pin_geocoder: bool = False
+    capture_pin_dwelling: bool = False
     capture_clean_views: bool = True
     capture_frame_margin_px: int = Field(default=170, ge=0, le=600)
     capture_tesseract: str | None = None

@@ -491,6 +491,12 @@ class E:
     # GEO: an outside photo tied to a side of the measured building (EVAL_REPORT 180)
     GEO_PHOTO_NO_STREET = "BASIS-GEO-034"
     GEO_PHOTO_CORNER = "BASIS-GEO-035"
+    # GEO: the dwelling among buildings carrying one address (CAPTURE_PIN_DWELLING, EVAL_REPORT 182)
+    GEO_PIN_DWELLING_CLOSE = "BASIS-GEO-036"
+    GEO_PIN_DWELLING_SPREAD = "BASIS-GEO-037"
+    GEO_PIN_DWELLING_UNREAD = "BASIS-GEO-038"
+    GEO_PIN_DWELLING_NO_STREET = "BASIS-GEO-039"
+    GEO_PIN_DWELLING_STREET = "BASIS-GEO-040"
 
     # SITE: AI-drafted site-item outlines on a top-down view (basis.vision.site_items)
     SITE_NOT_TOP_DOWN = "BASIS-SITE-001"
