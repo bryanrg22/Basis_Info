@@ -866,7 +866,7 @@ def _robust_fit(
     of :func:`fit_compound` gets (cells over :data:`TRIM_M` or 2.5 times the residual off the
     fit left out, up to :data:`TRIMS` times), kept only where at least ``share`` of the cells
     stay on it (the inlier share of RANSAC; a roof that is mostly something else is not this
-    one). Otherwise the first fit, as it was."""
+    one: the trim stops before it would leave fewer). Otherwise the first fit, as it was."""
     best = fit
     for _ in range(TRIMS):
         off = np.abs(h - roof_height(best, rectangle, xy))
@@ -877,7 +877,7 @@ def _robust_fit(
         if refit is None:
             break
         best = refit
-    return best if best.cells >= share * len(h) else fit
+    return best
 
 
 def cut_sides(record: Mapping[str, Any], pin: tuple[float, float] | None = None) -> tuple[str, ...]:

@@ -34605,3 +34605,253 @@ an engineer's misses of 2 or 3 windows on one side. **Not built.** The plan:
 Founder pictures (private): `verification/street_measure/v2/compare_2026-12-17/founder/mo1222/`
 (every model on the gutter line, within 2 % of the drawings, and SAM 3's masks) and
 `founder/md1464/` (the porch misread).
+
+
+## 185. The aerial 3D surface against wings and trees: five candidates on stored grids, none adopted (2026-12-17)
+
+**Question.** Google Earth's 3D-surface drafting (`MEASURE_DRAFTS_EARTH`, off; sections 176, 179,
+181, 183) refuses most houses that have no lidar. Can the reads already stored be drafted more
+often, without a new page load and without a wrong draft, by fixing what makes them fail: a wing
+the cut does not find (h010, a T of two gables), and trees or shrubs at roof height joined to the
+house (h102, h104)?
+
+**Answer.** Not safely, with these five candidates. The one that drafts h010 (corners closer than
+1.5 m taken as one cut) drafts no new held-out house and makes one held-out gutter wrong (h043,
+-9 % to -61 %). The ones that let a tree-joined roof fit (rough cells out of the fit, one roof
+refitted without its far cells) draft 4 more of 20 held-out houses, and 3 of those 4 are wrong
+by over twice the error their row carries. Nothing is adopted: the product's method, its version
+(1) and every recorded output are unchanged, and the candidates stay in `derive` as off-by-default
+options with the harness that compares them. The finding that matters: **the 0.9 m residual limit
+is what keeps a tree-joined outline from a draft.** Relaxing the fit lets the outline, not the roof,
+carry the error.
+
+No page load, no paid call, no cloud change: every number below is derived from grids stored by
+sections 176, 181 and 183.
+
+### 185.1 The standard
+
+* **Wings: cell decomposition.** Kada and McKinley (2009, "3D building reconstruction from LiDAR
+  based on a cell decomposition approach", CMRT09) cut a footprint along its own edges into cells
+  and give each cell a roof primitive; the product's `fit_compound` (section 176) is this, cutting
+  the squared outline at its corner coordinates. The method needs a precise footprint: two edges
+  of one wall that land 0.45 m apart make a 0.45 m cell no roof fits. Merging cut lines closer
+  than a tolerance is the usual generalisation step (Kada's earlier work on simplifying building
+  models for display); the tolerance here is 1.5 m and 2 m, below the 2 m smallest wing.
+* **Trees: geometry without colour.** With no spectral band and no return count (the surface has
+  neither), the published cues are height above the ground model, local roughness or planarity,
+  and the variance of surface normals (Brunn and Weidner 1997; the lidar shell's
+  `lasclassify`-style planarity, section 105). The literature warns that smooth canopies and
+  rough roof edges overlap these cues, more so on photogrammetric surfaces. Here the heights are
+  whole metres on a 0.6 m grid: on the dev grids 7.8 % of roof cells are rough above 0.6 m and only
+  34.3 % of non-roof raised cells are (neighbours' smooth roofs among them). A weak separator,
+  measured before any candidate was scored.
+* **Robust fitting.** RANSAC-style trimming (Schnabel 2007, used by the lidar shell) refits a
+  plane on its inliers; the guard is the share of cells the refit must keep.
+
+### 185.2 Why h010 is refused
+
+h010 (no lidar from any source, section 183) is a main block 13.2 by 17.9 m with a 16 by 9.6 m wing
+off its side, turned about 120 degrees. Squared in the building's frame, the main block's wall
+either side of the wing comes out 0.45 m apart (the cells step along the turned wall). Cut one
+way, the outline leaves a 0.45 m sliver; cut the other, a 1.56 m sliver and a part holding both
+roofs (residual 1.50 m). A part under 2 m wide cannot be a wing, so the cut is given up, and one
+shape over the whole T leaves 1.70 m: refused (`BASIS-AERIAL-004`). With cuts within 1.5 m as one,
+it reads as two gables (main: eave 4.37 m, 41 degrees, residual 0.48 m; wing: eave 3.48 m,
+42 degrees, residual 0.54 m), plan 406 m2 against the footprint's 413 m2. A synthetic turned T
+(`test_a_turned_t_fits_its_two_gables_only_with_the_snap`) reproduces the refusal at 0.2, 0.6 and
+1.0 radians and the two gables with the snap. h010 has no lidar and no drawings, so its draft
+cannot be checked.
+
+### 185.3 The candidates
+
+Each is a keyword option of `basis.geo.earth_surface.derive`, off by default:
+
+* **wings, cuts within 1.5 m (2 m) as one** (`snap_m`): cut positions closer than the tolerance
+  become one cut (the first group keeps its first value, the last its last, the rest the mean).
+* **rough cells out of the fit (0.6 m, 0.8 m)** (`rough_m`, `rough_use="fit"`): a cell whose 5 x 5
+  neighbours miss their own plane by more than the limit leaves the roof's fit; the outline stays.
+* **rough cells out of the building (0.6 m)** (`rough_use="mask"`): the same cells leave the
+  building itself, and the building is the part still joined to the pin.
+* **one roof refitted without far cells (80 %)** (`robust_share`): a single roof over the residual
+  limit is refitted without cells off by more than max(0.5 m, 2.5 x residual), while 80 % stay.
+* **kept to the footprint always** (`keep_always`): the footprint keep (section 176) applied
+  whenever a footprint is on record, not only when the roof is over 1.5 times it.
+* combinations, and **on a refusal only** (`on_refusal`): the product's derivation first; the
+  candidate only where the product read a building and refused its roof.
+
+Frozen before held-out scoring (`verification/earth_fit_wings/v1/frozen.json`: commit `ceef1337`,
+the module's sha256, the primary candidate "wings 1.5 m and rough out of the fit", the
+conservative one "...on a refusal only", the adopt rule). Wrong draft: a roof, siding or gutter
+row off its reference by more than twice its `EARTH_ERROR_PCT` (17.4, 21.8, 39.8 %). Made worse:
+a row's error up by more than 5 points.
+
+### 185.4 Dev grids (14 houses: section 176's 12 and h102, h104 from section 183)
+
+| Setup | Drafted | Newly drafted | Newly refused | Wrong drafts | Product's drafts made worse (points) | Derive (ms) |
+|---|---|---|---|---|---|---|
+| product | 6 of 14 | none | none | h020 (roof), mo1222 (siding) | none | 6 |
+| wings, cuts within 1.5 m as one | 7 of 14 | h010 | none | h020 (roof), mo1222 (siding) | none | 7 |
+| wings, cuts within 2 m as one | 8 of 14 | h010, h024 | none | h020 (roof), h024 (siding, gutter), mo1222 (siding) | none | 7 |
+| rough cells out of the fit (0.6 m) | 9 of 14 | h024, h102, h104 | none | h020 (roof), mo1222 (siding) | none | 29 |
+| rough cells out of the fit (0.8 m) | 8 of 14 | h024, h104 | none | h020 (roof), mo1222 (siding) | none | 28 |
+| rough cells out of the building (0.6 m) | 9 of 14 | h024, h102, h104 | none | h013 (roof), h020 (roof), mo1222 (siding) | h013 (roof +16.8), h016 (roof +5.2) | 28 |
+| one roof refitted without far cells (80 %) | 9 of 14 | h024, h102, h104 | none | h020 (roof), h024 (siding), mo1222 (siding) | none | 6 |
+| kept to the footprint always | 7 of 14 | h102 | none | h020 (roof), mo1222 (siding) | none | 7 |
+| wings 1.5 m and rough out of the fit | 10 of 14 | h010, h024, h102, h104 | none | h020 (roof), mo1222 (siding) | none | 30 |
+| wings 1.5 m and refitted | 10 of 14 | h010, h024, h102, h104 | none | h020 (roof), h024 (siding), mo1222 (siding) | none | 7 |
+| wings 1.5 m, rough out, refitted | 10 of 14 | h010, h024, h102, h104 | none | h020 (roof), mo1222 (siding) | none | 30 |
+| wings 1.5 m, rough out, kept to the footprint always | 10 of 14 | h010, h024, h102, h104 | none | h020 (roof), mo1222 (siding) | none | 31 |
+| wings 1.5 m and rough out, on a refusal only | 10 of 14 | h010, h024, h102, h104 | none | h020 (roof), mo1222 (siding) | none | 21 |
+| wings 1.5 m and refitted, on a refusal only | 10 of 14 | h010, h024, h102, h104 | none | h020 (roof), h024 (siding), mo1222 (siding) | none | 10 |
+
+On dev the combinations draft 10 of 14 and make no product draft worse; h024's rough-fit draft
+has pitch 6.5 degrees against the lidar's 18 (its rows stay inside twice their error). This is why
+the combinations were frozen as the primary candidates.
+
+### 185.5 Held out (20 houses: section 181's 19 scored houses and h044 from section 183)
+
+Drafted, refused, wrong and worse, against the product (derive time is the mean per house):
+
+| Setup | Drafted | Newly drafted | Newly refused | Wrong drafts | Product's drafts made worse (points) | Derive (ms) |
+|---|---|---|---|---|---|---|
+| product | 9 of 20 | none | none | h157 (roof, siding, gutter) | none | 5 |
+| wings, cuts within 1.5 m as one | 9 of 20 | none | none | h043 (gutter), h157 (roof, siding, gutter) | h043 (gutter +51.9) | 5 |
+| wings, cuts within 2 m as one | 9 of 20 | none | none | h134 (gutter), h157 (roof, siding, gutter) | h043 (siding +8.5), h134 (siding +8.3, gutter +20.4) | 6 |
+| rough cells out of the fit (0.6 m) | 13 of 20 | h008, h082, h089, md1464 | none | h008 (roof), h043 (gutter), h082 (siding), h089 (roof), h157 (roof, siding, gutter) | h043 (siding +5.3, gutter +35.0), h134 (siding +10.0) | 27 |
+| rough cells out of the fit (0.8 m) | 12 of 20 | h082, h089, md1464 | none | h043 (gutter), h082 (siding), h089 (roof), h157 (roof, siding, gutter) | h043 (siding +5.7, gutter +35.0) | 26 |
+| rough cells out of the building (0.6 m) | 15 of 20 | h006, h008, h082, h089, md1464, va1914 | none | h006 (roof, gutter), h082 (roof), h134 (roof, gutter), h157 (roof, siding, gutter), md1464 (siding), va1914 (siding) | h043 (roof +8.0, siding +16.6, gutter +22.1), h134 (roof +15.3, gutter +25.8) | 27 |
+| one roof refitted without far cells (80 %) | 13 of 20 | h006, h008, h089, md1464 | none | h006 (gutter), h008 (roof), h089 (roof), h157 (roof, siding, gutter) | none | 5 |
+| kept to the footprint always | 9 of 20 | none | none | h021 (roof), h157 (roof, siding, gutter) | h021 (roof +19.5, siding +5.7) | 5 |
+| wings 1.5 m and rough out of the fit | 13 of 20 | h008, h082, h089, md1464 | none | h008 (roof), h043 (gutter), h082 (siding), h089 (roof), h157 (roof, siding, gutter) | h043 (siding +6.1, gutter +52.0), h134 (siding +10.0) | 27 |
+| wings 1.5 m and refitted | 13 of 20 | h006, h008, h089, md1464 | none | h006 (gutter), h008 (roof), h043 (gutter), h089 (roof), h157 (roof, siding, gutter) | h043 (gutter +51.9) | 6 |
+| wings 1.5 m, rough out, refitted | 15 of 20 | h006, h008, h082, h089, md1464, va1914 | none | h006 (gutter), h008 (roof), h043 (gutter), h082 (siding), h089 (roof), h157 (roof, siding, gutter), va1914 (siding) | h043 (siding +6.1, gutter +52.0), h134 (siding +10.0) | 26 |
+| wings 1.5 m, rough out, kept to the footprint always | 13 of 20 | h008, h082, h089, md1464 | none | h008 (roof), h021 (roof), h043 (gutter), h082 (siding), h089 (roof), h157 (roof, siding, gutter) | h021 (roof +14.4), h043 (siding +6.1, gutter +52.0), h134 (siding +10.0) | 27 |
+| wings 1.5 m and rough out, on a refusal only | 13 of 20 | h008, h082, h089, md1464 | none | h008 (roof), h082 (siding), h089 (roof), h157 (roof, siding, gutter) | none | 19 |
+| wings 1.5 m and refitted, on a refusal only | 13 of 20 | h006, h008, h089, md1464 | none | h006 (gutter), h008 (roof), h089 (roof), h157 (roof, siding, gutter) | none | 8 |
+
+Mean absolute error, percent (pitch in degrees), with the number of houses and the bootstrap 95 %
+interval (10,000 resamples, seed 179), against each house's reference (lidar shell, or HABS
+drawings where section 181 used them; h044 against its later lidar flight):
+
+| Setup | Roof surface | Wall face | Gutter | Eave | Pitch (deg) |
+|---|---|---|---|---|---|
+| product | 8.1 (9; 4.78 to 12.16) | 10.56 (9; 4.49 to 18.71) | 18.25 (9; 8.67 to 29.27) | 9.67 (9; 4.65 to 15.49) | 5.57 (9; 2.94 to 8.12) |
+| wings, cuts within 1.5 m as one | 8.2 (9; 4.96 to 12.2) | 10.9 (9; 5.04 to 18.86) | 24.02 (9; 11.1 to 37.91) | 10.05 (9; 4.95 to 15.87) | 6.11 (9; 3.07 to 9.21) |
+| wings, cuts within 2 m as one | 8.25 (9; 4.5 to 12.52) | 12.48 (9; 7.06 to 19.84) | 20.5 (9; 8.77 to 33.46) | 10.47 (9; 5.34 to 16.22) | 5.61 (9; 3.0 to 8.09) |
+| rough cells out of the fit (0.6 m) | 10.65 (12; 6.07 to 15.99) | 12.84 (13; 7.78 to 18.71) | 17.93 (12; 8.69 to 28.08) | 11.97 (13; 6.34 to 18.27) | 4.48 (12; 2.5 to 6.57) |
+| rough cells out of the fit (0.8 m) | 9.69 (11; 5.32 to 15.31) | 11.79 (12; 6.43 to 18.3) | 19.47 (11; 9.77 to 29.93) | 11.3 (12; 5.1 to 18.45) | 4.27 (11; 2.18 to 6.61) |
+| rough cells out of the building (0.6 m) | 13.95 (13; 8.29 to 20.53) | 14.51 (15; 9.5 to 20.25) | 21.92 (13; 12.04 to 32.94) | 12.29 (15; 7.83 to 17.09) | 4.74 (13; 2.63 to 7.02) |
+| one roof refitted without far cells (80 %) | 11.56 (12; 6.79 to 17.04) | 9.69 (13; 5.23 to 15.48) | 17.17 (12; 8.46 to 27.47) | 9.85 (13; 5.54 to 14.53) | 4.47 (12; 2.37 to 6.78) |
+| kept to the footprint always | 10.61 (9; 6.12 to 15.61) | 11.03 (9; 4.87 to 19.06) | 16.45 (9; 6.08 to 28.05) | 11.15 (9; 6.16 to 16.63) | 6.62 (9; 3.67 to 10.04) |
+| wings 1.5 m and rough out of the fit | 10.88 (12; 6.46 to 16.12) | 12.9 (13; 7.84 to 18.75) | 19.34 (12; 8.92 to 31.33) | 13.1 (13; 7.7 to 19.05) | 5.29 (12; 2.8 to 8.02) |
+| wings 1.5 m and refitted | 11.63 (12; 6.89 to 17.1) | 9.92 (13; 5.65 to 15.63) | 21.49 (12; 10.81 to 33.67) | 10.11 (13; 5.73 to 14.79) | 4.87 (12; 2.47 to 7.58) |
+| wings 1.5 m, rough out, refitted | 10.74 (13; 6.66 to 15.53) | 17.83 (15; 9.52 to 29.44) | 20.93 (13; 10.78 to 32.42) | 13.44 (15; 8.24 to 19.15) | 4.92 (13; 2.53 to 7.52) |
+| wings 1.5 m, rough out, kept to the footprint always | 12.35 (12; 7.66 to 17.37) | 12.5 (13; 7.27 to 18.44) | 19.22 (12; 8.81 to 31.31) | 13.29 (13; 7.99 to 19.13) | 4.85 (12; 2.68 to 7.38) |
+| wings 1.5 m and rough out, on a refusal only | 11.0 (12; 6.48 to 16.26) | 11.59 (13; 6.15 to 17.61) | 14.99 (12; 7.11 to 24.35) | 11.82 (13; 6.3 to 17.95) | 5.07 (12; 2.98 to 7.23) |
+| wings 1.5 m and refitted, on a refusal only | 11.56 (12; 6.79 to 17.04) | 9.69 (13; 5.23 to 15.48) | 17.17 (12; 8.46 to 27.47) | 9.85 (13; 5.54 to 14.53) | 4.47 (12; 2.37 to 6.78) |
+
+Paired against the product on the houses both drafted (mean change in absolute error, points,
+interval; houses where the candidate was nearer / the product nearer):
+
+| Setup | Roof surface | Wall face | Gutter |
+|---|---|---|---|
+| wings, cuts within 1.5 m as one | +0.1 (+0.0 to +0.31), 0 / 1 | +0.34 (+0.0 to +1.01), 0 / 1 | +5.77 (+0.0 to +17.31), 0 / 1 |
+| wings, cuts within 2 m as one | +0.16 (-0.65 to +0.96), 1 / 2 | +1.92 (+0.0 to +4.65), 0 / 3 | +2.25 (-0.08 to +6.81), 1 / 2 |
+| rough cells out of the fit (0.6 m) | -0.46 (-1.06 to +0.03), 4 / 2 | +1.81 (-0.05 to +4.19), 2 / 4 | +3.92 (-0.01 to +11.71), 3 / 3 |
+| rough cells out of the fit (0.8 m) | -0.35 (-0.77 to -0.0), 4 / 0 | +1.28 (+0.01 to +2.86), 0 / 4 | +3.91 (-0.01 to +11.7), 1 / 2 |
+| rough cells out of the building (0.6 m) | +3.29 (+0.51 to +6.8), 0 / 6 | +1.81 (-0.57 to +5.75), 3 / 3 | +5.37 (-0.07 to +12.83), 1 / 5 |
+| one roof refitted without far cells (80 %) | +0.0 (+0.0 to +0.0), 0 / 0 | +0.0 (+0.0 to +0.0), 0 / 0 | +0.0 (+0.0 to +0.0), 0 / 0 |
+| kept to the footprint always | +2.52 (+0.0 to +6.85), 0 / 2 | +0.47 (-0.5 to +1.9), 1 / 1 | -1.81 (-4.26 to +0.0), 2 / 0 |
+| wings 1.5 m and rough out of the fit | -0.15 (-0.77 to +0.34), 3 / 3 | +1.89 (-0.05 to +4.36), 2 / 4 | +5.8 (-0.01 to +17.36), 3 / 3 |
+| wings 1.5 m and refitted | +0.1 (+0.0 to +0.31), 0 / 1 | +0.34 (+0.0 to +1.01), 0 / 1 | +5.77 (+0.0 to +17.31), 0 / 1 |
+| wings 1.5 m, rough out, refitted | -0.15 (-0.77 to +0.34), 3 / 3 | +1.89 (-0.05 to +4.36), 2 / 4 | +5.8 (-0.01 to +17.36), 3 / 3 |
+| wings 1.5 m, rough out, kept to the footprint always | +1.81 (-0.44 to +5.28), 3 / 4 | +1.32 (-1.01 to +4.03), 3 / 4 | +5.64 (-1.38 to +17.79), 3 / 4 |
+| wings 1.5 m and rough out, on a refusal only | +0.0 (+0.0 to +0.0), 0 / 0 | +0.0 (+0.0 to +0.0), 0 / 0 | +0.0 (+0.0 to +0.0), 0 / 0 |
+| wings 1.5 m and refitted, on a refusal only | +0.0 (+0.0 to +0.0), 0 / 0 | +0.0 (+0.0 to +0.0), 0 / 0 | +0.0 (+0.0 to +0.0), 0 / 0 |
+
+Read with care: the error columns score each candidate on the houses it drafts, so a candidate
+that drafts more is scored on more (and harder) houses. The tables that decide are the first
+and the paired one.
+
+* The merged cut (1.5 m) drafts nothing new held out; on h043, a low roof the product drafts as
+  one 8-degree gable (lidar 17.7), it opens a cut and the information criterion prefers two
+  wings, one of them flat: the gutter goes from -9 % to -61 %.
+* Rough cells out of the fit draft h008, h082, h089 and md1464. md1464 is right (perimeter +0.6 %,
+  eave +0.7 %, wall face +1.3 %). h008 and h089 are wrong by their outline: a tree joined to the
+  roof (h089: plan 168 m2 against the lidar's 127, roof surface +30 %). h082 is wrong by its eave
+  (+39 %). The 0.9 m residual limit had been refusing exactly these.
+* Taking the rough cells out of the building cuts roofs as well as trees (h134 roof +15 points,
+  h043 siding +17): rough roof edges are rough at whole-metre heights.
+* "On a refusal only" leaves every product draft as it was (paired change 0.0 everywhere), and
+  drafts the same four new houses, three of them wrong.
+* Derive time: the product about 5 ms a house; roughness adds about 22 ms; on a refusal only about
+  19 ms. None matters beside the capture's minutes.
+
+**Verdict against the rule frozen beforehand** (adopt only if it drafts more held-out houses at
+equal or better held-out error, makes no product draft worse beyond noise, and adds no wrong
+draft): no candidate passes. The merged cut makes a draft worse; every candidate that drafts more
+adds wrong drafts.
+
+### 185.6 What was not done right first, and checks
+
+* The first held-out run (`run_heldout_1`) scored all 24 held-out grids, including the four strip
+  houses (h171, h188, h090, h120), whose lidar drafts section 181 sets aside as the mistake under
+  test. `run_heldout_2` scores section 181's own list plus h044; no candidate, threshold or line of
+  code changed between the two. (On the strip houses, rough cells out of the fit also drafts h090
+  and h188, which the product refuses; they have no trusted reference.)
+* Section 181 reproduces: the harness on section 181's inputs gives section 181's
+  `earth_surface.json` exactly, with the derive times left out and only the new keys added.
+  `derive` on main and on this branch gives byte-identical records for 494 of 494 grid-and-setup
+  pairs (38 grids, section 179's 13 setups), with the new options left out, set off explicitly,
+  and with `on_refusal=True` and no candidate.
+* One change after scoring: `_robust_fit`'s last guard (keep the refit only if 80 % of cells
+  stayed) could never fire, since the trim stops before it would leave fewer; a planted mistake
+  that dropped it was therefore undetectable, and the guard is removed. Dev and held-out JSON
+  re-run identical. Recorded in `frozen.json`'s amendments.
+
+### 185.7 Tests, and the mistakes planted to show they catch
+
+`tests/unit/geo/test_earth_surface.py` adds 9 tests, 11 cases (cut positions merged; h010's own outline cut
+into its two wings only with the merge; a turned T at three angles; roughness tells a plane from a
+bumpy crown; rough cells leave the fit and not the outline, and leave the building in mask mode;
+the refit needs its share; kept to the footprint always; on a refusal only never changes a draft
+and never retries a building not read; every candidate off by default). `tests/unit/evals/
+test_earth_surface_eval.py` adds 3 (wrong past twice a row's error; each candidate set against the
+product house by house; the candidates run beside the product on every house). Twenty-two planted
+mistakes, each caught by a named test (`planted185.json`): the merge's end group and its chaining;
+the merge not passed through slabs, compound fit or `derive`; roughness over the whole square or on
+3 cells; rough cells off the building in fit mode, the smooth cells left out instead, rough cells
+kept in the fit; the refit keeping any share, never trimming, or refitting a roof that already
+fits; the always-keep ignored or mislabelled; "on a refusal only" changing a draft or retrying a
+building not read; the merge on by default; a wrong draft at once the row's error; a worse draft
+counted when better; newly refused counted the other way; the candidate list starting at a
+section 179 fix. Two were missed on the first pass (the refit's share, the retry of a building not
+read). The second showed the test used a grid no candidate changed; it now uses a crown to the
+grid's edge that the mask would free. The first was the dead guard above; the plant now drops the
+share from the trim's stopping rule, and is caught.
+
+### 185.8 Verified, and not
+
+* Verified: every number above, from stored grids; section 181's outputs reproduce; the product's
+  records byte-identical; the tests and plants.
+* Not verified: h010's two-gable draft (no lidar, no drawings); whether h089's outline strip is
+  tree or building (not checked on the ground); any house beyond the 14 dev and 20 held-out grids;
+  live capture (no page loads were allowed).
+* Seen afterwards, not frozen, not adopted: the merged cut **on a refusal only** would leave every
+  held-out draft as it is (the merge drafted no new held-out house and only changed h043, a product
+  draft) and still draft h010. It drafts no more held-out houses, so it does not meet the rule;
+  it is the next candidate if more T-shaped houses without lidar turn up, scored on new grids.
+
+### 185.9 Recommendation
+
+Keep `MEASURE_DRAFTS_EARTH` and section 176's method as they are. Trees joined to a roof are an
+outline problem, not a fit problem: the next step is a better outline (the footprint on record as
+a limit the surface may not grow past by more than a margin, scored on the same held-out list),
+not a looser fit. The candidates stay as options so the next one is measured beside them.
+
+Files: `basis/geo/earth_surface.py` (the options), `evals/earth_surface.py` (the setups and the
+drafted/wrong/worse tables), the two test files. Private runs under
+`$BASIS_EVAL_DATA_DIR/verification/earth_fit_wings/v1/` (`run_dev_1/`, `run_heldout_2/`,
+`frozen.json`, `planted185.json`); founder pictures under `run_2026-12-17/founder/` (`h010/`: the
+cut refused and the two wings; `h104/`: a canopy joined to a no-lidar house and the draft rough
+cells would make; `h089_held_out/`: why it is not turned on).
