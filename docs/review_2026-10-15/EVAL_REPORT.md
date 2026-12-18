@@ -36781,3 +36781,153 @@ no tier reads).
 `verification/pin_tiers_together/v1/`, both in `evals.registry`: `run1` (its checks made on the
 commit that froze the judging rule) and `run2` (the repeat, on the code as merged). The two agree
 member for member on all 458 checks in all six setups. Each run takes about 30 s.
+
+## 196. Twenty more typed addresses through the product's own search (2026-12-18)
+
+Everything said so far about a typed address (sections 174, 177 and 195) rests on 30 addresses
+whose first pin came from a real search: the product typing the line into the viewer and taking
+the point the search lands on. This section adds 20 houses that never had one, by the same
+method, and scores them with section 195's harness unchanged. It is also the first time the
+three further tiers ran inside a live capture as shipped defaults (section 194), so the live
+check is held against the harness's replay on the same addresses. **The product is unchanged**:
+a harness, its tests and this record. No paid call, no model (tokens 0, $0); 20 signed-out page
+loads.
+
+**Answer.** All 20 searches landed on or within 8 m of a building the address names, and the
+check named a building for all 20: **none was refused**, so no tier was asked. Against section
+140's labelled footprint, **17 are the house and 3 are another building** (h032, h054, h057).
+Read from the pictures afterwards, at all three the check named the larger building at the
+address and the labelled footprint is a smaller building behind or beside it on the same
+property (196.4); that reading is one person's and is not the frozen truth. With section 195's
+30, the typed addresses are now **50: 41 the house, 3 another building by the label, 6 refused**
+(40 / 3 / 7 with no tier). The live capture and the replay agree on all 20, member for member.
+
+### 196.1 Which houses, and how they were run
+
+**The houses, frozen before any capture.** Section 130's draw in draw order, the houses section
+140 labelled with an address on record: the list section 174 took its first 20 from
+(`evals.typed_address_runs.private_addresses`), less those 20 and less the 21 others that
+already have a search pin (section 140's 29-house sample). The next 20 are h031, h032, h033,
+h035, h040, h043, h044, h047, h048, h049, h050, h052, h053, h054, h056, h057, h058, h060, h062
+and h064. The ids, a hash of the typed lines, the truth, the scoring rule and the caps were
+written to `frozen.json` at commit `cfd15e76`, before the stack was started; the capture stage
+refuses to run on any other list. No HABS house is among them (all ten were typed in 174).
+
+**The method, as section 174's.** The product at main `67857428` on its own local stack (a
+fresh database, its own Temporal, the API and the capture worker; every setting at its shipped
+default, so `PROPERTY_CAPTURE`, `PUBLIC_GEO`, `CAPTURE_PIN_CHECK=move` and the three tiers are
+on; `CAPTURE_HISTORY` and `CAPTURE_STREET_VIEW` off as in 174; no model keys). Per address the
+harness (`evals/typed_address_more.py`) creates a study, puts the pin with the typed line only,
+and asks for a capture through section 174's own function: the capture searches the line in
+the signed-out viewer, runs the placement check on where the search lands and takes its six
+views. Two things differ from 174, neither touching the pin: the pin is not confirmed and no
+gather is asked (only the pin is in question here), and the page loads are held tighter.
+
+**The page loads.** One per address. Each local stack keeps its own ledger, so the product's
+governor sees only its own; before every load the harness reads every local database's ledger
+and waits: at most 5 in any hour and 30 in any 24 hours over all of them, and 12 minutes (plus
+up to 2 at random) after the last. The stack's own caps were set to 5 an hour and 26 a day
+(another database held 4 loads from the night before). A block signal or an open breaker stops
+the run at once and nothing is retried. Used: **20 loads**, the first at 14:42 and the last at 18:48 UTC, 12 to 14 minutes apart, never
+more than 5 in an hour; **24 in the trailing 24 hours** over every ledger. No block
+signal, no pause, the breaker never opened; 20 of 20 captures succeeded with six views each
+(median 146 s, at most 157 s).
+
+**Truth and scoring.** `evals.pin_tiers_together.judge` and `summarize`, unchanged: the named
+building is the labelled footprint (`house`) or not (`another building`); a refusal is never
+wrong; where the check alone refuses and section 182 labelled the house, that label is the
+truth (it did not arise: nothing was refused). The six setups run from the search's point on
+one set of recorded public answers (section 195's, plus 40 new free requests for the footprints
+and address points round the 20 new points; the repeat run asked none and agrees on all 20
+checks in all six setups).
+
+### 196.2 The counts
+
+Each cell is **house / another building / refused**.
+
+| Checks | No tier | All three (shipped) |
+|---|---|---|
+| The 20 new typed addresses | 17 / 3 / 0 | **17 / 3 / 0** |
+| Section 195's 30 typed addresses | 23 / 0 / 7 | 24 / 0 / 6 |
+| Typed addresses together (50) | 40 / 3 / 7 | **41 / 3 / 6** |
+| The private houses among them (40) | 35 / 3 / 2 | 36 / 3 / 1 |
+| Every check that starts from a search pin (79, with section 140's 29) | 66 / 4 / 9 | 68 / 4 / 7 |
+| Every check (478) | 400 / 30 / 48 | 411 / 30 / 37 |
+
+- Every setup gives the same 17 / 3 / 0 on the new 20: a tier is asked only on a refusal, and
+  there was none. The 20 checks that name a building alone are identical with all three on.
+- How the 20 were tied: the address point 17 times, the footprint's recorded address 3 times.
+  The search landed on the named building 18 times; twice the check moved the pin onto it
+  (h044 6.2 m, h054 7.3 m).
+- The rows mix two ways of judging and should be read with that in mind: section 195's 30 are
+  judged by the pictures where the check decided as its live capture did (section 177), the new
+  20 by the labelled footprint alone, as frozen.
+- The 6 typed addresses still refused are section 195's (five HABS houses and h015).
+
+### 196.3 Live against replay
+
+The capture worker's own check (live, with the Census geocoder, the parcel layers and the
+dwelling rule handed to it by the shipped settings) and the harness's `shipped` setup from the
+same searched point give the same decision at **20 of 20**: status, the record that tied, code,
+the point and the outline. No tier's record appears on any of the 20 live checks. So the first
+live captures with the three tiers on as defaults behaved as the replay says, on addresses
+where no tier had work to do; a live capture where a tier is asked is still section 177.4's h005
+(geocoder and parcel only).
+
+### 196.4 The three on another building, by the pictures
+
+`pictures/<id>/03.jpg` draws the search's point, the pin after the check, the building named
+and the labelled footprint on the capture's own straight-down view. Looked at after the tables
+were printed, by one reader (`judged.json`, private):
+
+| House | The check named | The labelled footprint | Reading |
+|---|---|---|---|
+| h054 | the large many-winged house, 337 m2 (pin moved 7.3 m onto it) | a detached garage at the head of the drive, 160 m2, 45 m away | the check is on the house; the label is an outbuilding |
+| h032 | the larger building by the road, 146 m2 | a smaller building 32 m behind it in the same yard, 68 m2 | the named building looks like the house |
+| h057 | the larger building on the street corner, 193 m2 | a smaller building behind it on the same lot, 98 m2 | cannot say which is the dwelling; the named one is the larger |
+
+In each the address point sits on the larger building while the footprint data records the
+address on the smaller one, which is the footprint section 130's draw happened to pick: the
+h086 pattern of section 195. None of the three looks like a neighbour's house (lot lines were
+not read). The same three houses
+are 5 of the 27 "another building" checks sections 177 and 195 carry from the Census and
+Nominatim pins, and the building named there is the one named here. This section does not
+relabel them: the frozen count stands at 3, and a second reader or the dwelling rule's size
+test would be the way to settle it.
+
+### 196.5 What this says, and what is not verified
+
+- On 20 more private houses the typed search and the check did what section 174 measured:
+  every search on or beside the right property, no pin on a neighbour's house, and the check
+  naming a building every time. Refusals among private houses are now 2 of 40 with no tier, 1 of
+  40 with the tiers.
+- **Not verified: which building is the dwelling at h032, h054 and h057.** By the label the
+  check is wrong at 3 of 20; by one reader's pictures it is right at 2 and unclear at 1. A
+  wrong-building rate for typed addresses cannot be stated from this until those are settled.
+- No refusal occurred, so this run adds nothing about the tiers' rescues (still 11 at 9 houses,
+  section 195) or about a wrong building named by a tier.
+- All 20 houses come from one draw of houses with an address on record in the public footprint
+  or address-point data; an address with no record near it (section 174's mo1224) is the case
+  the check refuses, and none was drawn here. No HABS or rural route address is among the 20.
+- One day's captures from one network, spaced 12 minutes apart; not a load test, and no
+  statement about what the viewer allows at a higher rate.
+- The viewer's date could not be read (`CAPTURE_DATE_UNREAD`) on a view in 16 of 20 captures,
+  as in section 174; not looked into here.
+- The public answers are the day's; the pictures were judged by one person after the tables.
+
+### 196.6 Tests and records
+
+`tests/unit/evals/test_typed_address_more.py` (new, 39 tests; no network, the API faked): the
+choice and its freeze, the caps, stopping on a block signal, what becomes a case, the live
+check against the replay, the adding to section 195's counts. 45 mistakes were planted in the
+harness one at a time; 44 fail a test, and the one that survives checks the frozen order a
+second way, which the order-bound hash of the lines already holds. Gates: ruff, format, plain
+mypy (632 files), the catalogue, OpenAPI, the rule fingerprints and the client-data guard pass;
+the unit suite with the provider keys unset, 10,099 passed and 16 skipped.
+
+Files: `backEnd/evals/typed_address_more.py` (new: `addresses`, `freeze`, `capture`, `cases`,
+`pictures`, `report`), the test file, `backEnd/tests/LEDGER.md`. Private, under
+`$BASIS_EVAL_DATA_DIR/verification/typed_address_more/v1/` (in `evals.registry`):
+`run_2026-12-18/` (`addresses.json`, `frozen.json`, `captures.json`, `capture.log`, `source/`,
+`run1/` and `run2/` (the six setups, twice), `pictures/`, `judged.json`,
+`typed_address_more.json`, the run record) and the stack script `stack.sh` beside it.
