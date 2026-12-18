@@ -590,6 +590,19 @@ async def test_the_shells_sides_carry_their_own_wall_height_when_the_ground_was_
     assert {k: v for k, v in sides["east"].items() if k not in ("grade_m", "wall_height_m")} == {
         k: v for k, v in before["east"].items() if k not in ("grade_m", "wall_height_m")
     }
+    # GEO_SHELL_SIDE_GRADE_RULE=ramp (EVAL_REPORT 200): grounds stored for the ramp are served
+    # by it, whatever the setting when the route answers; the same grounds unmarked, by the line.
+    near = shell.side_grades_record(
+        (shell.SideGrade("north", 0.0, 0.4, 80), shell.SideGrade("east", 90.0, -1.5, 60)),
+        strip_m=shell.SIDE_GRADE_RAMP_STRIP_M,
+        rule="ramp",
+    )
+    ramp = await serve({**plain, "side_grades": near})
+    assert ramp["north"]["grade_m"] == 0.4
+    assert ramp["north"]["wall_height_m"] == pytest.approx(3.0 - 0.6 * 0.4)
+    assert ramp["east"]["wall_height_m"] == 4.5
+    unmarked = await serve({**plain, "side_grades": {k: v for k, v in near.items() if k != "rule"}})
+    assert unmarked["north"]["wall_height_m"] == 3.0 and unmarked["east"]["wall_height_m"] == 4.5
 
 
 async def test_a_capture_also_queues_a_gather_and_never_fails_for_it(

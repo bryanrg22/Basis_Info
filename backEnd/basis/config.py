@@ -1347,6 +1347,21 @@ class Settings(BaseSettings):
     # sides of 158 houses, 91 (14 %) are 0.5 m or more from the building's ground, on 50
     # houses. Nothing priced uses it: the siding row keeps the building's height. off: no
     # side's ground is read, as before.
+    # GEO_SHELL_SIDE_GRADE_RULE (line; EVAL_REPORT 200; with GEO_SHELL_SIDE_GRADES): under the
+    # squared roof outline (GEO_LIDAR_OUTLINE, the default since section 194) the one house
+    # whose sloped wall chose the 0.5 m line reads that side 0.46 m from the building's ground
+    # instead of 0.63 m, and its wall is 19 % short again; 17 of 660 sides cross the line
+    # between the two outlines. ramp: a side's ground is read 0.5 to 3 m outside the roof
+    # outline (a metre deeper) and taken in a share that rises from none at 0.25 m to all of
+    # it at 0.5 m, so no side changes by its whole ground at one line; the stored record is
+    # marked and the API reads the mark. Measured on 16 walls under the squared outline: the
+    # two sloped walls -1.8 and +2.5 % (today's rule -19.2 and +0.1 %), no other wall more
+    # than 2.0 points worse, 18 sides of 660 moved over 5 % by the outline against 22; it
+    # gives 218 sides their own height where today's rule gives 87, by 0.33 m at the median,
+    # and no side of the 58 level houses moves over 0.15 m. The largest change is 1.59 m, at a
+    # side where the deeper strip reaches other ground than the 2 m strip. Both sloped walls
+    # were seen before the rule was frozen. line: section 153's rule, as before. Nothing priced
+    # uses either.
     # GEO_SHELL_KEEP (larger; EVAL_REPORT 154; needs GEO_STRUCTURE): the lidar joins a roof to
     # a neighbour's or to a tree crown that touches it, and the size check then refuses the
     # building (or, under twice the footprint, drafts it too large). larger: a roof whose
@@ -1431,6 +1446,7 @@ class Settings(BaseSettings):
     geo_shell_old_classes: Literal["off", "read"] = "read"
     geo_shell_wall_planes: Literal["keep", "drop"] = "drop"
     geo_shell_side_grades: Literal["off", "read"] = "read"
+    geo_shell_side_grade_rule: Literal["line", "ramp"] = "line"
     geo_shell_keep: Literal["off", "larger"] = "larger"
     geo_lidar_suffix_year: bool = True
     geo_shell_height_reads: int = Field(default=9, ge=1, le=25)

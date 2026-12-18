@@ -4,6 +4,7 @@ Synthetic clouds whose ground is known; no network."""
 
 from __future__ import annotations
 
+import itertools
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -290,6 +291,51 @@ def test_a_side_has_its_own_height_only_where_its_ground_is_half_a_metre_off(
     assert fc.side_height_m(3.0, grade) == pytest.approx(want)
 
 
+@pytest.mark.parametrize(
+    ("grade", "want"),
+    [
+        (None, 3.0),  # no ground read at that side
+        (0.0, 3.0),
+        (0.25, 3.0),  # where the ramp starts: nothing yet
+        (-0.25, 3.0),
+        (0.3, 3.0 - 0.2 * 0.3),  # a fifth of the way up the ramp: a fifth of the ground
+        (-0.375, 3.0 + 0.5 * 0.375),  # half way
+        (-0.46, 3.0 + 0.84 * 0.46),  # the side today's line leaves at the building's height
+        (0.5, 2.5),  # the top: all of it, as the line gives
+        (-0.5, 3.5),
+        (-2.0, 5.0),
+    ],
+)
+def test_the_ramp_takes_a_rising_share_of_a_sides_ground(grade: float | None, want: float) -> None:
+    assert fc.SIDE_GRADE_RAMP_M == (0.25, 0.5)
+    assert fc.side_height_m(3.0, grade, "ramp") == pytest.approx(want)
+    # From the top of the ramp on, the two rules are one; the default is the line.
+    if grade is None or abs(grade) >= 0.5 or abs(grade) <= 0.25:
+        assert fc.side_height_m(3.0, grade, "ramp") == fc.side_height_m(3.0, grade)
+    assert fc.side_height_m(3.0, grade) == fc.side_height_m(3.0, grade, "line")
+
+
+def test_the_ramp_has_no_step() -> None:
+    steps = [fc.side_height_m(3.0, -g / 1000.0, "ramp") for g in range(0, 801)]
+    assert max(b - a for a, b in itertools.pairwise(steps)) < 0.004  # the line steps 0.5 m
+    assert all(b >= a for a, b in itertools.pairwise(steps))  # lower ground: never shorter
+    line = [fc.side_height_m(3.0, -g / 1000.0) for g in range(0, 801)]
+    assert max(b - a for a, b in itertools.pairwise(line)) == pytest.approx(0.5, abs=0.002)
+
+
+def test_the_rule_is_read_from_the_stored_record() -> None:
+    grades = (shell.SideGrade("east", 90.0, -0.4, 95),)
+    plain = shell.side_grades_record(grades)
+    assert "rule" not in plain and fc.side_grade_rule(plain) == "line"
+    assert plain == shell.side_grades_record(grades, strip_m=shell.SIDE_GRADE_STRIP_M, rule="line")
+    marked = shell.side_grades_record(grades, strip_m=shell.SIDE_GRADE_RAMP_STRIP_M, rule="ramp")
+    assert marked["rule"] == "ramp" and marked["strip_m"] == [0.5, 3.0]
+    assert marked["sides"] == plain["sides"] and marked["method"] == plain["method"]
+    assert fc.side_grade_rule(marked) == "ramp"
+    for odd in (None, [], "ramp", {"rule": "RAMP"}, {"rule": None}, {"rule": "slope"}, {}):
+        assert fc.side_grade_rule(odd) == "line"
+
+
 # ------------------------------------------------------------------ the record and the API
 
 
@@ -326,6 +372,24 @@ def test_the_record_and_what_the_api_shows() -> None:
     assert (by["south"]["grade_m"], by["south"]["wall_height_m"]) == (None, 3.3)
     assert by["west"]["grade_m"] == 0.6 and by["west"]["wall_height_m"] == pytest.approx(2.7)
     assert shown["eave_main_m"] == 3.3  # the building's one height is still served
+    # The same sides stored for the ramp (EVAL_REPORT 200): the route reads the mark.
+    near = (
+        shell.SideGrade("north", 0.0, 0.04, 210),
+        shell.SideGrade("east", 90.0, -0.46, 95),
+        shell.SideGrade("south", 180.0, None, 2),
+        shell.SideGrade("west", 270.0, 0.6, 80),
+    )
+    by_line = _shell_out({**record, "side_grades": shell.side_grades_record(near)})
+    ramp = shell.side_grades_record(near, strip_m=shell.SIDE_GRADE_RAMP_STRIP_M, rule="ramp")
+    by_ramp = _shell_out({**record, "side_grades": ramp})
+    assert by_line is not None and by_ramp is not None
+    line_sides = {s["side"]: s for s in by_line["sides"]}  # type: ignore[union-attr]
+    ramp_sides = {s["side"]: s for s in by_ramp["sides"]}  # type: ignore[union-attr]
+    assert line_sides["east"]["wall_height_m"] == 3.3  # 0.46 m: under the line
+    assert ramp_sides["east"]["wall_height_m"] == pytest.approx(3.3 + 0.84 * 0.46)
+    assert ramp_sides["east"]["grade_m"] == -0.46
+    for name in ("north", "south", "west"):
+        assert ramp_sides[name] == line_sides[name]
     # A shell stored before the setting, or with it off: the sides as they were.
     plain = _shell_out({k: v for k, v in record.items() if k != "side_grades"})
     assert plain is not None
@@ -401,6 +465,37 @@ async def test_the_gather_keeps_the_sides_ground_beside_the_shell_when_asked(
     out = _lidar_out(store.finished[gid]["lidar"])
     assert out is not None and out.shell is not None
     assert all(s.wall_height_m == out.shell.eave_main_m for s in out.shell.sides)
+    assert kept["strip_m"] == [0.5, 2.0] and "rule" not in kept
+    assert "GEO_SHELL_SIDE_GRADE_RULE" not in store.finished[gid]["lidar"]["settings"]
+
+    # GEO_SHELL_SIDE_GRADE_RULE=line is the gather above, to the member.
+    line = GatherConfig(**base, shell_side_grades="read", shell_side_grade_rule="line")  # type: ignore[arg-type]
+    store, gatherer, gid, _ = setup(tmp_path, servers(), line)
+    assert await gatherer.run(gid) == "succeeded"
+    same = store.finished[gid]["lidar"]
+    assert same["shell"]["side_grades"] == kept and same["settings"] == on.lidar_settings()
+
+    # ramp: the ground read a metre deeper, the record and the settings marked.
+    ramp = GatherConfig(**base, shell_side_grades="read", shell_side_grade_rule="ramp")  # type: ignore[arg-type]
+    store, gatherer, gid, _ = setup(tmp_path, servers(), ramp)
+    assert await gatherer.run(gid) == "succeeded"
+    deep = store.finished[gid]["lidar"]
+    marked = deep["shell"]["side_grades"]
+    assert marked["rule"] == "ramp" and marked["strip_m"] == [0.5, 3.0]
+    assert [s["side"] for s in marked["sides"]] == ["north", "east", "south", "west"]
+    assert all(
+        m["points"] > k["points"] for m, k in zip(marked["sides"], kept["sides"], strict=True)
+    )
+    assert deep["settings"]["GEO_SHELL_SIDE_GRADE_RULE"] == "ramp"
+    assert {k: v for k, v in deep["shell"].items() if k not in drop} == {
+        k: v for k, v in plain.items() if k not in drop
+    }  # the shell itself is still the shell it was
+
+    # The rule alone, with the sides' ground off: nothing is read and nothing is marked.
+    alone = GatherConfig(**base, shell_side_grade_rule="ramp")  # type: ignore[arg-type]
+    store, gatherer, gid, _ = setup(tmp_path, servers(), alone)
+    assert await gatherer.run(gid) == "succeeded"
+    assert "side_grades" not in store.finished[gid]["lidar"]["shell"]
 
 
 def test_the_setting_and_its_default() -> None:
@@ -414,3 +509,11 @@ def test_the_setting_and_its_default() -> None:
     assert GatherConfig.of(other).shell_side_grades == "off"
     with pytest.raises(ValueError):
         Settings(_env_file=None, env="test", geo_shell_side_grades="walls")  # type: ignore[arg-type]
+    # EVAL_REPORT 200: the ramp ships off.
+    assert plain.geo_shell_side_grade_rule == "line"
+    assert GatherConfig.of(plain).shell_side_grade_rule == "line"
+    assert GatherConfig().shell_side_grade_rule == "line"
+    ramp = Settings(_env_file=None, env="test", geo_shell_side_grade_rule="ramp")
+    assert GatherConfig.of(ramp).shell_side_grade_rule == "ramp"
+    with pytest.raises(ValueError):
+        Settings(_env_file=None, env="test", geo_shell_side_grade_rule="slope")  # type: ignore[arg-type]

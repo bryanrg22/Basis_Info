@@ -368,7 +368,7 @@ def _own_heights(found: list[dict[str, object]], record: dict[str, object]) -> N
         grade = grades[side["side"]]
         own = float(grade) if isinstance(grade, (int, float)) else None
         side["grade_m"] = own
-        side["wall_height_m"] = facade.side_height_m(float(eave), own)
+        side["wall_height_m"] = facade.side_height_m(float(eave), own, facade.side_grade_rule(kept))
 
 
 def _lidar_out(

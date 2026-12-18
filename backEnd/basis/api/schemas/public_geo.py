@@ -281,13 +281,16 @@ class ShellSideOut(ResponseModel):
         description="With `GEO_SHELL_SIDE_GRADES`: the ground at this side less the building's "
         "one ground (minus: this side's ground is lower, its wall taller). The median of the "
         "lidar ground points 0.5 to 2 m outside the roof outline on this side (EVAL_REPORT "
-        "153). Null when it was not read or too few ground points are there.",
+        "153; 0.5 to 3 m where the gather ran with `GEO_SHELL_SIDE_GRADE_RULE=ramp`, "
+        "EVAL_REPORT 200). Null when it was not read or too few ground points are there.",
     )
     wall_height_m: float | None = Field(
         default=None,
         description="With `GEO_SHELL_SIDE_GRADES`: this side's own wall height, the ruler for "
         "a photo of this wall. `eave_main_m` less `grade_m` where the side's ground is 0.5 m "
-        "or more from the building's (a sloping lot); otherwise `eave_main_m` itself. Null "
+        "or more from the building's (a sloping lot); otherwise `eave_main_m` itself. Where "
+        "the gather ran with `GEO_SHELL_SIDE_GRADE_RULE=ramp` (EVAL_REPORT 200): `eave_main_m` "
+        "less a share of `grade_m` that rises from none at 0.25 m to all of it at 0.5 m. Null "
         "when the sides' ground was not read. A draft for the engineer: the siding row keeps "
         "`eave_main_m`.",
     )
