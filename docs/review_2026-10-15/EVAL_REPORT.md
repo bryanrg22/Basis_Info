@@ -35467,3 +35467,201 @@ Run files (private): `verification/sam3_strip_check/v1/` (`research.md`, `pictur
 Founder pictures (private): `verification/sam3_strip_check/v1/founder/h171_google/` (a
 neighbour's strip caught at 20 %, five numbered steps) and `founder/h003_google/` (a fitting
 house that passes, 4 % outside).
+
+## 189. SAM 3's strip check, two fixes: a two-sided measure and joining wings (2026-12-17)
+
+**The question.** Section 188 left SAM 3's "building" check off: at the line its development
+houses chose (30 % of the draft outside SAM 3's building) it caught none of the held-out strip
+houses on the public pictures, and at 20 % it flagged 9 % of fitting drafts. It named two
+causes: h188's draft is too small, which a one-sided "share outside" cannot see; and "building"
+splits off wings and garages (h167, h198), which are the fitting drafts it flags. Do (a) a
+second side of the measure, (b) joining the instances that share an edge with the pin's, or
+(c) both, catch held-out strip houses at about 1 in 20 fitting drafts flagged?
+
+No paid call: every answer is section 188's stored prediction
+(`verification/sam3_strip_check/v1/run_full/`, the three prompts with every instance down to
+0.3). No Google page load, no cloud change.
+
+### 189.1 The standard, and the rule written before the full score
+
+`verification/sam3_two_sided/v1/research.md` (private). Before it was written: section 188's
+report (its held-out one-sided numbers were already public), the instance pictures of h171,
+h188, h167 and h198, and a trial score on six house-pictures to check that the harness
+reproduces section 188's "building" measures (it does on all 203 house-pictures, to four
+places, outside and missed).
+
+| Work | What it says | What this takes |
+|---|---|---|
+| ISPRS correctness and completeness (Rutzinger et al. 2009, the ISPRS urban benchmark) | an extracted outline is scored both ways: the share of it that is right, the share of the reference it finds | (a): beside the share of the draft outside SAM 3's building, the share of SAM 3's building the draft leaves out (`overhead_measures`'s `picture_missed`, after the same 2 m slide) |
+| Touching building sections told apart by height and intensity at the border (ISPRS Annals V-2-2022-407) | a border between sections shows as a transition | (b)/(c): the lidar on the seam: roof on both sides (a wing) or ground between (a neighbour) |
+| Split-and-merge of over-segmented roofs (PE&RS 71(7):855; Drauschke 2009) | adjacent regions that cannot be told apart are merged, height decides | (b): instances touching or overlapping the pin's joined, one step only |
+| Aerial Lifting (arXiv 2403.11812) | one building is often several instances in a view; consolidate them | (b): join the pin's instance with those sharing an edge |
+| Section 173, footprints on record | the footprint separates buildings and parcels | (b): an instance joins only when it lies mostly on the footprint at the pin |
+
+The outlines measured (each with both sides):
+
+| Candidate | Joined to the pin's "building" instance (score 0.5) |
+|---|---|
+| building | nothing: section 188's outline |
+| merge_0 | instances overlapping or touching it |
+| merge_0.5, merge_1 | instances within 0.5 m, 1 m (edge to edge) |
+| merge_0.5_edge3, merge_1_edge3 | the same, along a shared edge of at least 3 m |
+| merge_1_s0.3 | within 1 m, instances down to SAM 3's 0.3 score |
+| merge_1_footprint | within 1 m and at least half on the footprint on record (grown 1 m); no footprint: nothing joined |
+| merge_1_lidar | within 1 m and the lidar points on the seam (near both, inside the two with the gap bridged, after the datum shift and the picture's slide) at most 25 % ground, at least 4 points |
+
+One step only, so a row of touching houses is not chained. The rule (section 188's, extended):
+per picture, on the development houses only, keep the (candidate, outside line 10 to 40 %,
+missed line 15 to 60 % or off) that flag at most 1 in 20 fitting drafts; take the most planted
+neighbour strips caught, then the most planted "third left out", then the higher lines. The
+choice is frozen in `chosen.json` with the rows' sha256; `heldout` scores the held-out houses
+once and refuses a second run or changed rows. Split, readings and planted mistakes as section
+188 (held out: section 179's 23 drafted houses, 19 fitting and 4 wrong: h090, h120, h171, h188).
+
+### 189.2 What was run
+
+`evals.overhead_sam3_two_sided` (`score`, `choose`, `heldout`, `changes`, `percand`, `founder`).
+Scoring all 170 drafted houses took 128 s on this machine; a second score of 11 houses gave the
+same rows (11 of 11, times aside). Local seconds a house-picture (joining, tracing, both
+measures), median and p90; the SAM 3 call is section 188's and unchanged (1.2 s public, 1.5 s
+Google, about $0.0003 and $0.0006):
+
+| Candidate | Public, ms (median, p90) | Google, ms (median, p90) |
+|---|---|---|
+| building (section 188) | 19, 37 | 56, 66 |
+| merge_1 | 23, 45 | 67, 108 |
+| merge_1_edge3 | 21, 44 | 66, 77 |
+| merge_1_s0.3 | 24, 49 | 72, 117 |
+| merge_1_footprint | 21, 42 | 65, 76 |
+| merge_1_lidar (points already loaded) | 21, 56 | 66, 140 |
+
+How often each rule joins (159 house-pictures with an outline): merge_1 joined 50 instances on
+34 of them; merge_1_edge3 23 on 21; merge_1_s0.3 104 on 57; merge_1_lidar 20 on 17;
+merge_1_footprint 8 on 7.
+
+### 189.3 What the pictures show
+
+* **h171's neighbour does not touch.** In SAM 3's instances the neighbour sits 1.2 m away on
+  the public picture and 2.0 m on Google; the draft's strip lies over the side yard between.
+  So every gap rule up to 1 m keeps it out: h171 stays at 26.1 % (public) on every candidate.
+  On Google, joining picks up a 21 m2 back patio cover 0.34 m away (h171 drops to 22.0 %
+  outside, still over 20 %).
+* **The wings join.** h167 (the pin's instance is the garage; the whole house is an
+  overlapping instance) goes from 70 % to 0.4 % outside; h198 from 45 % to 14 %.
+* **Some neighbours do touch.** h151 (a separate house at gap 0 on the 0.6 m picture), h152
+  (a neighbour 0.6 m away) and h149 (attached units) are joined by the plain gap rules. The
+  footprint gate refused all three; the lidar gate refused h151 (62 % of the seam ground) but
+  joined h152 (24 %) and h149 (0 %: a party wall has no ground). The footprint gate also
+  refused h198's real wing (48 % on the footprint grown 1 m).
+* **The second side is noisy because "building" takes in more than the roof.** On the public
+  pictures SAM 3's building at h160 includes the pool deck (61 % left out by a fitting draft),
+  at h046 a porch and yard (64 %); joined neighbours raise it too (h151 77 %, h152 60 %).
+* **The fitting drafts still flagged after joining are trees, not wings.** On public at 20 %
+  the five left (h070, h106, h114, h124, h153) are drafts that run under tree crowns or past the
+  visible roof, where SAM 3 sees no building. Joining cannot help them.
+* **h188.** On the public picture no "building" instance scores 0.5 anywhere in the square
+  (the best is 0.49; the roof is under trees), so there is no outline to join to. On Google SAM 3 outlines only the roof the trees leave visible, the same part
+  the draft found: 9.5 % outside, 18.3 % left out. Neither side reaches a quiet line.
+
+### 189.4 The development choice
+
+| Picture | Section 188 (one side) | Chosen (two sides and joining) |
+|---|---|---|
+| Public, any pixel | "building" at 30 %: 3 of 77 fits flagged, strips 27 of 77, thirds 2 of 77 | merge_1_edge3, 30 % outside or 60 % left out: 3 of 77 fits, strips 27, thirds 7 |
+| Public, 0.16 m or finer | none quiet enough | merge_0 at 15 % (second side off): 1 of 31 fits, strips 25 of 31 |
+| Google | "building" at 20 %: 0 of 7 fits, strips 7 of 7, thirds 0 | merge_1_s0.3, 20 % outside or 30 % left out: 0 of 7 fits, strips 7, thirds 7 |
+
+On public, joining takes h167 and h198 off the 20 % flags (7 of 77 to 5 of 77) and the 25 % flags
+(6 to 4), but 4 of 77 is 5.2 %, just over the limit, so the quiet line stays at 30 %.
+
+### 189.5 The held-out houses, scored once
+
+| Picture | Rule | Wrong caught (strip houses named) | Fits flagged | Planted strips | Planted thirds |
+|---|---|---|---|---|---|
+| Public | section 188, 30 % | 0 of 3 | 0 of 14 | 7 of 14 | 0 of 14 |
+| Public | merge_1_edge3, 30 % / 60 % | **0 of 3** | 0 of 14 | 5 of 14 | 1 of 14 |
+| Public sharp | section 188 | not checked | | | |
+| Public sharp | merge_0, 15 % | **0 of 1** (h120 at 12.2 %) | **2 of 9** (h054 16 %, h134 24 %) | 8 of 9 | 1 of 9 |
+| Google | section 188, 20 % | 1 of 4 (h171) | 0 of 17 | 14 of 17 | 0 of 17 |
+| Google | merge_1_s0.3, 20 % / 30 % | **2 of 4** (h120, h171) | **3 of 17** (h042, h089, h109) | 13 of 17 | 11 of 17 |
+
+Every picture where a verdict changed was drawn and looked at (18, private `changes/`). The
+Google h120 catch is for the wrong reason: two low-score instances over the trees and the drive
+were joined, so 49 % of the joined outline is "left out" by the draft; the drafted lobe itself
+still lies 2.7 % outside. The three fitting drafts it flags are the same mechanism: h089 joined
+a neighbour's building and yard (60 % left out), h109 an overlapping instance over the trees
+(40 %), h042 a 0.34-score piece (34 %).
+
+For the record, not chosen (each candidate's own development choice, `percand.json`): Google
+merge_1 with both sides (20 % / 25 %) catches h171 and h188 but flags h042 and h109 (2 of 17); its
+h188 catch rests on a shed 0.25 m away joined to the house (26.5 % left out against a 25 % line).
+No candidate on any picture caught a held-out strip house section 188 missed without flagging
+more than 1 in 20 held-out fitting drafts.
+
+### 189.6 Side by side
+
+Each method on the houses it outlines (both splits), at its own lines:
+
+| Method | Houses | Lines | Real wrong caught | Fits flagged | Planted strips | Seconds a house |
+|---|---|---|---|---|---|---|
+| Section 188, SAM 3 "building", public | 128 | 30 % | 1 of 4 (h184) | 3 of 91 (h124, h167, h198) | 34 of 91 | 1.2 s call + 19 ms |
+| Two-sided, merge_1_edge3, public | 128 | 30 % / 60 % | 1 of 4 (h184) | 3 of 91 (h124, h152, h160) | 32 of 91 | 1.2 s call + 21 ms |
+| Two-sided, merge_0, public 0.16 m or finer | 52 | 15 % | 1 of 2 (h184) | 3 of 40 (h054, h114, h134) | 33 of 40 | 1.2 s call + 21 ms |
+| Section 188, SAM 3 "building", Google | 31 | 20 % | 1 of 4 (h171) | 0 of 24 | 21 of 24 | 1.5 s call + 56 ms |
+| Two-sided, merge_1_s0.3, Google | 31 | 20 % / 30 % | 2 of 4 (h120, h171) | 3 of 24 | 20 of 24 | 1.5 s call + 72 ms |
+| Mask2Former, public 0.16 m or finer (section 175) | 45 | 20 % | 1 of 3 (h184) | 1 of 34 | 19 of 34 | 0.33 s, $0 |
+| Earth outline, 1 m reach (section 181) | 24 | 20 % | 2 of 4 (h120, h171) | 1 of 20 (h020) | 18 of 20 | 741 s capture |
+
+On the same houses:
+
+| Houses | Method | Real wrong caught | Fits flagged | Planted strips |
+|---|---|---|---|---|
+| 41 with a Mask2Former and a sharp SAM 3 outline | two-sided merge_0, 15 % | 1 of 2 | 2 of 33 | 27 of 33 |
+| | Mask2Former, 20 % | 1 of 2 | 1 of 33 | 19 of 33 |
+| 24 with an Earth outline and a SAM 3 Google outline | two-sided merge_1_s0.3 | 2 of 4 | 2 of 20 (h089, h109) | 17 of 20 |
+| | section 188 Google, 20 % | 1 of 4 | 0 of 20 | 18 of 20 |
+| | Earth, 1 m, 20 % | 2 of 4 | 1 of 20 | 18 of 20 |
+
+### 189.7 Tests
+
+`tests/unit/evals/test_overhead_sam3_two_sided.py` (16), on scripted SAM 3 answers. 23 planted
+code mistakes (the gap measured centre to centre, the reach ignored, the shared edge ignored,
+low-score instances always joined, the pin's instance read at 0.3, the gap not bridged, holes
+not filled, joining chained through a joined instance, the footprint gate inverted or joining
+everything with no footprint, the lidar ground test inverted, the seam taking in the yard, too
+few lidar points joining, the slide added instead of taken away, the second side ignored, a
+flag at the line instead of over it, planted mistakes counted on unclear drafts, the noise
+limit ignored, the thirds ignored in the choice, a tie to the lower line, the held-out houses
+read by the choice, the held-out houses scored twice, changed rows accepted): 23 caught
+(private `regression/planted_code_mutations.json`).
+
+### 189.8 Recommendation: change nothing in the product
+
+Neither fix passes. Joining wings does what section 188 hoped on the houses it named (h167 and
+h198 no longer flagged, h171's neighbour kept out by its side yard), but the fitting drafts
+still flagged at 20 to 25 % on the public pictures are drafts under tree crowns, so the quiet
+line stays at 30 %, where no held-out strip house is caught. The second side is noisy because
+SAM 3's "building" takes in pool decks, porches and joined neighbours; where it catches more
+on Google it does so through joined instances that are not the house (h120, h188), and flags 3
+of 17 held-out fitting drafts. h188 stays unseen: both the draft and SAM 3 miss the same roof
+under the trees. `MEASURE_DRAFTS_OVERHEAD_SEGMENTER` stays `mask2former` and no setting, rule or
+record changes; the product's files are untouched on this branch.
+
+What the pictures point to next: the noise left is tree cover, so a check would have to know
+where the draft runs under a crown (the lidar's own vegetation returns over the draft, free),
+and to tell a touching neighbour from a wing at gap 0 the footprint gate is the cleanest
+separator seen (all three touching neighbours refused) but misses wings the footprint on record
+does not hold (h198).
+
+**Not verified.** No new SAM 3 call (none approved): every candidate reads section 188's stored
+masks. The footprint share (0.5, grown 1 m), the lidar seam (25 % ground, 4 points, 0.75 m
+band) and the 3 m edge were set, not swept. The lidar gate places points by the gather's datum
+shift and the overhead check's slide, not by a registration of its own. Development Google rests
+on 7 fitting houses; the held-out set has 4 wrong houses. Readings of "fits" are section 173's,
+and the pictures suggest some flagged fits are real lobes.
+
+Run files (private): `verification/sam3_two_sided/v1/` (`research.md`; `score/` with
+`rows.json`, `chosen.json`, `dev_sweep.json`, `heldout.json`, `percand.json`; `heldout_run/`;
+`changes/` with every changed verdict drawn; `regression/`), listed by `evals.registry`.
+Founder pictures (private): `verification/sam3_two_sided/v1/founder/h188_google/` and
+`founder/h167_public/`, five numbered steps each, before and after.
