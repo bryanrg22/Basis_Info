@@ -37032,3 +37032,296 @@ district's public parcel map and property pages, the National Address Database p
 form (it issues a search token; the two property pages were opened by the ids its public map
 gives, and no CAPTCHA was shown), one county GIS page that answered 403, and the state parcel
 layer the registry already marks unavailable.
+
+## 197. Would the lot's own address catch a pin on a neighbour's house? (2026-12-18)
+
+Section 196.7 found a typed address (h057) where the placement check named the neighbour's
+house and said nothing: the public address point stands on the wrong lot, and the county roll
+records that lot under another number. The parcel tier (section 174) reads the roll only after
+a refusal, so it was never asked there. This section measures the obvious remedy before anyone
+builds it: read the lot under every building the check names, and flag the pin when the lot
+records a different address. **The product is unchanged**: a harness
+(`evals/pin_lot_address.py`), its tests and this record. No paid call, no model (tokens 0, $0),
+no Google page load; 130 free requests to public parcel layers.
+
+**Answer.** Not as first imagined, and not proven as refined.
+
+- **The plain flag is mostly wrong.** "The lot under the building records another address"
+  flags 16 of the 441 checks that name a building, and 11 of the 16 are on the labelled house.
+- **A careful flag is quiet but caught nothing as frozen.** "Another number on the typed
+  street, and the typed address is recorded on a different lot near" flags **0 of 441**: no
+  false flag at 91 houses with a readable lot, and no catch. It missed h057 because that roll
+  writes the street without its type.
+- **Seen afterwards, not frozen:** forgiving a dropped street type, the careful flag marks
+  h057's 3 checks and nothing else in 478. That is one house, and the rule was written after
+  seeing it.
+- **Coverage is the larger limit.** A lot with a usable address was read for 197 of the 441
+  named checks (45 %); with the registry's own eight layers alone, 135 (31 %). h057's state has
+  no usable statewide layer.
+- **Most "another building" checks are not this failure.** Of the 30, 16 have no lot record,
+  11 are a second building on the label's own lot (a lot cannot say which of its buildings is
+  the dwelling), and 3 are h057.
+
+### 197.1 How addresses are matched elsewhere
+
+Read before the harness was written:
+
+- **USPS Publication 28** (Postal Addressing Standards, `pe.usps.com/text/pub28/`): the street
+  suffix abbreviations (appendix C1) and directionals the product's `address_key` already
+  applies; secondary unit designators (appendix C2: APT, STE, UNIT, LOT, "#"), which are not
+  part of the delivery line's number and street; numeric ranges, where a fraction such as
+  "13 1/2" falls inside the range it sits in; and corner addresses (236), where the physical
+  street address replaces a corner description.
+- **The FGDC address standard** (FGDC-STD-016-2011, `fgdc.gov/standards/projects/address-data`):
+  the address number is kept apart from its suffix ("1/2", "B") so the number stays an integer.
+- **How parcel data vendors describe rolls** (Regrid's address notes,
+  `support.regrid.com/articles/addresses`): an assessor typically records one address for a
+  parcel; one parcel can hold several buildings and several addresses; a large or corner parcel
+  can face several streets and carry an address on each; a site address is as accurate as the
+  parcel, not the rooftop. Point-in-polygon matching is the usual join, and the usual advice is
+  to keep every candidate lot and not choose one.
+
+What follows from it: a lot's one recorded address is weaker evidence than it looks. It can be
+the other half of a twin, the first number of a row, the side street of a corner lot, or the
+only address of a lot with several buildings. So a disagreement is classed, not just detected,
+and the candidates below differ in which classes they act on.
+
+**The comparison used** is the product's own, unchanged: `basis.geo.pin_check.split_line` and
+`address_key` (units dropped, Publication 28 forms), then `basis.geo.pin_parcel.match_lots`'s
+three orders (exact; a directional dropped where one side names none; a number range holding
+the typed number), then the placement check's one-typing-slip allowance for street names of 8
+letters or more. A site address that is blank, has no leading number, or carries the number 0
+(what several rolls write for an unnumbered lot) is no address. No typed line here carries a
+half number; a few lot records near the houses do, and they are compared as written, with no
+rule of their own. No pattern is published.
+
+### 197.2 What was read, and the rule
+
+**The checks.** Section 195's 458 and section 196's 20: 478 checks at 246 houses; the shipped
+check names a building in 441 (222 houses) and refuses 37, which this section does not touch.
+
+**One reading per named building.** The lots within 100 m of the building's interior point,
+from the first open parcel layer covering it that answers with lots (the lot id and the site
+address fields only; never an owner). Two ways to say which lots the building stands on were
+run side by side:
+
+- **Point** (the first idea): the lot holding the outline's interior point.
+- **Footprint**: the outline is sampled on a 15 by 15 grid; a lot holding a tenth of the
+  samples or more is under the building, a lot holding any sample is touched. The building is
+  on the typed address when any touched lot records it.
+
+**The four candidate flags** (each marks a named building; none moves or refuses a pin):
+
+| Candidate | Flags when |
+|---|---|
+| `differs` | no touched lot records the typed address, and a lot under the building records another one |
+| `other_number` | `differs`, and that address is on the typed street with another number |
+| `elsewhere` | `differs`, and a lot the building does not touch, within 100 m, records the typed address |
+| `other_number_elsewhere` | both of the last two: the neighbour's-house pattern |
+
+No lot under the building, a lot with no usable address, a layer that fails and a typed line
+without a number are all silent: a missing record is not a disagreement.
+
+**The split and the freeze.** A house is in the development half when the SHA-256 of its id is
+even, else held out (121 and 125 of the 246 houses, 240 and 238 checks; every check of a house
+is in one half).
+The development half was read first. What it showed (the point reading flags twins and rows;
+one street one letter off) led to the footprint reading and the one-slip allowance. The rule
+was then written to `frozen.json` with its hash at commit `b78e1daf`, and only then was any
+held-out answer requested; the harness refuses the held-out half without that file. Known
+before the harness existed, from 196.7: h057 (held out) is the motivating case, and h054
+(development) and h032 (held out) are one lot with two buildings.
+
+**Truth.** Each check's result as sections 195 and 196 judged it (the named building is the
+labelled footprint, or it is another building). Section 196.7's three verdicts stand beside
+the labels where the check names the building the verdict is about: h054 "check is on the
+house", h057 "label is on the house", h032 "cannot say". No label was changed. The labels come
+from a footprint layer's recorded address, which 196.7 showed can be wrong, so "on the labelled
+house" below means agreement with that record, not ground truth.
+
+### 197.3 Coverage
+
+Of the 441 checks that name a building:
+
+| | Checks | Houses |
+|---|---|---|
+| Name a building | 441 | 222 |
+| A parcel layer's box covers the building | 248 | 124 |
+| The layer returned lots there | 208 | 103 |
+| A lot under the building has a usable address | **197** | **98** |
+| ... from the registry's eight layers alone | 135 | 68 |
+
+Per layer (checks whose building falls in the layer's box / lots returned / usable address under
+the building):
+
+| Layer | In the box | Lots returned | Usable address |
+|---|---|---|---|
+| Registry: Connecticut | 20 | 20 | 20 |
+| Registry: Florida | 32 | 32 | 32 |
+| Registry: Indiana | 23 | 13 | 7 (6 blank) |
+| Registry: Massachusetts | 24 | 24 | 24 |
+| Registry: Maryland | 25 | 10 | 10 |
+| Registry: North Carolina | 22 | 18 | 15 (3 blank) |
+| Registry: New Jersey | 23 | 20 | 20 |
+| Registry: Wisconsin | 7 | 7 | 7 |
+| Outside the registry: Colorado's public parcel composite | 19 | 19 | 19 |
+| Outside the registry: New York State public tax parcels (38 counties) | 40 | 32 | 30 (2 blank) |
+| Outside the registry: Washington's statewide current parcels | 10 | 10 | 10 |
+| Outside the registry: one Texas county appraisal district's public layer (h057's county) | 3 | 3 | 3 |
+| No layer | 193 | 0 | 0 |
+
+- A layer's box is wider than its state, so "in the box" with no lots returned is a neighbouring
+  state (Maryland's box holds 15 checks in Virginia, Delaware and Washington DC).
+- The 233 checks with no lot read are mostly Texas (56), Illinois (24), Virginia (18), Ohio
+  (14), Arizona (13), Tennessee (11), Iowa (11) and Oregon (10).
+- The Texas statewide layer answered an application error on 2026-12-18 (the registry already
+  marks its query operation unavailable). The four layers outside the registry were found for
+  this section, answer without an account, and are held in a private file because the county
+  layer names a place.
+- No answer was cut short by a layer's record limit (a median 27 lots a reading, at most 170).
+
+### 197.4 The counts
+
+Each cell is **flagged checks: on the labelled house / on another building**. A flag on the
+labelled house is a false flag by the labels; a flag on another building is a catch by the
+labels.
+
+**Footprint reading, the frozen rule:**
+
+| Candidate | Development (224 named, 109 readable) | Held out (217 named, 88 readable) | All (441 named, 197 readable) |
+|---|---|---|---|
+| `differs` | 9: 8 / 1 | 7: 3 / 4 | 16: **11 / 5** |
+| `other_number` | 6: 6 / 0 | 0 | 6: 6 / 0 |
+| `elsewhere` | 0 | 0 | **0** |
+| `other_number_elsewhere` | 0 | 0 | **0** |
+
+**Point reading, the first idea (baseline):**
+
+| Candidate | Development | Held out | All |
+|---|---|---|---|
+| `differs` | 13: 12 / 1 | 15: 11 / 4 | 28: 23 / 5 |
+| `other_number` | 10: 10 / 0 | 5: 5 / 0 | 15: 15 / 0 |
+| `elsewhere` | 4: 4 / 0 | 8: 8 / 0 | 12: 12 / 0 |
+| `other_number_elsewhere` | 4: 4 / 0 | 5: 5 / 0 | 9: 9 / 0 |
+
+- **Why the point reading fails.** Six houses (h058, h063, h252, h270, h276, h300) are one
+  footprint on record over two to twenty lots: a twin, a row, a block of attached houses. The
+  interior point falls on a neighbour's lot, whose number differs, while the typed lot is one
+  of those the footprint covers. The footprint reading is silent at all six; four were in the
+  held-out half and unseen when it was frozen. 40 named checks at 20 houses touch more than one
+  lot and are on the typed address.
+- **`differs` on the footprint reading** still flags five labelled houses. h080, h183 and
+  h338: the lot records another number on the typed street and no lot within 100 m records the
+  typed address (one recorded address for a lot with several). h237: the lot is recorded on
+  another street. h103: the roll writes the town's name after the street.
+- **The five flags on another building are not all catches of a wrong lot.** Three are h057.
+  h116 and h212 are on the label's own lot; the roll only spells the street another way (a
+  different street type; a numbered county road without the words for county road).
+- **With 196.7's verdicts** the flag counts do not move: h054's three checks read as the
+  house and are silent, h057's three stay another building, h032's two have no lot record.
+- **Registry layers only:** `differs` 3 flags (h237 twice, h212 once); the other three
+  candidates 0. **The 50 typed addresses** (44 named, 17 readable): `differs` 1 flag (h057),
+  the others 0.
+- **How the 181 matches were made:** exact 176, a directional dropped 3, one typing slip 2.
+
+### 197.5 The 30 "another building" checks, by what the lots say
+
+| Houses | Checks | What the lot record says | Flagged by |
+|---|---|---|---|
+| h032, h112, h144, h246, h274, h277, h308, h377, h387 | 16 | No lot record was read (no layer with a site address there, or a county that does not share its parcels) | nothing |
+| h054, h076, h247, h298, h303 | 9 | The lot under the named building records the typed address, and the labelled building stands on the same lot: two buildings, one lot | nothing |
+| h116, h212 | 2 | The same lot as the label; the roll spells the street another way | `differs` |
+| h057 | 3 | A different lot from the label; the lot under the named building records another number, and the next lot records the typed one | `differs` (all four under 197.6) |
+
+Seventeen houses in all; no house is in two rows.
+
+**h054 and h032, the two same-lot houses of 196.7.** h054: silent under every candidate and
+both readings; its lot records the typed address. That is the wanted result. h032: silent, but
+only because no layer read here covers it (the state's parcel layer carries no site address);
+it was not tested.
+
+**What this shows about the failure itself.** In these 478 checks the lot record points to a
+wrong lot at one house. Seven other houses' "another building" checks are a second building on
+the label's own lot, which no lot address can separate. The remaining nine have no record.
+
+### 197.6 Seen afterwards, not frozen: a roll that drops the street type
+
+The frozen careful candidates missed h057 because that roll writes the street as its name
+alone, with no "Avenue" or "Street"; the product's matcher reads a street with no type and the
+same street with one as two streets. So the lot under the building classed as another street
+(not another number), and the next lot's record did not count as the typed address.
+
+A what-if, run on all 478 checks from the stored answers after both halves were scored
+(`--whatif type_dropped`): where exactly one of the two addresses names a street type and the
+street names are equal, they are the same street.
+
+| Candidate | Frozen rule, all | With the dropped type forgiven, all |
+|---|---|---|
+| `differs` | 16: 11 / 5 | 16: 11 / 5 |
+| `other_number` | 6: 6 / 0 | 9: 6 / 3 |
+| `elsewhere` | 0 | 3: 0 / 3 |
+| `other_number_elsewhere` | 0 | **3: 0 / 3** |
+
+Exactly three rows change, all h057's. This is not a measured catch rate: the rule was written
+after seeing the one house it catches, both halves were already read, and no fresh house tests
+it. The same spelling would also keep the shipped parcel tier from tying an address to its lot
+in that county; that was not measured here and nothing was changed.
+
+### 197.7 Requests and time
+
+- **130 requests** for the 441 named checks (69 development, 61 held out): one per named
+  building and covering layer; several checks of one house share a building.
+- **218 s in all**, one request a second per host included. Per request: median 0.49 s, 90th
+  percentile 3.8 s, slowest 31 s (one Florida answer). By layer the median runs from 0.2 s to
+  3.0 s.
+- **The repeat run** from the stored answers made no request and agrees on all 478 rows,
+  member for member. The what-if made no request.
+- Scoring a reading takes a few milliseconds (225 sample points against the lots returned).
+
+### 197.8 What this says, and what is not verified
+
+**Recommendation: do not build the flag yet.**
+
+- The simple version (`differs`, or the point reading) should not be built at all: most of its
+  flags are on houses the records agree about, because one lot often carries one address for
+  several buildings and one footprint often covers several lots.
+- The careful version (`other_number_elsewhere` on the footprint reading) is safe to show an
+  engineer: 0 flags on 186 readable checks at 91 labelled houses, so at most about 3 % of such
+  houses by the rule of three. But it has caught one house, only after a spelling rule written
+  for that house, and in a state none of the registry's layers reach. Built today on the
+  registry's layers it would never have fired on these 478 checks.
+- What would change the answer: a parcel source for Texas (56 of the 233 unread checks), and a
+  fresh set of typed addresses with a wrong-lot pin in them to test the dropped-type rule on
+  houses it was not written for. Until then the engineer confirming the pin is the check.
+
+**Not verified.**
+
+- A catch rate. One wrong-lot house is known, and it was the reason for the section.
+- That the labelled houses the flags fired on are right. The labels come from a footprint
+  layer's address; h080, h183 and h338 could be a real disagreement between records. No one
+  looked at them on the ground or in an assessor's card.
+- h032, and any same-lot house outside the layers read.
+- The four layers outside the registry beyond these houses: their terms were not read into the
+  registry, and three checks is all the Texas county layer was asked.
+- Half numbers, grid-style addresses and unit-level lots (condominiums) as separate cases.
+- Parcel polygons that are offset from the footprints. The 10 % share and "any touched lot"
+  were chosen on the development half to tolerate it; no offset was measured.
+- The sample is the houses of sections 130 and 140, residential, drawn where public footprints
+  record an address; it is not a sample of what a firm would type.
+
+### 197.9 Tests and records
+
+- **Harness:** `backEnd/evals/pin_lot_address.py` (stages `run`, `freeze`, `compare`,
+  `report`; the what-if is `run --whatif type_dropped`).
+- **Tests:** `backEnd/tests/unit/evals/test_pin_lot_address.py`, 91 tests, no network: the
+  split, the freeze and its refusals, the comparison class by class, which lots a building
+  stands on (a house, a neighbour's house, a twin, a row, a sliver, stacked lots, a missing
+  record), when each candidate flags, the request (lot id and site address only), layer
+  fall-through and failures, the truth with verdicts, the counts, the run and its resume, and
+  the what-if kept apart from the frozen rule. **83 of 83 planted mistakes** in the harness
+  fail a test.
+- **Run files** (private; `evals.registry` lists them):
+  `$BASIS_EVAL_DATA_DIR/verification/pin_lot_address/v1/run1` (the two halves, `frozen.json`,
+  the what-if rows, `answers.json`, `timing.json`, the report) and `run2` (the repeat).
+  `extra_sources.json` beside them names the four layers outside the registry.
+- **Ledger:** one row in `backEnd/tests/LEDGER.md`.
