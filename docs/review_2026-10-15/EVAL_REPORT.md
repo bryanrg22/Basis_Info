@@ -36904,6 +36904,8 @@ test would be the way to settle it.
 - **Not verified: which building is the dwelling at h032, h054 and h057.** By the label the
   check is wrong at 3 of 20; by one reader's pictures it is right at 2 and unclear at 1. A
   wrong-building rate for typed addresses cannot be stated from this until those are settled.
+  (Read afterwards from the public records: section 196.7. One is the house, one is a
+  neighbour's house, one the records leave unsettled by the rule frozen for them.)
 - No refusal occurred, so this run adds nothing about the tiers' rescues (still 11 at 9 houses,
   section 195) or about a wrong building named by a tier.
 - All 20 houses come from one draw of houses with an address on record in the public footprint
@@ -36931,3 +36933,102 @@ Files: `backEnd/evals/typed_address_more.py` (new: `addresses`, `freeze`, `captu
 `run_2026-12-18/` (`addresses.json`, `frozen.json`, `captures.json`, `capture.log`, `source/`,
 `run1/` and `run2/` (the six setups, twice), `pictures/`, `judged.json`,
 `typed_address_more.json`, the run record) and the stack script `stack.sh` beside it.
+
+### 196.7 The three houses in the public records (2026-12-18, after the section was merged)
+
+Section 196.4 read the three from pictures and did not read lot lines. This subsection reads
+them from free public government records instead. **Nothing above is changed**: section 140's
+labels stand, the frozen count stands at 17 / 3 / 0, and what the records say is stated beside
+it as a what-if. No product code, no harness code, no paid call, no model, **no Google page
+load**; about 40 free requests to state, county and federal services.
+
+**The rule, frozen before any record was looked up**
+(`run_2026-12-18/dwelling_records/frozen.json`, private):
+
+* *Lot*: the public parcel polygon under the check's point; "same lot" when it holds both
+  buildings' centres. Decides nothing alone.
+* *Deciding, areas*: the assessor's record for the lot where it gives the dwelling's
+  ground-floor area (or living area and storeys) or an outbuilding's area. A footprint fits a
+  recorded improvement when footprint area / recorded area is 0.75 to 1.50. The dwelling is
+  the building that fits the recorded dwelling when the other does not; or the building left
+  when the other fits a recorded outbuilding and not the dwelling.
+* *Deciding, type*: an assessor's or survey's own statement per building (a layer or a sketch
+  that marks one outline as the dwelling). The federal footprint layer's occupancy class is
+  modelled and only supports.
+* *Supporting only*: a government address point inside one of the two buildings. The check
+  itself ties by an address point, so this is not independent of it.
+* *Not evidence*: the larger footprint, a picture, section 196.4's notes.
+* *Verdicts*: "check is on the house", "label is on the house", or "cannot say" (no deciding
+  record free to read, the deciding records disagree, more than one dwelling on the lot, or
+  two lots and no record of which lot the typed address is). A source that needs an account,
+  a fee, an agreement click or a CAPTCHA is skipped.
+
+**What the records say.**
+
+| House | Same lot? | The deciding record | Supporting | Verdict by the frozen rule |
+|---|---|---|---|---|
+| h054 | Yes: one 57-acre lot holds both, and its site address is the typed one | The state's assessor-parcel record: one unit, one storey, 2,824 sf of residence. The check's footprint is 3,607 sf (1.28, fits); the labelled one is 1,715 sf (0.61, does not) | The address point lies in neither building (placed on the site) | **check is on the house** |
+| h032 | Yes: one 0.67-acre lot holds both and no other building | The county's property card: one dwelling, first floor 720 sf with two enclosed porches (288 sf) and a deck (240 sf); an equipment shed of 600 sf. Areas, to the letter: the labelled 728 sf footprint fits the 720 sf first floor (1.01) and the check's 1,564 sf does not (2.17). The card's sketch: the dwelling is 46 ft end to end with its porches; the check's footprint is 49 x 32 ft, the labelled one 27 x 27 ft | The address point (placed on the rooftop) lies inside the check's building | **cannot say**: the two deciding records disagree |
+| h057 | **No**: neighbouring lots of one block, different owners, one building on each | The appraisal district's lot record: the labelled footprint's lot carries the typed number and its owner's mailing address is that number and street; the check's building stands alone on the corner lot, recorded two numbers lower. No per-building areas are published; each lot carries a home's value | The address point for the typed number lies inside the check's building, on the corner lot | **label is on the house**: the check named the neighbour's house |
+
+* **h054 is settled**: the labelled footprint is an outbuilding, as the picture said.
+* **h032 is not settled by the rule, and the rule is why.** The area test was too coarse for a
+  small house with large porches: to the letter it matched the house's 720 sf first floor to a
+  27 ft square that is the size of the card's 600 sf equipment shed (1.21). Counting the
+  enclosed porches (1,008 sf) neither building fits the dwelling and the shed test names the
+  check's building; counting the deck too (1,248 sf) the check's building fits (1.25) and the
+  labelled one does not (0.58). Found afterwards, not frozen: every reading but the first, the
+  sketch's 46 ft length and the rooftop address point agree that the check is on the house and
+  the label is the shed.
+* **h057 is a neighbour's house by the appraisal district's record, and section 196.4 was
+  wrong to say none looked like one.** The two buildings are not house and outbuilding on one
+  property. The public records disagree on which lot the typed address is: the
+  emergency-addressing point puts it on the corner house, the appraisal district on the next
+  lot, and the district's is the one its owner's mailing address agrees with. Along the
+  street the two sources agree at 7 of 8 lots; this is the eighth, and the address layer has
+  no point for the corner lot's own number and none on the next lot. The check tied by that
+  address point, so it named the corner house with no refusal and no disagreement recorded.
+  The frozen rule listed a lot's recorded address only as the way out of "cannot say", not
+  among its deciding records; the verdict rests on it, and nobody on the ground was asked.
+* **The footprint layer carries the typed address on both buildings at all three houses**
+  (read here from the layer itself), not on the smaller one only as section 196.4 put it. At
+  h057 that is one address on two lots, so the layer's address cannot say which is right, and
+  it may come from the same address points.
+
+**What-if, beside the frozen result** (house / another building / refused):
+
+| Checks | Frozen (the label) | By the frozen-rule verdicts | If h032's later reading is also accepted |
+|---|---|---|---|
+| The 20 new typed addresses | 17 / 3 / 0 | 18 / 2 / 0 | 19 / 1 / 0 |
+| Typed addresses together (50) | 41 / 3 / 6 | 42 / 2 / 6 | 43 / 1 / 6 |
+
+The one that stays under every reading is h057. So the honest reading of the 20 is: no pin on
+an outbuilding is shown by the records, and **one pin is on a neighbour's house by the
+appraisal district's record**, led there by a public address point that the district's lot
+record contradicts.
+
+**Not verified.**
+
+- h032 by any rule frozen in advance; a second reader, or the area test redone with porches
+  counted and frozen before a new set of houses, would settle it.
+- h057 on the ground: which of the two records the post office and the owners use was not
+  asked of anyone. The district's per-building areas are not published, so no area test ran.
+- h054's town property card (the outbuilding's description and sketch) was not read; the
+  state's copy of the assessor record was.
+- The other 17 houses were not read this way: where the check named the labelled footprint
+  it was counted as the house without a lot record. h057 shows an address point can sit on
+  the wrong lot, so a label drawn from the same public addresses could be wrong with it.
+- The same three houses are 5 of the 27 "another building" checks sections 177 and 195 carry
+  from other pins; those rows were not re-read here.
+- Whether the parcel tier, asked on a disagreement and not only on a refusal, would have
+  caught h057: not measured. This subsection built and changed nothing.
+
+Private, under `run_2026-12-18/dwelling_records/`: `frozen.json`, `buildings.json` (the two
+footprints per house), `verdicts.json`, `raw/` (every answer as received) and `scripts/`.
+Sources by agency: the state's standardized assessor parcels (registry `ma-parcels`), the
+state's parcel layer and the county's real estate assessment cards, the county appraisal
+district's public parcel map and property pages, the National Address Database points
+(registry `us-nad-address-points`) and USA Structures. Skipped: the appraisal district's search
+form (it issues a search token; the two property pages were opened by the ids its public map
+gives, and no CAPTCHA was shown), one county GIS page that answered 403, and the state parcel
+layer the registry already marks unavailable.
