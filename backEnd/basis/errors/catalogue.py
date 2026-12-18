@@ -5084,6 +5084,44 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         "no",
     ),
     _e(
+        E.GEO_PIN_DWELLING_CLOSE,
+        "outcome",
+        "the capture worker (`python -m basis.capture`), with `CAPTURE_PIN_DWELLING`",
+        "basis.geo.pin_dwelling",
+        "Several buildings on record carry the typed address (a house and its garage, a "
+        "complex, two homes on one lot) and the largest is not enough larger than the next to "
+        "be taken for the dwelling, so the pin was left where the search put it "
+        "(EVAL_REPORT 182).",
+        "The pin's `placement_check.dwelling` (`code`, `ratio`, `areas_m2`, `why`); the check's "
+        "own `code` stays 028 or 030.",
+        "Place the pin on the house by hand before confirming it.",
+        "no",
+    ),
+    _e(
+        E.GEO_PIN_DWELLING_SPREAD,
+        "outcome",
+        "the capture worker (`python -m basis.capture`), with `CAPTURE_PIN_DWELLING`",
+        "basis.geo.pin_dwelling",
+        "Buildings carrying the typed address stand farther apart than one lot's address can "
+        "reach, so they are two places carrying it, not one lot's buildings; the pin was left "
+        "where the search put it (EVAL_REPORT 182).",
+        "The pin's `placement_check.dwelling` (`code`, `spread_m`, `why`).",
+        "Type the address with its ZIP, or place the pin on the house by hand.",
+        "no",
+    ),
+    _e(
+        E.GEO_PIN_DWELLING_UNREAD,
+        "outcome",
+        "the capture worker (`python -m basis.capture`), with `CAPTURE_PIN_DWELLING`",
+        "basis.geo.pin_dwelling",
+        "Several buildings carry the typed address and the footprints round them could not be "
+        "read again to make sure none was missed, so none was taken for the house and the pin "
+        "was left where the search put it (EVAL_REPORT 182).",
+        "The pin's `placement_check.dwelling` (`code`) and the failed read in its `sources`.",
+        "Place the pin on the house by hand, or capture again later.",
+        "no",
+    ),
+    _e(
         E.GEO_SOURCE_TOO_LARGE,
         "refusal",
         "the geo worker (`python -m basis.geo`), with `GEO_LIDAR_FALLBACK=noaa+usgs`",

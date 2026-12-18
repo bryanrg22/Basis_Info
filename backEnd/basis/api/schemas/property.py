@@ -109,6 +109,31 @@ class PlacementGeocoderOut(ResponseModel):
     why: str | None = Field(description="Why nothing was tied; null when tied.")
 
 
+class PlacementDwellingOut(ResponseModel):
+    """The dwelling tier of the placement check (`CAPTURE_PIN_DWELLING`, EVAL_REPORT 182): which
+    of several buildings carrying the typed address is the house."""
+
+    tied: bool = Field(description="The rule named one building as the dwelling (`by: dwelling`).")
+    rule: str = Field(description="The rule that decided (`largest`).")
+    min_ratio: float = Field(
+        description="How many times the next building's area the largest had to be."
+    )
+    buildings: int = Field(description="Buildings on record (40 m2 or more) carrying the address.")
+    areas_m2: list[float] = Field(description="Their areas, largest first (at most 20), m2.")
+    ratio: float | None = Field(
+        description="The largest building's area over the next's: the margin the rule decided on."
+    )
+    spread_m: float | None = Field(
+        description="The greatest distance between two of the buildings, metres."
+    )
+    why: str | None = Field(description="Why nothing was named; null when tied.")
+    code: str | None = Field(
+        description="The tier's reason code when nothing was named (the largest not 3.5 times "
+        "the next, two places, or the second read failed; docs/ERROR_CODES.md); the check's own "
+        "`code` stays the refusal it answered."
+    )
+
+
 class PlacementCheckOut(ResponseModel):
     """Which building the typed address names near the search's point (EVAL_REPORT 140,
     `CAPTURE_PIN_CHECK`). Null when nothing checked the point: the engineer placed it, the
@@ -121,11 +146,13 @@ class PlacementCheckOut(ResponseModel):
         "address; the pin is where the search put it (`why`). `unchecked`: the footprints "
         "could not be read."
     )
-    by: Literal["address_point", "recorded_address", "parcel", "pin"] | None = Field(
+    by: Literal["address_point", "recorded_address", "parcel", "dwelling", "pin"] | None = Field(
         description="What tied the address to the building: the address point for the typed "
-        "number and street, the footprint's recorded address, or `parcel` (`CAPTURE_PIN_PARCEL` "
+        "number and street, the footprint's recorded address, `parcel` (`CAPTURE_PIN_PARCEL` "
         "on: the one lot near carrying the typed address and the one building on it, "
-        "EVAL_REPORT 174). `pin` (the point's position alone) is never produced by the "
+        "EVAL_REPORT 174), or `dwelling` (`CAPTURE_PIN_DWELLING` on: of several buildings "
+        "carrying the address, the one at least 3.5 times the next largest, "
+        "EVAL_REPORT 182). `pin` (the point's position alone) is never produced by the "
         "product's check, which refuses instead (EVAL_REPORT 140.4); null when refused or "
         "unchecked."
     )
@@ -157,6 +184,13 @@ class PlacementCheckOut(ResponseModel):
         "when the tier is off or was not asked. When `tied`, the building was found by reading "
         "the records round the geocoder's point: show that the search's point was elsewhere "
         "(`moved_m`).",
+    )
+    dwelling: PlacementDwellingOut | None = Field(
+        default=None,
+        description="The dwelling tier's answer (`CAPTURE_PIN_DWELLING`, EVAL_REPORT 182); null "
+        "when the tier is off or was not asked (fewer than two buildings carry the address). "
+        "When `tied`, say that several buildings carry the address and by far the largest was "
+        "taken for the house, so the engineer looks before confirming.",
     )
 
 

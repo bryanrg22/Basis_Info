@@ -541,7 +541,7 @@ class Decision:
     ``status``: ``on_building`` (the search's pin is on the building tied to the address, or on
     a building and nothing contradicts it), ``moved`` (the address ties to a building the pin
     is not on: the point to use is on it), ``refused`` (no single building; the pin stays).
-    ``by``: ``address_point``, ``recorded_address`` or ``pin``."""
+    ``by``: ``address_point``, ``recorded_address``, ``parcel``, ``dwelling`` or ``pin``."""
 
     status: str
     by: str | None
@@ -668,10 +668,15 @@ def merge_footprints(*reads: Sequence[Footprint]) -> list[Footprint]:
 
 
 async def footprints_near(
-    client: PoliteClient, at: tuple[float, float], radius_m: float = NEAR_M
+    client: PoliteClient,
+    at: tuple[float, float],
+    radius_m: float = NEAR_M,
+    *,
+    where: str | None = None,
 ) -> list[Footprint]:
-    """USA Structures footprints within ``radius_m`` of ``at``. Raises :class:`SourceError`
-    when the service does not answer usably."""
+    """USA Structures footprints within ``radius_m`` of ``at`` (and matching ``where``, an
+    attribute clause, when given). Raises :class:`SourceError` when the service does not answer
+    usably."""
     params: dict[str, str | int | float] = {
         "geometry": f"{at[0]},{at[1]}",
         "geometryType": "esriGeometryPoint",
@@ -683,6 +688,8 @@ async def footprints_near(
         "outSR": "4326",
         "f": "geojson",
     }
+    if where is not None:
+        params["where"] = where
     answer = (await client.get(structures.URL, params)).json()
     features = answer.get("features") if isinstance(answer, dict) else None
     if not isinstance(answer, dict) or "error" in answer or not isinstance(features, list):
@@ -714,6 +721,7 @@ async def check_pin(
     use_pin: bool = True,
     parcels: Sequence[registry.Source] | None = None,
     geocoder: Callable[[str], Awaitable[Any]] | None = None,
+    dwelling: Any = None,
 ) -> dict[str, Any]:
     """Which building the typed ``address`` names near the search's ``pin`` (lon, lat): the
     record stored on the pin as ``check`` (docs/api/PROPERTY_CAPTURE.md, EVAL_REPORT 140).
@@ -732,7 +740,13 @@ async def check_pin(
     for the typed line (:mod:`basis.geo.pin_geocode`), asked on the same refusals before the
     parcel tier; the records round its point decide, never the point itself. Its answer is
     stored as ``geocoder``; with the parcel tier on too, the lots round its point are asked
-    when those round the search's point tie nothing."""
+    when those round the search's point tie nothing.
+
+    ``dwelling`` (``CAPTURE_PIN_DWELLING``, EVAL_REPORT 182; None: off): a
+    :class:`basis.geo.pin_dwelling.DwellingRule`, asked only where the check refused because
+    several footprints carry the typed address (:mod:`basis.geo.pin_dwelling`); its answer is
+    stored as ``dwelling``, and a building it names is ``by: dwelling``. Its refusals and the
+    other tiers' never meet: those are asked only where fewer than two footprints carry it."""
     sources: list[dict[str, Any]] = []
     started = time.monotonic()
     try:
@@ -779,6 +793,17 @@ async def check_pin(
     decision = decide(
         pin, footprints, key, found, radius_m=radius_m, margin_m=margin_m, use_pin=use_pin
     )
+    dwelt: dict[str, Any] | None = None
+    if dwelling is not None and parts is not None and key is not None:
+        from basis.geo import pin_dwelling  # the tier reads this module's records
+
+        if pin_dwelling.wants_dwelling(decision, found, footprints, key):
+            got, _ = await pin_dwelling.dwelling_tie(
+                client, key, parts[0], footprints, sources, dwelling
+            )
+            dwelt = pin_dwelling.record(got)
+            if got.footprint is not None:
+                decision = by_record(pin, got.footprint, footprints, radius_m, margin_m, "dwelling")
     geocoded: dict[str, Any] | None = None
     look_also: tuple[float, float] | None = None
     if (
@@ -856,6 +881,7 @@ async def check_pin(
         "disagreement": decision.disagreement,
         **({} if parcel is None else {"parcel": parcel}),
         **({} if geocoded is None else {"geocoder": geocoded}),
+        **({} if dwelt is None else {"dwelling": dwelt}),
         "sources": sources,
     }
 
@@ -888,8 +914,22 @@ def by_parcel(
     """The decision when the one building on the one lot carrying the address is the answer
     (:mod:`basis.geo.pin_parcel`): on it, or moved onto it, with the pin's own building kept
     as ``disagreement`` when the pin sat on another."""
+    return by_record(pin, footprint, footprints, radius_m, margin_m, "parcel")
+
+
+def by_record(
+    pin: tuple[float, float],
+    footprint: Footprint,
+    footprints: Sequence[Footprint],
+    radius_m: float,
+    margin_m: float,
+    by: str,
+) -> Decision:
+    """The decision when a tier named ``footprint`` (``by``: ``parcel``, ``dwelling``): on it,
+    or moved onto it, with the pin's own building kept as ``disagreement`` when the pin sat on
+    another."""
     if inside(pin, footprint.ring):
-        return Decision("on_building", "parcel", footprint, pin, 0.0)
+        return Decision("on_building", by, footprint, pin, 0.0)
     at_pin = pick_building(footprints, pin, radius_m=radius_m, margin_m=margin_m)
     disagreement = None
     if at_pin.footprint is not None and at_pin.distance_m == 0.0:
@@ -897,7 +937,7 @@ def by_parcel(
     point = interior_point(footprint.ring)
     return Decision(
         "moved",
-        "parcel",
+        by,
         footprint,
         point,
         round(ground_m(pin, point), 1),
