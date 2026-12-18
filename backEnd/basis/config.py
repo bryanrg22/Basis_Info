@@ -1065,7 +1065,7 @@ class Settings(BaseSettings):
     # 3.5 keeps a fifth above the largest such barn (3.0 also named none, with 4 % to spare).
     # USA Structures' occupancy fields tell no building of a lot apart, and the building nearest
     # the typed street caught no wrong one. Off: 4 more refusals fixed out of 48 is small; one
-    # more footprint request (about 1 s) per refusal it answers.
+    # more footprint request per refusal it answers (a median 0.55 s, at most 1.25 s, live).
     property_capture: bool = False
     capture_task_queue: str = "basis-capture"
     capture_spacing_min_s: float = Field(default=8.0, ge=0, le=600)

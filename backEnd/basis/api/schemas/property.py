@@ -128,8 +128,9 @@ class PlacementDwellingOut(ResponseModel):
     )
     why: str | None = Field(description="Why nothing was named; null when tied.")
     code: str | None = Field(
-        description="The tier's reason code when nothing was named (BASIS-GEO-036 to -038); "
-        "the check's own `code` stays the refusal it answered."
+        description="The tier's reason code when nothing was named (the largest not 3.5 times "
+        "the next, two places, or the second read failed; docs/ERROR_CODES.md); the check's own "
+        "`code` stays the refusal it answered."
     )
 
 
