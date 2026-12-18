@@ -33863,3 +33863,198 @@ rows wait). No fix is adopted, the strip check is not built, and `EARTH_ERROR_PC
 held-out values. Still open: h196 and h010's third read (the daily cap), the cause of h010's
 read-to-read difference (179.5), more held-out houses to narrow the intervals, and more wrong
 lidar drafts to test the strip check out of sample.
+
+## 182. Which building is the dwelling when several on record carry the typed address (2026-12-17)
+
+Section 177 found that 25 of the placement check's 48 refusals were records that disagree: two
+or more building footprints near the pin carry the typed address and nothing says which one is
+the house. This section asks whether a rule can pick the dwelling among them without ever
+naming the wrong building, measures every candidate rule on labelled cases, and ships the one
+that named no wrong building behind `CAPTURE_PIN_DWELLING` (off).
+
+### 182.1 The standard
+
+* **Why several buildings carry one address.** USA Structures (the footprint layer the check
+  reads; Yang et al. 2024, Sci Data 11:502) attaches an address to a structure from the address
+  point inside it; else, when the structure's centroid falls in a parcel, the parcel's address;
+  else the nearest address point "within the same parcel and also within 350 feet". A house,
+  its detached garage, its barn and its shed on one lot therefore all carry the lot's address.
+  Its outbuilding field (`OUTBLDG`) is not filled ("No source Identified"), and the occupancy
+  fields (`OCC_CLS`, `PRIM_OCC`) come from the parcel's land use, HIFLD, Census housing units and
+  a residential-type model, so every building of a lot gets the same class. Structures under
+  450 sq ft were removed in its quality control.
+* **How the industry names the primary building.** Parcel data vendors match buildings to lots
+  and mark one as primary; Regrid's matched buildings carry "an indicator of the largest
+  building on a parcel". A published geocoding patent picks the primary building class first,
+  then the highest confidence or the largest area. Address-point standards (NENA's site and
+  structure address point guidance, the National Address Database's `Placement`: structure or
+  rooftop, site, parcel, property access) put the point on the primary structure where they
+  can, which is why an address point that names a building is trusted first and this tier is
+  never asked there. OpenStreetMap's `building=garage` and Overture's `outbuilding` subtype were
+  too sparse on these lots to use.
+* **So the candidates were**: the largest building, with a margin over the next (the vendors'
+  rule); a residential size floor; the layer's occupancy fields; the building nearest the
+  address point, the Census Geocoder's point or the typed street (the address-point standards'
+  idea of the structure fronting the addressed street); and pairs of these.
+
+### 182.2 The labelled cases
+
+* **Refused group.** The 48 checks section 177 refused as the check ships; 25 of them, on 16
+  houses, had two or more footprints carrying the typed address (`evals.pin_dwelling records`).
+  A read round the pin can miss a carrying building (h195's barn stands 170 m from the house),
+  so the footprints recording the typed house number were read again round the candidates,
+  out to 214 m beyond the farthest (`complete`). Each house was labelled from a two-panel
+  overhead sheet (wide and close, every candidate numbered by area, the search's pins, the
+  Census point, the address point and the typed street drawn), every sheet looked at: the
+  dwelling is #1 at 5 houses (h015 probable, h086, h224, h275, h340), #2 at h195 (#1 is a 534 m2
+  white metal barn with equipment, 2.33 times the house); "none" at 5 (h083, h122, h216, h217,
+  h378: apartment complexes and a park, where naming any one building is wrong); ambiguous and
+  left out of the score at 5 (h123 two houses, h208, h280, h326, h352). Section 140's own labels
+  were outbuildings at h015 and h086.
+* **Held-out group.** 194 more houses of section 140 were read (`extend`); at 31 an address
+  point tied one building while two or more footprints carried the address. The address point's
+  building is the label unless its sheet said otherwise (all 31 looked at): h308's address point
+  sat on a garage (the house is #1, as section 140 found); h119's tied building, a house in
+  trees, is the right one and the largest (#1, 2.88 times) is a long red metal-roofed building;
+  h212 is a farmstead whose barn is the largest; ambiguous at 7 (h057 and h277 footprints off
+  the roofs, h246 two footprints of one roof, h247 under trees, h274 warehouses, h298 a
+  footprint over lawn, h387 two buildings of like size). Ambiguous houses are left out of every
+  score; a rule naming a building there is counted separately.
+
+### 182.3 Every rule side by side (the harness, on the candidates as read)
+
+Checks for the refused group (several per house: one per first pin), houses for the held-out
+group. Right: the labelled dwelling named. Wrong: another building named, or any building of a
+complex. Refused: nothing named. Named ambiguous: a building named where the labeller could not
+say (of 7). No model, no paid call; the rules take under 1 ms (the street rules 0.15 ms).
+
+| Rule | Refused group: right / wrong / refused | Named ambiguous | Held-out: right / wrong / refused | Named ambiguous |
+|---|---|---|---|---|
+| Largest, no margin | 8 / 10 / 0 | 7 | 22 / 2 / 0 | 7 |
+| Largest, 1.5 times the next | 8 / 2 / 8 | 1 | 20 / 2 / 2 | 3 |
+| Largest, 2 times the next | 7 / 2 / 9 | 0 | 15 / 1 / 8 | 0 |
+| Largest, 2.5 times the next | 5 / 0 / 13 | 0 | 9 / 1 / 14 | 0 |
+| Largest, 3 times the next | 4 / 0 / 14 | 0 | 6 / 0 / 18 | 0 |
+| Largest, 4 times the next | 2 / 0 / 16 | 0 | 5 / 0 / 19 | 0 |
+| The only one of 80 m2 or more | 8 / 0 / 10 | 0 | 11 / 1 / 12 | 1 |
+| The only one of 100 m2 or more | 8 / 0 / 10 | 0 | 13 / 1 / 10 | 3 |
+| The only one the layer calls a dwelling (occupancy) | 0 / 0 / 18 | 0 | 0 / 0 / 24 | 0 |
+| Nearest the typed street (TIGER), no margin | 7 / 7 / 4 | 6 | 15 / 2 / 7 | 6 |
+| Nearest the typed street, by 10 m | 7 / 0 / 11 | 4 | 13 / 0 / 11 | 3 |
+| Nearest the address point, no margin | 0 / 6 / 12 | 3 | (the address point decided) | |
+| Nearest the Census Geocoder's point, no margin | 9 / 9 / 0 | 7 | 13 / 8 / 3 | 7 |
+| Nearest the Census Geocoder's point, by 10 m | 7 / 2 / 9 | 4 | 10 / 5 / 9 | 5 |
+| Largest by 1.75 and nearest the typed street | 7 / 0 / 11 | 0 | 11 / 0 / 13 | 0 |
+
+The occupancy rule refused every case: every building of a lot carries the same class, as the
+layer's method says. The address and geocoder points are no better than the pin. The largest
+building is the vendors' rule and right most often; its wrong answers are barns and shops
+(h195 at 2.33 times, h119 at 2.88, h212) and complexes. The street rules looked like the best
+pair here, but the harness read the roads in a 150 m circle round the pin, which missed h195's
+typed street; see 182.4.
+
+### 182.4 The product's own tier, swept (on the same checks)
+
+The tier as it ships (`check_pin` with the rule; the second read is the tier's own) on the 48
+refused checks (as the check ships) and the 31 held-out houses (checked with the address point
+off, so the tier answers where the address point had). Counted only where the tier was asked:
+23 refused checks and 22 held-out houses.
+
+| Rule (min ratio) | Refused group: right / wrong / refused | Held-out: right / wrong / refused | Unlabelled named |
+|---|---|---|---|
+| Largest, 1.25 times the next | 8 / 2 / 12 | 16 / 1 / 3 | 3 |
+| Largest, 1.5 | 8 / 2 / 12 | 16 / 1 / 4 | 2 |
+| Largest, 1.75 | 8 / 2 / 13 | 13 / 1 / 7 | 1 |
+| Largest, 2 | 7 / 2 / 14 | 12 / 1 / 9 | 0 |
+| Largest, 2.25 | 7 / 2 / 14 | 9 / 1 / 12 | 0 |
+| Largest, 2.5 | 5 / 0 / 18 | 8 / 1 / 13 | 0 |
+| Largest, 2.75 | 5 / 0 / 18 | 7 / 1 / 14 | 0 |
+| Largest, 3 | 4 / 0 / 19 | 5 / 0 / 17 | 0 |
+| Largest, 3.25 | 4 / 0 / 19 | 5 / 0 / 17 | 0 |
+| **Largest, 3.5 (shipped)** | **4 / 0 / 19** | **4 / 0 / 18** | **0** |
+| Largest, 4 | 2 / 0 / 21 | 4 / 0 / 18 | 0 |
+| Largest, 5 | 2 / 0 / 21 | 3 / 0 / 19 | 0 |
+
+The wrong buildings are h195's barn (both first pins, up to 2.25) and h119's metal building (up
+to 2.75). **The street as a second condition** was built into the tier and swept the same way
+(commit a61cc3a4, `sweep_with_street.json`): road lines of the typed name read from the Census
+Bureau's TIGERweb round the candidates (150 m beyond the farthest), the largest required to be
+nearest them by 0, 2, 5 or 10 m. With the product's wider road read it found h195's typed street
+and the barn was nearer it than the house by 21 m: the street condition named the barn at 1.75
+to 2.25 times, exactly as size alone did (2 wrong), and below 2.5 it never caught a wrong
+building that size let through; h119 was refused only because no street of its name was found.
+It refused right ones (h158's house: a 44 m2 front structure 7.7 m nearer the street). At 2.5
+and above it changed nothing but one right answer. So it is not in the rule, and the road read
+is not in the product.
+
+### 182.5 The choice and its margin
+
+**Largest carrying building, at least 3.5 times the next.** No wrong building on either group
+in the harness or the product. The largest barn-to-house ratio seen is 2.88 (h119); 3.0 also
+named no wrong building but with 4 % to spare, so the margin is set a fifth above it. At 3.5
+the tier ties h086 and h224 (both first pins: 4 of the 23 refused checks it was asked on, 2 of
+the 16 refused houses) and 4 of the 22 held-out houses (va1914 4.89, h139 7.41, h225 5.09, h231
+5.54). It is small, and it is safe: everything else is refused with the reason. The held-out
+group is a check of the rule on houses where the address point said which building, not an
+independent sample of refusals; both groups are small (16 and 31 houses).
+
+### 182.6 What was built (`CAPTURE_PIN_DWELLING`, off; `basis/geo/pin_dwelling.py`)
+
+1. Asked only where the check refused (028 or 030) because two or more footprints of 40 m2 or
+   more near the pin carry the typed address; never where two address points carry it (029),
+   never over a building a record named, never for a line without a house number. These are
+   disjoint from the parcel and geocoder tiers' refusals (fewer than two carrying), so the three
+   never meet.
+2. The footprints recording the typed house number (`PROP_ADDR LIKE '<number> %'`, the number
+   only when it is digits, letters, `-` and `/`) are read again round the carrying buildings, out
+   to 214 m beyond the farthest corner (twice the layer's 350 ft reach), at most 400 m. One
+   request. A read that fails refuses (`BASIS-GEO-038`) and is recorded in `sources`.
+3. Carrying buildings over 214 m apart are two places: refused (`BASIS-GEO-037`; h147's
+   apartment building and its carports 222 m apart).
+4. The largest is named (`by: dwelling`, the pin moved onto it as the other tiers do) when it is
+   at least 3.5 times the next; else refused (`BASIS-GEO-036`, the ratio in the reason).
+5. Stored as `placement_check.dwelling` (`tied`, `rule`, `min_ratio`, `buildings`, `areas_m2`,
+   `ratio`, `spread_m`, `why`, `code`); the check's own `code` stays the refusal it answered.
+   `PlacementDwellingOut` in the API, `docs/api/PROPERTY_CAPTURE.md`, `web/FRONTEND_BACKLOG.md`.
+   No migration: the record lives in the stored check's JSON.
+
+### 182.7 The regression and the cost
+
+* **Off is unchanged, on changes nothing it is not asked about (verified).** Every one of
+  section 177's 458 checks was run through the product's check alone and with the parcel and
+  geocoder tiers on (the geocoder's recorded answers), the tier off and on: the tier was asked
+  on 23 in each, and the other 435 were identical in every member (status, by, code, why,
+  point, outline, parcel, geocoder) in both configurations. Off, the check matched section 177's
+  recorded decision on all 458 alone and on all 194 recorded with both tiers.
+* **Cost (verified live).** The 23 checks the tier is asked on, against the public servers with
+  nothing remembered: median 1.34 s off, 1.77 s on; the second read added a median 0.55 s
+  (at most 1.25 s). Free and keyless; nothing paid.
+
+### 182.8 Tests
+
+`tests/unit/geo/test_pin_dwelling.py` (33): every path above against a scripted world, the
+regression that off is the check before member for member and that the first footprint read
+asks exactly as before, the tiers never meeting, the API read-back. Twelve planted faults (the
+margin exclusive, no merge of the second read, 029 answered, ratio 2, the number unguarded, no
+spread check, no dedupe, no floor, `by` written as parcel, the worker always on, the record
+dropping the ratio, a failed read ignored) each fail a test.
+`tests/unit/evals/test_pin_dwelling.py` (7): the harness's judging.
+
+### 182.9 Not verified
+
+* No live capture with the setting on (the capture worker was not run; the tier was run through
+  the product's `check_pin` with the public servers' answers).
+* The labels are one person's reading of overhead pictures; "probable" at h005, h015, h032,
+  h112, h119, h139, h144, h158, h225, h303, h377 and va1914 (blurred or offset footprints). h139's
+  #1 is one footprint drawn over a row of four houses: the tier names it, and the pin lands on
+  that row, not on one house.
+* Small samples: 16 refused houses and 31 held-out houses. A barn over 3.5 times the house was
+  not seen and would be named.
+* Commercial and multi-family lots were not targeted (residential only for now); h147's
+  apartment building was refused by the spread, not by design.
+
+**Files** (private, `verification/pin_dwelling/v1/run_2026-12-17/`): `cases.json`,
+`records.json`, `extend.json`, `labels.json`, `labels_heldout.json`, `pictures/`,
+`pictures_heldout/`, `rules.json`, `sweep.json`, `sweep_with_street.json`, `product.json`,
+`product_with_street.json`, `timing.json`, `pin_dwelling.json`, `report/` (the run record:
+537 cases, 0 failed), `founder/` (h224 solved, h195 refused, four numbered pictures each).

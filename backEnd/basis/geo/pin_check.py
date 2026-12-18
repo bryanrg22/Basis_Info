@@ -799,7 +799,7 @@ async def check_pin(
 
         if pin_dwelling.wants_dwelling(decision, found, footprints, key):
             got, _ = await pin_dwelling.dwelling_tie(
-                client, key, parts[0], parts[1], footprints, sources, dwelling
+                client, key, parts[0], footprints, sources, dwelling
             )
             dwelt = pin_dwelling.record(got)
             if got.footprint is not None:

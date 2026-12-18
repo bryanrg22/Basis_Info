@@ -6202,29 +6202,6 @@
    "status": "available",
    "checked_on": "2026-12-16",
    "notes": "Read by the placement check's geocoder tier (basis.geo.pin_geocode, CAPTURE_PIN_GEOCODER, off; EVAL_REPORT 177): one request per refused check, with only the typed address line. Its point is interpolated along a street's address range (the FAQ), so it only says where to read the address points and footprints again; it never places the pin. No terms page or numeric rate limit was found for the geocoder itself; it is federal work (17 U.S.C. 105). Not re-tested by python -m basis.geo.retest; evals.pin_geocoder is its test."
-  },
-  {
-   "kind": "streets",
-   "id": "us-census-tigerweb-roads",
-   "name": "US Census Bureau TIGERweb: primary, secondary and local roads",
-   "protocol": "arcgis-mapserver",
-   "url": "https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Transportation/MapServer",
-   "credit": "U.S. Census Bureau, TIGERweb (TIGER/Line roads)",
-   "terms_class": "public-domain",
-   "terms_quote": "Source: U.S. Census Bureau",
-   "terms_url": "https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Transportation/MapServer?f=json",
-   "states": [
-    "US"
-   ],
-   "bbox": [
-    -179.2,
-    17.6,
-    -64.5,
-    71.5
-   ],
-   "status": "available",
-   "checked_on": "2026-12-17",
-   "notes": "Read by the placement check's dwelling tier (basis.geo.pin_dwelling, CAPTURE_PIN_DWELLING, off; EVAL_REPORT 182): layers 2, 6 and 8 (primary, secondary, local roads) with their NAME, round the buildings carrying the typed address, only when the size step named one. The quote is the service's copyrightText; the roads are federal work (17 U.S.C. 105). Not re-tested by python -m basis.geo.retest; evals.pin_dwelling is its test."
   }
  ]
 }

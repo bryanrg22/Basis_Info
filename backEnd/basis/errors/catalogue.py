@@ -5114,36 +5114,11 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         "outcome",
         "the capture worker (`python -m basis.capture`), with `CAPTURE_PIN_DWELLING`",
         "basis.geo.pin_dwelling",
-        "Several buildings carry the typed address and the footprints round them, or the "
-        "streets near them, could not be read, so none was taken for the house and the pin was "
-        "left where the search put it (EVAL_REPORT 182).",
+        "Several buildings carry the typed address and the footprints round them could not be "
+        "read again to make sure none was missed, so none was taken for the house and the pin "
+        "was left where the search put it (EVAL_REPORT 182).",
         "The pin's `placement_check.dwelling` (`code`) and the failed read in its `sources`.",
         "Place the pin on the house by hand, or capture again later.",
-        "no",
-    ),
-    _e(
-        E.GEO_PIN_DWELLING_NO_STREET,
-        "outcome",
-        "the capture worker (`python -m basis.capture`), with `CAPTURE_PIN_DWELLING`",
-        "basis.geo.pin_dwelling",
-        "Several buildings carry the typed address and the largest is clearly the largest, but "
-        "no street of the typed name was found near them in the Census Bureau's road lines, so "
-        "the rule could not check that the largest is the one on the street; the pin was left "
-        "where the search put it (EVAL_REPORT 182).",
-        "The pin's `placement_check.dwelling` (`code`, `areas_m2`, `why`).",
-        "Place the pin on the house by hand before confirming it.",
-        "no",
-    ),
-    _e(
-        E.GEO_PIN_DWELLING_STREET,
-        "outcome",
-        "the capture worker (`python -m basis.capture`), with `CAPTURE_PIN_DWELLING`",
-        "basis.geo.pin_dwelling",
-        "Several buildings carry the typed address and the largest of them is not the one "
-        "nearest the typed street (a barn behind the house, a farmstead), so none was taken for "
-        "the house and the pin was left where the search put it (EVAL_REPORT 182).",
-        "The pin's `placement_check.dwelling` (`code`, `street_gap_m`, `why`).",
-        "Place the pin on the house by hand before confirming it.",
         "no",
     ),
     _e(

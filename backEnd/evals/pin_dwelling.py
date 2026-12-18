@@ -1131,14 +1131,14 @@ async def run_product(args: argparse.Namespace) -> int:
     return 0
 
 
-#: The product's rule swept on the same checks (the tier as it ships, :func:`check_pin`).
-SWEEP_RATIOS: Final = (1.5, 1.75, 2.0, 2.25, 2.5, 2.75, 3.0, 3.5)
-SWEEP_STREET_M: Final = (None, 0.0, 2.0, 5.0, 10.0)
+#: The product's rule swept on the same checks (the tier as it ships, :func:`check_pin`). The
+#: street condition was swept with the tier of commit a61cc3a4 (``sweep_with_street.json``).
+SWEEP_RATIOS: Final = (1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 2.75, 3.0, 3.25, 3.5, 4.0, 5.0)
 
 
 async def run_sweep(args: argparse.Namespace) -> int:
-    """The product's tier with each rule of the grid on the refused checks (as the check ships)
-    and the held-out houses (no address point), judged where the tier was asked."""
+    """The product's tier with each ratio of the grid on the refused checks (as the check
+    ships) and the held-out houses (no address point), judged where the tier was asked."""
     from basis.geo import pin_dwelling as pdw
 
     wants = _wants(args.out)
@@ -1148,57 +1148,75 @@ async def run_sweep(args: argparse.Namespace) -> int:
     out: dict[str, Any] = {}
     try:
         for ratio in SWEEP_RATIOS:
-            for street in SWEEP_STREET_M:
-                rule = pdw.DwellingRule(min_ratio=ratio, street_margin_m=street)
-                name = f"ratio {ratio:g}, " + (
-                    "size alone" if street is None else f"nearest street by {street:g} m"
+            rule = pdw.DwellingRule(min_ratio=ratio)
+            name = f"largest, {ratio:g} times the next"
+            rows: dict[str, list[dict[str, Any]]] = {"refused": [], "heldout": []}
+            for case in cases:
+                on = await _check(client, case["line"], case["start"], dwelling=rule)
+                if on["dwelling"] is None:
+                    continue
+                key = ("refused", case["id"])
+                rows["refused"].append(
+                    {
+                        "key": case["key"],
+                        "id": case["id"],
+                        "judged": judge_check(on, wants[key]) if key in wants else "not_scored",
+                        "code": on["dwelling"]["code"],
+                        "seconds": on["seconds"],
+                    }
                 )
-                rows: dict[str, list[dict[str, Any]]] = {"refused": [], "heldout": []}
-                for case in cases:
-                    on = await _check(client, case["line"], case["start"], dwelling=rule)
-                    if on["dwelling"] is None:
-                        continue
-                    key = ("refused", case["id"])
-                    rows["refused"].append(
-                        {
-                            "key": case["key"],
-                            "id": case["id"],
-                            "judged": judge_check(on, wants[key]) if key in wants else "not_scored",
-                            "code": on["dwelling"]["code"],
-                            "seconds": on["seconds"],
-                        }
-                    )
-                for rec in held:
-                    on = await _check(
-                        client, rec["line"], rec["start"], use_address_point=False, dwelling=rule
-                    )
-                    if on["dwelling"] is None:
-                        continue
-                    rows["heldout"].append(
-                        {
-                            "key": rec["key"],
-                            "id": rec["id"],
-                            "judged": judge_check(on, wants.get(("heldout", rec["id"]))),
-                            "code": on["dwelling"]["code"],
-                            "seconds": on["seconds"],
-                        }
-                    )
-                out[name] = {
-                    "min_ratio": ratio,
-                    "street_margin_m": street,
-                    **{
-                        g: {**_tally([r["judged"] for r in rs]), "rows": rs}
-                        for g, rs in rows.items()
-                    },
-                }
-                print(
-                    f"{name:42s}",
-                    *(f"{g}: {_tally([r['judged'] for r in rs])}" for g, rs in rows.items()),
-                    flush=True,
+            for rec in held:
+                on = await _check(
+                    client, rec["line"], rec["start"], use_address_point=False, dwelling=rule
                 )
+                if on["dwelling"] is None:
+                    continue
+                rows["heldout"].append(
+                    {
+                        "key": rec["key"],
+                        "id": rec["id"],
+                        "judged": judge_check(on, wants.get(("heldout", rec["id"]))),
+                        "code": on["dwelling"]["code"],
+                        "seconds": on["seconds"],
+                    }
+                )
+            out[name] = {
+                "min_ratio": ratio,
+                **{g: {**_tally([r["judged"] for r in rs]), "rows": rs} for g, rs in rows.items()},
+            }
+            print(
+                f"{name:42s}",
+                *(f"{g}: {_tally([r['judged'] for r in rs])}" for g, rs in rows.items()),
+                flush=True,
+            )
     finally:
         await client.aclose()
     _write(args.out / "sweep.json", out)
+    return 0
+
+
+async def run_timing(args: argparse.Namespace) -> int:
+    """The tier's cost, live: every refused check the tier was asked on (``product.json``) run
+    against the public servers with no remembered answers, tier off then on, so the difference
+    is the second read's own time (the servers' caches may favour the second run)."""
+    from basis.geo import pin_dwelling as pdw
+    from evals import address_pins as ap
+
+    product = _read(args.out / "product.json")
+    cases = {c["key"]: c for c in _read(args.out / "cases.json")}
+    asked = [k for k, r in (product.get("refused") or {}).items() if r["on"]["dwelling"]]
+    out: dict[str, Any] = {}
+    client = ap.EvalClient(host_interval_s=1.0)
+    try:
+        for key in asked:
+            case = cases[key]
+            off = await _check(client, case["line"], case["start"])
+            on = await _check(client, case["line"], case["start"], dwelling=pdw.DEFAULT)
+            out[key] = {"off_s": off["seconds"], "on_s": on["seconds"]}
+            print(key, off["seconds"], on["seconds"], flush=True)
+    finally:
+        await client.aclose()
+    _write(args.out / "timing.json", out)
     return 0
 
 
@@ -1340,6 +1358,7 @@ def parser() -> argparse.ArgumentParser:
             "rules",
             "product",
             "sweep",
+            "timing",
             "report",
         ),
     )
@@ -1366,6 +1385,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return asyncio.run(run_pictures(args))
     if args.stage == "rules":
         return run_rules(args)
+    if args.stage == "timing":
+        return asyncio.run(run_timing(args))
     if args.stage == "sweep":
         return asyncio.run(run_sweep(args))
     if args.stage == "product":

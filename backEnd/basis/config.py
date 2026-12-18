@@ -1053,6 +1053,19 @@ class Settings(BaseSettings):
     # checks that named a building were unchanged (it is never asked there). Off: 4 of 48
     # refusals fixed is real but small; the check's reads round a second point cost one
     # request to the geocoder (about 1 s) and one to three to the records.
+    # CAPTURE_PIN_DWELLING (false; EVAL_REPORT 182): the dwelling among several buildings on
+    # record carrying the typed address. Where the placement check refused because two or more
+    # footprints near the pin carry it (028, 030; never 029, never over a building a record
+    # named), the footprints recording the typed house number are read once more round them
+    # and the largest is named when it is at least 3.5 times the next (basis.geo.pin_dwelling);
+    # buildings over 214 m apart are two places. Measured on 16 refused houses and 31 houses
+    # whose address point said which building, each labelled from the overhead picture: 4 of 23
+    # refused checks the tier was asked on tied (2 houses), 4 of 22 held-out houses, none
+    # wrong; at 2.75 times or less a barn or shop was named (2.3 and 2.9 times the house), so
+    # 3.5 keeps a fifth above the largest such barn (3.0 also named none, with 4 % to spare).
+    # USA Structures' occupancy fields tell no building of a lot apart, and the building nearest
+    # the typed street caught no wrong one. Off: 4 more refusals fixed out of 48 is small; one
+    # more footprint request (about 1 s) per refusal it answers.
     property_capture: bool = False
     capture_task_queue: str = "basis-capture"
     capture_spacing_min_s: float = Field(default=8.0, ge=0, le=600)

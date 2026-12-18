@@ -44,7 +44,7 @@ placed it, the check is `off`, or the pin predates migration `0043`):
 | Member | Meaning |
 |---|---|
 | `status` | `on_building`: the search's point is on the building the address names. `moved`: the address names a building the point is not on (`point` is on it). `refused`: no single building could be tied to the address (`why`, `code`); the pin stays where the search put it. `unchecked`: the building footprints could not be read (`BASIS-GEO-031`). |
-| `by` | What tied the address to the building: `address_point` (the national address points hold the typed number and street there), `recorded_address` (the building's footprint records the typed number and street), `parcel` (with `CAPTURE_PIN_PARCEL` on: the one lot near whose site address is the typed one, and the one building on it; below), or `null` when refused. The point alone never ties a building: with nothing on record the check is refused (`BASIS-GEO-028` when the point is on a building no record names, `BASIS-GEO-030` when it is on none), never moved to the nearest building, because by position alone the point named another building every time it was measured (section 140.4). The evaluation harness can still score `pin` (the check's own `use_pin` switch); the product does not use it. |
+| `by` | What tied the address to the building: `address_point` (the national address points hold the typed number and street there), `recorded_address` (the building's footprint records the typed number and street), `parcel` (with `CAPTURE_PIN_PARCEL` on: the one lot near whose site address is the typed one, and the one building on it; below), `dwelling` (with `CAPTURE_PIN_DWELLING` on: of several buildings carrying the typed address, the one at least 3.5 times the next largest; below), or `null` when refused. The point alone never ties a building: with nothing on record the check is refused (`BASIS-GEO-028` when the point is on a building no record names, `BASIS-GEO-030` when it is on none), never moved to the nearest building, because by position alone the point named another building every time it was measured (section 140.4). The evaluation harness can still score `pin` (the check's own `use_pin` switch); the product does not use it. |
 | `applied` | `true` when the pin was moved onto the building (`move` only); the views are then centred on it. |
 | `searched`, `point`, `moved_m` | Where the search put the point, a point on the building, and the distance between (`[lon, lat]`, metres). |
 | `building` | The building's footprint on record (`outline`, `area_m2`) and `address_on_record` (its footprint records the typed number and street). |
@@ -52,6 +52,7 @@ placed it, the check is `off`, or the pin predates migration `0043`):
 | `disagreement` | Set when the search's point is on one building and the records tie the address to another. |
 | `why`, `code` | The reason for a refusal: `BASIS-GEO-028` no address point, `-029` two places or two buildings, `-030` no building near, `-031` unchecked. |
 | `parcel` | Present only with `CAPTURE_PIN_PARCEL` on and only when the parcel tier was asked (below): `tied`, `source` (the registry's parcel layer), `parcel_id`, `lots` (lots near carrying the typed address), `buildings` (buildings on record standing on the lot) and `why` when nothing was tied. |
+| `dwelling` | Present only with `CAPTURE_PIN_DWELLING` on and only when the dwelling tier was asked (below): `tied`, `rule` (`largest`), `min_ratio` (3.5), `buildings` (buildings on record, 40 m2 or more, carrying the typed address), `areas_m2` (theirs, largest first), `ratio` (the largest's area over the next's: the margin), `spread_m` (the greatest distance between two of them), and when nothing was tied `why` and `code` (`BASIS-GEO-036` the largest is not 3.5 times the next, `-037` the buildings stand over 214 m apart: two places, `-038` the second footprint read failed); the check's own `code` stays the refusal it answered. |
 | `geocoder` | Present only with `CAPTURE_PIN_GEOCODER` on and only when the geocoder tier was asked (below): `asked`, `source` (`us-census-geocoder`), `found` (it matched the typed line), `point` (its point, `[lon, lat]`, on the street), `to_search_m` (from the search's point), `matched` (the address as it spells it), `tied` (the records read round its point tied the building; `by` says which) and `why` when nothing was tied. |
 
 Two spellings of one address are compared after USPS Publication 28's abbreviations (suffixes,
@@ -93,6 +94,19 @@ are asked when those round the search's point tie nothing. A geocoder that fails
 nothing or takes more than 15 s is recorded in `sources` and the refusal stands. A refusal costs
 one request to the geocoder and one to three to the records (the footprints round its point; the
 address points when it is far from the search's; the footprints round a far address point).
+
+**The dwelling tier (`CAPTURE_PIN_DWELLING`, off; EVAL_REPORT 182).** The footprint layer gives
+every building on a lot the lot's address, so a house, its garage and its barn all carry it and
+the records disagree (`-028` or `-030` with two or more footprints carrying the typed address).
+On those refusals only (never over a building a record named, never where two address points
+carry the address, never for a line without a house number), the footprints recording the
+typed house number are read once more round the carrying buildings, out to 214 m beyond the
+farthest (at most 400 m), so a barn the first read missed counts. The largest is the dwelling
+(`by: dwelling`) when it is at least 3.5 times the next; otherwise, or when the buildings stand
+more than 214 m apart (two places), or when the read fails, the refusal stands with the tier's
+reason in `dwelling.why` and `dwelling.code`. One more footprint request per refusal it answers.
+The tier answers only the refusals the parcel and geocoder tiers never see (those need fewer
+than two carrying buildings), so the three never meet.
 
 What the page should show (`web/FRONTEND_BACKLOG.md` section 35): the building's outline under
 the pin, and in words when the pin is not on it (`moved` and not `applied`, `refused`,
