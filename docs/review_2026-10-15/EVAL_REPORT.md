@@ -35665,3 +35665,298 @@ Run files (private): `verification/sam3_two_sided/v1/` (`research.md`; `score/` 
 `changes/` with every changed verdict drawn; `regression/`), listed by `evals.registry`.
 Founder pictures (private): `verification/sam3_two_sided/v1/founder/h188_google/` and
 `founder/h167_public/`, five numbered steps each, before and after.
+
+## 190. The lidar's own returns over the draft: a free check for tree lobes and strips (2026-12-17)
+
+**The question.** Sections 173 to 189 checked the drafted roof against something outside the
+lidar: footprints on record, Mask2Former, Earth and SAM 3. The wrong drafts they missed are
+trees and side yards. On h090 and h120 the draft runs out in lobes into trees. On h171 a strip
+of the neighbour's roof crosses a side yard. On h188 the draft is too small because part of the
+roof is under trees. And the drafts those checks flag wrongly are fitting roofs under tree
+crowns (h070, h106, h114, h124, h153). The lidar records which pulses went through leaves
+(several returns) and, on some projects, which points are vegetation. Can the returns over and
+around the draft catch these wrong drafts without flagging fitting drafts under canopy, at
+about 1 in 20 fitting drafts flagged? And does drafting again without the tree returns fix the
+draft?
+
+Nothing paid: every measure reads the stored point clouds (`points.npz`, sections 159 and
+171). No model call, no SAM 3, no Google page load, no cloud change. Residential houses only.
+
+### 190.1 The standard, and the rule written before the full score
+
+`verification/lidar_tree_returns/v1/research.md` (private, sha256 `51316167...`). Before it was
+written, the author had read sections 159 to 189 (their held-out numbers are public). The
+author had also seen the per-scan class and return counts of every drafted house, and point
+pictures and measures of 15 development houses only. No measure was computed on a held-out
+house first.
+
+| Work | What it says | What this takes |
+|---|---|---|
+| ASPRS LAS 1.4 R15, table 17 | 2 ground, 3/4/5 low/medium/high vegetation, 6 building | (a) vegetation classes where a project has them |
+| USGS Lidar Base Specification, table 5 (minimum classification) | required classes are 1, 2, 7, 9, 17, 18, 20, 21, 22; vegetation and building are upgrades (appendix 7) | why most of our projects carry no class 3 to 6 |
+| First/last pulse difference (Alharthy and Bethel 2002, 2004; the 1 m threshold of Austrian practice, Kraus; Rutzinger et al. 2009 on its limits at walls) | a pulse whose first and last returns differ by a metre or more went through vegetation; building edges also return twice | (a) an elevated earlier return 1 m over the cell's lowest last return; the draft's edge band removed by a morphological opening |
+| LAStools lasclassify (README) | 2 m above the ground; planar regions (`-planar 0.1`) are roofs, rugged ones (`-rugged 0.4`) trees | (b) roughness: cells whose elevated last returns are mostly not planar (the shell's own 0.10 m test, on last returns) |
+| Eigenvalue features (Demantké et al. 2011; Weinmann et al. 2015; PDAL `filters.covariancefeatures`, `filters.approximatecoplanar` after Limberger and Oliveira 2015) | a roof neighbourhood is planar, a crown scattered | (b) the shell's test is the square root of the smallest eigenvalue of 10 neighbours: the same family |
+| RANSAC roof planes (Fischler and Bolles 1981; Schnabel et al. 2007); normal-based roof segmentation (Sampath and Shan 2010) | a roof is a few planes; points off them are not roof | (b) off-plane: cells mostly off the main planes fitted to the draft's own last returns |
+| Ground mask (Awrangjeb, Ravanbakhsh and Fraser 2010; Awrangjeb and Fraser 2014) | where the laser reaches the ground there is no building | (e) ground: draft cells whose last returns mostly reached the ground; open: no planar elevated last return |
+| PDAL `filters.returns`, `filters.range`, `filters.hag_nn` | separate first and last returns, drop classes, height above ground | (c) the draft made again without vegetation classes and earlier returns |
+| ISPRS correctness and completeness (Rutzinger et al. 2009) | score an outline both ways | (d) the other side: roof just outside the draft, joined to it, under trees |
+
+**What the stored clouds carry.** Of the 170 drafted houses, 161 have stored points. Most
+projects carry only classes 1 and 2. Vegetation classes 3 to 5 appear on 37 of the 161, only on
+projects that also classified buildings. Of the held-out wrong drafts, only h120 (a project
+with 3/4/5/6, drafted from class 6) has them. 151 of the 161 record multi-return pulses. Some
+projects record every point as a single return (NC Phase 4/5, IL Cook 2017, AZ Maricopa 2020),
+so no return measure can be read there. Three houses have neither vegetation classes nor
+multi-return pulses.
+
+**The measures.** They use 1 m cells, with every point placed by the gather's datum shift and
+heights measured above the project's own ground (class 2). A share is taken over the draft's
+cells that hold points, after an opening with a 3x3 cross, so the one-cell band of the grid
+outline's slack and an eave's double return do not count.
+
+* `a_veg`, `a_multi`, `a_either`: cells with an elevated vegetation point; cells with an
+  elevated earlier return 1 m over the lowest last return; either one. Unread where the project
+  lacks the data.
+* `b_rough`: cells whose elevated last returns are under half planar.
+* `b_offplane`: cells whose elevated last returns are under half on a main plane (RANSAC, planes
+  with 3 % of the points or more).
+* `e_ground`: cells whose last returns are mostly under 1 m.
+* `e_open`: cells with no planar elevated last return.
+* `d_hidden`: roof cells within 6 m outside the draft, joined to it through roof or empty cells
+  (never across ground or tree), with a tree over them (an earlier or vegetation return 1 m
+  over the highest planar return), as a share of the draft's area.
+* `d_roof_out`: the same without the tree, for the record.
+
+**Planted mistakes.** Section 171's three are planted on every fitting draft: a 3.5 m strip, the
+far third left out, and another building. A **planted tree lobe** is added where it can be
+honest. It is the real canopy within 1 m of the draft, read only from the project's vegetation
+classes or earlier returns (never from building points or the measures' planarity), cut to 5 m
+from the draft. Its largest piece is kept if it is 10 m² or more, and joined to the draft.
+Caveat: `a_multi` reads the same returns, so its lobe catches are near circular.
+
+**The rule.**
+* The split and readings are those of sections 188 and 189 (`sam3_strip_check/v1/pictures.json`).
+  * Held out: 23 houses, 19 fitting and 4 wrong (h090, h120, h171, h188).
+  * Development: the rest. 91 fitting and 3 wrong (h019, h096, h184) have points.
+* The candidates are each first side at lines 2 % to 40 %, combined by OR with `d_hidden` (5 % to
+  40 %, or off).
+* On development only, keep the rules that flag at most 1 in 20 fitting drafts. Take the one that
+  catches the most planted strips and lobes, then thirds, then coverage, then the higher line.
+* The choice is frozen in `chosen.json` with the rows' sha256. `heldout` scores once and refuses
+  a second run or changed rows.
+* Ship only if held-out wrong drafts are caught at about 1 in 20 fitting drafts flagged.
+
+### 190.2 What was run
+
+`evals.lidar_tree_returns` has these stages: `score`, `choose`, `heldout`, `v2`, `fairfax`,
+`redraft`, `compare`, `draw` and `founder`.
+
+* **Speed.** It read 161 houses at a median of 62 ms a house (p90 193 ms). The 33 Fairfax houses
+  took a median of 160 ms (p90 360 ms). All of it is local and free.
+* **Repeat.** A second full score (`repeat/`) gave the same measures and planted results on all
+  170 houses: 510 blocks, 0 differences.
+
+### 190.3 The development choice
+
+Frozen rule: **`e_ground > 2 %` or `d_hidden > 15 %`** (245 rules were quiet enough).
+
+| Split | Wrong caught | Fits flagged | Unclear flagged | Planted strips | Planted lobes | Planted thirds | Other building |
+|---|---|---|---|---|---|---|---|
+| Development | 0 of 3 | 4 of 91 (h009, h070, h078, h161) | 15 of 44 | 83 of 91 | 51 of 62 | 6 of 91 | 91 of 91 |
+| **Held out, scored once** | **2 of 4 (h120, h188)** | **3 of 19 (h014, h043, h089), 16 %** | 0 | 17 of 19 | 15 of 17 | 4 of 19 | 19 of 19 |
+
+**It fails the bar:** 3 of 19 fitting drafts flagged is about three times the limit. The
+planted strips and lobes are caught by `e_ground`, because a planted strip or lobe lies over
+yard or under a crown whose last returns reach the ground. But `e_ground` was 0 on every real
+held-out draft. **Every real catch came from `d_hidden`.**
+
+### 190.4 Every changed verdict, looked at
+
+Every flagged house was drawn (private `changes/`, 15 pictures) and its heights read.
+
+* **h188 is caught for the right reason.** The roof continues under trees on its north side, at
+  2.9 m above the ground against the draft's median 3.7 m, on the draft's own plane
+  (`d_hidden` 28 %).
+* **h120 is caught for the wrong reason.** The "hidden roof" is a crown's flat top layer at
+  9.8 m, above the roof's 9 m maximum. The picture shows yard and trees there. The drafted lobe
+  itself reads as roof (`a_veg` 5 %, `e_ground` 0).
+* **The returns cannot see h090's lobe or h171's strip.** Both read as planar, elevated,
+  last-return roof: `e_ground` 0, `b_rough` 0, `a_multi` 2 % and 10 %. h171's strip is the
+  neighbour's real roof (`d_roof_out` 74 %). h090's west lobe has flat, single last returns
+  where it joins the house.
+* **The fitting drafts it flags:**
+  * h014 (held out): a crown at 9.3 m.
+  * h009 (development): a crown at 6.4 m against a 3.4 m roof.
+  * h089, h070 and h161: lower structures under trees (3.2 m against 7.3; 2.8 against 3.9; 2.7
+    against 3.2), which are a neighbour's garage or shed.
+  * h078: a dense block.
+  * h043 may be right: SAM 3 and Google show roof past the draft on the east, under bare trees.
+* **The fitting drafts under canopy that SAM 3 flags** (h070, h106, h114, h124, h153) read 0 on
+  `e_ground`, `b_rough` and `b_offplane`. `a_multi` reads them high (h124 27 %), because the
+  crowns overhang the real roof. That is why `a_multi` flags h013, h124 and h156 on
+  development.
+
+### 190.5 Each measure's own best rule (for the record; none was the frozen choice)
+
+| First side | Rule (development) | Development fits flagged | Held-out wrong caught | Held-out fits flagged |
+|---|---|---|---|---|
+| a_veg | none quiet enough | | | |
+| a_multi | a_multi > 15 % or d_hidden > 20 % | 4 of 84 | h120, h188 (both by d_hidden) | 0 of 18 (h014 unread: no multi-returns) |
+| a_either | a_either > 15 % or d_hidden > 30 % | 4 of 89 | h120 | 1 of 19 (h014) |
+| b_rough | b_rough > 2 % or d_hidden > 20 % | 3 of 91 | h120, h188 | 2 of 19 (h014, h054) |
+| b_offplane | b_offplane > 8 % or d_hidden > 20 % | 3 of 91 | h120, h188 | 2 of 19 (h014, h157) |
+| e_ground (chosen) | e_ground > 2 % or d_hidden > 15 % | 4 of 91 | h120, h188 | 3 of 19 |
+| e_open | e_open > 4 % or d_hidden > 15 % | 4 of 91 | h120, h188 | 3 of 19 |
+| d_hidden alone | d_hidden > 12 % | 4 of 91 | h120, h188 | 5 of 19 |
+
+The `a_multi` row passes the held-out bar only on paper:
+* Both of its catches come from `d_hidden > 20 %`, and h120's is the crown layer.
+* Its 0 fitting drafts flagged holds only because it cannot read h014, whose `d_hidden` (31 %)
+  would flag it.
+* Taking it now would be choosing on the held-out houses.
+
+### 190.6 After the held-out score: roof on the draft's own planes (not a test)
+
+Written after the held-out score, so it is not a test. The measure `d_coplanar` keeps only
+`d_hidden` cells whose planar returns mostly lie on the draft's own main planes (within
+0.15 m). This removes crown layers and lower sheds.
+
+* On development the same procedure chose `e_ground > 2 %` or `d_coplanar > 5 %`: h184 caught,
+  2 of 91 fits flagged (h070, h161), strips 83 of 91, lobes 51 of 62.
+* On the held-out houses: h188 caught and h043 flagged (1 of 19). That is 1 of 4 wrong drafts,
+  read after the fact.
+* The unit tests cover it: a crown's flat layer and a lower roof under a crown are not coplanar.
+
+### 190.7 Fairfax (33 surveyed roofs, 6 lobes over 20 % outside the survey)
+
+| Rule | Lobes caught | Good drafts flagged | Planted |
+|---|---|---|---|
+| Frozen (e_ground or d_hidden) | 2 of 6 (ffx26 by ground inside the lobe, ffx27 by d_hidden) | 4 of 27 (ffx03, ffx13, ffx16, ffx25) | lobes 25 of 26, strips 21 of 27, thirds 10 of 27 |
+| Post hoc (e_ground or d_coplanar) | 1 of 6 (ffx26) | 3 of 27 (ffx13, ffx15, ffx16) | lobes 25 of 26, strips 20 of 27 |
+| b_rough's own rule | 2 of 6 (ffx26, ffx27) | 2 of 27 (ffx03, ffx25) | |
+| b_offplane's own rule | 3 of 6 (ffx23, ffx26, ffx27) | 5 of 27 | |
+| d_coplanar alone, 10 % to 15 % | 0 of 6 | 1 of 27 (ffx16) | |
+
+Four of the six Fairfax lobes (ffx05, ffx06, ffx23, ffx30) read 0 on `e_ground` and `b_rough`.
+Like h090, the laser sees roof-like returns in the lobe.
+
+### 190.8 (c) Drafting again without the tree returns
+
+The question was whether dropping the vegetation classes and the earlier returns before the
+shell runs fixes the draft itself. It was run through the gather's own read
+(`draft_shape_check.derive_record`, grid outline, product settings).
+
+* **The harness is faithful.** With all points, it reproduces the stored draft on 161 of 161
+  coverage houses.
+* **It shrinks drafts, it does not fix them.**
+  * Without tree returns, 137 of 161 drafts change. The area drops by a median of 5.2 % (p10
+    14 %, p90 0 %; IoU with the stored draft median 0.92).
+  * No draft is refused.
+  * The drop is mostly the eave's first returns at the roof edge.
+  * h188, too small already, shrinks further (142 to 133 m²).
+  * h124, a fitting draft under canopy, loses 17 % (IoU 0.81).
+* **Fairfax against the survey (33 roofs).**
+  * The mean absolute area error falls from 15.4 % to 11.4 % (median 11.2 % to 6.9 %).
+  * IoU with the survey rises from 0.821 to 0.835.
+  * 26 roofs get better and 7 worse.
+  * But a uniform 5.2 % shrink of the stored drafts gives 11.2 % (median 7.3 %). The gain is the
+    shrink: these drafts run large against the survey (signed +14 %), the existing overhang
+    question of sections 128 and 139.
+  * The lobes are not fixed. 5 of the 6 are still over 20 % too large. ffx27 gets worse (+28 %
+    to +56 %). ffx23 and ffx26 improve (+34 % to +18 %, +41 % to +23 %).
+* **Time.** Both reads together take a median of 2.3 s a house (the shell's own read, twice).
+
+(c) is not a fix to ship. If drafts are systematically large, that is a question for the offset
+(section 139), not for dropping returns.
+
+### 190.9 Side by side with sections 173 to 189
+
+Each check alone, on the drafted coverage houses it reads (both splits; the wrong set is
+section 173's seven: h019, h090, h096, h120, h171, h184, h188):
+
+| Check | Houses | Line | Wrong caught | Fits flagged | Time a house |
+|---|---|---|---|---|---|
+| **This section, frozen (e_ground or d_hidden)** | 161 | 2 % / 15 % | 2 of 7 (h120, h188) | 7 of 110 | 62 ms, $0 |
+| This section, post hoc (e_ground or d_coplanar) | 161 | 2 % / 5 % | 2 of 7 (h184, h188) | 3 of 110 | 62 ms, $0 |
+| Section 173, footprint rule | 170 | 0.6 | 3 of 7 (h019, h096, h184) | 1 of 116 (h158) | footprint lookup |
+| Section 175, Mask2Former, sharp public picture (`overhead_check/v1/run1`) | 42 | 20 % | 1 of 2 (h184) | 1 of 34 (h114) | 0.33 s, $0 |
+| Section 188, SAM 3 "building", public | 128 | 30 % | 1 of 4 (h184) | 3 of 91 | 1.2 s call + 19 ms |
+| Section 188, SAM 3 "building", Google | 31 | 20 % | 1 of 4 (h171) | 0 of 24 | 1.5 s call + 56 ms |
+| Section 189, merge_1_edge3, public | 128 | 30 % / 60 % | 1 of 4 (h184) | 3 of 91 | 1.2 s call + 21 ms |
+| Section 189, merge_1_s0.3, Google | 31 | 20 % / 30 % | 2 of 4 (h120, h171) | 3 of 24 | 1.5 s call + 72 ms |
+| Section 181, Earth outline, 1 m reach | 24 | 20 % | 2 of 4 (h120, h171) | 1 of 20 (h020) | 741 s capture |
+
+On the same houses (each earlier check against this one, on the houses both read):
+
+| Houses both read | Earlier check: wrong caught, fits flagged | This section, frozen | This section, post hoc |
+|---|---|---|---|
+| 161 with section 173 | h019, h096, h184; 1 of 110 | h120, h188; 7 of 110 | h184, h188; 3 of 110 |
+| 38 with section 175 | h184; 1 of 31 | h120; 2 of 31 | h184; 0 of 31 |
+| 122 with section 188 public | h184; 3 of 86 | h120; 5 of 86 | h184; 1 of 86 |
+| 31 with section 188 Google | h171; 0 of 24 | h120, h188; 3 of 24 | h188; 1 of 24 |
+| 122 with section 189 public | h184; 3 of 86 | h120; 5 of 86 | h184; 1 of 86 |
+| 31 with section 189 Google | h120, h171; 3 of 24 | h120, h188; 3 of 24 | h188; 1 of 24 |
+| 24 with section 181 Earth | h120, h171; 1 of 20 | h120, h188; 3 of 20 | h188; 1 of 20 |
+
+* **h188.** It is the one wrong draft that no earlier check catches. The returns catch it, for
+  the right reason, in both the frozen and the post-hoc rule.
+* **h090.** No check catches it.
+* **h171.** It is caught only from pictures (SAM 3 on Google, Earth).
+
+`compare/compare.json` holds the full table.
+
+### 190.10 Tests
+
+`tests/unit/evals/test_lidar_tree_returns.py`: 32 tests on small synthetic clouds (a house, a
+yard, crowns with multi-return pulses, a lower shed, a crown's flat layer, a side yard). 19
+mistakes were planted in the harness code, each caught by a test
+(`regression/planted_code_mutations.json`, private). The first round caught 13 of 19. Six tests
+were added for the six it missed:
+* a pulse split over the roof;
+* a plain attached roof;
+* the noise limit;
+* a crown 2.5 m off;
+* low vegetation in the redraft;
+* canopy planted from roughness.
+
+### 190.11 Recommendation
+
+**Change nothing in the product.** No setting, no code, no catalogue change.
+
+* The frozen rule flags 3 of 19 held-out fitting drafts, well over 1 in 20.
+* Of its two real catches, h120 rests on a crown layer.
+* The draft's own returns (multi-return, vegetation, planarity, ground) read 0 on the real lobes
+  and strip. Where the shell drafted a lobe, its returns look like roof, because that is why the
+  shell drafted it.
+* What remains worth carrying forward is the other side of the draft: roof on the draft's own
+  planes, under trees, just outside it. It is the only check so far to catch h188. Read after
+  the fact, it flagged 1 of 19 held-out fitting drafts. It needs fresh held-out houses before it
+  can be trusted.
+
+### 190.12 Not verified
+
+* The post-hoc `d_coplanar` rule has not been scored on houses it was not tuned after.
+* The readings are section 173's look at pictures, not surveys (except Fairfax). h043's flag may
+  be a missed roof.
+* Few projects carry vegetation classes (37 of 161), so `a_veg` was never quiet enough to judge.
+  A project with good classes might do better.
+* Planted lobes come from the same returns `a_multi` reads.
+* No commercial building was read.
+
+### 190.13 Run files
+
+These are in `verification/lidar_tree_returns/v1/`. `evals.registry --component
+lidar_tree_returns` lists the record runs.
+* Record runs:
+  * `score/`: rows, summary, `chosen.json`, `dev_sweep.json`, `heldout.json`
+  * `repeat/`
+  * `v2/`: post hoc, `chosen_v2.json`
+  * `fairfax/`
+  * `redraft/`
+* Other folders:
+  * `compare/`
+  * `changes/`: pictures
+  * `founder/`: h090, a missed tree lobe; h124, fitting under canopy; h188, too small and caught
+  * `regression/`
+  * `research.md`
