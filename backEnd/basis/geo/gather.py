@@ -132,6 +132,9 @@ class GatherConfig:
     #: at the pin is outlined and kept beside the shell (``lidar["overhead"]``). Off: nothing
     #: made, the record as before.
     overhead: bool = False
+    #: ``MEASURE_DRAFTS_OVERHEAD_SEGMENTER`` (EVAL_REPORT 188): what outlines that roof
+    #: (``mask2former`` the worker's local model, ``sam3`` the paid SAM 3 call).
+    overhead_segmenter: str = "mask2former"
     #: ``GEO_SOURCE_DATES`` (EVAL_REPORT 178) on: when each source was captured is stored
     #: beside it (the lidar record's ``captured`` and ``dates``, each view's outcome's and the
     #: footprint's ``captured``). Off: no request made, the records as before.
@@ -163,6 +166,7 @@ class GatherConfig:
             lidar_tile_deadline_s=settings.geo_lidar_tile_deadline_s,
             lidar_tile_connections=settings.geo_lidar_tile_connections,
             overhead=settings.measure_drafts_overhead_check != "off",
+            overhead_segmenter=settings.measure_drafts_overhead_segmenter,
             source_dates=settings.geo_source_dates,
         )
 
@@ -194,6 +198,11 @@ class GatherConfig:
             "GEO_STRUCTURE": self.structure,
             # Written only when on, so a gather made with it off stores the record as before.
             **({"MEASURE_DRAFTS_OVERHEAD_CHECK": True} if self.overhead else {}),
+            **(
+                {"MEASURE_DRAFTS_OVERHEAD_SEGMENTER": self.overhead_segmenter}
+                if self.overhead and self.overhead_segmenter != "mask2former"
+                else {}
+            ),
             **({"GEO_SOURCE_DATES": True} if self.source_dates else {}),
         }
 
@@ -258,6 +267,7 @@ class Gatherer:
         pictures: Pictures | None = None,
         keep_points: bool = True,
         segmenter: overhead.BuildingSegmenter | None = None,
+        outliner: overhead.Sam3Outliner | None = None,
     ) -> None:
         self._store = store
         self._storage = storage
@@ -279,6 +289,9 @@ class Gatherer:
         # EVAL_REPORT 175 (MEASURE_DRAFTS_OVERHEAD_CHECK): the segmenter the roof at the pin is
         # outlined with on the current view; None: no outline is made.
         self._segmenter = segmenter
+        # EVAL_REPORT 188 (MEASURE_DRAFTS_OVERHEAD_SEGMENTER=sam3): SAM 3 in its place, a paid
+        # call on the study's ledger; when set it outlines the roof, not the segmenter.
+        self._outliner = outliner
 
     @asynccontextmanager
     async def _step(
@@ -890,6 +903,20 @@ class Gatherer:
                     "code": E.GEO_NO_OVERHEAD_OUTLINE,
                     "why": "the gather stored no current aerial view",
                 }
+            elif self._outliner is not None:
+                got = await self._outliner.outline(
+                    overhead.View(
+                        aerial.data,
+                        aerial.xmin,
+                        aerial.ymin,
+                        aerial.xmax,
+                        aerial.ymax,
+                        aerial.label,
+                    ),
+                    row.lon,
+                    row.lat,
+                    row.study_id,
+                )
             elif self._segmenter is None:
                 got = {
                     "picture": aerial.label,

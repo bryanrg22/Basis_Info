@@ -877,6 +877,17 @@ class Settings(BaseSettings):
     # setting off): the drafts stand and say they were not checked. See EVAL_REPORT 175 for what
     # it caught and missed on the coverage houses. off: no outline made, nothing compared, the
     # rows and the gather's record byte for byte as before. Off until Bryan decides.
+    # MEASURE_DRAFTS_OVERHEAD_SEGMENTER (mask2former; EVAL_REPORT 188): what outlines the roof
+    # at the pin when MEASURE_DRAFTS_OVERHEAD_CHECK is on. mask2former: the local model above,
+    # as before. sam3: SAM 3 asked for "building" (a paid call, about $0.0004 a gather, through
+    # the localizer's REPLICATE_API_TOKEN or LOCALIZER_URL, a row in the study's llm_calls
+    # with its cost and seconds, charged to STUDY_BUDGET_USD): the instance at the pin, so a
+    # neighbour's touching roof stays out of it; it reads the federal 0.6 m picture too, and
+    # flags a draft more than 30 % of which lies outside it (the line section 188 chose on its
+    # development houses). A call that fails or the budget refuses is no outline with the
+    # reason: the drafts stand unchecked and say why. Section 188: on the held-out houses it
+    # caught no strip house at 30 % (h171 lies 26 % outside), so it stays mask2former.
+    measure_drafts_overhead_segmenter: Literal["mask2former", "sam3"] = "mask2former"
     measure_drafts_exterior: bool | None = None
     measure_drafts_cut_roof: Literal["draft", "refuse"] = "refuse"
     measure_drafts_size_check: Literal["off", "refuse"] = "refuse"

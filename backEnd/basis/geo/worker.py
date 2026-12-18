@@ -73,7 +73,26 @@ async def run_geo_worker(settings: Settings, stop: asyncio.Event) -> None:
     # MEASURE_DRAFTS_OVERHEAD_CHECK (EVAL_REPORT 175): the local Mask2Former, loaded on the first
     # outline (about 20 s and 0.9 GB once), only when the check is on.
     segmenter = None
-    if config.overhead:
+    outliner = None
+    if config.overhead and config.overhead_segmenter == "sam3":
+        # EVAL_REPORT 188 (MEASURE_DRAFTS_OVERHEAD_SEGMENTER=sam3): SAM 3 through the
+        # localizer, every call a row of the study's ledger.
+        from basis.geo.overhead import Sam3Outliner
+        from basis.llm.recorder import LlmCallRecorder
+        from basis.vision.localizer_config import build_localizer
+
+        outliner = Sam3Outliner(
+            build_localizer(settings),
+            LlmCallRecorder(
+                sessionmaker,
+                storage=storage,
+                bucket=bucket,
+                build_sha=settings.git_sha,
+                attempts=settings.llm_ledger_attempts,
+            ),
+            settings.study_budget_usd,
+        )
+    elif config.overhead:
         from basis.vision.surface_segmenter import LocalMask2Former
 
         segmenter = LocalMask2Former()
@@ -89,6 +108,7 @@ async def run_geo_worker(settings: Settings, stop: asyncio.Event) -> None:
             pictures=pictures,
             keep_points=settings.step_pictures_lidar_points,
             segmenter=segmenter,
+            outliner=outliner,
         )
 
     worker = build_geo_worker(client, settings, store, gatherer, resolve=pg_resolver(sessionmaker))
