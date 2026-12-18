@@ -676,6 +676,7 @@ class CaptureRunner:
         await browser.settle(self._settle_s)
         page = await browser.current()
         await self._check(row, browser, page)
+        seen_before = surfaces.seen_camera(page.url)
         reader = self._read_heights
         if reader is None:
             tesseract = self._options.tesseract
@@ -744,6 +745,8 @@ class CaptureRunner:
                 page=page,
             )
             return
+        after = await browser.current()
+        rec = {**rec, **surfaces.seen_fields(layout, seen_before, surfaces.seen_camera(after.url))}
         await self._store.set_surface(row.id, rec)
         if self._pictures.enabled:
             where = Where(row.study_id, SOURCE_CAPTURE, row.id, "surface", "heights")
@@ -999,38 +1002,58 @@ class CaptureRunner:
             centre.lat, centre.lon, centre.alt_m, max(distance, 0.1), street.STREET_FOV_DEG, heading
         )
         view_png, width, height = await asyncio.to_thread(street.crop_street, png)
+        lookup: bytes | None = None
+        taken: street.Taken | None = None
+        if options.street_lookup:
+            lookup, taken = await self._read_lookup(row, browser, pano)
         shot = Shot(
             view_png,
             width,
             height,
             frame,
             b"",
-            DateReading(None, None, "not read"),
+            DateReading(None, None, "not read")
+            if taken is None
+            else DateReading(taken.month_text, None, street.LOOKUP_DATE_NOTE),
             None,
             full=png,
         )
         view = PlannedView(label, "street", camera)
-        await self._store_view(row, view, shot, camera_at=pano)
-        if options.street_lookup:
-            await self._keep_lookup(row, browser, label, pano)
+        at = pano if taken is None else street.Pano(pano.pano_id, taken.lat, taken.lon)
+        await self._store_view(row, view, shot, camera_at=at)
+        if lookup is not None:
+            uri = f"{capture_prefix(self._bucket, row.study_id, row.id)}{label}.lookup.json"
+            await self._storage.put(uri, lookup, "application/json")
         await self._progress(label)
         return 1
 
-    async def _keep_lookup(
-        self, row: CaptureRow, browser: CaptureBrowser, label: str, pano: street.Pano
-    ) -> None:
-        """Keep the answer to the page's own lookup of the panorama (no request of ours) beside
-        the street picture, as ``<label>.lookup.json``: its depth map and ground plane give the
+    async def _read_lookup(
+        self, row: CaptureRow, browser: CaptureBrowser, pano: street.Pano
+    ) -> tuple[bytes | None, street.Taken | None]:
+        """The answer to the page's own lookup of the panorama (no request of ours), kept beside
+        the street picture as ``<label>.lookup.json``: its depth map and ground plane give the
         camera's height and the distance to the wall, which a measurement on the picture needs
-        (EVAL_REPORT 145.5, 145.7). The page made no such lookup: nothing kept, a log line."""
+        (EVAL_REPORT 145.5, 145.7). EVAL_REPORT 183: its record of where the camera stood and
+        the month the panorama was taken (:func:`basis.capture.street.read_taken`) goes on the
+        street view, so the side facing the street (``GEO_PHOTO_WALLS``, section 180) carries
+        the picture's date. The page made no such lookup, or one this reader does not know:
+        the view keeps the address's position and no date, with a log line."""
         body = await browser.pano_lookup(pano.pano_id)
         if body is None:
             logger.info(
                 "capture %s: no panorama lookup answer for %s to keep", row.id, pano.pano_id
             )
-            return
-        uri = f"{capture_prefix(self._bucket, row.study_id, row.id)}{label}.lookup.json"
-        await self._storage.put(uri, body, "application/json")
+            return None, None
+        taken = await asyncio.to_thread(
+            street.read_taken, body, pano.pano_id, this_year=self._clock().year
+        )
+        if taken is None:
+            logger.info(
+                "capture %s: the panorama lookup for %s gave no position and month",
+                row.id,
+                pano.pano_id,
+            )
+        return body, taken
 
     # ------------------------------------------------------------------ navigation
     async def _admit(self, row: CaptureRow, kind: NavigationKind) -> None:

@@ -17,9 +17,10 @@
 
 from __future__ import annotations
 
+import calendar
 import logging
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Final
 
 from fastapi import Depends, Header, Path, Request, Response, status
@@ -49,6 +50,7 @@ from basis.api.users import (
     require_study_access,
     study_access,
 )
+from basis.capture import street
 from basis.config import Settings
 from basis.db.enums import OrgRole
 from basis.db.models import CaptureView, GeoGather, GeoParcel, GeoView, PropertyCapture, PropertyPin
@@ -311,7 +313,20 @@ async def _photo_walls_inputs(
         )
         if view is not None and view.camera_lat is not None and view.camera_lon is not None:
             camera = (view.camera_lon, view.camera_lat)
-            if view.imagery_on is not None:
+            month = street.month_of(view.imagery_date)
+            if view.imagery_on is None and month is not None:
+                # EVAL_REPORT 183: the panorama's own record gives a year and a month.
+                first = date(month[0], month[1], 1)
+                last = date(month[0], month[1], calendar.monthrange(*month)[1])
+                taken = source_dates.span(
+                    view.source,
+                    source_dates.STREET,
+                    first,
+                    last,
+                    "published",
+                    view.imagery_date_note or street.LOOKUP_DATE_NOTE,
+                )
+            elif view.imagery_on is not None:
                 taken = source_dates.day(
                     view.source,
                     source_dates.STREET,

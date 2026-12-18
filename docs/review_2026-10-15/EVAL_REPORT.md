@@ -34062,6 +34062,265 @@ dropping the ratio, a failed read ignored) each fail a test.
 `product_with_street.json`, `timing.json`, `pin_dwelling.json`, `report/` (the run record:
 537 cases, 0 failed), `founder/` (h224 solved, h195 refused, four numbered pictures each).
 
+## 183. No-lidar houses live, h010's read-to-read difference, and the street picture's own camera and month on the property (2026-12-17)
+
+Three questions left open by sections 179 to 181. Can the aerial 3D surface draft a house with no lidar at all, through the product's own capture,
+gather and `process_assets` (`MEASURE_DRAFTS_EARTH=no_lidar`)? Why did h010 read differently
+between section 176 and section 179 (179.5)? And can section 180's side tie (`GEO_PHOTO_WALLS`) be shown working
+on a real study, with the street picture's date? Every setting stays off. Nothing paid, no
+model call, no paid Google API. Run files (private): `$BASIS_EVAL_DATA_DIR/verification/earth_no_lidar/v1/` (`live/`,
+`live/rows/`, `run_2026-12-17/founder/`, `street_tie/`, `planted183.json`).
+
+### 183.1 How it was run, and the rate
+
+The product's capture (`CAPTURE_EARTH_SURFACE`) ran on a stack of its own (API 8920, Temporal
+7305, database `basis_earth_heldout`, section 179's), signed out, headless, with
+`CAPTURE_LOADS_PER_HOUR=5` and `CAPTURE_LOADS_PER_DAY=30`, the governor's breaker and section
+179's watchdog (it stops the worker on a second attempt). The batch script waited until every local database's
+`capture_navigations` together held fewer than 5 loads in the last hour and 30 in the last 24 hours, and until at
+least 12 minutes had passed since the last load. Section 181 had used 23 loads ending 05:57,
+so the first load waited for that window to roll (16:29).
+
+### 183.2 Houses with no lidar at all, live
+
+The houses: the four of the 199-house re-run (section 159) whose gather found no lidar, h010,
+h044, h102 and h104. With the third source now on by default (`GEO_LIDAR_FALLBACK`
+`noaa+usgs`, section 165), h044 has a 2024 lidar flight; it is the one house here with a
+later lidar to score against (183.3). The other three found none from any of the three sources
+in this run's own gathers (3DEP point cloud, NOAA Digital Coast, the 3DEP tiles: each
+`BASIS-GEO-010`).
+
+| House | Loads | Points read | Camera seen before / after the pointer | Surface | Plan, outline, against the federal footprint | Walls' overlap with the footprint (IoU) |
+|---|---|---|---|---|---|---|
+| h010 | 1 | 3,684 of 3,696 | range 120 m, tilt 0 / the same | no roof shape fits, `BASIS-AERIAL-004` (residual 1.70 m) | -5.0 % (394 against 413 m2); perimeter -4.9 % | 0.83 |
+| h102 | 1 | 2,600 of 2,601 | the same | no roof shape fits, `BASIS-AERIAL-004` (residual 1.07 m) | +14.9 %; perimeter +13.2 % | 0.77 |
+| h104 | 1 | 2,856 of 2,856 | the same | no roof shape fits, `BASIS-AERIAL-004` (residual 0.98 m) | +5.9 %; perimeter -1.7 % | 0.76 |
+
+**No row was drafted on a house with no lidar.** Every house was refused for its roof, and the
+refusal is safe: `process_assets` with `MEASURE_DRAFTS_EARTH=no_lidar` wrote the roof, siding and
+gutter rows unpriced and waiting, as it does with the setting off, and gave both reasons. For example, the roof row
+says "the newest public records gather found no lidar at this address (BASIS-GEO-010); the
+aerial 3D surface: no roof planes (BASIS-AERIAL-004)". No row had `drawn_by` or a quantity.
+
+What each picture shows (founder pictures `run_2026-12-17/founder/h010`, `h102`, `h104`):
+
+* **h010:** a T of two gables, outlined well against the roof (the footprint on record is 5 %
+  larger). The heights show the two ridges clearly; the wing fit (section 179.3) still leaves
+  1.70 m. Why a clean two-gable T does not fit as two wings is not yet known.
+* **h102:** a plain gable house. A shrub at its west corner stands at roof height and is joined
+  into the outline (a notch, +15 % plan); the fit fails at 1.07 m.
+* **h104:** a hip roof with solar panels; tree canopy over its south-east corner is joined in.
+  It fails at 0.98 m, just over the 0.9 m line.
+
+Two of the three are vegetation joined to the house, the failure section 181 saw on h157. Three
+houses are too few to put a rate on it.
+
+### 183.3 h044: drafted, scored against a later lidar flight
+
+h044's gather found the 2024 flight (`ME_WesternMtns_1_B24`, the 3DEP tiles, the third source;
+the other two sources found none). Its surface (2,601 of 2,601 points) fits one gable. Against that flight's
+shell, read as section 181 reads it (`evals.earth_surface.lidar_quantities`):
+
+| Quantity | Surface | Lidar | Difference |
+|---|---|---|---|
+| roof plan | 118.9 m2 | 122.2 m2 | -2.7 % |
+| perimeter (walls) | 41.7 m | 41.6 m | +0.2 % |
+| eave height | 3.76 m | 4.11 m | -8.4 % |
+| roof surface | 125.5 m2 | 129.4 m2 | -3.0 % |
+| wall face | 156.8 m2 | 170.9 m2 | -8.2 % |
+| gutter | 28.8 m | 27.4 m | +5.4 % |
+| pitch | 18.6 degrees | 19.1 degrees | -0.5 degrees |
+
+The two roof outlines overlap at IoU 0.88. All seven differences are inside section 181's held-out intervals.
+
+Through `process_assets`:
+
+* **With its lidar (`no_lidar` set):** the rows are drafted from the lidar (`model:lidar-shell@v1`,
+  "lidar survey 2024-11-14 (data); footprint on record 2024-10-12 (published)"). They are the same rows as
+  with the setting off: a lidar shell wins.
+* **With the lidar taken out by hand and `no_shell` set** (section 181.5's method), the roof, siding and gutter rows are
+  drafted `drawn_by` `model:earth-surface@v1` with `source_dates` "Google Earth imagery
+  2025-07-26 (published)": roof 1,354 SF, siding 1,435 SF, gutter 95 LF. The lidar's rows
+  on the same house are roof 1,411 SF, siding 1,562 SF and gutter 89.6 LF, so the surface rows differ by **-4.1 %, -8.1 % and +5.5 %**. With the
+  lidar taken out and `no_lidar` set, the rows wait ("the lidar could not be read"). A gather with its
+  lidar removed reads as a failed lidar read, not as no lidar.
+
+**The federal footprint is not a safe plan reference here.** On h044 it sits about half a house width west of
+the roof (founder picture 3, orange). The surface's walls overlap it at IoU 0.32 (plan -16 %),
+while the lidar's and the surface's outlines agree. The plan figures against the footprint in 183.2 are
+therefore a rough check, not a score.
+
+### 183.4 Lidar houses unchanged, and a gap in `no_shell`
+
+The same copy-and-run on section 181's captures (`live183_private_test.py`, private) wrote identical rows with the setting off and on: same quantities, reasons and inputs, with only the asset ids differing. That held for h003 and h021 (lidar shells) under both `no_lidar` and `no_shell`, and for va1914 (a failed
+gather) under `no_lidar`.
+
+md1464 (HABS) was the offline candidate for `no_shell`: its NOAA read found a building of 2.8
+m2 and the shell was refused (`BASIS-GEO-018`). Under `no_shell` its rows are the same as off ("the shell was
+refused (BASIS-GEO-018)"), and the surface is not consulted. `draft_inputs.exterior_choice`
+returns a shell that has a method, and the refusal comes later, in `measure_drafts`. So `no_shell` covers a
+shell that could not be read, but not a shell whose building was refused. md1464's surface fits no roof shape
+(`BASIS-AERIAL-004`, section 181), so its rows would wait either way. Whether a refused building
+should count as "no shell" is a decision for the setting, not made here.
+
+### 183.5 h010's read-to-read difference: section 176's probe read it at the wrong scale
+
+Section 179.5 left open why the section 176 probe and the product disagreed on h010. The product read 394 m2, a
+roof that fits no shape; the probe read 211 m2, a compound roof at 50.8 degrees; and the two agreed on only 1,378 of 3,684 points.
+What was done:
+
+* **A third product read** (16:29 today, one load): its 3,684 heights are identical to section
+  179's read **at every point** (3,684 of 3,684, a day apart). The page's address showed the camera
+  asked for, range 120 m and tilt 0, before the pointer's first point and after its last.
+* **The two stored grids compared point by point.** They carry the same centre, camera, step and
+  pixel size, yet a shift alone matches at best 39 % of points. A scale does better: the live
+  point (i, j) matches the probe's at (0.726 i, 0.726 j) on 89 % of points. Resampled onto
+  the probe's lattice at that scale, the live heights agree within 1 m on 98.5 % of the probe's points (91.9 % exactly).
+  0.726 is 900 / 1240, which is also 120 / 165.33. The first is the stored view's height against the rendered
+  one (`CAPTURE_CLEAN_VIEWS`, margin 170). The second is the aerial-close range against 120 m. So the probe read a
+  view 1.38 times wider than its arithmetic assumed.
+* **The pictures.** On the capture's close view, the federal footprint on record
+  (413 m2) lies on the roof, and so does the live outline. The probe's outline sits inside
+  the roof. The probe's grid with its step multiplied by 1.378 derives 401 m2 (live 394).
+* **Only h010.** The other 10 probe grids section 176 scored with a lidar plan are at the right scale. As read,
+  they are -24 % to +17 % from it, with a median absolute error of 6.5 %. With the step multiplied by 1.378, eight of them get
+  worse (to +12 % to +46 %). The two read smallest, h020 (-24 % to -3 %) and il0491 (-13 % to +11 %), cross over to
+  near or above the lidar, so the scale does not fit them either.
+
+**Cause: section 176's probe read h010 at the wrong scale; the product did not.** The probe
+script no longer exists, so how it came to read at 165 m (or render 900 px with 1,240 px arithmetic) is not
+known. Section 176's h010 figures (211 m2, the compound roof, the 50.8 degree pitch in 176.12)
+are void. h010 is a T of two gables of about 394 m2, which no roof shape fits (183.2). The product's capture
+needs no fix: three reads of h010 are the same where they overlap, and none read at another scale.
+
+**What changed in the capture (record only).** The surface record now also stores `viewport_px`, the
+viewport its pixel arithmetic assumes, and `camera_seen`, the camera the page's address named before the
+pointer and after it. `derive` does not read either, and its output is the same with or without them
+(a test asserts it). A record whose `camera_seen` range is not `range_m` would show this kind of
+defect on a stored record. No refusal is built on it: none of the four live reads here showed a
+mismatch, and refusing on a check never seen to fire would be a guess.
+
+### 183.6 The street picture's own camera and month on the property
+
+**What was looked for first.** Section 180's tie needs where the street picture was taken.
+Section 145.7 showed that the page loads its own panorama lookup (`/maps/photometa/`) and keeps the answer
+(`CAPTURE_STREET_LOOKUP`), but nothing read it. The panorama service's published metadata
+(the Street View metadata documentation) gives a panorama's `location` (latitude and longitude), `pano_id` and `date`. Its example date is
+`YYYY-MM`, it names no day, and it says "the date field can have a different granularity for different
+panoramas" (some carry a year alone). The lookup's answer holds the same fields. On all 18 panoramas
+of section 145 (`street_measure/captures/*/meta`), the lookup's position is within 6 mm of the position in the
+page's address, and the month reads on every one (2007-08 to 2026-09).
+
+**What was built (behind `CAPTURE_STREET_LOOKUP`, off).** `street.read_taken` reads the lookup's
+own record: the panorama id, which must be the one asked for, then the camera's latitude and longitude, the year and the month.
+A record with a year and no month gives no date (a year is not stretched to a month). Anything out of range reads as nothing: a position outside the world or at (0, 0), a year before 2007 or after
+this one, a month outside 1 to 12. The runner reads it on a thread and stores the camera from the
+record and `imagery_date` `YYYY-MM` with `imagery_on` null (no day is invented). An unreadable record, or another
+panorama's, leaves the view as before: the address's position and no date. The property
+route (`GEO_PHOTO_WALLS`, off) turns a stored month into a `range` from its first day to its last
+(`source_dates.span`, `how` `published`). A status-bar date and an unknown date read as before. No
+migration is needed (`capture_views` already has `camera_lat`, `camera_lon`, `pano_id`,
+`imagery_date` and `imagery_on`), and the schema is unchanged.
+
+**Section 180.8 was wrong about the client.** It said the client capture holds no street picture.
+On the client study's own database, the 2026-11-27 capture has a `street-front` view with its camera
+position, kept from the page's address, and the study's lidar shell has walls. On a read-only copy (`createdb -T`, migrated
+to 0047, its own API on another port, `GEO_PHOTO_WALLS=true`), `GET .../property/public` tied the sides end to end
+with no new capture. The camera is on the north side (bearing 15.3 degrees, 14.5 off, 54.9 m away), so north is the front, east is
+left, south is the rear and west is right. The four groups named for a side tie to those sides by the street side
+("Property Front", "Property Left Side", "Property Rear", "Property Right Side"), and the 8 detail groups stay
+untied ("the name has no side word"). That matches section 180.4's labels. The only gap was the date:
+`taken` was unknown ("not read"), because that capture predates the lookup setting.
+
+**Live, with the lookup on.** One capture on the same copy (`CAPTURE_STREET_VIEW`,
+`CAPTURE_STREET_LOOKUP`, headed browser, `CAPTURE_EARTH_SURFACE` off) took **two page loads**, at 18:05 and 18:07,
+the street picture included. At that point every local database held 28 loads in the trailing 24 hours and 1 in the hour. The capture succeeded with no retry,
+the watchdog never fired, and there was no block signal. The street view is the same panorama as November's. The record's camera
+is 5 mm from the address's, `imagery_date` is `2025-08`, `imagery_on` is null, and the lookup is kept. The
+route now gives `taken` as **2025-08-01 to 2025-08-31**, `precision` `range`, `how` `published`. The
+picture shows full summer leaves, and the image carries a 2025 mark. The sides tie as before: north is the front, and the 4 named groups
+are tied, with 8 detail groups untied. The bearing moved from 15.3 to 16.5 degrees and the distance from 54.9 to 54.2 m, but not because of
+the camera. Asking for a capture also starts a public-records gather, and today's gather applies the
+datum shift (-0.93 m east, +0.90 m north) that the November gather did not, so the walls moved 0.9 m.
+Founder pictures: `run_2026-12-17/founder/street_tie/` (from above with the camera, the street
+picture with its month, each side with its photos, the untied groups), and `street_tie_existing/` (the
+November capture, before: date unknown).
+
+### 183.7 The rate, all told
+
+Six page loads in all on the 17th after 16:00. h010, h102, h104 and h044 took one each (16:29, 16:47, 17:03, 17:17).
+The client copy's capture took two (18:05, 18:07). The trailing 24 hours never held more than 30 loads across every local database,
+and no hour held more than 4. No capture was retried, the watchdogs never fired, the breaker never opened,
+and there was no block signal. Capture 624c3959 (h196, section 181) is still `waiting`
+(`BASIS-CAPTURE-010`) in `basis_earth_heldout`, and its workflow lived in section 181's Temporal, which
+is stopped. It was left as it was.
+
+### 183.8 Tests, and the mistakes planted to show they catch
+
+New: `tests/unit/capture/test_street_taken.py` (32). Changed: `test_history_street_runner.py`
+(the record puts the month and camera on the view, still two page loads; an unreadable record or another panorama's keeps
+the view as before; without the setting nothing is read), `test_surface.py` (the new record fields, a
+page whose camera has moved by the end of the pointer, and `derive` unchanged with or without the fields), and
+`tests/api/test_photo_walls_api.py` (on Postgres: a month becomes a range to its last day, 29 February in 2024; a
+status-bar text stays unknown).
+
+18 mistakes were planted in a copy of the branch (`planted183.py`, private), one at a time, with the targeted tests run after each.
+**All 18 are caught**:
+
+* latitude and longitude swapped;
+* another panorama's answer accepted;
+* a year before 2007 accepted;
+* a year after this one accepted;
+* month 13 accepted;
+* the (0, 0) camera accepted;
+* any text containing a month read as one;
+* the month stored as a year;
+* the address's position kept over the record's;
+* the month not stored;
+* the record read without the setting;
+* the record not kept;
+* the stored view's height recorded as the viewport;
+* the range dropped from `camera_seen`;
+* the month's last day taken as its first;
+* every month 28 days long;
+* the month read but not used;
+* the camera after the pointer recorded as the one before.
+
+The first run missed the last one, so a test with a page whose camera moves was added, and that test catches it.
+
+Gates, on the branch with main merged (sections 182 and 184): `ruff check`, `ruff format --check`, `mypy` (620 files), the error
+catalogue, the OpenAPI document (unchanged), the rule fingerprints and the client-data guard. The unit suite with Postgres
+passed 9,746 with 16 skipped. The capture, earth-draft, public-geo, photo-wall, migration and contract tests, run
+with integration and slow included, passed 2,074 with 1 skipped (the private HABS cache).
+
+### 183.9 Verified, and not
+
+Verified:
+* The product reads h010 the same three times.
+* Section 176's h010 grid is the one at another scale.
+* Three houses with no lidar from any source are refused safely, live and end to end.
+* h044's surface drafts within 3 to 8 % of its later lidar, and its rows carry `model:earth-surface@v1` and their `source_dates`.
+* Lidar houses write the same rows.
+* The street side's month and camera are stored from the panorama's own record.
+* The side tie works end to end on the client study with its date.
+
+Not verified:
+* No row was drafted live on a house that truly has no lidar. Every such house was refused, and h044's
+  drafted rows needed its lidar removed by hand.
+* Why h010's clean two-gable T fits no roof shape.
+* Whether section 176's probe read h010 at a range of 165 m or with a 900 px viewport. The probe is gone.
+* A year-only panorama is handled by the code and its test, but none was seen live.
+* `no_shell` with a refused building (md1464) is left as found.
+* The federal footprint is a weak plan reference where it is misplaced (h044).
+
+### 183.10 Recommendation
+
+Keep `MEASURE_DRAFTS_EARTH`, `CAPTURE_STREET_LOOKUP` and `GEO_PHOTO_WALLS` off. The surface drafted none of the three houses with no lidar: it is
+safe, but on these houses it does not yet help. With the lookup on, the side tie is ready on the one real study that has both the
+engineer's named groups and a street picture. It is the first study where section 180's condition for turning it on
+("one study has both, end to end") is met. Turning it on is Bryan's decision. Next: why a two-gable T fails the wing fit (h010), and
+leaving trees out of the raised cells (h102, h104, h157).
+
 ## 184. Four models read the street views: eave and foot points, storeys, materials and openings against the labeller, lidar and the drawings (2026-12-17)
 
 Section 145.11 planned this run and waited on approval; Bryan approved it on 2026-12-17 with a

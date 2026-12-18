@@ -178,14 +178,18 @@ An engineer's outside photos carry no position or direction, only names ("Proper
 "Property Left Side", "North Elevation"). With the setting on, the shell carries:
 
 - `shell.street`: the side facing the street, from where the newest succeeded property
-  capture's street picture was taken (`camera_lat`, `camera_lon`, kept with
-  `CAPTURE_STREET_LOOKUP`): the side whose outward direction is nearest the bearing from the
+  capture's street picture was taken (`camera_lat`, `camera_lon`, kept with every street
+  picture, `CAPTURE_STREET_VIEW`: the panorama's position as the page's address gives it, or
+  its own record with `CAPTURE_STREET_LOOKUP`, the two within 6 mm on section 145's 18
+  panoramas, EVAL_REPORT 183): the side whose outward direction is nearest the bearing from the
   outline's centre to the camera. `{side, bearing_deg, off_deg, distance_m, code, why,
   taken}`. `side` is null with `code` `BASIS-GEO-034` (no street picture with a camera
   position, or the camera inside the outline) or `BASIS-GEO-035` (the camera more than 35
   degrees off every side: a corner). `taken` is the street picture's date as the capture read
-  it (`what` `Street View panorama`, `how` `published`), else `unknown` with the reason; null
-  with no street picture.
+  it (`what` `Street View panorama`, `how` `published`): the month the panorama was taken,
+  `precision` `range` from its first to its last day, where the capture kept the panorama's own
+  record (`CAPTURE_STREET_LOOKUP`; the service gives no day; EVAL_REPORT 183); else `unknown`
+  with the reason; null with no street picture.
 - on each of `sides[]`: `view` (`front`, `left`, `right`, `rear`: the side as an engineer names
   its elevation, standing in front of the house and facing it, so `left` is the viewer's left),
   `faces_street`, both null with no side facing the street; and `photo_groups[]` of `{room_id,

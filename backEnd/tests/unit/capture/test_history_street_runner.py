@@ -21,6 +21,7 @@ with a scripted browser and the in-memory store (no network, no Chromium):
 from __future__ import annotations
 
 import io
+import json
 import random
 import uuid
 from datetime import date
@@ -29,6 +30,7 @@ import pytest
 from capturetest_support import Clock, FakeBrowser, MemoryStorage, black_png, factory, map_png
 from PIL import Image
 
+from basis.capture import street
 from basis.capture.camera import parse
 from basis.capture.frame import Layout
 from basis.capture.governor import GovernorConfig
@@ -503,4 +505,59 @@ async def test_a_refused_panorama_keeps_no_lookup() -> None:
     )
     await rig.run()
     assert rig.views("street") == []
+    assert not any(u.endswith(".lookup.json") for u in rig.storage.objects)
+
+
+# ------------------------------------------------------------- the panorama's own record (183)
+
+
+def lookup_answer(pano_id: str = PANO, lat: float = 43.8505021, lon: float = -103.1999350) -> bytes:
+    """A lookup answer in the layout of EVAL_REPORT 145.2: the camera 0.4 m from where the
+    page's address puts it, taken in October 2025."""
+    root: list[object] = [None, [None, pano_id], None, None, None, None, [None] * 7 + [[2025, 10]]]
+    root[5] = [[None, [[None, None, lat, lon], [1200.0], [90.0, 90.0, 0.0]]]]
+    return b")]}'\n" + json.dumps([[None], [root]]).encode()
+
+
+async def test_the_lookup_puts_the_panoramas_month_and_camera_on_the_street_view() -> None:
+    browser = FakeBrowser(
+        street_landing=LANDING, street_png=map_png(seed=9), lookups={PANO: lookup_answer()}
+    )
+    rig = Rig(browser, street_view=True, street_lookup=True)
+    assert await rig.run() == Done(7)
+    (view,) = rig.views("street")
+    assert view.imagery_date == "2025-10" and view.imagery_on is None
+    assert view.imagery_date_note == street.LOOKUP_DATE_NOTE
+    assert (view.camera_lat, view.camera_lon) == (43.8505021, -103.1999350)
+    assert view.pano_id == PANO and view.leaf == "unknown"
+    # the answer is kept as before, and nothing more was loaded or moved for the date
+    assert (
+        rig.storage.objects[[u for u in rig.storage.objects if u.endswith(".lookup.json")][0]][0]
+        == lookup_answer()
+    )
+    assert len(rig.browser.loads) == 2 and rig.row.notes == ()
+
+
+async def test_a_lookup_this_reader_does_not_know_keeps_the_address_position_and_no_date() -> None:
+    for body in (b")]}'\n[[1]]", lookup_answer(pano_id="ZzZzZzZzZzZzZzZzZzZzZz")):
+        browser = FakeBrowser(
+            street_landing=LANDING, street_png=map_png(seed=9), lookups={PANO: body}
+        )
+        rig = Rig(browser, street_view=True, street_lookup=True)
+        assert await rig.run() == Done(7)
+        (view,) = rig.views("street")
+        assert view.imagery_date is None and view.imagery_date_note == "not read"
+        assert (view.camera_lat, view.camera_lon) == (43.85050, -103.19993)
+        assert any(u.endswith(".lookup.json") for u in rig.storage.objects)
+
+
+async def test_without_the_lookup_setting_the_street_view_is_as_before() -> None:
+    browser = FakeBrowser(
+        street_landing=LANDING, street_png=map_png(seed=9), lookups={PANO: lookup_answer()}
+    )
+    rig = Rig(browser, street_view=True)
+    assert await rig.run() == Done(7)
+    (view,) = rig.views("street")
+    assert view.imagery_date is None and view.imagery_date_note == "not read"
+    assert (view.camera_lat, view.camera_lon) == (43.85050, -103.19993)
     assert not any(u.endswith(".lookup.json") for u in rig.storage.objects)

@@ -267,6 +267,39 @@ def record(
     }
 
 
+def seen_fields(
+    layout: Layout, before: dict[str, float] | None, after: dict[str, float] | None
+) -> dict[str, Any]:
+    """Added to the record by the capture (EVAL_REPORT 183): the viewport the grid's pixels
+    assume, and the camera the page's address named before the pointer's first point and
+    after its last (:func:`seen_camera`; null where the address named none). Nothing reads
+    them to derive the surface: they say afterwards which camera and viewport a grid was read
+    in, which section 179's two reads of one house could not."""
+    return {"viewport_px": [layout.width, layout.viewport_height], "camera_seen": [before, after]}
+
+
+def seen_camera(address: str) -> dict[str, float] | None:
+    """The camera a page address names (:func:`basis.capture.camera.parse`) as the record keeps
+    it, None when it names none. EVAL_REPORT 183: two reads of one house (sections 176 and 179)
+    differed by a scale of 0.726, which is 900 / 1240 and also 120 / 165.33 (the straight-down
+    view's range), so the record keeps where the page says the camera was when the grid was
+    read, to tell a camera that did not arrive from a viewport of another size."""
+    from basis.capture.camera import parse
+
+    cam = parse(address)
+    if cam is None:
+        return None
+    return {
+        "lat": cam.lat,
+        "lon": cam.lon,
+        "alt_m": cam.alt_m,
+        "range_m": cam.range_m,
+        "fov_deg": cam.fov_deg,
+        "heading_deg": cam.heading_deg,
+        "tilt_deg": cam.tilt_deg,
+    }
+
+
 def heights_picture(rec: dict[str, Any]) -> bytes:
     """The grid as a picture (blocking): each point's height above the grid's lowest tenth in
     grey (darker is higher, black at 12 m), unread points red, the pin's point outlined; a JPEG

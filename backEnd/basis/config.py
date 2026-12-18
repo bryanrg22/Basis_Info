@@ -998,9 +998,13 @@ class Settings(BaseSettings):
     # date and depth map, about 365 KB; no request of ours) beside the picture as
     # `street-front.lookup.json`. Section 145.5 found a height read on the picture within 2 to 5 %
     # of the drawings with the depth map's camera height, and 7 to 16 % off with a fixed one; off
-    # until a measurement uses it. CAPTURE_HEADLESS (true): run the
-    # browser without a window; false opens a real window (on a server, under the virtual
-    # display the capture image starts with `xvfb-run`; 99.1).
+    # until a measurement uses it. EVAL_REPORT 183: with it on, the lookup's own record of where
+    # the camera stood (within 6 mm of the page address's on all 18 panoramas of section 145)
+    # and the year and month the panorama was taken go on the street view (`imagery_date`
+    # "YYYY-MM"), so the side facing the street (GEO_PHOTO_WALLS, section 180) carries its
+    # month. CAPTURE_HEADLESS (true): run the browser without a window; false opens a real
+    # window (on a server, under the virtual display the capture image starts with
+    # `xvfb-run`; 99.1).
     # CAPTURE_CLEAN_VIEWS (true): render the viewport CAPTURE_FRAME_MARGIN_PX (170)
     # taller above and below and store the band between, free of the viewer's interface,
     # with every range lengthened so the stored view keeps section 98's ground pixel size

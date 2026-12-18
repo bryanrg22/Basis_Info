@@ -159,7 +159,7 @@ again."; blank, timeout, crash, gave up: take them again later).
 | `lat`, `lon`, `ground_alt_m` | The point looked at (the view's centre) and its altitude: the altitude the search landed on, which is the top of whatever stands at the place (a roof, a tree: a median 3.66 m above the terrain, EVAL_REPORT 128.1); with `CAPTURE_TERRAIN_ALTITUDE` on, the terrain's own height, read with the viewer's measure tool (EVAL_REPORT 129.3). |
 | `range_m`, `fov_deg`, `heading_deg`, `tilt_deg` | The camera: distance to the point, vertical field of view, compass heading it looks along, tilt from straight down. |
 | `pixel_size_m` | Metres per pixel at the centre, top-down views only: `2 * range * tan(fov / 2) / height`. Null for tilted views, which must not be measured on. EVAL_REPORT 98: 2.0 to 2.6 % finer than the imagery's own scale bar. EVAL_REPORT 128.1 measured why: the camera is aimed at the search's altitude, above the ground, so ground lengths read a median 2.2 % short on `aerial-close`; aimed at the terrain (`CAPTURE_TERRAIN_ALTITUDE`) they read within 0.2 %. A roof still reads long by its height over the camera's (docs/api/OVERRIDES.md section 4.2). |
-| `imagery_date`, `imagery_on` | The imagery date as the viewer's status bar shows it (`M/D/YYYY`) and as a date; null when it could not be read. |
+| `imagery_date`, `imagery_on` | The imagery date as the viewer's status bar shows it (`M/D/YYYY`) and as a date; null when it could not be read. A street view kept with its panorama's own record (`CAPTURE_STREET_LOOKUP`, EVAL_REPORT 183) has the month, `YYYY-MM`, and `imagery_on` null. |
 | `imagery_date_note` | How it was read (`status-bar`; a history date adds `, matches the address`), or why it was not (no text reader installed, nothing readable, the status bar and the page address disagreed). |
 | `leaf` | `leaf-off`, `leaf-on` or `unknown` on the imagery date, by the month and the property's latitude (EVAL_REPORT 99). `unknown` between seasons, for a date known only to the year (31 December), outside 37 to 49.5° N, or undated. |
 | `green_share` | Top-down views: the share of green vegetation pixels (0 to 1), supporting evidence for `leaf`, not the label itself. |
@@ -279,7 +279,10 @@ per consecutive trip up to a day, and closes on the next success. Every number i
   for each band. The grid is stored on
   the capture (`property_captures.surface`, migration 0047: every point's height or null, the
   camera, the step, what it is centred on, the footprint on record it centred on and the pin it
-  was read for) with a picture of the heights (`surface/heights.jpg`, a step picture).
+  was read for; since EVAL_REPORT 183 also `viewport_px`, the viewport the grid's pixels assume,
+  and `camera_seen`, the camera the page's address named before the pointer's first point and
+  after its last, which nothing derives from: they tell a camera that did not arrive from a
+  viewport of another size) with a picture of the heights (`surface/heights.jpg`, a step picture).
   Under 90 % of the points read, nothing is stored and `BASIS-AERIAL-001` is noted (part
   `surface`); so is a worker with no text reader. The record is read by
   `MEASURE_DRAFTS_EARTH` (docs/api/MEASURE_DRAFTS.md part three), where there is no lidar.
@@ -299,8 +302,13 @@ per consecutive trip up to a day, and closes on the next success. Every number i
   that panorama (its position, elevation, date and depth map, about 365 KB; no request of ours)
   is kept beside the picture as `street-front.lookup.json`, in storage only: no route serves it
   yet. A height measured on the picture needs its depth map (section 145.5: 2 to 5 % from the
-  drawings with the depth map's camera height, 7 to 16 % with a fixed one). The page made no such
-  lookup: nothing is kept and the capture goes on.
+  drawings with the depth map's camera height, 7 to 16 % with a fixed one). With it, the
+  lookup's own record of where the camera stood and the year and month the panorama was taken
+  go on the view (EVAL_REPORT 183): `camera_lat`, `camera_lon` from the record (within 6 mm of
+  the page address's on all 18 panoramas of section 145), `imagery_date` `YYYY-MM` with
+  `imagery_on` null (the service gives no day). The page made no such lookup, or one of another
+  shape: nothing is kept, the view keeps the address's position and no date, and the capture
+  goes on.
 - **The date reader** is tesseract, a system program (`CAPTURE_TESSERACT`, else `tesseract`
   on the path). The capture worker's image needs it installed; without it every date is null
   with the reason and the capture records 021 once.

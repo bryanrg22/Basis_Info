@@ -148,6 +148,8 @@ async def add_capture(
     on_day: date | None,
     *,
     status: str = "succeeded",
+    month: str | None = None,
+    note: str | None = None,
 ) -> None:
     user = await seed.user("alice")
     async with session_scope(sessionmaker) as session:
@@ -179,7 +181,8 @@ async def add_capture(
                 source="Street View",
                 captured_at=datetime.now(UTC),
                 imagery_on=on_day,
-                imagery_date_note=None if on_day else "the viewer showed no date",
+                imagery_date=month,
+                imagery_date_note=note or (None if on_day else "the viewer showed no date"),
                 camera_lon=None if camera is None else camera[0],
                 camera_lat=None if camera is None else camera[1],
                 pano_id=None if camera is None else "p" * 22,
@@ -268,3 +271,29 @@ async def test_off_serves_the_shell_as_before(
     for side in shell["sides"]:
         assert side["view"] is None and side["faces_street"] is None
         assert side["photo_groups"] == []
+
+
+async def test_the_panoramas_month_from_its_own_record_dates_the_street_side(
+    walls_on: Api, seed: Seed, storage: Any, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    """EVAL_REPORT 183: a street view the capture kept with the lookup's month
+    (``CAPTURE_STREET_LOOKUP``) is dated to that month, as the service gives no day."""
+    sid = await gathered(walls_on, sessionmaker, storage)
+    await add_rooms(sessionmaker, sid)
+    await add_capture(
+        sessionmaker, seed, sid, lonlat(0.0, -25.0), None, month="2024-02", note="its own record"
+    )
+    street = (await shell_of(walls_on, sid))["street"]
+    assert street["side"] == "south"
+    assert street["taken"] == {
+        "source": "Street View",
+        "what": "Street View panorama",
+        "start": "2024-02-01",
+        "end": "2024-02-29",
+        "precision": "range",
+        "how": "published",
+        "note": "its own record",
+    }
+    # Any other text in the date slot is not read as a month: the date stays unknown.
+    await add_capture(sessionmaker, seed, sid, lonlat(0.0, -25.0), None, month="2/2024")
+    assert (await shell_of(walls_on, sid))["street"]["taken"]["precision"] == "unknown"
