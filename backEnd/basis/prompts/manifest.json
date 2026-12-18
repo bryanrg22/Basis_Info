@@ -195,6 +195,16 @@
       "v1": {
         "sha256": "4839cf6c83a098a5aee7342bcc4d73c41a727769b78be252c44aeefc6734d857"
       }
+    },
+    "street_view_read": {
+      "v1": {
+        "sha256": "943b42cd1c760b80a2758fef7097f7c9586020e2fb60cab34fe43dc0fade6af2"
+      }
+    },
+    "street_view_refine": {
+      "v1": {
+        "sha256": "0eacabdf00cffddb4a8f12741146b35c4d8853a4b03752c00215035190d97c32"
+      }
     }
   }
 }
