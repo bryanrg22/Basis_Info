@@ -476,6 +476,16 @@ def summarize(done: Mapping[str, Any]) -> dict[str, Any]:
         "not_as_predicted": sorted(k for k, r in done.items() if not r["order"]["holds"]),
         "only_together": sorted(k for k, r in done.items() if r["order"]["only_together"]),
         "two_tiers_naming": sorted(k for k, r in done.items() if len(r["order"]["named"]) > 1),
+        # A tier asked when it is on by itself and not asked with the others on: an earlier
+        # tier answered, or changed the records it looks at.
+        "asked_alone_not_shipped": {
+            t: sorted(
+                k
+                for k, r in done.items()
+                if r[t]["check"].get(t) is not None and r["shipped"]["check"].get(t) is None
+            )
+            for t in SINGLE
+        },
         "shipped_equals_geocoder_parcel_where_dwelling_not_asked": [
             sum(
                 same(r["geocoder_parcel"]["check"], r["shipped"]["check"])
@@ -530,8 +540,9 @@ def summarize(done: Mapping[str, Any]) -> dict[str, Any]:
 def run_report(args: argparse.Namespace) -> int:
     from evals import record
 
+    # The record is written in the run directory itself, so ``evals.registry`` lists the run.
     rec = record.EvalRun.begin(
-        args.out / "report", harness=__name__, args=args, component=COMPONENT, version=VERSION
+        args.out, harness=__name__, args=args, component=COMPONENT, version=VERSION
     )
     done = _read(args.out / "checks.json")
     doc = summarize(done)

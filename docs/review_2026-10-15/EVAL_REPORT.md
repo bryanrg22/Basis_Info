@@ -36656,3 +36656,128 @@ figure was drawn on the grid outline too; its test now says so, and the figure w
 Private, under `verification/defaults_on/v1/`, both in `evals.registry`: `run1` (the flag on 171
 roofs, counted twice with the same file out, and the planted defaults) and `live1` (the eight
 gathers and `compare.json`). `count.py` and `compare.py` beside them are the scripts.
+
+## 195. The three house-finding tiers on together (2026-12-18)
+
+When an engineer types an address, Basis has to decide which building it names before anything is
+measured (the placement check, section 140). Where the check cannot tie the address to one
+building it refuses and the engineer places the pin. Three further tiers each rescue some
+refusals: the Census geocoder's second look (177), the parcel lot (174) and the dwelling rule
+(182). Section 194 turned all three on by default, but each had only been measured by itself
+(and the first two as a pair). This section runs all three together, as the product now runs
+them, and asks two things: how many addresses end on the right building, refused, or on a wrong
+one, and whether any address gets a different answer with all three on than the single-tier
+sections recorded. **The product is unchanged**: a harness, its tests and this record. No paid
+call, no Google page, no model (tokens 0, $0).
+
+**Answer.** With all three on, **394 of 458 checks name the house, 37 are refused and 27 name
+another building**; alone it was 383 / 48 / 27. The tiers rescue 11 refusals at 9 houses and add
+no wrong building. On the 30 typed addresses: **24 right, 6 refused, 0 wrong** (23 / 7 / 0
+alone). No order effect: every one of the 11 is named by exactly one tier, and the shipped check
+repeats that tier's decision member for member.
+
+### 195.1 What was run
+
+`evals/pin_tiers_together.py` runs the product's own `basis.geo.pin_check.check_pin` on section
+177's 458 checks (the same houses, typed lines and starting pins), handed the tiers exactly as
+the capture worker hands them (a test holds the two together), in six setups:
+
+| Setup | Tiers on |
+|---|---|
+| alone | none (section 140's check) |
+| geocoder only / parcel only / dwelling only | that one tier |
+| geocoder + parcel | section 177's "both" |
+| **all three (shipped)** | whichever `Settings` turns on by default: today all three |
+
+The public servers are not asked again: the run replays section 182's 1,564 remembered answers
+(footprints, address points, parcel layers) and section 177's recorded Census Geocoder answers,
+so every setup sees the same records. Four requests were new (four public parcel layers, for
+"parcel only" at four checks no earlier run had asked that way); the repeat run asked none.
+
+**What counts as right was written into the harness before the first run** (commit `6816628`):
+a check is judged as section 177 judged it (the named footprint is the labelled one, or holds
+the measured point), except where the check alone refuses and section 182 labelled the house
+from its overhead sheet (16 houses): there 182's label is the truth, because section 140's label
+was an outbuilding at two of them. A building named at a complex of like buildings is wrong; a
+refusal is never wrong.
+
+### 195.2 The counts
+
+How to read it: each cell is **house / another building / refused**. "Typed search" is the 30
+addresses whose pin came from a real typed search (section 174); the other rows are section
+140's houses started from three other pins. "Refused alone" is the 48 checks the check refuses
+with no tier, counted on their own.
+
+| Checks | alone | geocoder only | parcel only | dwelling only | geocoder + parcel | **all three** |
+|---|---|---|---|---|---|---|
+| Typed search (30) | 23 / 0 / 7 | 24 / 0 / 6 | 23 / 0 / 7 | 23 / 0 / 7 | 24 / 0 / 6 | **24 / 0 / 6** |
+| Section 140, Earth pin (29) | 26 / 1 / 2 | 27 / 1 / 1 | 26 / 1 / 2 | 26 / 1 / 2 | 27 / 1 / 1 | **27 / 1 / 1** |
+| Section 140, Census pin (228) | 190 / 15 / 23 | 190 / 15 / 23 | 193 / 15 / 20 | 192 / 15 / 21 | 193 / 15 / 20 | **195 / 15 / 18** |
+| Section 140, Nominatim pin (171) | 144 / 11 / 16 | 146 / 11 / 14 | 144 / 11 / 16 | 146 / 11 / 14 | 146 / 11 / 14 | **148 / 11 / 12** |
+| All (458) | 383 / 27 / 48 | 387 / 27 / 44 | 386 / 27 / 45 | 387 / 27 / 44 | 390 / 27 / 41 | **394 / 27 / 37** |
+| Refused alone (48) | 0 / 0 / 48 | 4 / 0 / 44 | 3 / 0 / 45 | 4 / 0 / 44 | 7 / 0 / 41 | **11 / 0 / 37** |
+
+- The 11 rescued checks are the sum of the single tiers (4 + 3 + 4): geocoder h005 (typed), h198,
+  h009, h063; parcel h006, h269, h345; dwelling h086 and h224 (two pins each).
+- The 27 checks on another building are the check alone's (section 140's pins on a neighbour or
+  outbuilding). No tier is asked on any of them, so no tier adds one and none removes one.
+- Counting each house once per row (265), every pin on the house goes from 214 to 223, a pin
+  refused from 34 to 25, a pin on another building stays 17.
+- Judged by section 177's truth alone, the 48 read 9 / 2 / 37: the two are h086's, where
+  section 140 labelled an outbuilding and section 182's sheet shows the tier named the house.
+
+### 195.3 Order effects: none on these checks
+
+The check asks the dwelling rule first, then the geocoder, then the parcel.
+
+- **410 checks that name a building alone** are identical with all three on (status, how, code,
+  point, outline), and no tier is asked on any.
+- **The 48 refused**: the dwelling rule is asked on 23 and names 4; the geocoder on 21 and names
+  4; the parcel on 16 and names 3. The dwelling rule and the other two are never asked on the
+  same check (it wants two or more buildings carrying the address, they want fewer).
+- **Each of the 11 is named by exactly one tier**, and the shipped check's decision is that
+  tier's own, member for member. No check has two tiers naming a building, and none is named
+  only by the tiers together.
+- On the 435 checks where the dwelling rule is not asked, all three equals geocoder + parcel.
+- **Today's code repeats every earlier record**: section 177's alone 458 of 458, geocoder only
+  48 of 48, parcel only 48 of 48, both 194 of 194; section 182's dwelling only 48 of 48 and all
+  three 458 of 458.
+
+Two places where being on together changes what a tier is asked, neither changing an answer:
+
+- The parcel tier is asked by itself and not with all three at 5 checks. At 4 (h005, h009, h063,
+  h198) the geocoder names the house first; the parcel tier by itself refused there.
+- At the fifth (h340, one pin) the geocoder's second look reads a second building carrying the
+  address. With two, the parcel tier is no longer asked, and the dwelling rule was asked before
+  the second look, so it is not asked on the new buildings. As a what-if the harness asked it:
+  the larger is 1.98 times the next, under the rule's 3.5, so it refuses too. One check is no
+  basis for a change; nothing was built.
+
+### 195.4 What is still refused
+
+37 checks at 24 houses (6 of them typed addresses). By what was asked: the dwelling rule on 19
+(15 with buildings too alike in size, 4 with buildings two places apart); geocoder and parcel
+both on 13 (parcel: no open parcel layer covers the point 7, no lot carries the address 3, two or
+more buildings on the lot 3); geocoder only on 1; no tier on 4 (two address points, or a line
+no tier reads).
+
+### 195.5 Not verified
+
+- **Recorded answers, not live ones.** The public servers' answers are those of 16 and 17
+  December. No live capture ran with all three on in this section.
+- **Small numbers.** 11 rescued checks at 9 houses with none wrong cannot rule out a wrong
+  building at a rate under about one in four. The same holds for the single-tier sections.
+- **Truth.** The labels are section 140's and, for 16 refused houses, one reader's from an
+  overhead sheet (182.2). No on-site truth.
+- **Where an order effect could show.** Two tiers are asked on the same check at 16 checks
+  (geocoder then parcel) and once after a second look. Houses unlike these could behave
+  differently.
+- Typed addresses with a real search pin are still 30.
+
+### 195.6 Records
+
+`evals/pin_tiers_together.py` (`run`, `compare`, `report`) and
+`tests/unit/evals/test_pin_tiers_together.py`. Private, under
+`verification/pin_tiers_together/v1/`, both in `evals.registry`: `run1` (the first run, on the
+commit that froze the judging rule) and `run2` (the repeat on the merged code). The two agree
+member for member on all 458 checks in all six setups. Each run takes about 30 s.
