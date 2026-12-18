@@ -26454,7 +26454,10 @@ records).
 Run records: `verification/street_measure/v1/` (coverage; the measuring run's cases, scores,
 labels, drawn views and summary).
 
-### 145.11 The paid comparison: not run, needs Bryan's approval
+### 145.11 The paid comparison: planned here, run in section 184
+
+Bryan approved it on 2026-12-17 (cap $50) and it ran for $4.87: section 184 has the results. The
+plan as written before the approval follows.
 
 Nothing in this section was paid. Everything above uses one labeller's reading of the views, and
 it measures what the geometry can do at best. A product feature has to place the eave and the
@@ -33863,3 +33866,288 @@ rows wait). No fix is adopted, the strip check is not built, and `EARTH_ERROR_PC
 held-out values. Still open: h196 and h010's third read (the daily cap), the cause of h010's
 read-to-read difference (179.5), more held-out houses to narrow the intervals, and more wrong
 lidar drafts to test the strip check out of sample.
+
+## 184. Four models read the street views: eave and foot points, storeys, materials and openings against the labeller, lidar and the drawings (2026-12-17)
+
+Section 145.11 planned this run and waited on approval; Bryan approved it on 2026-12-17 with a
+$50 cap ("Yes, run it"). It replaces section 145's session labeller with a model on the same 18
+views, scored by the same `score` stage against the same truth. Everything paid is in the
+ledgers; the total is **$4.87 of the $50 cap** (model calls $4.85, SAM 3 $0.016). No Google page
+load, no paid Google API, no key and no cloud change: the views are section 145's, on disk.
+Run files: `$BASIS_EVAL_DATA_DIR/verification/street_measure/v2/` (`read_pilot_2026-12-17`,
+`read_full_2026-12-17`, `openings_sam3_2026-12-17`, `openings_sam3_repeat_2026-12-17`,
+`compare_2026-12-17` with `compare.md`, `compare.json` and `founder/`). No setting changed and
+nothing in the product reads these results yet.
+
+### 184.1 What the standard work does
+
+* **Placing points on a picture.** Models are weak at reading pixel coordinates from a plain
+  image; giving them marks to refer to helps. Set-of-Mark prompting (Yang et al. 2023,
+  arXiv 2310.11441) numbers regions on the image; SCAFFOLD (arXiv 2402.12058) overlays a dot
+  grid with coordinates. One preprint (arXiv 2411.18270) raised a grounding IoU from 0.27 to
+  0.56 with a grid overlay, but VLM2-Bench found grid prompts inconsistent across models (one
+  open model lost about 20 %). Zooming in on a crop before answering is the V*/SEAL idea (visual
+  search for small detail). This run uses both: a numbered grid in the view's own pixels, then a
+  zoomed, finer-gridded crop around the first answer's points (section 109's corner method).
+* **Reading facades with a general model.** OpenFACADES (arXiv 2504.02866) read street images
+  zero-shot with a general model: surface material 65.4 % accuracy (macro F1 0.553), floor count
+  R2 0.721 with a mean absolute error of 2.36 floors on mixed building stock; a fine-tuned 2B
+  model reached 68.1 % and 2.13 floors. A TU Delft thesis counted floors from detected windows
+  and doors at 83 % accuracy (MAE 0.17).
+* **Counting.** Counting is a known weakness of vision-language models (CountBench; "VLMs are
+  blind"). No published work found reports a window or door count error from street views
+  (section 145.1 found none either), so there is no outside number to compare with.
+
+### 184.2 What was built ($0 to build, tested on scripted answers)
+
+* `evals/street_read.py` and four new stages of `evals.street_measure`:
+  * `read`: each view to a model in two passes, through the product's provider pool and paid-call
+    ledger (`basis/llm/`). Pass 1 sends the whole view at 1200 x 900 with a grid every 100 px
+    (labels in the view's 1600 x 1200 pixels); pass 2 sends a crop around the answer's eave and
+    foot points (60 px padding, at least 480 x 360, 4:3) with a 10 px grid and numbered rings
+    E1.., F1.. to move. A ring marked hidden is dropped; one moved outside the crop or not
+    answered keeps its pass-1 place (each reason written in the label file). A refusal is one
+    call. Each read is written as it finishes, a written read is never paid again, and the run
+    stops before a call could take the task past its cap (the spend of every run under the
+    task's folder counts). It writes `labels_<model>_r<n>/<house>.json` in the labeller's format
+    with `by` set to the model, view 1's reading under `view1`, and the pass-1 points kept.
+  * `openings`: SAM 3 (the product's localizer, phrase set v3, its counting thresholds) on every
+    view; an opening counts on the seen wall when its box centre stands between the seen
+    footprint edge's corners projected into the view. (Section 145.11 called this "section
+    109's path"; section 109 placed corners with a model. The SAM 3 path is the photo
+    localizer's.)
+  * `compare`: every reader's label files scored by section 145's `score_house`, then the tables
+    below; `founder`: one view's step pictures.
+* Prompts `basis/prompts/street_view_read/v1.md` and `street_view_refine/v1.md` with their
+  manifest entries.
+* 39 tests in `tests/unit/evals/test_street_read.py`; 23 planted mistakes, each caught (the
+  grid numbered from the crop, a hidden ring kept, a ring outside the crop taken, points used
+  with a refusal, labels written from pass 1, one run's spend only, openings counted at the
+  candidate threshold, the crop not kept inside the view, a porch foot not marked, a failure
+  written as a refusal, a written read paid again, the wall span read at one height, a "no
+  fence" read as a fence, the pick taken as the best, the noise read from the wrong bound,
+  refused rows scored, signed errors averaged as sizes, view 1's count replacing view 0's,
+  counts from a refused view, pass-1 points not used, SAM 3 rows in the call table, site extras
+  counted as found, pass-1 scoring on refined points). Three were missed at first (the wall span
+  at one height, refused rows scored, pass-1 scoring) and the tests were strengthened until
+  they were caught. The labeller's labels re-scored by the changed `score`
+  stage give section 145's `scores.json` exactly (regression).
+
+**Scope.** Every street view on disk with truth: section 145's 18 views (9 houses, two
+panoramas each). No street view has been captured since (section 174 ran with
+`CAPTURE_STREET_VIEW` off; the 179 and 181 runs hold no street captures); the older
+`measure_truth/captures/*/street-front.png` pictures carry no view geometry, so no height can be
+scored on them.
+
+**The pilot.** All four models once on h001 and mo1222, view 0: 16 calls, $0.183, $0.0229 a
+view read. Projected for the full run (216 view reads): $4.95; measured $4.67. The full run
+then read all 18 views three times with every model (216 view reads, 377 calls, no failed
+call).
+
+### 184.3 The setups
+
+| Setup | Model id | Effort | Answer budget | Temperature |
+|---|---|---|---|---|
+| sol | `gpt-6.1-sol` | low | 6,000 tokens | not sent (reasoning models refuse it) |
+| opus | `claude-opus-5-5` | medium | 1,200 + 4,096 thinking | not sent |
+| sonnet | `claude-sonnet-5-5` | low | 1,200 | not sent |
+| luna | `gpt-6-luna` | low | 6,000 | not sent |
+
+Those are `measure_vlm.models_from_settings`, the setups sections 109 and 115 used. The truth:
+`lidar_wall_m` (the lidar eave above the wall's grade, 7 houses), `habs_wall_m` and `habs_m` (the
+measured drawings, 2 and 3 houses), and the session labeller's labels for everything else
+(section 158: one reader, not independent).
+
+### 184.4 Calls: tokens, cost and latency (every attempt, from the ledger)
+
+Tokens in and out are means per call; "of which reasoning" is the part of the output the model
+spent thinking (OpenAI reports it; Anthropic's thinking is in the output count). Latency is the
+provider's round trip.
+
+| Model | Pass | Calls | Tokens in | Tokens out | of which reasoning | $ a call | $ in all | Latency median | 90th pct |
+|---|---|---|---|---|---|---|---|---|---|
+| `claude-opus-5-5` | read | 54 | 4,278 | 940 | | 0.0359 | 1.939 | 12.9 s | 16.2 s |
+| `claude-opus-5-5` | refine | 41 | 2,634 | 841 | | 0.0274 | 1.121 | 9.6 s | 12.8 s |
+| `claude-sonnet-5-5` | read | 54 | 4,278 | 452 | | 0.0131 | 0.706 | 3.3 s | 7.6 s |
+| `claude-sonnet-5-5` | refine | 33 | 2,634 | 230 | | 0.0076 | 0.250 | 1.9 s | 4.1 s |
+| `gpt-6-luna` | read | 54 | 2,727 | 713 | 488 | 0.0004 | 0.023 | 7.2 s | 9.0 s |
+| `gpt-6-luna` | refine | 45 | 1,956 | 616 | 521 | 0.0005 | 0.023 | 8.3 s | 12.1 s |
+| `gpt-6.1-sol` | read | 54 | 2,727 | 468 | 219 | 0.0058 | 0.315 | 20.0 s | 25.9 s |
+| `gpt-6.1-sol` | refine | 42 | 1,951 | 299 | 215 | 0.0069 | 0.289 | 13.9 s | 18.5 s |
+
+Per view read (both passes; a refusal is one call): opus $0.0567 and 19.1 s, sonnet $0.0177
+and 5.4 s, sol $0.0112 and 29.7 s, luna $0.0008 and 14.1 s. SAM 3: 36 predictions, $0.016,
+about $0.0004 a view; a second run of all 18 views gave the same instances and scores on every
+view.
+
+### 184.5 Wall height: the `checked` policy as a product would run it
+
+Section 145's `checked` rule on the model's points, view 0, every repeat. "With truth" is the
+house-repeats the truth exists for; "measured" those the reader gave a height for (a refusal or
+no height is not an error, it is a blank for the engineer). Errors are signed % of the truth.
+
+| Reader | With truth | Measured | Mean abs error | Worst | Over 10 % | Over 20 % |
+|---|---|---|---|---|---|---|
+| labeller (section 145) | 7 | 6 | 5.5 % | -19.4 % | 1 | 0 |
+| `claude-opus-5-5` medium | 21 | 19 | 8.6 % | -24.8 % | 6 | 3 |
+| `claude-sonnet-5-5` low | 21 | 13 | 6.7 % | -13.5 % | 2 | 0 |
+| `gpt-6-luna` low | 21 | 13 | 22.9 % | +101.6 % | 4 | 4 |
+| `gpt-6.1-sol` low | 21 | 12 | 5.4 % | -7.7 % | 0 | 0 |
+
+Against the drawings (`habs_wall_m`, mo1222 and md1464): sol 3 measured, 0.6 % mean, worst
+-1.5 %; opus 5 measured, 17.1 % mean, worst -42.2 %; sonnet 6 measured, 51.2 %, worst
+-117.7 %; luna 6 measured, 43.0 %, worst -82.4 %. The gross errors are all md1464, a two-storey
+front-gable house behind a full-width porch: opus (two repeats), sonnet and luna put the eave on
+the porch roof or between the storeys, and the depth-map foot then gave heights of 1.8 m, 2.1 m
+and, for two sonnet repeats, negative wall heights (-1.15 m and -1.25 m), which the `checked`
+rule passes on.
+Sol put its one eave point where the labeller did (the upper eave) and, with no lidar there and
+no foot placed, gave no height. A product rule would need a lower bound (a wall under about 2 m
+a storey is not a wall height). The founder pictures show it.
+
+**The repeat-to-repeat noise** (`checked`, against `lidar_wall_m`):
+
+| Model | Mean abs error, repeat 1 / 2 / 3 | Spread across repeats, median house | Largest |
+|---|---|---|---|
+| `claude-opus-5-5` | 8.5 / 8.3 / 9.0 % | 1.9 % | 4.2 % |
+| `claude-sonnet-5-5` | 6.6 / 6.1 / 7.3 % | 4.0 % | 5.6 % |
+| `gpt-6-luna` | 6.0 / 31.4 / 34.7 % | 29.6 % | 108.6 % |
+| `gpt-6.1-sol` | 5.8 / 5.5 / 4.9 % | 1.2 % | 1.8 % |
+
+**The pick.** On the 4 houses every model measured (h001, mo1222, mo1223, va1914), mean of each
+house's per-call errors, with the paired 95 % bootstrap interval of each model's error less the
+best's (4,000 resamples, seed 7):
+
+| Model | Mean abs error | Less the best's | Within the noise |
+|---|---|---|---|
+| `claude-opus-5-5` | 4.2 % | (best) | yes |
+| `gpt-6.1-sol` | 5.4 % | [-0.3, +2.6] | yes |
+| `claude-sonnet-5-5` | 6.3 % | [-0.9, +6.7] | yes |
+| `gpt-6-luna` | 25.9 % | [+3.2, +46.4] | no |
+
+The cheapest within the noise of the best is **`gpt-6.1-sol` at low effort ($0.011 a view)**. It
+also has the smallest repeat noise and the only clean record against the drawings, and it
+matches the labeller's 5.5 % on the lidar houses. Its cost: it measures fewer houses (12 of 21
+house-repeats against opus's 19): it refused h002's overgrown front in all three repeats and gave
+no `checked` height on h004 and h005, where opus measured with errors of -13 % (h002), -24 %
+(h004, where the labeller was -19 %) and 0 % (h005, one repeat). Four common houses is a thin base: the pick is a direction for the next measurement, not
+a default.
+
+Other methods for completeness (`compare.md` has all twenty against each truth): on
+`roof / lidar` the 5 common houses give sonnet best at 8.0 %, opus 8.5 % [-0.5, +1.5], luna
+9.2 % [-3.1, +4.9] and sol 10.6 % [+1.5, +3.7]; luna is the cheapest inside the interval there
+but fails `checked` and the drawings, so it is not a candidate.
+
+### 184.6 Does the zoomed second pass help?
+
+| Model | `checked` mean abs error, pass 1 only | after pass 2 | Eave points off the labeller's line, median pass 1 / pass 2 | Foot points, median pass 1 / pass 2 |
+|---|---|---|---|---|
+| `claude-opus-5-5` | 8.7 % (19) | 8.6 % (19) | 7.0 / 10.0 px | 7.0 / 6.9 px |
+| `claude-sonnet-5-5` | 5.9 % (13) | 6.7 % (13) | 12.0 / 9.5 px | 6.5 / 9.0 px |
+| `gpt-6-luna` | 31.4 % (15) | 22.9 % (13) | 26.1 / 24.0 px | 9.0 / 15.5 px |
+| `gpt-6.1-sol` | 4.4 % (11) | 5.4 % (12) | 14.0 / 16.0 px | 13.8 / 16.0 px |
+
+Pixels are the vertical distance from each model point to the labeller's eave or foot line at
+the point's x, in view pixels (1600 x 1200), view 0. The second pass does not measurably help
+any model that can already place the points (opus, sonnet, sol): the changes are inside the
+repeat noise, and it costs 26 % (sonnet) to 50 % (luna) of the reading's money. It helps luna, whose first
+answers are often on the roof or in the sky. The next run should try pass 1 alone as the
+default and keep the zoom only for a check; this run does not prove pass 1 is enough.
+
+### 184.7 Storeys, materials, site items and refusals (against the labeller; repeats pooled)
+
+| Reader | h000 view 0 refused | Readable views refused | Storeys | Storeys vs drawings | Wall material | Roof material | Site items found | Said absent, listed | Not in the labels |
+|---|---|---|---|---|---|---|---|---|---|
+| `claude-opus-5-5` | 3 of 3 | 0 of 24 | 19 of 22 | 9 of 12 | 18 of 21 | 14 of 18 (4 not readable) | 61 of 78 | 3 of 12 | 40 |
+| `claude-sonnet-5-5` | 3 of 3 | 3 of 24 | 18 of 21 | 9 of 12 | 15 of 18 | 17 of 18 | 59 of 72 | 3 of 12 | 46 |
+| `gpt-6-luna` | 3 of 3 | 3 of 24 | 20 of 21 | 11 of 12 | 15 of 18 | 12 of 15 (2) | 55 of 72 | 1 of 9 | 26 |
+| `gpt-6.1-sol` | 3 of 3 | 3 of 24 | 21 of 21 | 12 of 12 | 13 of 18 | 9 of 18 (8) | 58 of 72 | 0 of 12 | 31 |
+
+Every model refused h000's blurred 2007 panorama in every repeat. Its view 1 is a 2024 panorama
+with a clear house, which the models read; the labeller judged only view 0, so view 1 is not
+scored (whether that house is h000's was not checked). The "readable views refused" are h002's
+overgrown front (sol, sonnet, luna, all repeats). The storeys misses are va1914, whose seen wall
+is a one-storey lower wing: the prompt asks for the storeys "as the seen wall shows them" and the
+labeller recorded the house's two, so that is the prompt's wording against the label, not a
+misread. Wall material misses are mostly mo1223's painted wood shingles (read as lap siding, "other" or
+brick) and, for sol, h005's stucco read as wood siding twice. Sol
+answers "not readable" for the roof on 8 of 18 (counted wrong here); it never contradicts a
+labelled absence. Materials and site items were matched by words (`wall_classes`, `roof_classes`,
+`site_kinds`); "not in the labels" are items the labeller did not mention, not wrong.
+
+### 184.8 Openings on the seen wall (accuracy decides)
+
+View 0's counts against the labeller's, on the 7 houses whose outline side facing the street
+(section 180's `street_side`) is the wall scored; h005's street side is west and its scored wall
+north, so it is left out. "House-repeats" are compared counts; a model that refused is not
+counted.
+
+| Reader | Kind | House-repeats | Exact | Within 1 | Mean abs | Mean signed |
+|---|---|---|---|---|---|---|
+| `claude-opus-5-5` | windows | 21 | 13 | 20 | 0.4 | +0.43 |
+| `claude-opus-5-5` | doors | 18 | 13 | 18 | 0.3 | -0.28 |
+| `claude-sonnet-5-5` | windows | 18 | 5 | 16 | 0.8 | +0.83 |
+| `claude-sonnet-5-5` | doors | 18 | 18 | 18 | 0.0 | 0.00 |
+| `gpt-6-luna` | windows | 18 | 4 | 7 | 1.5 | +0.83 |
+| `gpt-6-luna` | doors | 15 | 9 | 15 | 0.4 | -0.40 |
+| `gpt-6.1-sol` | windows | 18 | 8 | 16 | 0.7 | +0.67 |
+| `gpt-6.1-sol` | doors | 18 | 11 | 18 | 0.4 | +0.28 |
+| SAM 3 (product thresholds) | windows | 7 | 2 | 5 | 1.0 | +0.71 |
+| SAM 3 (product thresholds) | doors | 6 | 3 | 6 | 0.5 | -0.50 |
+
+Garage doors: every model exact on every house-repeat; SAM 3 7 of 7. Against the drawings (the
+two transcribed sides, mo1222 north and md1464 east, 6 house-repeats): windows exact sol 3,
+opus 2, luna 1, sonnet 0, within one sol 6, opus 5, sonnet 5, luna 1; doors exact for every
+model. Counting with both views (the larger count of view 0 and view 1) is worse for every model
+(opus windows exact 9 of 24), because view 1 often shows another wall.
+
+**The pick: `claude-opus-5-5` for windows, `claude-sonnet-5-5` for doors**, by exact counts against
+the labeller; on the two drawn sides sol was better on windows, and the margin is a few houses.
+Every model over-counts windows by about half a window on average. Part of that is the truth:
+va1914's label says three windows while its own note lists two windows, a large window and a
+basement window; and the models count md1464's mulled pairs as two windows where the labeller
+and the drawing count one. SAM 3
+alone is worse than every model but luna: it counts mo1222's dormer louvre and a neighbour's
+window inside the wall span as windows, misses front doors under 0.85, and its wall span is only
+as good as the outline's position (md1464's span cut the facade).
+
+### 184.9 Can a street count check an engineer's ground-photo count per side?
+
+The check would compare the model's street count of the side facing the street with the
+engineer's count of that side from the ground photos, and flag a difference. On this run, for
+windows:
+
+| Reader | House-repeats | Exact | Within 1 | Within 2 | Worst |
+|---|---|---|---|---|---|
+| `claude-opus-5-5` | 21 | 13 | 20 | 21 | +2 |
+| `gpt-6.1-sol` | 18 | 8 | 16 | 18 | +2 |
+| `claude-sonnet-5-5` | 18 | 5 | 16 | 18 | +2 |
+| SAM 3 | 7 | 2 | 5 | 7 | +2 |
+
+A flag at a difference of 2 or more windows would fire on 1 of 21 correct counts with opus (2 of
+18 with sol), and a flag at 3 or more on none; doors would need sonnet (no miss in 18). That
+looks usable, but it does not support building the check: 7 houses with 0 to 4 windows on the
+front, one reader's labels as the truth and two drawn sides cannot fix a false-alarm rate (1 in
+21 has a 95 % interval of about 0.1 % to 24 %), and the only errors such a check would catch are
+an engineer's misses of 2 or 3 windows on one side. **Not built.** The plan:
+
+1. Ground truth per side: the engineer's counts from the ground photos on 30 or more houses with
+   a street view, and the drawn sides where the drawings exist (section 180's per-side unit).
+2. Read view 0 with `claude-opus-5-5` (windows) and `claude-sonnet-5-5` (doors), pass 1 only,
+   and measure the false-alarm rate at 2 and 3 windows and at 1 door, with intervals.
+3. Build it behind a new setting, off, only if the false alarms are under about 1 in 10 at the
+   chosen threshold; the flag names the side and both counts and never changes a count.
+
+### 184.10 What was not verified
+
+* The truth is mostly one session labeller (section 158); only mo1222 and md1464 have drawn
+  sides and only three houses drawn heights.
+* View 1's heights are not scored (section 145 scored view 0); view 1 counts were compared only
+  as "both views".
+* Whether h000's 2024 view 1 shows h000's house.
+* The pass-1-only alternative was scored from the same calls, not run on its own.
+* No new houses: the run is section 145's 9 houses; every number above carries that.
+
+Founder pictures (private): `verification/street_measure/v2/compare_2026-12-17/founder/mo1222/`
+(every model on the gutter line, within 2 % of the drawings, and SAM 3's masks) and
+`founder/md1464/` (the porch misread).
