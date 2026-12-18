@@ -2945,6 +2945,24 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         signal="measure:SIDE_DISAGREES",
     ),
     _e(
+        E.ASSETS_MEASURE_SIDE_NOT_PHOTOGRAPHED,
+        "flag",
+        "process_assets",
+        "basis.domain.opening_sides",
+        "With `COUNTED_SIDES=max`, a window, exterior door or garage door counted from outside "
+        "is counted side by side, the largest count of any one photo of each side, and no "
+        "photo group is named for one or more sides of the building (front, left, right, rear "
+        "or north, east, south, west): those sides' openings are not in the count, which is "
+        "not filled with a guess (EVAL_REPORT 191).",
+        "`review_reasons` `measure:SIDE_NOT_PHOTOGRAPHED:<sides>` on the row that carries the "
+        "opening's count; `takeoff.inputs.counted_once.by_side.missing` names the sides.",
+        "Count the side's openings (from a photo of it, the sketch or a visit) and type the "
+        "property's count on the row (`quantity`), or upload a photo of the side in a group "
+        "named for it.",
+        "no",
+        signal="measure:SIDE_NOT_PHOTOGRAPHED",
+    ),
+    _e(
         E.ASSETS_BUDGET_FLAGGED,
         "outcome",
         "process_assets",
@@ -3684,6 +3702,23 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         "the rooms review.",
         "no",
         signal="outside_slices:",
+    ),
+    _e(
+        E.CHECK_COUNT_UNTIED_VIEWS,
+        "flag",
+        "process_assets",
+        "basis.domain.opening_sides",
+        "With `COUNTED_SIDES=max`, an outside photo group named for no side of the building (a "
+        "meter, a parking lot, a corner) shows a window, exterior door or garage door. Its "
+        "count is not added: its openings are taken to be on the sides counted, which is wrong "
+        "where it shows a wall no side's photo shows (EVAL_REPORT 191).",
+        "`review_reasons` `site:COUNT_UNTIED_VIEWS:<groups>` on the row that carries the "
+        "opening's count; `takeoff.inputs.counted_once.by_side.untied` names each group and "
+        "the largest count of its photos.",
+        "Check the named groups' photos against the sides counted; type the property's count "
+        "on the row (`quantity`) if they show openings no side's photo shows.",
+        "no",
+        signal="site:COUNT_UNTIED_VIEWS",
     ),
     # ------------------------------------------------------------------ COST
     _e(
