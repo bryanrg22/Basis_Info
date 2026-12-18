@@ -240,6 +240,27 @@ class StreetSideOut(ResponseModel):
     )
 
 
+class SideRulerOut(ResponseModel):
+    """One side as the ruler of a wall photo of it (EVAL_REPORT 186): send it with `tied_by`
+    as `measurement.facade.side` (docs/api/OVERRIDES.md 4.1). The server checks every number
+    against the study's shell."""
+
+    side: Literal["north", "east", "south", "west"]
+    width_ft: float = Field(description="The side's width (`width_m`), in feet.")
+    height_ft: float = Field(
+        description="The side's own wall height, in feet: the siding draft's wall height "
+        "(`building_walls.height_ft`) less this side's ground where it is 0.5 m or more from "
+        "the building's (a sloping lot, EVAL_REPORT 153). The ruler a photo of this wall is "
+        "sized by."
+    )
+    from_: str = Field(alias="from", description="Where the two dimensions come from.")
+    gather_id: uuid.UUID
+    captured: CapturedOut = Field(
+        description="When the lidar was flown, as the gather knows it: the days or window it "
+        "stored (`GEO_SOURCE_DATES`), else the survey's year (`how` `name`), else unknown."
+    )
+
+
 class ShellSideOut(ResponseModel):
     side: Literal["north", "east", "south", "west"] = Field(
         description="The compass point nearest the side's outward normal."
@@ -286,6 +307,12 @@ class ShellSideOut(ResponseModel):
         description="With `GEO_PHOTO_WALLS`: the outside photo groups whose names say this "
         "side, so a wall photo of it is measured against this side's `width_m` and "
         "`wall_height_m` (EVAL_REPORT 180). Empty otherwise.",
+    )
+    ruler: SideRulerOut | None = Field(
+        default=None,
+        description="With `GEO_FACADE`, where this gather's shell is the one the study's "
+        "exterior drafts use and its siding can be drafted: this side as the ruler of a wall "
+        "photo of it (EVAL_REPORT 186). Null otherwise.",
     )
 
 

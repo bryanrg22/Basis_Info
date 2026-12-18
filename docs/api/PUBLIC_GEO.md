@@ -173,6 +173,17 @@ drafted from the shell (6.4, EVAL_REPORT 105.1). Sent as `measurement.facade.bui
 (docs/api/OVERRIDES.md 4.1, without `gross_sf`) it completes one wall measured on a photo to
 the whole building's siding, and the decision route checks it is this shell's.
 
+**Each side as a wall photo's ruler** (EVAL_REPORT 186, with `GEO_FACADE`): under the same
+conditions as `building_walls`, each of `shell.sides[]` has `ruler`, `{side, width_ft,
+height_ft, from, gather_id, captured}`: the side's width in feet, its own wall height (the
+siding draft's `height_ft`, less the side's ground where the gather kept it and it is 0.5 m or
+more from the building's, EVAL_REPORT 153), where the two come from, and when the lidar was
+flown (`captured`, the date record of `lidar.dates`; for a gather made before
+`GEO_SOURCE_DATES`, the survey's year with `how` `name`). Null otherwise. Sent with `tied_by` as
+`measurement.facade.side` (docs/api/OVERRIDES.md 4.1) it sizes a photo of that wall by the
+side's height and checks the photo's length against the side's width; the decision route
+checks it is this shell's.
+
 **Which side each outside photo shows** (`GEO_PHOTO_WALLS`, default false; EVAL_REPORT 180).
 An engineer's outside photos carry no position or direction, only names ("Property Front",
 "Property Left Side", "North Elevation"). With the setting on, the shell carries:

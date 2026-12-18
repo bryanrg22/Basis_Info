@@ -32228,6 +32228,17 @@
             "type": "array",
             "title": "Photo Groups",
             "description": "With `GEO_PHOTO_WALLS`: the outside photo groups whose names say this side, so a wall photo of it is measured against this side's `width_m` and `wall_height_m` (EVAL_REPORT 180). Empty otherwise."
+          },
+          "ruler": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SideRulerOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `GEO_FACADE`, where this gather's shell is the one the study's exterior drafts use and its siding can be drafted: this side as the ruler of a wall photo of it (EVAL_REPORT 186). Null otherwise."
           }
         },
         "type": "object",
@@ -32238,6 +32249,55 @@
           "edges"
         ],
         "title": "ShellSideOut"
+      },
+      "SideRulerOut": {
+        "properties": {
+          "side": {
+            "type": "string",
+            "enum": [
+              "north",
+              "east",
+              "south",
+              "west"
+            ],
+            "title": "Side"
+          },
+          "width_ft": {
+            "type": "number",
+            "title": "Width Ft",
+            "description": "The side's width (`width_m`), in feet."
+          },
+          "height_ft": {
+            "type": "number",
+            "title": "Height Ft",
+            "description": "The side's own wall height, in feet: the siding draft's wall height (`building_walls.height_ft`) less this side's ground where it is 0.5 m or more from the building's (a sloping lot, EVAL_REPORT 153). The ruler a photo of this wall is sized by."
+          },
+          "from": {
+            "type": "string",
+            "title": "From",
+            "description": "Where the two dimensions come from."
+          },
+          "gather_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Gather Id"
+          },
+          "captured": {
+            "$ref": "#/components/schemas/CapturedOut",
+            "description": "When the lidar was flown, as the gather knows it: the days or window it stored (`GEO_SOURCE_DATES`), else the survey's year (`how` `name`), else unknown."
+          }
+        },
+        "type": "object",
+        "required": [
+          "side",
+          "width_ft",
+          "height_ft",
+          "from",
+          "gather_id",
+          "captured"
+        ],
+        "title": "SideRulerOut",
+        "description": "One side as the ruler of a wall photo of it (EVAL_REPORT 186): send it with `tied_by`\nas `measurement.facade.side` (docs/api/OVERRIDES.md 4.1). The server checks every number\nagainst the study's shell."
       },
       "SignIn": {
         "properties": {

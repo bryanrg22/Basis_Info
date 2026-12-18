@@ -271,7 +271,7 @@ drafted by Basis" (or "traced by the engineer") when `original` is; a model's dr
 that is not a JSON boolean, a `view` with an unknown key, another `kind`, no `id` or `label`,
 blank or over-long text, one of `width` and `height` alone or out of range, an `original` that
 is not a valid body (its problems named under `measurement.original...`) or that holds its own
-`original`. With an `original` and cutouts the body is 8 levels deep, the request schema's limit.
+`original`. With an `original` and cutouts the body is 8 levels deep; a facade's `original` with `other_walls` is 10, the request schema's limit (8 before EVAL_REPORT 186).
 
 In `takeoffs.inputs["measurement"]` the `original` is recorded like the measurement: its body
 plus its own `quantity`, `area_sf` or `length_ft`, `method`, `expected_error_pct` and counts.
@@ -303,7 +303,7 @@ itself (two of its edges meet)`):
 | `correction_value` | an unknown key; a unit other than SF, SY, LF; a space other than lonlat, image; a number that is not a finite JSON number (a boolean is not one); a longitude outside -180 to 180 or a latitude outside -85 to 85; a pixel outside 0 to 100,000; `length` or `height_ft` not above 0 or above 100,000; `pixel_size_m` not above 0, above 100, or in image space; too few or too many shapes, points or cutouts; a ring that crosses or touches itself, folds back, repeats a corner or has no area; a cutout with a corner outside its ring; a shape with no area left once its cutouts are out; the scale's points under 2 pixels apart, or the scale missing in image space or given in lon/lat; a missing, blank or over-300-character `source`; a `document_id` that is not a UUID; a `captured_on` that is not a `YYYY-MM-DD` date; `height_ft` where it does not belong or missing where it does; area and line shapes mixed; a quantity that rounds to 0 or exceeds 10,000,000; the typed quantity's fields beside it; `measurement` on a correction that is not an `asset` one; any measurement while `TRACED_MEASUREMENT=false`; a `raised` the rules of section 4.2 refuse, or any `raised` while `MEASURE_RAISED_PLANE=false` |
 | `correction_target` | `image.document_id` is not a document of this study (checked after the targets) |
 
-Strings with NUL, numbers that are NaN or infinite, an object nested more than 8 levels and
+Strings with NUL, numbers that are NaN or infinite, an object nested more than 10 levels and
 an object under any field other than `measurement` are refused by the request schema itself
 (422 `BASIS-API-013`). The workflow's activities check the same rules (`BASIS-CORRECT-046`),
 so a draft, a decision and the worker agree.
@@ -335,6 +335,7 @@ the quantity):
 | `measure:IMAGE_AFTER_SERVICE` | `captured_on` is more than this many days after the intake's placed-in-service date: the image may show work done after the purchase | `MEASURE_IMAGE_AFTER_SERVICE_DAYS`, 365 | BASIS-ASSETS-022 |
 | `measure:ERROR_UNKNOWN` | lon/lat with no `pixel_size_m`, or a facade with a `building` whose `error_pct` is not given (4.1) | none | BASIS-ASSETS-023 |
 | `measure:COARSE` | the expected error is above this percentage | `MEASURE_ERROR_FLAG_PCT`, 10 (the worst case independent studies report for Google Earth on a driveway-sized area, REMOTE_INSPECTION_AND_MEASUREMENT.md section 5) | BASIS-ASSETS-024 |
+| `measure:SIDE_DISAGREES` | a wall sized by its side (4.1, `facade.side`) measured a length more than 10 % from the side's width: part of the side, or another wall's height | none (`basis.geo.facade.SIDE_MATCH_PCT`, 10) | BASIS-ASSETS-025 |
 
 **Not done** (open, the maintainer's): the measurement is not kept on the component row the
 way a unit price is, so, like a typed quantity, it applies to the revision the rejection
@@ -349,7 +350,7 @@ model:sam3@site-v1`; drafts the pipeline makes are a separate change, EVAL_REPOR
 decision); the server does not check that `view` names a view or document of the study (it is a
 pointer for drawing it again, `image.document_id` is the checked one).
 
-### 4.1 A facade on a photo: `space: "facade"` (EVAL_REPORT 109, 111 and 152)
+### 4.1 A facade on a photo: `space: "facade"` (EVAL_REPORT 109, 111, 152 and 186)
 
 The siding of one wall measured on a study photo: the wall's four corners and each opening's
 four corners, scaled by a known dimension of the wall (its length, its height from grade to
@@ -466,8 +467,63 @@ SF, less this wall's 413.33 SF, less 15 % openings (assumed as today's formula d
 measured those walls' openings); expected error up to 6.77 % (the building's walls at the
 6.4 % measured for their source; the assumed openings share and the wall's length not
 counted)". A body without
-`building` is one wall, measured and recorded exactly as before. One wall a measurement: a
-second wall measured on another photo is not added to the first (open).
+`building` is one wall, measured and recorded exactly as before. Walls on other photos are
+added with `other_walls` (below).
+
+**A wall photo sized by its side** (`facade.side`, EVAL_REPORT 186). Instead of
+`wall_length_ft` and `wall_height_ft` (refused with it), the side of the building's outline the
+photo shows:
+
+```json
+"side": {"side": "west", "width_ft": 100.0, "height_ft": 10.41,
+         "from": "the lidar shell's west side (the building's wall height), USGS 3DEP lidar (2018)",
+         "gather_id": "<the gather>", "tied_by": "street side",
+         "captured": {"start": "2018-01-01", "end": "2018-12-31", "precision": "year",
+                      "how": "name", "note": "..."}}
+```
+
+`GET .../property/public` offers each side ready to send as `lidar.shell.sides[].ruler` (with
+`GEO_FACADE`, where the gather is the one the study's exterior drafts use and its siding can be
+drafted): the side's width (`width_m` in feet), its own wall height (the siding draft's wall
+height, less the side's ground on a sloping lot, EVAL_REPORT 153), where they come from, the
+gather, and when the lidar was flown (`captured`, as `lidar.dates` gives it; the survey's year
+with `how` `name` for a gather made before `GEO_SOURCE_DATES`). The sender adds `tied_by`: how
+the photo was tied to the side, `street side` (its group's front, left, right or rear turned by
+the side facing the street, EVAL_REPORT 180), `compass word` (its group's name says the side) or
+`engineer` (the engineer's own choice).
+
+The wall is sized by the side's height; the photo then gives its length, which is checked
+against the side's width. Within 10 % (`basis.geo.facade.SIDE_MATCH_PCT`) the wall is the whole
+side and is sized again by both (the agreeing-side rule of EVAL_REPORT 152.3: 2.2 % siding
+error against 2.9 % by the height alone). Further, the height alone stands, the row is flagged
+`measure:SIDE_DISAGREES` (`BASIS-ASSETS-025`) and the formula says so: the photo shows part of
+the side (a wing, a wall behind a porch), or the side's height is not this wall's (a two-storey
+wall on a shell whose eave is a porch's). `facade_measured.side` keeps `side`, `tied_by`,
+`photo_length_ft`, `width_ft`, `height_ft`, `gap_pct`, `whole_side` and `tolerance_pct`; with
+`whole_side` true `ruler` is `both`, otherwise `height`.
+
+**Checked by the route:** a side that names a `gather_id` must be that side of the shell the
+study's exterior drafts use, with its width, height and `captured` to the cent
+(`correction_target` for another gather or no shell, `correction_value` naming the shell's
+value). A side tied by `street side` or `compass word` must be on a photo whose group (current
+revision) ties to that side by that rule, with the street picture's camera giving the front
+(`correction_value` naming the group and the side it ties to). Without `gather_id` the figures
+are the engineer's own; `tied_by` `engineer` is the engineer's own choice of side; neither is
+checked against anything.
+
+**More walls: `facade.other_walls`** (EVAL_REPORT 186), with `building` and a `side` on the
+first wall: up to 11 walls measured on other photos, each `{"wall", "openings", "side", "image":
+{"source", "document_id", "captured_on"?}, "view": {"kind": "document", "id", "width",
+"height"}}` and optionally its own `lens` (a wall in `other_walls` with `wall_length_ft` or
+`wall_height_ft` instead of `side` is refused: every wall names its side). Each photo must be a
+document of this study (`correction_target`). One wall a side: a side named twice is refused.
+The quantity is then every measured wall's net face plus the building's face less every
+measured wall's gross face, less 15 %; refused when the measured walls' lengths together reach
+`walls_ft` or their gross faces the building's face. `facade_measured.other_walls` lists each
+wall's measurement (with its `document_id`), `building.walls_measured` their count, and
+`corners_error_sf` adds every wall's corners error. The formula names each wall, its photo, its
+side and its openings. The window and door counts stay in the record and the correction's
+`reason`; nothing writes them to the window and door rows (the engineer types them, open).
 
 The photo's lens: `GET /v1/studies/{id}` lists each document with `camera` (`focal_length_mm`,
 `focal_length_35mm`, `model`), read from a photo's EXIF when its upload is confirmed

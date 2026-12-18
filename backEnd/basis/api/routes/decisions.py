@@ -95,7 +95,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from temporalio.exceptions import ApplicationError
 
 from basis.activities.corrections import check_quantity, measurement_problems
-from basis.activities.draft_inputs import exterior_source
+from basis.activities.draft_inputs import exterior_source, shell_options
 from basis.activities.reprice_corrections import STUDY_TARGETED
 from basis.api.idempotency import IDEMPOTENCY_HEADER, parse_idempotency_key
 from basis.api.routes.common import problems, write_router
@@ -345,6 +345,166 @@ async def check_measurement_buildings(
         raise RequestValidationError(errors)
 
 
+def _facade_walls(value: Any) -> list[tuple[str, Mapping[str, Any], str | None]]:
+    """A facade measurement's walls that name a side (EVAL_REPORT 186): ``(where, side, the
+    photo's document id)``, the first wall, then each of ``other_walls``."""
+    if not isinstance(value, dict) or value.get("space") != traced.FACADE:
+        return []
+    body = value.get(traced.FACADE)
+    if not isinstance(body, dict):
+        return []
+    image = value.get("image")
+    first = image.get("document_id") if isinstance(image, dict) else None
+    out: list[tuple[str, Mapping[str, Any], str | None]] = []
+    if isinstance(body.get("side"), dict):
+        out.append(("measurement.facade.side", body["side"], first))
+    for k, wall in enumerate(body.get("other_walls") or []):
+        if isinstance(wall, dict) and isinstance(wall.get("side"), dict):
+            other = wall.get("image")
+            doc = other.get("document_id") if isinstance(other, dict) else None
+            out.append((f"measurement.facade.other_walls[{k}].side", wall["side"], doc))
+    return out
+
+
+async def check_measurement_sides(
+    session: AsyncSession,
+    study_id: uuid.UUID,
+    revision: int,
+    corrections: Sequence[CorrectionIn],
+    settings: Settings,
+) -> None:
+    """422 naming every facade wall whose ``side`` (EVAL_REPORT 186) is not this study's: a
+    side that names a gather must be that side of the shell the exterior drafts use, its
+    width, its own height and the lidar's date the shell's own
+    (:func:`basis.domain.measure_drafts.side_rulers`, under the deployment's draft settings);
+    a wall tied by ``street side`` or ``compass word`` must be on a photo whose group's name
+    ties to that side (:func:`basis.geo.photo_walls.tie`, the street picture's camera giving
+    the front). A side without ``gather_id`` is the engineer's own figures, and ``tied_by``
+    ``engineer`` the engineer's own choice of side: neither is checked here."""
+    from basis.api.routes.property_public import street_camera
+    from basis.geo import photo_walls
+
+    named: list[tuple[int, str, Mapping[str, Any], str | None]] = []
+    for index, item in enumerate(corrections):
+        if item.entity_type != "asset":
+            continue
+        for where, side, document in _facade_walls(item.after.get(traced.MEASUREMENT)):
+            if side.get("gather_id") is not None or side.get("tied_by") in (
+                "street side",
+                "compass word",
+            ):
+                named.append((index, where, side, document))
+    if not named:
+        return
+    source, why = await exterior_source(session, study_id)
+    rulers: dict[str, md.SideRuler] | str | None = None
+    if source is not None:
+        rulers = md.side_rulers(source, **shell_options(settings))
+    ring = None if source is None else source.shell.get("wall_outline")
+    front: Any = None
+    walls_m: list[tuple[float, float]] = []
+    if any(s.get("tied_by") != "engineer" for _, _, s, _ in named) and isinstance(ring, list):
+        camera, _ = await street_camera(session, study_id)
+        if camera is None:
+            walls_m = md.wall_ring_m(ring)
+            front = photo_walls.street_side(walls_m, None)
+        else:
+            *walls_m, point = md.wall_ring_m(ring, camera)
+            front = photo_walls.street_side(walls_m, point)
+    errors: list[dict[str, Any]] = []
+    for index, where, side, document in named:
+        problem: str | None = None
+        kind = CORRECTION_VALUE_ERROR
+        if side.get("gather_id") is not None:
+            if rulers is None:
+                problem = (
+                    f"{where}.gather_id: the study has no building shell to take the side "
+                    f"from ({why})"
+                )
+                kind = CORRECTION_TARGET_ERROR
+            elif isinstance(rulers, str):
+                problem = f"{where}: the study's building shell gives no sides ({rulers})"
+                kind = CORRECTION_TARGET_ERROR
+            else:
+                mine = rulers.get(str(side.get("side")))
+                if str(side["gather_id"]).lower() != source.gather_id.lower():  # type: ignore[union-attr]
+                    problem = (
+                        f"{where}.gather_id is not the public records gather the study's "
+                        f"building shell is from ({source.gather_id})"  # type: ignore[union-attr]
+                    )
+                    kind = CORRECTION_TARGET_ERROR
+                elif mine is None:
+                    problem = (
+                        f"{where}.side: the study's building shell has no {side.get('side')} "
+                        f"side (it has {', '.join(sorted(rulers))})"
+                    )
+                else:
+                    differs = mine.differs(side)
+                    problem = None if differs is None else f"{where}.{differs}"
+        if problem is None and side.get("tied_by") in ("street side", "compass word"):
+            problem = await _tie_problem(
+                session, study_id, revision, where, side, document, walls_m, front
+            )
+        if problem is not None:
+            errors.append(_correction_error(index, "after", problem, kind))
+    if errors:
+        raise RequestValidationError(errors)
+
+
+async def _tie_problem(
+    session: AsyncSession,
+    study_id: uuid.UUID,
+    revision: int,
+    where: str,
+    side: Mapping[str, Any],
+    document: str | None,
+    walls_m: Sequence[tuple[float, float]],
+    front: Any,
+) -> str | None:
+    """Why a wall said to be tied by its photo's group name is not (None when it is)."""
+    from basis.db.models import PhotoRoom, Room
+    from basis.geo import photo_walls
+
+    if len(walls_m) < 3:
+        return f"{where}.tied_by: the study has no building shell to tie the photo to"
+    try:
+        doc_id = uuid.UUID(str(document))
+    except ValueError:
+        return f"{where}.tied_by: the wall names no photo of this study"
+    name = await session.scalar(
+        select(Room.name)
+        .join(PhotoRoom, PhotoRoom.room_id == Room.id)
+        .where(
+            PhotoRoom.study_id == study_id,
+            PhotoRoom.document_id == doc_id,
+            PhotoRoom.revision == revision,
+            Room.room_type == "exterior",
+        )
+    )
+    if name is None:
+        return (
+            f"{where}.tied_by: the photo is in no outside photo group of revision "
+            f"{revision}, so no group name ties it; send tied_by engineer for your own "
+            "choice of side"
+        )
+    known = front if front is not None and front.side is not None else None
+    tied = photo_walls.tie(name, walls_m, known)
+    if tied is None:
+        why = photo_walls.untied(name, walls_m, known) or "no side"
+        return (
+            f"{where}.tied_by: the photo's group '{name}' ties to no side ({why}); send "
+            "tied_by engineer for your own choice of side"
+        )
+    if tied.side != side.get("side"):
+        return (
+            f"{where}.side: the photo's group '{name}' ties to the {tied.side} side, not the "
+            f"{side.get('side')}; send tied_by engineer to measure it as another side"
+        )
+    if tied.tied_by != side.get("tied_by"):
+        return f"{where}.tied_by must be {tied.tied_by}: that is how '{name}' ties to the side"
+    return None
+
+
 def unit_cost_errors(index: int, item: CorrectionIn, *, enabled: bool) -> list[dict[str, Any]]:
     """The 422 entries of a correction's unit price (none when it carries none)."""
     if item.entity_type not in ("asset", "component") or not price_overrides.has_price(item.after):
@@ -425,23 +585,34 @@ async def check_measurement_targets(
 ) -> None:
     """422 naming every asset correction whose measurement's ``image.document_id`` is not a
     document of this study. Runs after the target check (the values were checked before)."""
-    named: dict[int, uuid.UUID] = {}
+    named: list[tuple[int, str, uuid.UUID]] = []
     for index, item in enumerate(corrections):
         value = item.after.get(traced.MEASUREMENT) if item.entity_type == "asset" else None
         image = value.get("image") if isinstance(value, dict) else None
-        raw = image.get("document_id") if isinstance(image, dict) else None
-        if isinstance(raw, str):
-            try:
-                named[index] = uuid.UUID(raw)
-            except ValueError:  # pragma: no cover - refused with the values
-                continue
+        places: list[tuple[str, Any]] = [
+            ("measurement.image", image.get("document_id") if isinstance(image, dict) else None)
+        ]
+        body = value.get(traced.FACADE) if isinstance(value, dict) else None
+        others = body.get("other_walls") if isinstance(body, dict) else None
+        # The walls measured on other photos (EVAL_REPORT 186) name their photos too.
+        for k, wall in enumerate(others if isinstance(others, list) else []):
+            other = wall.get("image") if isinstance(wall, dict) else None
+            raw_other = other.get("document_id") if isinstance(other, dict) else None
+            places.append((f"measurement.facade.other_walls[{k}].image", raw_other))
+        for where, raw in places:
+            if isinstance(raw, str):
+                try:
+                    named.append((index, where, uuid.UUID(raw)))
+                except ValueError:  # pragma: no cover - refused with the values
+                    continue
     if not named:
         return
     found = set(
         (
             await session.scalars(
                 select(Document.id).where(
-                    Document.study_id == study_id, Document.id.in_(list(set(named.values())))
+                    Document.study_id == study_id,
+                    Document.id.in_(list({d for _, _, d in named})),
                 )
             )
         ).all()
@@ -450,10 +621,10 @@ async def check_measurement_targets(
         _correction_error(
             index,
             "after",
-            f"measurement.image.document_id {document_id} is not a document of this study",
+            f"{where}.document_id {document_id} is not a document of this study",
             CORRECTION_TARGET_ERROR,
         )
-        for index, document_id in named.items()
+        for index, where, document_id in named
         if document_id not in found
     ]
     if errors:
@@ -1060,6 +1231,9 @@ async def record_decision(
     )
     await check_measurement_targets(session, access.study.id, body.corrections)
     await check_measurement_buildings(session, access.study.id, body.corrections, settings)
+    await check_measurement_sides(
+        session, access.study.id, body.revision, body.corrections, settings
+    )
     await check_removal_projects(session, access.study.id, body.corrections)
     return DecisionAccepted(
         review=ReviewOut.model_validate(record.review),

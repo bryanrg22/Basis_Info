@@ -106,7 +106,8 @@ it may show what was built after the purchase), ``measure:ERROR_UNKNOWN`` (lon/l
 pixel size, or a facade with the rest of a building whose error nobody stated),
 ``measure:COARSE`` (the expected error is above ``MEASURE_ERROR_FLAG_PCT``,
 default 10: the worst case the independent studies of section 5 report for today's hand
-method on a driveway-sized area).
+method on a driveway-sized area), ``measure:SIDE_DISAGREES`` (a wall sized by its side measured
+a length more than 10 % from the side's width, EVAL_REPORT 186).
 
 **A facade with the rest of the building** (``facade.building``, EVAL_REPORT 157): a facade
 is one wall, and the siding row is the whole building's. With ``building`` (the length of all
@@ -118,6 +119,21 @@ assumes (:data:`REST_OPENINGS_SHARE`) because nobody measured those walls' openi
 record says which part was measured and which assumed. A wall as long as half the building's
 walls, or with a larger face than the whole building, is refused: the two do not describe one
 building. Without ``building`` a facade is the one wall it always was.
+
+**A wall photo sized by its side** (``facade.side``, EVAL_REPORT 186): the side of the
+building's outline the photo shows (``GET .../property/public``'s ``lidar.shell.sides[].ruler``:
+its width, its own wall height, where they come from and when the lidar was flown), and how
+the photo was tied to it (``street side``, ``compass word``, ``engineer``). It takes the place
+of ``wall_length_ft`` and ``wall_height_ft``: the wall is sized by the side's height, and the
+length the photo then gives is checked against the side's width. Within
+:data:`basis.geo.facade.SIDE_MATCH_PCT` the wall is the whole side and is sized by both (the
+agreeing-side rule of EVAL_REPORT 152.3); further, the height alone stands, the record keeps
+the gap and the row is flagged ``measure:SIDE_DISAGREES``: the photo shows part of the side (a
+wing, a wall behind a porch), or the side's height is not this wall's. The route checks a side
+that names a gather against that shell's own numbers, and a tie by group name against the
+photo's group. With ``building``, ``other_walls`` adds walls measured on other photos (each
+with its own ``image``, ``view`` and ``side``, one wall a side): every measured wall's net face
+is counted and taken out of the building's face, which completes the rest as before.
 
 **Limits** (a bad value is a 422 naming it): 1 to 50 shapes; a ring 3 to 500 points (the
 closing point is not needed; a repeated first point at the end is dropped), a path 2 to 500,
@@ -139,7 +155,7 @@ import math
 import re
 import uuid
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Final
@@ -194,8 +210,36 @@ FACADE_KEYS: Final = frozenset(
         "wall_height_from",
         "lens",
         "building",
+        "side",
+        "other_walls",
     }
 )
+# The side of the building's outline a wall photo shows (EVAL_REPORT 186): its width and own
+# height (``basis.domain.measure_drafts.SideRuler``), how the photo was tied to it, and when the
+# lidar was flown.
+_SIDE_KEYS: Final = frozenset(
+    {"side", "width_ft", "height_ft", "from", "gather_id", "tied_by", "captured"}
+)
+SIDE_NAMES: Final = ("north", "east", "south", "west")
+# ``street side``: the photo group's relative name turned by the side facing the street;
+# ``compass word``: the group's name says the side; ``engineer``: the engineer's own choice.
+TIED_BY: Final = ("street side", "compass word", "engineer")
+# Walls measured on other photos completing the same row (EVAL_REPORT 186): one a side.
+_OTHER_WALL_KEYS: Final = frozenset(
+    {
+        "wall",
+        "openings",
+        "lens",
+        "side",
+        "wall_length_ft",
+        "wall_length_from",
+        "wall_height_ft",
+        "wall_height_from",
+        "image",
+        "view",
+    }
+)
+MAX_OTHER_WALLS: Final = 11
 # The rest of the building beside the wall on the photo (EVAL_REPORT 157): every wall's length
 # together and their height, where they come from, the gather whose shell they are (the route
 # checks them against it) and that draft's measured error.
@@ -220,7 +264,9 @@ UNDATED: Final = "measure:IMAGE_UNDATED"
 AFTER_SERVICE: Final = "measure:IMAGE_AFTER_SERVICE"
 ERROR_UNKNOWN: Final = "measure:ERROR_UNKNOWN"
 COARSE: Final = "measure:COARSE"
-FLAGS: Final = (UNDATED, AFTER_SERVICE, ERROR_UNKNOWN, COARSE)
+# A wall photo tied to a side whose length disagrees with the side's width (EVAL_REPORT 186).
+SIDE_DISAGREES: Final = "measure:SIDE_DISAGREES"
+FLAGS: Final = (UNDATED, AFTER_SERVICE, ERROR_UNKNOWN, COARSE, SIDE_DISAGREES)
 
 _TOP_KEYS: Final = frozenset(
     {"unit", "space", "shapes", "scale", "image", "height_ft"}
@@ -994,74 +1040,163 @@ def _quad(check: _Check, where: str, value: Any, frame: tuple[float, float] | No
     return Quad(bl, br, tr, tl)
 
 
-def _facade(
-    check: _Check,
-    value: Mapping[str, Any],
-    *,
-    prefix: str,
-    unit: Any,
-    image: dict[str, Any] | None,
-    provenance: tuple[str | None, Any, dict[str, Any] | None, Traced | None],
-) -> Traced:
-    """Space ``facade`` (EVAL_REPORT 111): a wall's four corners and its openings' on one
-    photo, sized by the wall's known length, its known height from grade to the eave, or both
-    (EVAL_REPORT 152), measured by :func:`basis.geo.facade.measure` (single-view metrology,
-    EVAL_REPORT 109). The quantity is the face net of the openings (the siding) in SF or SY;
-    the record adds what the metrology measured (``facade_measured``)."""
-    from basis.geo import facade as fc
-    from basis.vision.camera import hfov_deg
+@dataclass(frozen=True, slots=True)
+class _Side:
+    """The side of the building's outline a facade's wall is tied to (``facade.side``,
+    EVAL_REPORT 186), as parsed: its width and own height are the wall's rulers."""
 
-    drawn_by, verified, view, original = provenance
-    for key in ("shapes", "scale", "height_ft"):
-        if value.get(key) is not None:
+    side: str
+    width_ft: float
+    height_ft: float
+    source: str
+    gather_id: str | None
+    tied_by: str
+    captured: dict[str, Any] | None  # the lidar's date record as sent (source_dates)
+
+    def stored(self) -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "side": self.side,
+            "width_ft": self.width_ft,
+            "height_ft": self.height_ft,
+            "from": self.source,
+            "tied_by": self.tied_by,
+        }
+        if self.gather_id is not None:
+            out["gather_id"] = self.gather_id
+        if self.captured is not None:
+            out["captured"] = self.captured
+        return out
+
+    @property
+    def flown(self) -> str:
+        """The lidar's date in a few words, with how it was known."""
+        from basis.geo import source_dates
+
+        found = source_dates.from_record(self.captured)
+        if found is None:
+            return "the lidar's date not given"
+        return f"lidar flown {found.text} ({found.how})"
+
+
+def _side(check: _Check, where: str, value: Any) -> _Side | None:
+    """``facade.side`` (module doc): the compass side, its width and own height, where they
+    come from, how the photo was tied to it, and when the lidar was flown."""
+    from basis.geo import source_dates
+
+    if not isinstance(value, Mapping):
+        check.add(
+            where,
+            "must be an object with side, width_ft, height_ft, from and tied_by (the side of "
+            "the building's outline the photo shows, as GET .../property/public gives it)",
+        )
+        return None
+    check.keys(where, value, _SIDE_KEYS)
+    before = len(check.problems)
+    side = value.get("side")
+    if side not in SIDE_NAMES:
+        check.add(f"{where}.side", f"must be north, east, south or west, got {_short(side)}")
+    width = check.positive(f"{where}.width_ft", value.get("width_ft"), MAX_WALL_FT)
+    height = check.positive(f"{where}.height_ft", value.get("height_ft"), MAX_WALL_FT)
+    source = _text(check, f"{where}.from", value.get("from"))
+    tied_by = value.get("tied_by")
+    if tied_by not in TIED_BY:
+        check.add(
+            f"{where}.tied_by",
+            f"must be street side, compass word or engineer (how the photo was tied to the "
+            f"side), got {_short(tied_by)}",
+        )
+    gather_id: str | None = None
+    raw = value.get("gather_id")
+    if raw is not None:
+        try:
+            gather_id = str(uuid.UUID(raw)) if isinstance(raw, str) else None
+        except ValueError:
+            gather_id = None
+        if gather_id is None:
             check.add(
-                f".{key}",
-                "does not go with space facade (the wall's corners and its length size it)",
+                f"{where}.gather_id", f"must be a public records gather's id, got {_short(raw)}"
             )
-    if unit == "LF":
-        check.add(".unit", "must be SF or SY for a facade (its net face)")
-    frame: tuple[float, float] | None = None
-    if view is None or "width" not in view or "height" not in view:
-        check.add(
-            ".view",
-            "is required for a facade, with width and height (the photo's frame, across "
-            "which the field of view is measured)",
-        )
-    elif view.get("kind") != "document":
-        check.add(".view.kind", "must be document for a facade (a photo of the study)")
-    else:
-        frame = (float(view["width"]), float(view["height"]))
-    if image is not None and image.get("document_id") is None:
-        check.add(".image.document_id", "is required for a facade (the photo it is measured on)")
-    body = value.get(FACADE)
-    if not isinstance(body, Mapping):
-        check.add(
-            ".facade",
-            "must be an object with wall, openings and the wall's ruler (wall_length_ft with "
-            "wall_length_from, wall_height_ft with wall_height_from, or both)",
-        )
-        raise MeasurementError(check.problems)
-    check.keys(".facade", body, FACADE_KEYS)
-    wall = _quad(check, ".facade.wall", body.get("wall"), frame)
+    captured: dict[str, Any] | None = None
+    if value.get("captured") is not None:
+        found = source_dates.from_record(value.get("captured"))
+        if found is None:
+            check.add(
+                f"{where}.captured",
+                "must be a date record (start, end, precision, how, note), as GET "
+                ".../property/public gives the lidar's",
+            )
+        else:
+            captured = found.record()
+    if len(check.problems) > before or width is None or height is None or source is None:
+        return None
+    return _Side(str(side), width, height, source, gather_id, str(tied_by), captured)
+
+
+@dataclass(frozen=True, slots=True)
+class _WallIn:
+    """One wall on one photo as sent: its corners, its openings and its ruler."""
+
+    where: str  # ``.facade`` or ``.facade.other_walls[k]``
+    frame: tuple[float, float]
+    wall: Any  # basis.geo.facade.Quad
+    openings: list[Any]  # basis.geo.facade.Opening
+    stored_openings: list[dict[str, Any]]
+    length: float | None
+    length_from: str | None
+    height: float | None
+    height_from: str | None
+    focal35: float | None
+    lens: dict[str, Any] | None
+    side: _Side | None
+    image: dict[str, Any] | None = None  # another wall's own photo
+    view: dict[str, Any] | None = None
+
+    def stored(self) -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "wall": [list(p) for p in self.wall.points()],
+            "openings": self.stored_openings,
+        }
+        if self.length is not None:
+            out |= {"wall_length_ft": self.length, "wall_length_from": self.length_from}
+        if self.height is not None:
+            out |= {"wall_height_ft": self.height, "wall_height_from": self.height_from}
+        if self.lens is not None:
+            out["lens"] = self.lens
+        if self.side is not None:
+            out["side"] = self.side.stored()
+        if self.image is not None:
+            out["image"] = self.image
+        if self.view is not None:
+            out["view"] = self.view
+        return out
+
+
+def _wall_in(
+    check: _Check, where: str, body: Mapping[str, Any], frame: tuple[float, float] | None
+) -> _WallIn | None:
+    """A wall's corners, openings, ruler, lens and side, named under ``where``."""
+    from basis.geo import facade as fc
+
+    wall = _quad(check, f"{where}.wall", body.get("wall"), frame)
     raw_openings = body.get("openings", [])
     if raw_openings is None:
         raw_openings = []
     openings: list[Any] = []
     stored_openings: list[dict[str, Any]] = []
     if not isinstance(raw_openings, list) or len(raw_openings) > MAX_OPENINGS:
-        check.add(".facade.openings", f"must be a list of at most {MAX_OPENINGS} openings")
+        check.add(f"{where}.openings", f"must be a list of at most {MAX_OPENINGS} openings")
         raw_openings = []
     for i, item in enumerate(raw_openings):
-        where = f".facade.openings[{i}]"
+        at = f"{where}.openings[{i}]"
         if not isinstance(item, Mapping):
-            check.add(where, "must be an object with kind and corners")
+            check.add(at, "must be an object with kind and corners")
             continue
-        check.keys(where, item, _OPENING_KEYS)
+        check.keys(at, item, _OPENING_KEYS)
         kind = item.get("kind")
         if kind not in OPENING_KINDS:
-            check.add(f"{where}.kind", f"must be window, door, garage or other, got {_short(kind)}")
+            check.add(f"{at}.kind", f"must be window, door, garage or other, got {_short(kind)}")
             continue
-        quad = _quad(check, f"{where}.corners", item.get("corners"), frame)
+        quad = _quad(check, f"{at}.corners", item.get("corners"), frame)
         if quad is not None:
             openings.append(fc.Opening(kind, quad))
             stored_openings.append({"kind": kind, "corners": [list(p) for p in quad.points()]})
@@ -1071,172 +1206,269 @@ def _facade(
     height_from_text: str | None = None
     has_length = body.get("wall_length_ft") is not None
     has_height = body.get("wall_height_ft") is not None
-    if not has_length and not has_height:
+    side: _Side | None = None
+    if body.get("side") is not None:
+        side = _side(check, f"{where}.side", body.get("side"))
+        for key in ("wall_length_ft", "wall_height_ft"):
+            if body.get(key) is not None:
+                check.add(
+                    f"{where}.{key}",
+                    "does not go with side: the side gives the wall's height, and its width "
+                    "when the photo's wall is the whole side (EVAL_REPORT 186)",
+                )
+    elif not has_length and not has_height:
         # The older message, for a body with no ruler at all.
-        check.positive(".facade.wall_length_ft", body.get("wall_length_ft"), MAX_WALL_FT)
+        check.positive(f"{where}.wall_length_ft", body.get("wall_length_ft"), MAX_WALL_FT)
         check.add(
-            ".facade.wall_height_ft",
+            f"{where}.wall_height_ft",
             "or wall_length_ft is required: the wall's known length, its height from grade "
-            "to the eave, or both",
+            "to the eave, or both (or side: the side of the building's outline it shows)",
         )
-    if has_length:
-        length = check.positive(".facade.wall_length_ft", body.get("wall_length_ft"), MAX_WALL_FT)
+    if has_length and side is None:
+        length = check.positive(f"{where}.wall_length_ft", body.get("wall_length_ft"), MAX_WALL_FT)
         if body.get("wall_length_from") is None:
             check.add(
-                ".facade.wall_length_from",
+                f"{where}.wall_length_from",
                 "must say where the wall's length comes from (typed by the engineer, the "
                 "lidar shell's side, a plan)",
             )
         else:
             length_from_text = _text(
-                check, ".facade.wall_length_from", body.get("wall_length_from")
+                check, f"{where}.wall_length_from", body.get("wall_length_from")
             )
-    elif body.get("wall_length_from") is not None:
-        check.add(".facade.wall_length_from", "goes with wall_length_ft")
-    if has_height:
-        height = check.positive(".facade.wall_height_ft", body.get("wall_height_ft"), MAX_WALL_FT)
+    elif body.get("wall_length_from") is not None and not has_length:
+        check.add(f"{where}.wall_length_from", "goes with wall_length_ft")
+    if has_height and side is None:
+        height = check.positive(f"{where}.wall_height_ft", body.get("wall_height_ft"), MAX_WALL_FT)
         if body.get("wall_height_from") is None:
             check.add(
-                ".facade.wall_height_from",
+                f"{where}.wall_height_from",
                 "must say where the wall's height comes from (the lidar shell's eave, typed "
                 "by the engineer, a plan)",
             )
         else:
             height_from_text = _text(
-                check, ".facade.wall_height_from", body.get("wall_height_from")
+                check, f"{where}.wall_height_from", body.get("wall_height_from")
             )
-    elif body.get("wall_height_from") is not None:
-        check.add(".facade.wall_height_from", "goes with wall_height_ft")
+    elif body.get("wall_height_from") is not None and not has_height:
+        check.add(f"{where}.wall_height_from", "goes with wall_height_ft")
     lens = body.get("lens")
     focal35: float | None = None
     stored_lens: dict[str, Any] | None = None
     if lens is not None:
         if not isinstance(lens, Mapping):
-            check.add(".facade.lens", "must be an object with focal_length_35mm and from")
+            check.add(f"{where}.lens", "must be an object with focal_length_35mm and from")
         else:
-            check.keys(".facade.lens", lens, _LENS_KEYS)
+            check.keys(f"{where}.lens", lens, _LENS_KEYS)
             focal35 = check.positive(
-                ".facade.lens.focal_length_35mm", lens.get("focal_length_35mm"), MAX_FOCAL_35MM
+                f"{where}.lens.focal_length_35mm",
+                lens.get("focal_length_35mm"),
+                MAX_FOCAL_35MM,
             )
             if lens.get("from") not in LENS_FROM:
                 check.add(
-                    ".facade.lens.from",
+                    f"{where}.lens.from",
                     f"must be photo or engineer, got {_short(lens.get('from'))}",
                 )
             elif focal35 is not None:
                 stored_lens = {"focal_length_35mm": focal35, "from": lens["from"]}
-    whole: _Building | None = None
-    if body.get("building") is not None:
-        whole = _building(check, body.get("building"))
-    no_ruler = length is None and height is None
-    if check.problems or wall is None or no_ruler or frame is None or image is None:
-        raise MeasurementError(check.problems or [f"{prefix} is incomplete"])
+    no_ruler = length is None and height is None and side is None
+    if wall is None or no_ruler or frame is None:
+        return None
+    return _WallIn(
+        where,
+        frame,
+        wall,
+        openings,
+        stored_openings,
+        length,
+        length_from_text,
+        height,
+        height_from_text,
+        focal35,
+        stored_lens,
+        side,
+    )
+
+
+def _other_wall(check: _Check, where: str, value: Any) -> _WallIn | None:
+    """One of ``facade.other_walls``: a wall on another photo (or another wall on the same
+    one), with its own ``image`` and ``view`` and the same keys as the first wall."""
+    if not isinstance(value, Mapping):
+        check.add(where, "must be an object with wall, openings, a ruler, image and view")
+        return None
+    check.keys(where, value, _OTHER_WALL_KEYS)
+    image = value.get("image")
+    stored_image: dict[str, Any] | None = None
+    if not isinstance(image, Mapping):
+        check.add(f"{where}.image", "must be an object with source and document_id")
+    else:
+        check.keys(f"{where}.image", image, frozenset({"source", "document_id", "captured_on"}))
+        source = _text(check, f"{where}.image.source", image.get("source"))
+        stored_image = {} if source is None else {"source": source}
+        raw = image.get("document_id")
+        try:
+            document = str(uuid.UUID(raw)) if isinstance(raw, str) else None
+        except ValueError:
+            document = None
+        if document is None:
+            check.add(
+                f"{where}.image.document_id",
+                f"must be the photo's document id (a UUID), got {_short(raw)}",
+            )
+        else:
+            stored_image["document_id"] = document
+        captured = image.get("captured_on")
+        if captured is not None:
+            ok = isinstance(captured, str) and _ISO_DATE.fullmatch(captured) is not None
+            try:
+                day = date.fromisoformat(captured) if ok else None
+            except ValueError:
+                day = None
+            if day is None:
+                check.add(
+                    f"{where}.image.captured_on",
+                    f"must be a date YYYY-MM-DD, got {_short(captured)}",
+                )
+            else:
+                stored_image["captured_on"] = day.isoformat()
+    view = value.get("view")
+    frame: tuple[float, float] | None = None
+    stored_view: dict[str, Any] | None = None
+    if not isinstance(view, Mapping):
+        check.add(f"{where}.view", "must be an object with kind document, id, width and height")
+    else:
+        check.keys(f"{where}.view", view, _VIEW_KEYS)
+        if view.get("kind") != "document":
+            check.add(f"{where}.view.kind", "must be document (a photo of the study)")
+        width = check.positive(f"{where}.view.width", view.get("width"), MAX_PIXEL)
+        height = check.positive(f"{where}.view.height", view.get("height"), MAX_PIXEL)
+        stored_view = {"kind": "document"}
+        for key in ("id", "label"):
+            if view.get(key) is not None:
+                text = _text(check, f"{where}.view.{key}", view[key])
+                if text is not None:
+                    stored_view[key] = text
+        if width is not None and height is not None:
+            frame = (width, height)
+            stored_view |= {"width": width, "height": height}
+    if value.get("side") is None:
+        check.add(
+            f"{where}.side",
+            "is required for another wall: the side of the building's outline it shows, so "
+            "no side is counted twice",
+        )
+    parsed = _wall_in(check, where, value, frame)
+    if parsed is None or stored_image is None or stored_view is None:
+        return None
+    return replace(parsed, image=stored_image, view=stored_view)
+
+
+@dataclass(frozen=True, slots=True)
+class _Sized:
+    """One wall measured: what the metrology gave, the camera, and the side check."""
+
+    wall: _WallIn
+    got: Any  # basis.geo.facade.Facade
+    camera: Any  # basis.geo.facade.Camera
+    side_check: dict[str, Any] | None
+
+    @property
+    def length_ft(self) -> float:
+        return float(self.got.wall_length_m) * FT_PER_M
+
+    @property
+    def gross_sf(self) -> float:
+        return float(self.got.gross_m2) * FT_PER_M * FT_PER_M
+
+    @property
+    def net_sf(self) -> float:
+        return float(self.got.net_m2) * FT_PER_M * FT_PER_M
+
+
+def _size(check: _Check, w: _WallIn) -> _Sized | None:
+    """Measure one wall (:func:`basis.geo.facade.measure`). With a side (EVAL_REPORT 186): sized
+    by the side's own height; the length the photo then gives is checked against the side's
+    width, and where the two agree within :data:`basis.geo.facade.SIDE_MATCH_PCT` the wall is
+    the whole side and is measured again with both (the agreeing-side rule of EVAL_REPORT
+    152.3); where they do not, the height alone stands and the record says so."""
+    from basis.errors.codes import E
+    from basis.geo import facade as fc
+    from basis.vision.camera import hfov_deg
+
+    frame = w.frame
     camera = fc.Camera(
         int(round(frame[0])),
         int(round(frame[1])),
-        None if focal35 is None else hfov_deg(focal35, frame[0], frame[1]),
+        None if w.focal35 is None else hfov_deg(w.focal35, frame[0], frame[1]),
     )
-    got = fc.measure(
-        camera,
-        wall,
-        None if length is None else length / FT_PER_M,
-        openings,
-        wall_height_m=None if height is None else height / FT_PER_M,
-    )
+    side_check: dict[str, Any] | None = None
+    if w.side is not None:
+        height_m = w.side.height_ft / FT_PER_M
+        got = fc.measure(camera, w.wall, None, w.openings, wall_height_m=height_m)
+        if got.code is None:
+            assert got.wall_length_m is not None
+            length_ft = got.wall_length_m * FT_PER_M
+            gap = 100.0 * (length_ft - w.side.width_ft) / w.side.width_ft
+            whole = abs(gap) <= fc.SIDE_MATCH_PCT
+            if whole:
+                both = fc.measure(
+                    camera,
+                    w.wall,
+                    w.side.width_ft / FT_PER_M,
+                    w.openings,
+                    wall_height_m=height_m,
+                )
+                if both.code is None:
+                    got = both
+            side_check = {
+                "side": w.side.side,
+                "tied_by": w.side.tied_by,
+                "photo_length_ft": format(_q(length_ft), "f"),
+                "width_ft": format(_q(w.side.width_ft), "f"),
+                "height_ft": format(_q(w.side.height_ft), "f"),
+                "gap_pct": format(_q(gap) + 0, "f"),
+                "whole_side": whole,
+                "tolerance_pct": format(_q(fc.SIDE_MATCH_PCT), "f"),
+            }
+    else:
+        got = fc.measure(
+            camera,
+            w.wall,
+            None if w.length is None else w.length / FT_PER_M,
+            w.openings,
+            wall_height_m=None if w.height is None else w.height / FT_PER_M,
+        )
     if got.code is not None:
         for part, code, why in got.refusals:
-            where = ".facade.wall" if part == "wall" else ".facade.openings"
-            check.add(where, f"cannot be measured: {why} [{code}]")
-        raise MeasurementError(check.problems)
+            at = f"{w.where}.wall" if part == "wall" else f"{w.where}.openings"
+            hint = (
+                " (sized by its side's height, the photo needs a lens or a wall whose lines "
+                "converge: give the lens, or the wall's length and height)"
+                if w.side is not None and code == E.GEO_FACADE_NO_FOCAL
+                else ""
+            )
+            check.add(at, f"cannot be measured: {why} [{code}]{hint}")
+        return None
     for text in got.left_out:
-        check.add(".facade.openings", f"has {text}: move its corners onto the wall")
+        check.add(f"{w.where}.openings", f"has {text}: move its corners onto the wall")
     if check.problems:
-        raise MeasurementError(check.problems)
+        return None
     assert got.height_m is not None and got.gross_m2 is not None and got.net_m2 is not None
     assert got.wall_length_m is not None
+    return _Sized(w, got, camera, side_check)
+
+
+def _measured(sized: _Sized) -> dict[str, Any]:
+    """What the metrology measured on one wall, as ``facade_measured`` records it."""
+    got, camera = sized.got, sized.camera
     sf = FT_PER_M * FT_PER_M
-    wall_net_sf = got.net_m2 * sf
-    net_sf = wall_net_sf
-    rest: dict[str, Any] | None = None
-    if whole is not None:
-        # The other walls' face from the building's own dimensions, less the share of openings
-        # today's formula assumes (nobody measured them). EVAL_REPORT 157.
-        wall_ft = got.wall_length_m * FT_PER_M
-        wall_gross_sf = got.gross_m2 * sf
-        building_sf = whole.walls_ft * whole.height_ft
-        if wall_ft * 2 >= whole.walls_ft:
-            check.add(
-                ".facade.building.walls_ft",
-                f"is {whole.walls_ft:g} ft, and this wall alone is {wall_ft:,.2f} ft: one side "
-                "of a building is shorter than half of all its walls together, so the two do "
-                "not describe one building",
-            )
-        elif wall_gross_sf >= building_sf:
-            check.add(
-                ".facade.building",
-                f"has {building_sf:,.2f} SF of wall face ({whole.walls_ft:g} ft x "
-                f"{whole.height_ft:g} ft), and this wall alone measures {wall_gross_sf:,.2f} "
-                "SF: the two do not describe one building",
-            )
-        if check.problems:
-            raise MeasurementError(check.problems)
-        share = float(REST_OPENINGS_SHARE)
-        rest_gross_sf = building_sf - wall_gross_sf
-        rest_net_sf = rest_gross_sf * (1 - share)
-        net_sf = wall_net_sf + rest_net_sf
-        rest = {
-            "walls_ft": format(_q(whole.walls_ft), "f"),
-            "height_ft": format(_q(whole.height_ft), "f"),
-            "gross_sf": format(_q(building_sf), "f"),
-            "wall_gross_sf": format(_q(wall_gross_sf), "f"),
-            "wall_net_sf": format(_q(wall_net_sf), "f"),
-            "rest_gross_sf": format(_q(rest_gross_sf), "f"),
-            "rest_net_sf": format(_q(rest_net_sf), "f"),
-            "rest_openings_share": str(REST_OPENINGS_SHARE),
-            "measured_pct": format(_q(100 * wall_gross_sf / building_sf), "f"),
-            "net_sf": format(_q(net_sf), "f"),
-        }
-    quantity_raw = net_sf / SF_PER_SY if unit == "SY" else net_sf
-    quantity = _q(quantity_raw)
-    if quantity <= 0 or quantity > MAX_QUANTITY:
-        raise MeasurementError(
-            [
-                f"{prefix} comes to {quantity_raw:,.4f} {unit}; the quantity must be above 0 "
-                f"and at most {MAX_QUANTITY:,} (after rounding to 0.01)"
-            ]
-        )
     errors = got.expected_error_pct
-    # The net face's error; with no opening, the dimension the photo measured. With both
-    # given and no opening the face is the two rulers' product: the corners decide nothing.
-    error_key = next((k for k in ("net", "height", "length") if k in errors), None)
-    error = _q(errors[error_key]) if error_key is not None else None
-    if error is None and got.ruler == "both":
-        error = _q(0)
-    if whole is not None and rest is not None:
-        # The whole is 0.85 x the building's face + 0.15 x this wall's gross - its openings, so
-        # the corners move it by 0.15 of the gross's error and all of the openings', taken
-        # together without cancelling ("up to"); the other walls carry the building's own
-        # measured error where it is given, and none is stated where it is not.
-        gross_key = "length" if got.ruler == "height" else "height"
-        gross_err = errors.get(gross_key, 0.0) / 100 * got.gross_m2 * sf
-        openings_err = errors.get("openings", 0.0) / 100 * (got.openings_m2 or 0.0) * sf
-        corners_sf = float(REST_OPENINGS_SHARE) * gross_err + openings_err
-        if whole.error_pct is None:
-            error = None
-        else:
-            rest_sf = (
-                whole.error_pct
-                / 100
-                * (whole.walls_ft * whole.height_ft)
-                * (1 - float(REST_OPENINGS_SHARE))
-            )
-            error = _q(100 * (corners_sf + rest_sf) / net_sf)
-        rest["corners_error_sf"] = format(_q(corners_sf), "f")
     measured: dict[str, Any] = {
         "height_ft": format(_q(got.height_m * FT_PER_M), "f"),
         "gross_sf": format(_q(got.gross_m2 * sf), "f"),
         "openings_sf": format(_q((got.openings_m2 or 0.0) * sf), "f"),
-        "net_sf": format(_q(wall_net_sf), "f"),
+        "net_sf": format(_q(sized.net_sf), "f"),
         "trim_lf": format(_q((got.trim_m or 0.0) * FT_PER_M), "f"),
         "windows": got.windows or 0,
         "doors": got.doors or 0,
@@ -1265,20 +1497,236 @@ def _facade(
             if got.ruler_gap_pct is None
             else format(_q(got.ruler_gap_pct) + 0, "f"),  # + 0: no "-0.00"
         }
+    if sized.side_check is not None:
+        measured["side"] = sized.side_check
+    return measured
+
+
+def _corners_sf(sized: _Sized) -> float:
+    """How far one wall's corners move the building's row (EVAL_REPORT 157): 0.15 of the
+    wall's gross error plus all of its openings' error, taken together without cancelling."""
+    got = sized.got
+    errors = got.expected_error_pct
+    sf = FT_PER_M * FT_PER_M
+    gross_key = "length" if got.ruler == "height" else "height"
+    gross_err = errors.get(gross_key, 0.0) / 100 * got.gross_m2 * sf
+    openings_err = errors.get("openings", 0.0) / 100 * (got.openings_m2 or 0.0) * sf
+    return float(float(REST_OPENINGS_SHARE) * gross_err + openings_err)
+
+
+def _facade(
+    check: _Check,
+    value: Mapping[str, Any],
+    *,
+    prefix: str,
+    unit: Any,
+    image: dict[str, Any] | None,
+    provenance: tuple[str | None, Any, dict[str, Any] | None, Traced | None],
+) -> Traced:
+    """Space ``facade`` (EVAL_REPORT 111): a wall's four corners and its openings' on one
+    photo, sized by the wall's known length, its known height from grade to the eave, both
+    (EVAL_REPORT 152), or the side of the building's outline the photo shows (EVAL_REPORT 186),
+    measured by :func:`basis.geo.facade.measure` (single-view metrology, EVAL_REPORT 109). The
+    quantity is the face net of the openings (the siding) in SF or SY; with ``building`` the
+    building's other walls are added (EVAL_REPORT 157), and with ``other_walls`` the walls
+    measured on other photos too; the record adds what the metrology measured
+    (``facade_measured``)."""
+    drawn_by, verified, view, original = provenance
+    for key in ("shapes", "scale", "height_ft"):
+        if value.get(key) is not None:
+            check.add(
+                f".{key}",
+                "does not go with space facade (the wall's corners and its length size it)",
+            )
+    if unit == "LF":
+        check.add(".unit", "must be SF or SY for a facade (its net face)")
+    frame: tuple[float, float] | None = None
+    if view is None or "width" not in view or "height" not in view:
+        check.add(
+            ".view",
+            "is required for a facade, with width and height (the photo's frame, across "
+            "which the field of view is measured)",
+        )
+    elif view.get("kind") != "document":
+        check.add(".view.kind", "must be document for a facade (a photo of the study)")
+    else:
+        frame = (float(view["width"]), float(view["height"]))
+    if image is not None and image.get("document_id") is None:
+        check.add(".image.document_id", "is required for a facade (the photo it is measured on)")
+    body = value.get(FACADE)
+    if not isinstance(body, Mapping):
+        check.add(
+            ".facade",
+            "must be an object with wall, openings and the wall's ruler (wall_length_ft with "
+            "wall_length_from, wall_height_ft with wall_height_from, both, or side)",
+        )
+        raise MeasurementError(check.problems)
+    check.keys(".facade", body, FACADE_KEYS)
+    main = _wall_in(check, ".facade", body, frame)
+    whole: _Building | None = None
+    if body.get("building") is not None:
+        whole = _building(check, body.get("building"))
+    others: list[_WallIn] = []
+    raw_others = body.get("other_walls")
+    if raw_others is not None:
+        if not isinstance(raw_others, list) or not 1 <= len(raw_others) <= MAX_OTHER_WALLS:
+            check.add(
+                ".facade.other_walls",
+                f"must be a list of 1 to {MAX_OTHER_WALLS} walls measured on other photos",
+            )
+        else:
+            if body.get("building") is None:
+                check.add(
+                    ".facade.other_walls",
+                    "goes with building: the walls measured on photos complete the building's "
+                    "siding row (EVAL_REPORT 186)",
+                )
+            if body.get("side") is None:
+                check.add(
+                    ".facade.side",
+                    "is required with other_walls: the side of the building's outline the "
+                    "first wall shows, so no side is counted twice",
+                )
+            for k, item in enumerate(raw_others):
+                found = _other_wall(check, f".facade.other_walls[{k}]", item)
+                if found is not None:
+                    others.append(found)
+    if check.problems or main is None or frame is None or image is None:
+        raise MeasurementError(check.problems or [f"{prefix} is incomplete"])
+    first = _size(check, main)
+    sized_others = [_size(check, w) for w in others]
+    if check.problems or first is None:
+        raise MeasurementError(check.problems or [f"{prefix} is incomplete"])
+    walls = [first, *(s for s in sized_others if s is not None)]
+    measured_net_sf = sum(s.net_sf for s in walls)
+    net_sf = measured_net_sf
+    rest: dict[str, Any] | None = None
+    if whole is not None:
+        # The other walls' face from the building's own dimensions, less the share of openings
+        # today's formula assumes (nobody measured them). EVAL_REPORT 157; with other walls
+        # measured on photos, every measured wall is taken out of the building's face
+        # (EVAL_REPORT 186).
+        building_sf = whole.walls_ft * whole.height_ft
+        walls_gross_sf = sum(s.gross_sf for s in walls)
+        walls_ft = sum(s.length_ft for s in walls)
+        seen: dict[str, str] = {}
+        for s in walls:
+            where = s.wall.where
+            if s.length_ft * 2 >= whole.walls_ft:
+                at = ".facade.building.walls_ft" if where == ".facade" else f"{where}.wall"
+                check.add(
+                    at,
+                    f"is {whole.walls_ft:g} ft, and this wall alone is {s.length_ft:,.2f} ft: "
+                    "one side of a building is shorter than half of all its walls together, "
+                    "so the two do not describe one building"
+                    if where == ".facade"
+                    else f"is {s.length_ft:,.2f} ft long, and the building's walls are "
+                    f"{whole.walls_ft:g} ft together: one side of a building is shorter than "
+                    "half of all its walls together",
+                )
+            if s.wall.side is not None:
+                if s.wall.side.side in seen:
+                    check.add(
+                        f"{where}.side",
+                        f"names the {s.wall.side.side} side, which {seen[s.wall.side.side]} "
+                        "already measures: one wall a side, so no wall is counted twice",
+                    )
+                else:
+                    seen[s.wall.side.side] = (
+                        "the first wall" if where == ".facade" else where.lstrip(".")
+                    )
+        if check.problems:
+            raise MeasurementError(check.problems)
+        if len(walls) > 1 and walls_ft >= whole.walls_ft:
+            check.add(
+                ".facade.other_walls",
+                f"with the first wall come to {walls_ft:,.2f} ft of wall, and the building's "
+                f"walls are {whole.walls_ft:g} ft together: the walls measured on photos are "
+                "more than the whole building",
+            )
+        elif walls_gross_sf >= building_sf:
+            alone = (
+                "this wall alone measures"
+                if len(walls) == 1
+                else "the walls measured on photos together measure"
+            )
+            check.add(
+                ".facade.building",
+                f"has {building_sf:,.2f} SF of wall face ({whole.walls_ft:g} ft x "
+                f"{whole.height_ft:g} ft), and {alone} {walls_gross_sf:,.2f} SF: the two do not "
+                "describe one building",
+            )
+        if check.problems:
+            raise MeasurementError(check.problems)
+        share = float(REST_OPENINGS_SHARE)
+        rest_gross_sf = building_sf - walls_gross_sf
+        rest_net_sf = rest_gross_sf * (1 - share)
+        net_sf = measured_net_sf + rest_net_sf
+        rest = {
+            "walls_ft": format(_q(whole.walls_ft), "f"),
+            "height_ft": format(_q(whole.height_ft), "f"),
+            "gross_sf": format(_q(building_sf), "f"),
+            "wall_gross_sf": format(_q(walls_gross_sf), "f"),
+            "wall_net_sf": format(_q(measured_net_sf), "f"),
+            "rest_gross_sf": format(_q(rest_gross_sf), "f"),
+            "rest_net_sf": format(_q(rest_net_sf), "f"),
+            "rest_openings_share": str(REST_OPENINGS_SHARE),
+            "measured_pct": format(_q(100 * walls_gross_sf / building_sf), "f"),
+            "net_sf": format(_q(net_sf), "f"),
+        }
+        if len(walls) > 1:
+            rest["walls_measured"] = len(walls)
+    quantity_raw = net_sf / SF_PER_SY if unit == "SY" else net_sf
+    quantity = _q(quantity_raw)
+    if quantity <= 0 or quantity > MAX_QUANTITY:
+        raise MeasurementError(
+            [
+                f"{prefix} comes to {quantity_raw:,.4f} {unit}; the quantity must be above 0 "
+                f"and at most {MAX_QUANTITY:,} (after rounding to 0.01)"
+            ]
+        )
+    got = first.got
+    errors = got.expected_error_pct
+    # The net face's error; with no opening, the dimension the photo measured. With both
+    # given and no opening the face is the two rulers' product: the corners decide nothing.
+    error_key = next((k for k in ("net", "height", "length") if k in errors), None)
+    error = _q(errors[error_key]) if error_key is not None else None
+    if error is None and got.ruler == "both":
+        error = _q(0)
+    if whole is not None and rest is not None:
+        # The whole is 0.85 x the building's face + 0.15 x each measured wall's gross - its
+        # openings, so the corners move it by 0.15 of each gross's error and all of the
+        # openings', taken together without cancelling ("up to"); the other walls carry the
+        # building's own measured error where it is given, and none is stated where it is not.
+        corners_sf = sum(_corners_sf(s) for s in walls)
+        if whole.error_pct is None:
+            error = None
+        else:
+            rest_sf = (
+                whole.error_pct
+                / 100
+                * (whole.walls_ft * whole.height_ft)
+                * (1 - float(REST_OPENINGS_SHARE))
+            )
+            error = _q(100 * (corners_sf + rest_sf) / net_sf)
+        rest["corners_error_sf"] = format(_q(corners_sf), "f")
+    measured = _measured(first)
     if rest is not None:
         measured["building"] = rest
-    stored_facade: dict[str, Any] = {
-        "wall": [list(p) for p in wall.points()],
-        "openings": stored_openings,
-    }
+    if len(walls) > 1:
+        measured["other_walls"] = [
+            {"document_id": (s.wall.image or {}).get("document_id"), **_measured(s)}
+            for s in walls[1:]
+        ]
+    stored_facade = main.stored()
     if whole is not None:
         stored_facade["building"] = whole.stored()
-    if length is not None:
-        stored_facade |= {"wall_length_ft": length, "wall_length_from": length_from_text}
-    if height is not None:
-        stored_facade |= {"wall_height_ft": height, "wall_height_from": height_from_text}
-    if stored_lens is not None:
-        stored_facade["lens"] = stored_lens
+    if others:
+        stored_facade["other_walls"] = [w.stored() for w in others]
+    # The keys in the order a body without the new members always stored them.
+    order = ["wall", "openings", "building", "wall_length_ft", "wall_length_from"]
+    order += ["wall_height_ft", "wall_height_from", "lens", "side", "other_walls"]
+    stored_facade = {k: stored_facade[k] for k in order if k in stored_facade}
     stored: dict[str, Any] = {"unit": unit, "space": FACADE, FACADE: stored_facade, "image": image}
     if drawn_by is not None:
         stored["drawn_by"] = drawn_by
@@ -1288,6 +1736,7 @@ def _facade(
         stored["view"] = view
     if original is not None:
         stored["original"] = original.stored
+    openings_count = sum(len(s.wall.openings) for s in walls)
     return Traced(
         unit=str(unit),
         space=FACADE,
@@ -1296,9 +1745,9 @@ def _facade(
         length_ft=None,
         method=METHOD_FACADE,
         expected_error_pct=error,
-        shape_count=1 + len(openings),
-        corner_count=4 * (1 + len(openings)),
-        cutout_count=len(openings),
+        shape_count=len(walls) + openings_count,
+        corner_count=4 * (len(walls) + openings_count),
+        cutout_count=openings_count,
         source=str(image["source"]),
         captured_on=None
         if image.get("captured_on") is None
@@ -1649,6 +2098,9 @@ def _facade_formula(traced: Traced, when: str, tail: str) -> str:
     ruler = (
         "length and height" if has_length and has_height else "length" if has_length else "height"
     )
+    tied = body.get("side")
+    if isinstance(tied, Mapping) and isinstance(m.get("side"), Mapping):
+        long, high, ruler = _side_words(tied, m)
     gap = (
         ""
         if m.get("ruler_gap_pct") is None
@@ -1669,16 +2121,44 @@ def _facade_formula(traced: Traced, when: str, tail: str) -> str:
             else f"the building's walls at the {given.get('error_pct'):g} % measured for "
             f"their source; the assumed openings share and the wall's {ruler} not counted"
         )
+        others = [w for w in m.get("other_walls") or [] if isinstance(w, Mapping)]
+        if not others:
+            return (
+                f"{traced.quantity:,} {traced.unit} net siding: {sf('wall_net_sf')} SF {who} "
+                f"on {traced.source} ({when}): a wall {long} x {high}, {n} "
+                f"opening{'s' if n != 1 else ''} ({kinds}) {m.get('openings_sf')} SF out, trim "
+                f"{m.get('trim_lf')} LF{lens}{gap}; plus the building's other walls, "
+                f"{sf('rest_net_sf')} SF: {sf('walls_ft')} ft of wall x "
+                f"{whole.get('height_ft')} ft ({given.get('from')}) = {sf('gross_sf')} SF, less "
+                f"this wall's {sf('wall_gross_sf')} SF, less {share.normalize():f} % openings "
+                "(assumed as today's formula does: nobody measured those walls' openings); "
+                f"{error} ({counted}){tail}"
+            )
+        # Several walls, each on its photo (EVAL_REPORT 186).
+        sent = [w for w in body.get("other_walls") or [] if isinstance(w, Mapping)]
+        parts = []
+        for got, wall in zip(others, sent, strict=False):
+            w_long, w_high = f"{got.get('length_ft')} ft long", f"{got.get('height_ft')} ft high"
+            side = wall.get("side")
+            if isinstance(side, Mapping) and isinstance(got.get("side"), Mapping):
+                w_long, w_high, _ = _side_words(side, got)
+            photo = (wall.get("image") or {}).get("source", "another photo")
+            parts.append(
+                f"{got.get('net_sf')} SF on {photo}: a wall {w_long} x {w_high}, "
+                f"{len(got.get('openings') or [])} openings ({got.get('windows', 0)} windows, "
+                f"{got.get('doors', 0)} doors) {got.get('openings_sf')} SF out"
+            )
         return (
             f"{traced.quantity:,} {traced.unit} net siding: {sf('wall_net_sf')} SF {who} on "
-            f"{traced.source} ({when}): a wall {long} x {high}, {n} "
-            f"opening{'s' if n != 1 else ''} ({kinds}) {m.get('openings_sf')} SF out, trim "
-            f"{m.get('trim_lf')} LF{lens}{gap}; plus the building's other walls, "
-            f"{sf('rest_net_sf')} SF: {sf('walls_ft')} ft of wall x {whole.get('height_ft')} ft "
-            f"({given.get('from')}) = {sf('gross_sf')} SF, less this wall's "
-            f"{sf('wall_gross_sf')} SF, less {share.normalize():f} % openings (assumed as "
-            "today's formula does: nobody measured those walls' openings); "
-            f"{error} ({counted}){tail}"
+            f"{1 + len(others)} walls. {Decimal(str(m.get('net_sf'))):,} SF on {traced.source} "
+            f"({when}): a wall {long} x {high}, {n} opening{'s' if n != 1 else ''} ({kinds}) "
+            f"{m.get('openings_sf')} SF out, trim {m.get('trim_lf')} LF{lens}{gap}; "
+            + "; ".join(parts)
+            + f". Plus the building's other walls, {sf('rest_net_sf')} SF: {sf('walls_ft')} ft "
+            f"of wall x {whole.get('height_ft')} ft ({given.get('from')}) = {sf('gross_sf')} "
+            f"SF, less these walls' {sf('wall_gross_sf')} SF, less {share.normalize():f} % "
+            "openings (assumed as today's formula does: nobody measured those walls' "
+            f"openings); {error} ({counted}){tail}"
         )
     return (
         f"{traced.quantity:,} {traced.unit} net siding {who} on {traced.source} ({when}): a wall "
@@ -1686,6 +2166,32 @@ def _facade_formula(traced: Traced, when: str, tail: str) -> str:
         f"{m.get('openings_sf')} SF out, trim {m.get('trim_lf')} LF{lens}{gap}; {error} (the "
         f"wall's {ruler} not counted){tail}"
     )
+
+
+def _side_words(side: Mapping[str, Any], m: Mapping[str, Any]) -> tuple[str, str, str]:
+    """A tied wall's length, height and ruler in words (EVAL_REPORT 186): sized by the side's
+    own height; where the photo's length agreed with the side's width, by both; where it did
+    not, the length the photo gave and the disagreement said plainly."""
+    from basis.geo import source_dates
+
+    check = m.get("side") or {}
+    found = source_dates.from_record(side.get("captured"))
+    flown = "lidar's date not given" if found is None else f"lidar flown {found.text}"
+    name = side.get("side")
+    src = f"{side.get('from')}, {flown}; tied by {side.get('tied_by')}"
+    high = f"{side.get('height_ft'):g} ft high (the {name} side's own height: {src})"
+    if check.get("whole_side"):
+        long = (
+            f"{side.get('width_ft'):g} ft long (the {name} side's width; the photo's own "
+            f"length {check.get('photo_length_ft')} ft agrees within {check.get('gap_pct')} %)"
+        )
+        return long, high, "length and height"
+    long = (
+        f"{m.get('length_ft')} ft long (measured on the photo: {check.get('gap_pct')} % from the "
+        f"{name} side's {side.get('width_ft'):g} ft, so the photo shows part of that side, a "
+        "wing or a wall behind a porch, or the side's height is not this wall's: check it)"
+    )
+    return long, high, "height"
 
 
 def review_flags(
@@ -1709,7 +2215,26 @@ def review_flags(
         flags.append(ERROR_UNKNOWN)
     elif traced.expected_error_pct > error_flag_pct:
         flags.append(COARSE)
+    if side_disagrees(traced):
+        flags.append(SIDE_DISAGREES)
     return flags
+
+
+def side_checks(traced: Traced) -> list[dict[str, Any]]:
+    """Every wall's side check of a facade (EVAL_REPORT 186): the first wall's, then the other
+    walls' in order; empty for a facade with no side, or anything else."""
+    m = traced.facade
+    if traced.space != FACADE or not isinstance(m, Mapping):
+        return []
+    walls = [m, *(m.get("other_walls") or [])]
+    return [w["side"] for w in walls if isinstance(w, Mapping) and isinstance(w.get("side"), dict)]
+
+
+def side_disagrees(traced: Traced) -> bool:
+    """Whether a wall the facade ties to a side measured more than
+    :data:`basis.geo.facade.SIDE_MATCH_PCT` from that side's width: the photo shows part of
+    the side (a wing, a wall behind a porch), or the side's height is not this wall's."""
+    return any(not c.get("whole_side") for c in side_checks(traced))
 
 
 __all__ = [
@@ -1724,6 +2249,9 @@ __all__ = [
     "MAX_QUANTITY",
     "MEASUREMENT",
     "RAISED",
+    "SIDE_DISAGREES",
+    "SIDE_NAMES",
+    "TIED_BY",
     "METHOD_IMAGE",
     "METHOD_LONLAT",
     "UNDATED",
@@ -1740,6 +2268,8 @@ __all__ = [
     "raised_factor",
     "review_flags",
     "ring_problem",
+    "side_checks",
+    "side_disagrees",
     "shoelace",
     "unwrap",
 ]

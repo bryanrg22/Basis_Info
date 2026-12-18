@@ -186,6 +186,19 @@ class EarthChoice:
     code: str | None = None
 
 
+def shell_options(settings: Any) -> dict[str, Any]:
+    """The deployment's settings that decide what a shell drafts, as keyword arguments of
+    :func:`basis.domain.measure_drafts.building_walls` and
+    :func:`~basis.domain.measure_drafts.side_rulers`."""
+    return {
+        "cut_roof": settings.measure_drafts_cut_roof,
+        "size_check": settings.measure_drafts_size_check,
+        "wall_height": settings.measure_drafts_wall_height,
+        "shape_check": settings.measure_drafts_shape_check,
+        "overhead_check": settings.measure_drafts_overhead_check,
+    }
+
+
 def earth_allowed(mode: str, cause: str | None) -> bool:
     """Whether ``MEASURE_DRAFTS_EARTH`` stands in for a study with no shell for ``cause``."""
     if mode == "no_lidar":

@@ -22,7 +22,7 @@ Numbers are never reused. Source of truth: `backEnd/basis/errors/catalogue.py` (
 rendered from it: `uv run python -m basis.errors.catalogue --write`; a test fails while it is
 stale).
 
-434 codes in 30 areas.
+435 codes in 30 areas.
 
 ## API: API: request plumbing (authentication, idempotency, limits, dependencies)
 
@@ -336,6 +336,7 @@ stale).
 | `BASIS-ASSETS-022` | flag | process_assets; `basis.domain.traced` | The traced measurement's image was captured more than `MEASURE_IMAGE_AFTER_SERVICE_DAYS` after the placed-in-service date: it may show improvements made after the purchase (EVAL_REPORT 97). | `review_reasons` `measure:IMAGE_AFTER_SERVICE`. (reason `measure:IMAGE_AFTER_SERVICE`) | Check that the traced item existed at the placed-in-service date. | no |
 | `BASIS-ASSETS-023` | flag | process_assets; `basis.domain.traced` | A measurement traced on lon/lat imagery names no pixel size, so its expected error is unknown (EVAL_REPORT 97). | `review_reasons` `measure:ERROR_UNKNOWN`. (reason `measure:ERROR_UNKNOWN`) | Give the imagery's pixel size, or confirm the quantity another way. | no |
 | `BASIS-ASSETS-024` | flag | process_assets; `basis.domain.traced` | A traced measurement's expected error (one pixel on every edge, plus the scale's) is above `MEASURE_ERROR_FLAG_PCT` (EVAL_REPORT 97). | `review_reasons` `measure:COARSE`. (reason `measure:COARSE`) | Trace on sharper imagery or a plan, or confirm the quantity another way. | no |
+| `BASIS-ASSETS-025` | flag | process_assets; `basis.domain.traced` | A wall photo sized by the side of the building it is tied to measured a length more than 10 % from that side's width: the photo shows part of the side (a wing, a wall behind a porch), or the side's height is not this wall's (EVAL_REPORT 186). | `review_reasons` `measure:SIDE_DISAGREES`; the measurement's `facade.side` has `whole_side` false and the gap. (reason `measure:SIDE_DISAGREES`) | Check the wall's corners and its side; give the wall's own length or height where the side's is not this wall's. | no |
 
 ## EXPORT: export_report
 

@@ -127,7 +127,8 @@ computed quantity kept, a missing input it supplies lifted; the shape with what 
 written as ``inputs["measurement"]``. Its review flags (``measure:IMAGE_UNDATED``,
 ``measure:IMAGE_AFTER_SERVICE`` against the intake's placed-in-service date and
 ``MEASURE_IMAGE_AFTER_SERVICE_DAYS``, ``measure:ERROR_UNKNOWN``, ``measure:COARSE`` above
-``MEASURE_ERROR_FLAG_PCT``) are added to the asset's reasons and never change the quantity.
+``MEASURE_ERROR_FLAG_PCT``, ``measure:SIDE_DISAGREES`` for a wall photo whose length is not its
+side's width) are added to the asset's reasons and never change the quantity.
 Like a typed quantity, it makes the asset a manual correction. Of two corrections of the
 same asset, the later one's quantity wins, typed or traced. The geometry runs on a thread
 (``asyncio.to_thread``), off the worker's event loop.

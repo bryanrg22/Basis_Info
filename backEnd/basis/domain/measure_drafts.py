@@ -842,6 +842,148 @@ def building_walls(
 
 
 @dataclass(frozen=True, slots=True)
+class SideRuler:
+    """One side of the building shell as the ruler of a photo of that wall (EVAL_REPORT 186):
+    its width and its own wall height as the siding draft measures the building, where the two
+    come from and when the lidar was flown. Send :meth:`body` with ``tied_by`` as
+    ``measurement.facade.side`` (docs/api/OVERRIDES.md 4.1)."""
+
+    gather_id: str
+    side: str  # the compass side (``basis.geo.facade.SIDES``)
+    width_ft: Decimal  # the side's width (``basis.geo.facade.sides``)
+    height_ft: Decimal  # the siding draft's wall height, less this side's ground on a slope
+    grade_m: float | None  # this side's ground less the building's (EVAL_REPORT 153), or None
+    source: str
+    captured: source_dates.Captured  # when the lidar was flown, as the gather knows it
+
+    def body(self) -> dict[str, Any]:
+        """The ``side`` member as a facade measurement takes it (without ``tied_by``, which
+        says how the photo was tied to this side and is the sender's)."""
+        return {
+            "side": self.side,
+            "width_ft": float(self.width_ft),
+            "height_ft": float(self.height_ft),
+            "from": self.source,
+            "gather_id": self.gather_id,
+            "captured": self.captured.record(),
+        }
+
+    def differs(self, given: Mapping[str, Any]) -> str | None:
+        """Why a measurement's ``side`` is not this one (None when it is): the width, the
+        height and the lidar's date are this shell's, never the sender's own."""
+        for key, mine in (("width_ft", self.width_ft), ("height_ft", self.height_ft)):
+            got = _dec(given.get(key))
+            if got is None or abs(got - mine) > Decimal("0.005"):
+                return (
+                    f"{key} must be {mine.normalize():f}, the {self.side} side's own, got "
+                    f"{given.get(key)!r}"
+                )
+        if given.get("captured") != self.captured.record():
+            return (
+                f"captured must be the lidar's date as the gather knows it "
+                f"({self.captured.text}, {self.captured.how})"
+            )
+        return None
+
+
+def wall_ring_m(
+    ring: Sequence[Sequence[float]], *extra: tuple[float, float]
+) -> list[tuple[float, float]]:
+    """A wall outline's ``[lon, lat]`` corners in metres east and north of its first corner
+    (the plane the sides are measured in, ``GET .../property/public``'s), followed by any
+    ``extra`` ``(lon, lat)`` points in the same plane."""
+    points = [(float(lon), float(lat)) for lon, lat in ring]
+    lats = [lat for _, lat in points]
+    feet = traced.plane([*points, *extra], points[0], (min(lats) + max(lats)) / 2)
+    return [(x * 0.3048, y * 0.3048) for x, y in feet]
+
+
+def lidar_captured(source: ShellSource) -> source_dates.Captured:
+    """When the shell's lidar was flown: the date the gather stored (``GEO_SOURCE_DATES``),
+    else the year the survey is known by (``how`` ``name``, the weakest), else unknown with the
+    reason. Never a guessed day."""
+    for found in source.dates:
+        if found.what == source_dates.LIDAR:
+            return found
+    name = source.source_name or "USGS 3DEP lidar"
+    if source.year is not None:
+        return source_dates.year(
+            name,
+            source_dates.LIDAR,
+            source.year,
+            "name",
+            "the survey's year as the gather recorded it; this gather stored no flight dates "
+            "(made before GEO_SOURCE_DATES)",
+        )
+    return source_dates.unknown(
+        name, source_dates.LIDAR, "the gather recorded no date or year for the survey"
+    )
+
+
+def side_rulers(
+    source: ShellSource,
+    *,
+    cut_roof: CutRoof = "draft",
+    size_check: SizeCheck = "off",
+    wall_height: WallHeightUse = "eave",
+    shape_check: ShapeCheck = "off",
+    overhead_check: OverheadCheck = "off",
+) -> dict[str, SideRuler] | str:
+    """Each side of the stored shell as a photo's ruler (:class:`SideRuler`), or why there is
+    none. The height is the siding draft's own (:func:`building_walls`, under the same
+    settings, refused where it is), less the side's ground where the gather kept it and it is
+    :data:`basis.geo.facade.SIDE_GRADE_MIN_M` or more from the building's (EVAL_REPORT 153);
+    the width is the side's (``basis.geo.facade.sides``, EVAL_REPORT 109.4)."""
+    from basis.geo import facade
+
+    walls = building_walls(
+        source,
+        cut_roof=cut_roof,
+        size_check=size_check,
+        wall_height=wall_height,
+        shape_check=shape_check,
+        overhead_check=overhead_check,
+    )
+    if isinstance(walls, str):
+        return walls
+    ring = source.shell.get("wall_outline")
+    if not isinstance(ring, list) or len(ring) < 3:
+        return "no wall outline stored with the shell"
+    grades: dict[str, float | None] = {}
+    kept = source.shell.get("side_grades")
+    if isinstance(kept, Mapping):
+        for row in kept.get("sides") or []:
+            if isinstance(row, Mapping) and isinstance(row.get("side"), str):
+                grade = row.get("grade_m")
+                ok = isinstance(grade, int | float) and not isinstance(grade, bool)
+                grades[row["side"]] = float(grade) if ok and grade is not None else None
+    height_m = float(walls.height_ft / FT_PER_M)
+    captured = lidar_captured(source)
+    name = source.source_name or "USGS 3DEP lidar"
+    project = f" {source.project}" if source.project else ""
+    when = f" ({source.year})" if source.year is not None else ""
+    out: dict[str, SideRuler] = {}
+    for side, _, width_m, _ in facade.sides(wall_ring_m(ring)):
+        grade = grades.get(side)
+        own = facade.side_height_m(height_m, grade)
+        sloped = own != height_m
+        how = "its own height on a sloping lot" if sloped else "the building's wall height"
+        text = f"the lidar shell's {side} side ({how}), {name}"
+        if len(text) + len(project) + len(when) <= traced.MAX_VIEW_TEXT:
+            text += project
+        out[side] = SideRuler(
+            gather_id=source.gather_id,
+            side=side,
+            width_ft=_q(Decimal(repr(width_m)) * FT_PER_M),
+            height_ft=_q(Decimal(repr(own)) * FT_PER_M),
+            grade_m=grade,
+            source=(text + when)[: traced.MAX_VIEW_TEXT],
+            captured=captured,
+        )
+    return out or "the wall outline has no side wide enough to measure"
+
+
+@dataclass(frozen=True, slots=True)
 class SizeVerdict:
     ratio: Decimal  # the drafted roof's plan area over the footprint on record
     roof_m2: Decimal
@@ -1522,6 +1664,7 @@ __all__ = [
     "ShapeRule",
     "ShapeVerdict",
     "ShellSource",
+    "SideRuler",
     "Sweep",
     "answer_quantities",
     "blocker_message",
@@ -1532,6 +1675,7 @@ __all__ = [
     "draft_settings",
     "exposure_usd",
     "exterior_drafts",
+    "lidar_captured",
     "pending",
     "priced",
     "resolved",
@@ -1539,5 +1683,7 @@ __all__ = [
     "shape_measures",
     "shape_verdict",
     "shell_factor",
+    "side_rulers",
     "sweep",
+    "wall_ring_m",
 ]
