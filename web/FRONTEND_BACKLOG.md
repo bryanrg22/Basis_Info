@@ -1267,6 +1267,12 @@ check that ties the address to a building puts the pin on it before the views ar
     map's point for the address. Say it first and with the distance: "The search put this
     address 3.1 km away; the address records place it here" (`moved_m`), and draw the
     searched point (`searched`) on a wider map, since it is often off the close picture.
+  * `by` `dwelling` (only with `CAPTURE_PIN_DWELLING` on, EVAL_REPORT 182): several buildings
+    on record carry the address and by far the largest was taken for the house. Say "Several
+    buildings carry this address; the pin is on the largest (`ratio` times the next)" and draw
+    the others' outlines faintly, so a barn taken for the house is easy to see. A refusal with
+    `dwelling.why` set ("2 buildings carry the typed address and the largest (124 m2) is only
+    1.57 times the next") says why the engineer must place the pin: show it.
   * `refused` with `geocoder` set and not tied: show `geocoder.point` faintly beside the
     searched point when the two are far apart (`geocoder.to_search_m`): "Another map puts the
     address 236 m from the search's point; neither is tied to a building on record. Place the
