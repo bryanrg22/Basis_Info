@@ -66,6 +66,19 @@ def test_todays_line_is_the_products_own_rule() -> None:
         assert sg.rule_height(sg.TODAY[1], 4.0, grade) == fc.side_height_m(4.0, grade)
 
 
+def test_the_setup_that_passed_is_the_products_ramp_rule_and_strip() -> None:
+    # EVAL_REPORT 200's pick, built behind GEO_SHELL_SIDE_GRADE_RULE=ramp (off by default).
+    assert sg.PICKED == (sg.STRIP_3, sg.ramp(*fc.SIDE_GRADE_RAMP_M))
+    assert fc.SIDE_GRADE_RAMP_M == (0.25, 0.5) and shell.SIDE_GRADE_RAMP_STRIP_M == (0.5, 3.0)
+    for grade in (None, 0.0, 0.2, 0.25, -0.3, 0.375, -0.49, 0.5, -0.63, 1.7):
+        assert sg.rule_height(sg.PICKED[1], 4.0, grade) == fc.side_height_m(4.0, grade, "ramp")
+    pts, s = derived(house_on(falling_east))
+    got = sg.side_grounds(pts, LON, LAT, s, NAMED)[sg.STRIP_3]
+    own = shell.side_grades(pts, LON, LAT, s, NAMED, strip_m=shell.SIDE_GRADE_RAMP_STRIP_M)
+    assert got == {g.side: (g.grade_m, g.points) for g in own}
+    assert sg.label(sg.PICKED) in {sg.label(x) for x in sg.setups()}
+
+
 def test_the_building_keeps_one_height_and_always_takes_every_sides_ground() -> None:
     assert sg.rule_height(sg.BUILDING, 3.0, -2.0) == 3.0
     assert sg.rule_height(sg.ALWAYS, 3.0, -0.05) == pytest.approx(3.05)
@@ -91,6 +104,8 @@ def test_a_ramp_takes_a_share_of_the_ground_between_its_two_figures() -> None:
     assert jump[1] - jump[0] == pytest.approx(0.5)
     wide = sg.ramp(0.3, 0.6)
     assert sg.rule_height(wide, 3.0, -0.45) == pytest.approx(3.0 + 0.5 * 0.45)
+    assert sg.rule_height(wide, 3.0, -1.0) == pytest.approx(4.0)  # past the ramp: all of it
+    assert sg.rule_height(wide, 3.0, 0.2) == 3.0  # short of it: none
 
 
 def test_across_takes_a_side_under_the_line_only_on_a_lot_that_slopes_through() -> None:
@@ -428,6 +443,15 @@ def test_the_population_counts_the_sides_the_outline_moves_across_the_line() -> 
     ln = got["line"]
     assert (ln["over_grid"], ln["over_squared"], ln["over_both"]) == (4, 3, 2)
     assert ln["grid_only"] == ["a-east", "a-west"] and ln["squared_only"] == ["a-north"]
+    assert [f["side"] for f in ln["flips"]] == ["a-east", "a-west", "a-north"]
+    assert (ln["flips"][0]["grid_m"], ln["flips"][0]["squared_m"]) == (-0.63, -0.46)
+    assert ln["flips"][0]["turned_deg"] == 0.0 and ln["flips"][0]["area_change_pct"] is None
+    # The outline itself: a fifth less roof and the side's bearing turned 15 degrees.
+    turned = house(outline(east={sg.STRIP: -0.63}), outline(east={sg.STRIP: -0.46}))
+    turned["grid"]["roof_area_m2"], turned["squared"]["roof_area_m2"] = 200.0, 160.0
+    turned["squared"]["sides"][0]["azimuth_deg"] = 75.0
+    (flip,) = sg.population_summary({"a": turned})["line"]["flips"]
+    assert flip["area_change_pct"] == pytest.approx(-20.0) and flip["turned_deg"] == 15.0
     assert got["bands"]["grid"]["0.4 to 0.5"] == 1 and got["bands"]["squared"]["0.4 to 0.5"] == 1
     assert got["bands"]["squared"]["0.5 to 0.6"] == 1 and got["bands"]["grid"]["sides"] == 7
     apart = got["apart_m"][sg.STRIP]
@@ -443,13 +467,20 @@ def test_the_population_counts_the_sides_the_outline_moves_across_the_line() -> 
     assert setups[ALWAYS]["outline_moves"] == 2
     assert setups[TODAY]["sides_own"] == 3 and setups[TODAY]["houses_own"] == 2
     assert setups[ALWAYS]["sides_own"] == 7 and setups[ALWAYS]["against_today"] == 4
-    assert setups[TODAY]["against_today"] == 0
+    assert setups[TODAY]["against_today"] == 0 and setups[TODAY]["against_today_m"]["max"] is None
+    # Unlike today's under the squared outline: 0.46, 0.17, 0.12 and 0.24 m.
+    assert setups[ALWAYS]["against_today_m"]["max"] == pytest.approx(0.46)
+    assert setups[ALWAYS]["against_today_m"]["median"] == pytest.approx(0.205)
+    assert setups[ALWAYS]["level_largest_m"] == pytest.approx(0.24)
+    assert setups[TODAY]["level_largest_m"] == 0.0
     assert (setups[TODAY]["level_sides"], setups[TODAY]["level_moved"]) == (2, 0)
     assert setups[ALWAYS]["level_moved"] == 1 and setups[ALWAYS]["level_moved_pct"] == 50.0
     assert got["seconds_per_house"] == {"today": 0.001, "all_readings": 0.01}
     assert got["eave_apart_m"]["max"] == pytest.approx(0.1)
     text = sg.population_markdown({"summary": got})
     assert "Grid only: 2; squared only: 1." in text and f"| {TODAY} | 3 | 2 |" in text
+    assert "| a-east | -0.63 / -0.46 | - | 0.0 |" in text
+    assert f"| {ALWAYS} | 7 | 3 | 0.46 | 2 (28.6 %) | 1 of 2 (0.24) | 4 | 0.21/0.46/0.46 |" in text
 
 
 def test_a_level_house_is_level_under_both_outlines() -> None:

@@ -100,6 +100,8 @@ ACROSS: Final = "across"
 ACROSS_NEAR_M: Final = 0.25
 ACROSS_APART_M: Final = 0.75
 TODAY: Final = (STRIP, "line 0.5 m")
+# The setup the frozen rule picked (200.6), built as ``GEO_SHELL_SIDE_GRADE_RULE=ramp``, off.
+PICKED: Final = (STRIP_3, "ramp 0.25 to 0.5 m")
 
 
 def line(at_m: float) -> str:
@@ -212,6 +214,8 @@ def rule_height(
     for at in LINES_M:
         if rule == line(at):
             return eave_m if size < at else eave_m - grade_m
+    if rule == ramp(*fc.SIDE_GRADE_RAMP_M):
+        return fc.side_height_m(eave_m, grade_m, "ramp")  # the product's own, off by default
     for low, high in RAMPS_M:
         if rule == ramp(low, high):
             share = min(1.0, max(0.0, (size - low) / (high - low)))
@@ -390,7 +394,7 @@ def side_grounds(
 
     return {
         STRIP: product(shell.SIDE_GRADE_STRIP_M),
-        STRIP_3: product((shell.SIDE_GRADE_STRIP_M[0], 3.0)),
+        STRIP_3: product(shell.SIDE_GRADE_RAMP_STRIP_M),  # the product's, under ramp
         STRIP_5: product((shell.SIDE_GRADE_STRIP_M[0], 5.0)),
         BOX: box_grades(points, lon, lat, s, sides),
         PLANE: plane_grades(points, lon, lat, s, sides),
@@ -690,6 +694,26 @@ def population_summary(houses: Mapping[str, Mapping[str, Any]]) -> dict[str, Any
         "grid_only": sorted(f"{n}-{g['side']}" for n, g, q in pairs if over(g) and not over(q)),
         "squared_only": sorted(f"{n}-{g['side']}" for n, g, q in pairs if over(q) and not over(g)),
     }
+
+    def area_change(n: str) -> float | None:
+        g, q = both[n]["grid"].get("roof_area_m2"), both[n]["squared"].get("roof_area_m2")
+        return None if not g or q is None else 100.0 * (float(q) / float(g) - 1.0)
+
+    # The sides the outline alone takes across today's line, with how far the outline itself
+    # moved there: its roof area and the side's bearing.
+    line_counts["flips"] = [
+        {
+            "side": f"{n}-{g['side']}",
+            "grid_m": g["grade_m"][STRIP],
+            "squared_m": q["grade_m"][STRIP],
+            "area_change_pct": area_change(n),
+            "turned_deg": abs(
+                (float(g["azimuth_deg"]) - float(q["azimuth_deg"]) + 180.0) % 360.0 - 180.0
+            ),
+        }
+        for n, g, q in pairs
+        if over(g) != over(q)
+    ]
     bands = {
         o: {
             "sides": sum(len(h[o]["sides"]) for h in both.values()),
@@ -740,6 +764,12 @@ def population_summary(houses: Mapping[str, Mapping[str, Any]]) -> dict[str, Any
             for s in both[n][TODAY_OUTLINE]["sides"]
         ]
         changed = [v for v in own if v > 1e-9]
+        against = [
+            abs(float(s["heights_m"][name]) - float(s["heights_m"][label(TODAY)]))
+            for h in both.values()
+            for s in h[TODAY_OUTLINE]["sides"]
+        ]
+        unlike = [v for v in against if v > 1e-9]
         per_setup.append(
             {
                 "setup": name,
@@ -762,11 +792,9 @@ def population_summary(houses: Mapping[str, Mapping[str, Any]]) -> dict[str, Any
                 "level_moved_pct": 100.0
                 * sum(v > LEVEL_MOVE_M for v in level_moves)
                 / max(len(level_moves), 1),
-                "against_today": sum(
-                    abs(float(s["heights_m"][name]) - float(s["heights_m"][label(TODAY)])) > 1e-9
-                    for h in both.values()
-                    for s in h[TODAY_OUTLINE]["sides"]
-                ),
+                "level_largest_m": max(level_moves, default=None),
+                "against_today": len(unlike),
+                "against_today_m": _quantiles(unlike),
             }
         )
     seconds = {
@@ -973,16 +1001,30 @@ def population_markdown(doc: Mapping[str, Any]) -> str:
         )
     lines += [
         "",
+        "| Side across today's line under one outline only | Ground, grid / squared, m | "
+        "Roof area, squared against grid % | Side's bearing turned, degrees |",
+        "|---|---|---|---|",
+    ]
+    for f in ln["flips"]:
+        lines.append(
+            f"| {f['side']} | {_u(f['grid_m'])} / {_u(f['squared_m'])} | "
+            f"{_f(f['area_change_pct'])} | {f['turned_deg']:.1f} |"
+        )
+    lines += [
+        "",
         "| Setup | Sides given their own height | Houses | Median change m | Sides the "
-        "outline moves over 5 % | Level houses: sides moved over 0.15 m | Sides unlike "
-        "today's |",
-        "|---|---|---|---|---|---|---|",
+        "outline moves over 5 % | Level houses: sides moved over 0.15 m (largest m) | Sides "
+        "unlike today's | Unlike today's by, median / 90th / largest, m |",
+        "|---|---|---|---|---|---|---|---|",
     ]
     for p in s["setups"]:
+        by = p["against_today_m"]
+        apart = "-" if by["max"] is None else "/".join(f"{by[k]:.2f}" for k in by)
+        largest = "-" if p["level_largest_m"] is None else f"{p['level_largest_m']:.2f}"
         lines.append(
             f"| {p['setup']} | {p['sides_own']} | {p['houses_own']} | {_u(p['own_median_m'])} | "
             f"{p['outline_moves']} ({p['outline_moves_pct']:.1f} %) | {p['level_moved']} of "
-            f"{p['level_sides']} | {p['against_today']} |"
+            f"{p['level_sides']} ({largest}) | {p['against_today']} | {apart} |"
         )
     return "\n".join(lines) + "\n"
 
