@@ -222,3 +222,69 @@ def test_the_fixes_are_set_side_by_side_on_the_named_held_out_houses(tmp_path: P
     text = (out / "earth_surface.md").read_text()
     assert "Each fix against the product, paired (fixes_held_out)" in text
     assert "95 % bootstrap intervals" in text
+
+
+# ------------------------------------------------------------------ EVAL_REPORT 185
+
+
+def entry(roof: float | None, face: float | None, gutter: float | None) -> dict[str, Any]:
+    """One setup's scored house: drafted when the wall face is."""
+    return {
+        "q": {"wall_face": None if face is None else 100.0},
+        "vs_ref": {"roof_area": roof, "wall_face": face, "gutter": gutter},
+    }
+
+
+def test_a_draft_is_wrong_past_twice_the_error_its_row_carries() -> None:
+    # The rows carry 8.7 (roof), 10.9 (siding) and 19.9 % (gutter), EVAL_REPORT 181.
+    assert ev.wrong_rows(entry(17.4, -21.8, 39.8)) == []
+    assert ev.wrong_rows(entry(17.5, 0.0, 0.0)) == ["roof"]
+    assert ev.wrong_rows(entry(0.0, -21.9, 0.0)) == ["siding"]
+    assert ev.wrong_rows(entry(0.0, 0.0, -39.9)) == ["gutter"]
+    assert ev.wrong_rows(entry(None, None, None)) == []
+    assert ev.wrong_rows({"q": {}}) == []
+
+
+def test_each_candidate_is_set_against_the_products_drafts_house_by_house() -> None:
+    houses = [
+        # Drafted by both; the candidate's gutter 6 points worse (over the 5-point line).
+        {"house": "a", "product": entry(5.0, 5.0, 10.0), "c": entry(5.0, 9.0, -16.0)},
+        # Refused by the product, drafted wrong by the candidate.
+        {"house": "b", "product": entry(None, None, None), "c": entry(30.0, 2.0, 1.0)},
+        # Drafted by the product, refused by the candidate.
+        {"house": "c", "product": entry(1.0, 1.0, 1.0), "c": entry(None, None, None)},
+        # Refused by both; and a house the candidate could not be run on.
+        {"house": "d", "product": entry(None, None, None), "c": entry(None, None, None)},
+        {"house": "e", "product": entry(1.0, 1.0, 1.0), "c": {"skipped": "x", "q": {}}},
+    ]
+    for h in houses:
+        h["c"]["derive_s"] = 0.01
+    got = ev.changes(houses, "c")
+    assert got["drafted"] == ["a", "b"] and got["refused"] == ["c", "d"]
+    assert got["newly_drafted"] == ["b"] and got["newly_refused"] == ["c"]
+    assert got["wrong"] == {"b": ["roof"]}
+    assert got["worse"] == {"a": {"gutter": 6.0}}
+    assert got["derive_s"] == 0.01
+    table = "\n".join(ev.changes_table({"c": got}))
+    assert "| c | 2 | 2 | b | c | b (roof) | a (gutter +6.0) | 0.01 |" in table
+
+
+def test_the_candidates_run_beside_the_product_on_every_house(tmp_path: Path) -> None:
+    assert ev.CANDIDATES[0] == "wings, cuts within 1.5 m as one"
+    assert set(ev.CANDIDATES) <= set(ev.SETUPS) and not set(ev.CANDIDATES) & set(ev.FIXES)
+    inputs = tmp_path / "inputs"
+    (inputs / "grids").mkdir(parents=True)
+    (inputs / "grids" / "h1.json").write_text(json.dumps(grid()), encoding="utf-8")
+    (inputs / "gathers.json").write_text(json.dumps({"h1": {"typed": {"shell": lidar_shell()}}}))
+    (inputs / "pins.json").write_text(json.dumps({"h1": {"lat": LAT, "lon": LON}}))
+    out = tmp_path / "out"
+    assert ev.main(["--inputs", str(inputs), "--out", str(out)]) == 0
+    res = json.loads((out / "earth_surface.json").read_text())
+    assert set(res["candidates_all"]) == set(ev.CANDIDATES)
+    assert set(res["changes_all"]) == {ev.PRODUCT, *ev.CANDIDATES}
+    # A plain gable: every candidate drafts it as the product does.
+    for c in ev.CANDIDATES:
+        assert res["changes_all"][c]["drafted"] == ["h1"], c
+        assert res["houses"][0][c]["kind"] == "gable", c
+    text = (out / "earth_surface.md").read_text()
+    assert "Drafted, refused, wrong and worse, against the product (changes_all)" in text

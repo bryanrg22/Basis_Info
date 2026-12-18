@@ -84,7 +84,43 @@ SETUPS: Final[dict[str, dict[str, Any]]] = {
     "eave from the mesh's edge": {"eave_from": "edge"},
     "keep margin 1.2 m": {"keep_margin_m": 1.2},
     "raised 1.5 m and rim of two": {"raised_m": 1.5, "rim_cells": 2},
+    # EVAL_REPORT 185: the candidates against a compound roof's wings and trees joined on.
+    "wings, cuts within 1.5 m as one": {"snap_m": 1.5},
+    "wings, cuts within 2 m as one": {"snap_m": 2.0},
+    "rough cells out of the fit (0.6 m)": {"rough_m": 0.6},
+    "rough cells out of the fit (0.8 m)": {"rough_m": 0.8},
+    "rough cells out of the building (0.6 m)": {"rough_m": 0.6, "rough_use": "mask"},
+    "one roof refitted without far cells (80 %)": {"robust_share": 0.8},
+    "kept to the footprint always": {"keep_always": True},
+    "wings 1.5 m and rough out of the fit": {"snap_m": 1.5, "rough_m": 0.6},
+    "wings 1.5 m and refitted": {"snap_m": 1.5, "robust_share": 0.8},
+    "wings 1.5 m, rough out, refitted": {"snap_m": 1.5, "rough_m": 0.6, "robust_share": 0.8},
+    "wings 1.5 m, rough out, kept to the footprint always": {
+        "snap_m": 1.5,
+        "rough_m": 0.6,
+        "keep_always": True,
+    },
+    "wings 1.5 m and rough out, on a refusal only": {
+        "snap_m": 1.5,
+        "rough_m": 0.6,
+        "on_refusal": True,
+    },
+    "wings 1.5 m and refitted, on a refusal only": {
+        "snap_m": 1.5,
+        "robust_share": 0.8,
+        "on_refusal": True,
+    },
 }
+#: The candidates of EVAL_REPORT 185 (wings and trees), compared with the product.
+CANDIDATES: Final = tuple(list(SETUPS)[list(SETUPS).index("wings, cuts within 1.5 m as one") :])
+#: A draft is wrong when a row it drafts is off its reference by more than twice the error
+#: that row carries (:data:`basis.domain.earth_drafts.EARTH_ERROR_PCT`, EVAL_REPORT 181):
+#: roof surface 17.4 %, wall face 21.8 %, gutter 39.8 % (EVAL_REPORT 185, fixed before scoring).
+WRONG_TIMES: Final = 2.0
+ROWS: Final = {"roof_area": "roof", "wall_face": "siding", "gutter": "gutter"}
+#: A draft the product already made is worse under a candidate when a row's absolute error
+#: grows by more than this many percentage points (EVAL_REPORT 185's noise line).
+WORSE_POINTS: Final = 5.0
 #: The fixes of EVAL_REPORT 179, compared with the product house by house (paired).
 FIXES: Final = (
     "raised at 1.5 m",
@@ -394,6 +430,92 @@ def paired(houses: Sequence[Mapping[str, Any]], fix: str) -> dict[str, Any]:
     return out
 
 
+def wrong_rows(entry: Mapping[str, Any]) -> list[str]:
+    """The drafted rows of one setup's house that are off their reference by more than
+    :data:`WRONG_TIMES` the error the row carries (empty: not wrong, or not scored)."""
+    from basis.domain.earth_drafts import EARTH_ERROR_PCT
+
+    ref = entry.get("vs_ref") or {}
+    out = []
+    for quantity, row in ROWS.items():
+        err = ref.get(quantity)
+        if err is not None and abs(err) > WRONG_TIMES * float(EARTH_ERROR_PCT[row][0]):
+            out.append(row)
+    return out
+
+
+def drafted(entry: Mapping[str, Any]) -> bool:
+    return entry.get("q", {}).get("wall_face") is not None
+
+
+def changes(houses: Sequence[Mapping[str, Any]], setup: str) -> dict[str, Any]:
+    """What ``setup`` does against the product, house by house: drafted or refused before and
+    after, the drafts that are wrong (:func:`wrong_rows`), the product's drafts it makes worse
+    by more than :data:`WORSE_POINTS` on a row, and its derivation time."""
+    out: dict[str, Any] = {
+        "drafted": [],
+        "refused": [],
+        "newly_drafted": [],
+        "newly_refused": [],
+        "wrong": {},
+        "worse": {},
+        "derive_s": None,
+    }
+    took = []
+    for h in houses:
+        base, cand = h[PRODUCT], h[setup]
+        if cand.get("skipped"):
+            continue
+        took.append(cand.get("derive_s", 0.0))
+        name = h["house"]
+        (out["drafted"] if drafted(cand) else out["refused"]).append(name)
+        if drafted(cand) and not drafted(base):
+            out["newly_drafted"].append(name)
+        if drafted(base) and not drafted(cand):
+            out["newly_refused"].append(name)
+        if drafted(cand) and (rows := wrong_rows(cand)):
+            out["wrong"][name] = rows
+        if drafted(base) and drafted(cand):
+            b, c = base.get("vs_ref") or {}, cand.get("vs_ref") or {}
+            worse = {
+                row: round(abs(c[q]) - abs(b[q]), 2)
+                for q, row in ROWS.items()
+                if b.get(q) is not None
+                and c.get(q) is not None
+                and abs(c[q]) - abs(b[q]) > WORSE_POINTS
+            }
+            if worse:
+                out["worse"][name] = worse
+    out["derive_s"] = round(statistics.fmean(took), 4) if took else None
+    return out
+
+
+def changes_table(by: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    """One row per setup: drafted, refused, newly drafted and refused against the product,
+    wrong drafts, the product's drafts made worse, and the derivation time."""
+    lines = [
+        "| Setup | Drafted | Refused | Newly drafted | Newly refused | Wrong drafts "
+        "| Product's drafts made worse | Derive (s) |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for setup, c in by.items():
+
+        def names(items: Any) -> str:
+            return ", ".join(sorted(items)) if items else "none"
+
+        wrong = ", ".join(f"{k} ({', '.join(v)})" for k, v in sorted(c["wrong"].items()))
+        worse = ", ".join(
+            f"{k} ({', '.join(f'{r} +{x}' for r, x in v.items())})"
+            for k, v in sorted(c["worse"].items())
+        )
+        lines.append(
+            f"| {setup} | {len(c['drafted'])} | {len(c['refused'])} | "
+            f"{names(c['newly_drafted'])} | {names(c['newly_refused'])} | {wrong or 'none'} | "
+            f"{worse or 'none'} | {c['derive_s']} |"
+        )
+    return lines
+
+
 def common(houses: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     """The houses every setup was scored on (a probe that read 15 m cannot be cropped to 21)."""
     return [h for h in houses if not any(h[how].get("skipped") for how in HOWS)]
@@ -543,6 +665,14 @@ def markdown(res: Mapping[str, Any]) -> str:
         if scope in res:
             lines += [f"## Each fix against the product, paired ({scope})", ""]
             lines += fixes_table(res[scope]) + [""]
+    for scope in ("changes_held_out", "changes_all"):
+        if scope in res:
+            lines += [f"## Drafted, refused, wrong and worse, against the product ({scope})", ""]
+            lines += changes_table(res[scope]) + [""]
+    for scope in ("candidates_held_out", "candidates_all"):
+        if scope in res:
+            lines += [f"## Each candidate against the product, paired ({scope})", ""]
+            lines += fixes_table(res[scope]) + [""]
     for how in HOWS:
         s = res["summary"][how]
         lines += [f"## Setup: {how}", ""]
@@ -620,6 +750,11 @@ def run(args: argparse.Namespace) -> int:
         "held_out": [h["house"] for h in held],
         "fixes_held_out": {fix: paired(held, fix) for fix in FIXES},
         "fixes_all": {fix: paired(houses, fix) for fix in FIXES},
+        # EVAL_REPORT 185: the candidates against wings and trees.
+        "candidates_held_out": {c: paired(held, c) for c in CANDIDATES},
+        "candidates_all": {c: paired(houses, c) for c in CANDIDATES},
+        "changes_held_out": {c: changes(held, c) for c in (PRODUCT, *CANDIDATES)},
+        "changes_all": {c: changes(houses, c) for c in (PRODUCT, *CANDIDATES)},
     }
     (args.out / "earth_surface.json").write_text(json.dumps(res, indent=1) + "\n", encoding="utf-8")
     text = markdown(res)

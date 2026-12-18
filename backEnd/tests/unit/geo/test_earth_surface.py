@@ -13,6 +13,7 @@ import math
 import random
 from typing import Any
 
+import numpy as np
 import pytest
 
 from basis.errors.codes import E
@@ -543,3 +544,226 @@ def test_points_not_read_inside_the_roof_are_the_buildings_but_have_no_height(
     assert math.isfinite(shell.pitch_deg or math.nan)
     # The capture's own use of it, to find the sides the building is cut on.
     assert es.cut_sides(grid, None) == ()
+
+
+# ------------------------------------------------------- EVAL_REPORT 185's candidates (all off)
+
+
+def t_house(theta: float, *, half: float = 17.0, pitch: float = 40.0) -> dict[str, Any]:
+    """Section 185's h010 on a grid: a main gable 13 x 18 m (its ridge along the 18 m) with a
+    gable wing 12 x 9.5 m off the middle of its long side (its ridge along the wing, its eave
+    0.8 m lower), the whole house turned ``theta``; whole-metre readings, the camera's rays."""
+    n = int(round(half / STEP))
+    t = math.tan(math.radians(pitch))
+    c, s = math.cos(theta), math.sin(theta)
+    eave = 4.0
+
+    def roof(x: float, y: float) -> float:
+        u, v = x * c + y * s, -x * s + y * c
+        best = 0.0
+        if -12 <= u <= 1 and -7.5 <= v <= 10.5:
+            best = eave + t * min(u + 12, 1 - u)
+        if 1 <= u <= 13 and -0.5 <= v <= 9:
+            best = max(best, eave - 0.8 + t * min(v + 0.5, 9 - v))
+        return best
+
+    readings = []
+    for i in range(-n, n + 1):
+        for j in range(-n, n + 1):
+            h = eave + 6
+            for _ in range(8):
+                f = (RANGE - h) / RANGE
+                h = roof(i * STEP * f, j * STEP * f)
+            readings.append([i, j, float(round(GROUND + h))])
+    return {
+        "lat": 39.0,
+        "lon": -94.0,
+        "target_alt_m": GROUND,
+        "range_m": RANGE,
+        "step_m": STEP,
+        "readings": readings,
+    }
+
+
+def test_cut_positions_closer_than_the_snap_are_one_cut() -> None:
+    # h010's: the main block's wall either side of the wing 0.45 m apart.
+    assert es._snapped([0.0, 0.45, 10.0, 18.0], 1.5) == [0.0, 10.0, 18.0]
+    # A group at either end stands at that end; any other at its mean.
+    assert es._snapped([0.0, 10.0, 17.6, 18.0], 1.5) == [0.0, 10.0, 18.0]
+    assert es._snapped([0.0, 5.0, 5.4, 18.0], 1.5) == pytest.approx([0.0, 5.2, 18.0])
+    # No chain grows past the snap from its start: 0, 1, 2, 3 are two groups, not one.
+    assert es._snapped([0.0, 1.0, 2.0, 3.0, 10.0], 1.5) == [0.0, 2.5, 10.0]
+    assert es._snapped([0.0, 2.0, 4.0], 1.5) == [0.0, 2.0, 4.0]
+
+
+def test_h010s_outline_is_cut_into_its_two_wings_only_with_the_snap() -> None:
+    """Section 185: h010's squared outline in its own frame. Its east wall stands 0.45 m apart
+    either side of the wing, so the cut across the wing leaves a 0.45 m slab (no wing under 2 m
+    is tried, and the whole cut is given up), and the cut the other way leaves a 1.6 m one.
+    Merged, the cut gives the main block and the wing."""
+    ring = [
+        (-1.26, -7.27),
+        (-1.26, -0.52),
+        (14.88, -0.52),
+        (14.88, 9.05),
+        (-0.81, 9.05),
+        (-0.81, 10.62),
+        (-14.21, 10.61),
+        (-14.21, -7.27),
+    ]
+    plain = es._slabs(ring, 0.0, 0)
+    widths = sorted(abs(r[1][0] - r[0][0]) for r in plain)
+    assert len(plain) == 3 and widths[0] == pytest.approx(0.45, abs=0.01)
+    snapped = es._slabs(ring, 0.0, 0, 1.5)
+    assert len(snapped) == 2
+    sizes = sorted(
+        (round(abs(r[1][0] - r[0][0]), 2), round(abs(r[3][1] - r[0][1]), 2)) for r in snapped
+    )
+    # The main block (x -14.21 to the merged cut at -1.035, 17.9 m deep) and the wing (from
+    # there to 14.88, 9.6 m deep).
+    assert sizes == [(13.18, 17.88), (15.92, 9.57)]
+    # Without a snap the slabs are the method of section 176, unchanged.
+    assert es._slabs(ring, 0.0, 0, 0.0) == plain
+
+
+@pytest.mark.parametrize("theta", [0.2, 0.6, 1.0])
+def test_a_turned_t_fits_its_two_gables_only_with_the_snap(theta: float) -> None:
+    """Section 185 (h010): on a house turned off the grid, the squared outline puts the main
+    block's wall either side of the wing a fraction of a cell apart; no cut both of whose parts
+    are wings is left, and no one primitive fits (about 1.5 m). With cut positions within
+    1.5 m taken as one, the two gables are read: the pitch within 2 degrees of 40."""
+    grid = t_house(theta)
+    plain = es.derive(grid)
+    assert plain.code is None and plain.roof_kind is None
+    assert plain.refusals[0][1] == E.AERIAL_ROOF_UNFIT
+    snapped = es.derive(grid, snap_m=1.5)
+    assert snapped.code is None and snapped.refusals == ()
+    assert snapped.roof_kind == "compound" and snapped.fit is not None
+    assert [p["kind"] for p in snapped.fit["pieces"]] == ["gable", "gable"]
+    assert snapped.pitch_deg == pytest.approx(40.0, abs=2.0)
+    assert snapped.roof_plan_m2 == pytest.approx(13 * 18 + 12 * 9.5, rel=0.04)
+    # The outline is the same with or without the snap (only the cut changed); its plan differs
+    # by the height it is brought to (the fitted eave, or with no roof the cells' median).
+    assert snapped.roof_plan_m2 == pytest.approx(plain.roof_plan_m2, rel=0.05)
+
+
+def test_roughness_tells_a_plane_from_a_bumpy_crown() -> None:
+    xs, ys = np.meshgrid(np.arange(12), np.arange(12), indexing="ij")
+    plane = np.round(3.0 + 0.35 * xs * STEP + 0.1 * ys * STEP)  # whole metres
+    cells = np.ones(plane.shape, dtype=bool)
+    flat_rough = es.roughness(plane.astype(float), cells)
+    assert np.nanmax(flat_rough) < 0.45
+    rng = np.random.default_rng(5)
+    crown = np.round(6.0 + rng.normal(0.0, 1.2, plane.shape))
+    assert np.nanmedian(es.roughness(crown, cells)) > 0.8
+    # A cell that is not one of the cells, or has under 9 of them round it, has none.
+    few = np.zeros(plane.shape, dtype=bool)
+    few[0:2, 0:3] = True
+    got = es.roughness(plane.astype(float), few)
+    assert np.isnan(got).all()
+    some = es.roughness(plane.astype(float), cells & (xs < 6))
+    assert np.isnan(some[xs >= 6]).all() and np.isfinite(some[xs < 6]).all()
+
+
+def crowned(seed: int = 7, reach: float = 10.5) -> dict[str, Any]:
+    """A gable house with a bumpy crown at roof height joined to its east end (h102's shrub,
+    h104's canopy), out to ``reach`` metres east."""
+    grid = house("gable", quantum=1.0)
+    rng = random.Random(seed)
+    out = []
+    for i, j, z in grid["readings"]:
+        x, y = i * STEP, j * STEP
+        if 6.5 < x <= reach and abs(y) <= 3.5 and z - GROUND < 2.0:
+            z = GROUND + round(rng.uniform(2.0, 8.0))
+        out.append([i, j, z])
+    grid["readings"] = out
+    return grid
+
+
+def test_rough_cells_leave_the_fit_but_not_the_outline() -> None:
+    grid = crowned()
+    plain = es.derive(grid)
+    fit = es.derive(grid, rough_m=0.6)
+    assert plain.fit is not None and fit.fit is not None
+    assert fit.fit["cells"] < plain.fit["cells"]
+    # Left out of the fit only: the building's cells are the method's, and its outline moves
+    # only by the eave it is brought to (the fitted eave changed).
+    assert fit.raised_cells == plain.raised_cells
+    assert fit.roof_plan_m2 == pytest.approx(plain.roof_plan_m2, rel=0.01)
+    mask = es.derive(grid, rough_m=0.6, rough_use="mask")
+    assert mask.raised_cells < plain.raised_cells
+    assert mask.roof_plan_m2 is not None and plain.roof_plan_m2 is not None
+    assert mask.roof_plan_m2 < 0.97 * plain.roof_plan_m2
+
+
+def test_a_robust_fit_needs_its_share_of_the_cells() -> None:
+    rect = [(-7.0, -4.5), (7.0, -4.5), (7.0, 4.5), (-7.0, 4.5)]
+    xs, ys = np.meshgrid(np.arange(-6.5, 7.0, 0.6), np.arange(-4.0, 4.5, 0.6), indexing="ij")
+    xy = np.column_stack([xs.ravel(), ys.ravel()])
+    h = 3.0 + math.tan(math.radians(30)) * (4.5 - np.abs(xy[:, 1]))
+    h[xy[:, 0] > 5.0] = 9.0  # a crown over one end of the roof (13 % of the cells)
+    first = es.fit_roof(xy, h, rect)
+    assert first is not None and first.rms_m > es.MAX_FIT_RMS_M
+    got = es._robust_fit(first, xy, h, rect, 0.7)
+    assert got.rms_m < 0.1 and got.cells < first.cells and got.kind == "gable"
+    assert got.cells >= 0.7 * len(h)
+    # Where fewer cells than the share stay on it, the first fit stands, as it was.
+    assert es._robust_fit(first, xy, h, rect, 0.95) is first
+    # A roof the first fit already reads is not refitted.
+    for grid in (house("gable"), crowned()):
+        assert es.derive(grid, robust_share=0.8).record() == es.derive(grid).record()
+
+
+def test_kept_to_the_footprint_always_where_there_is_one() -> None:
+    grid = house("gable", quantum=0.01)
+    grid["footprint"] = footprint_ring(grid, 0.0, 0.0, 7.0, 4.5)
+    assert es.derive(grid).kept_to_footprint is None
+    note = es.derive(grid, keep_always=True).kept_to_footprint
+    assert note is not None and note["why"] == "always"
+    # Cut or larger still say so.
+    cut = house("gable", quantum=0.01, extra=[(9.0, 0.0, 5.0, 2.0, 6.0)])
+    cut["footprint"] = footprint_ring(cut, 0.0, 0.0, 7.0, 4.5)
+    kept = es.derive(cut, keep_always=True).kept_to_footprint
+    assert kept is not None and kept["why"] == "cut"
+
+
+def test_on_a_refusal_only_never_changes_a_draft() -> None:
+    grid = crowned()
+    plain = es.derive(grid)
+    assert plain.roof_kind is not None
+    changed = es.derive(grid, rough_m=0.6)
+    assert changed.record() != plain.record()
+    assert es.derive(grid, rough_m=0.6, on_refusal=True).record() == plain.record()
+    # A refusal is tried again with the candidates.
+    t = t_house(0.6)
+    assert es.derive(t, snap_m=1.5, on_refusal=True).roof_kind == "compound"
+    # A building not read (no building, cut) is not tried again: a crown to the grid's edge
+    # that rough cells taken off the building would free stays cut.
+    edge = crowned(reach=99.0)
+    assert es.derive(edge).code == E.AERIAL_CUT
+    assert es.derive(edge, rough_m=0.6, rough_use="mask").roof_kind == "gable"
+    assert es.derive(edge, rough_m=0.6, rough_use="mask", on_refusal=True).code == E.AERIAL_CUT
+
+
+def test_the_candidates_are_off_by_default() -> None:
+    """Section 185 adopted none: at their defaults the method is section 176's (and 179's
+    options at theirs), record for record, on a gable, a hip, an L and the turned T."""
+    for grid in (
+        house("gable"),
+        house("hip", quantum=0.01),
+        house("gable", wing=(4, 6, 8, 6)),
+        crowned(),
+        t_house(0.6),
+    ):
+        assert (
+            es.derive(grid).record()
+            == es.derive(
+                grid,
+                snap_m=0.0,
+                rough_m=None,
+                rough_use="fit",
+                robust_share=None,
+                keep_always=False,
+                on_refusal=False,
+            ).record()
+        )

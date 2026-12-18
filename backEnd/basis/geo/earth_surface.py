@@ -100,12 +100,18 @@ RIM_CELLS: Final = 1
 #: within this of the fitted eave are the ones the eave is read on.
 EDGE_NEAR_M: Final = 0.5
 
+#: The fewest neighbours a cell's roughness is read on (:func:`roughness`), of the 25 of its
+#: 5 x 5 square: a plane through fewer is not a surface's.
+ROUGH_MIN_CELLS: Final = 9
+
 RoofKind = Literal["flat", "gable", "hip", "compound"]
 OutlineHow = Literal["regular", "cells", "squared"]
 GroundHow = Literal["plane", "level"]
 #: Where the eave's height comes from: the fitted primitive (the default) or the outermost ring
 #: of raised cells (:func:`_edge_eave`, EVAL_REPORT 179).
 EaveFrom = Literal["fit", "edge"]
+#: Where rough cells are left out (EVAL_REPORT 185): of the roof's fit, or of the building.
+RoughUse = Literal["fit", "mask"]
 #: The lower envelope's tolerance: a reading this far above the plane still rests on it (the
 #: readings are whole metres), and the share of the grid it may not shrink under.
 ENVELOPE_M: Final = 0.5
@@ -347,12 +353,38 @@ def _bic(fits: Sequence[RoofFit]) -> float:
     return n * math.log(max(rss / max(n, 1), 1e-6)) + params * math.log(max(n, 2))
 
 
-def _slabs(ring: Sequence[Point], theta: float, axis: int) -> list[Rect]:
+def _snapped(xs: Sequence[float], snap_m: float) -> list[float]:
+    """Cut positions closer than ``snap_m`` taken as one (EVAL_REPORT 185): a group starts at
+    a position and takes the ones after it within ``snap_m`` of its start (no chain grows past
+    that); the group at either end of the outline stands at that end, any other at its mean.
+    A footprint's jog narrower than a wing could be (the outline's corners half a metre apart
+    where two walls nearly line up) is generalised away before the cut, as the decomposition
+    literature generalises a footprint first (Kada and McKinley 2009; Kada 2007)."""
+    groups: list[list[float]] = []
+    for x in xs:
+        if groups and x - groups[-1][0] < snap_m:
+            groups[-1].append(x)
+        else:
+            groups.append([x])
+    out: list[float] = []
+    for k, g in enumerate(groups):
+        if k == 0:
+            out.append(g[0])
+        elif k == len(groups) - 1:
+            out.append(g[-1])
+        else:
+            out.append(sum(g) / len(g))
+    return out
+
+
+def _slabs(ring: Sequence[Point], theta: float, axis: int, snap_m: float = 0.0) -> list[Rect]:
     """A rectilinear ring (edges along ``theta`` and ``theta + 90`` degrees) cut into
     rectangles by lines through its corners across ``axis`` (0: cuts at each corner's x in
     the building's frame; 1: at each y), neighbouring slabs of the same span merged: an L or a
     T comes apart into its wings (the cell decomposition of Kada and McKinley 2009). Empty
-    when a slab crosses the ring more than once (a U, a courtyard)."""
+    when a slab crosses the ring more than once (a U, a courtyard). ``snap_m`` (EVAL_REPORT
+    185; 0, the method of section 176, cuts at every corner): cut positions closer than that
+    are one cut (:func:`_snapped`)."""
     q = np.asarray(ring, dtype=np.float64)
     c, s_ = math.cos(-theta), math.sin(-theta)
     rot = np.array([[c, -s_], [s_, c]])
@@ -360,6 +392,8 @@ def _slabs(ring: Sequence[Point], theta: float, axis: int) -> list[Rect]:
     if axis == 1:
         p = p[:, ::-1]
     xs = sorted({round(float(x), 6) for x in p[:, 0]})
+    if snap_m > 0:
+        xs = _snapped(xs, snap_m)
     n = len(p)
     spans: list[tuple[float, float, float, float]] = []  # x0, x1, y0, y1
     for x0, x1 in zip(xs, xs[1:], strict=False):
@@ -412,7 +446,11 @@ class Piece:
 
 
 def fit_compound(
-    xy: NDArray[np.float64], h: NDArray[np.float64], ring: Sequence[Point]
+    xy: NDArray[np.float64],
+    h: NDArray[np.float64],
+    ring: Sequence[Point],
+    *,
+    snap_m: float = 0.0,
 ) -> list[Piece] | None:
     """A roof of two to :data:`MAX_PIECES` wings: the squared outline cut into rectangles both
     ways (:func:`_slabs`), a primitive fitted on each wing's cells (:func:`fit_roof`); the cut
@@ -426,7 +464,7 @@ def fit_compound(
     theta = math.atan2(float(along[1]), float(along[0]))
     best: tuple[float, list[Piece]] | None = None
     for axis in (0, 1):
-        rects = _slabs(ring, theta, axis)
+        rects = _slabs(ring, theta, axis, snap_m)
         if not 2 <= len(rects) <= MAX_PIECES:
             continue
         pieces: list[Piece] = []
@@ -469,6 +507,7 @@ def _keep_to_footprint(
     raised: NDArray[np.bool_],
     mask: NDArray[np.bool_],
     margin_m: float | None = None,
+    always: bool = False,
 ) -> tuple[NDArray[np.bool_], dict[str, Any]] | None:
     """The building kept to the footprint on record (the lidar's rule, EVAL_REPORT 154,
     :func:`basis.geo.shell.derive_kept`): where the raised surface under the pin runs to the
@@ -478,7 +517,9 @@ def _keep_to_footprint(
     ``clear``) and only the raised cells within 2 m of it, joined to the pin's, are kept.
     ``(mask, note)``, or None: no footprint, no need, or nothing kept under the pin.
     ``margin_m``: the margin round the moved footprint (default the lidar's,
-    :data:`basis.geo.shell.KEEP_MARGIN_M`; EVAL_REPORT 179 measured a narrower one)."""
+    :data:`basis.geo.shell.KEEP_MARGIN_M`; EVAL_REPORT 179 measured a narrower one).
+    ``always`` (EVAL_REPORT 185): kept to the footprint whenever there is one, not only where
+    the raised surface is cut or too large."""
     from scipy import ndimage
 
     from basis.geo import shell as lidar_shell
@@ -500,7 +541,7 @@ def _keep_to_footprint(
         return None
     cut = bool(mask[0, :].any() or mask[-1, :].any() or mask[:, 0].any() or mask[:, -1].any())
     before = float(mask.sum()) * step * step
-    if not cut and before <= lidar_shell.KEEP_OVER * area:
+    if not always and not cut and before <= lidar_shell.KEEP_OVER * area:
         return None
     gi, gj = np.meshgrid(np.arange(mask.shape[0]), np.arange(mask.shape[1]), indexing="ij")
     foot = lidar_shell.points_in_ring(grid.xy(gi.ravel(), gj.ravel()), ring).reshape(mask.shape)
@@ -519,7 +560,7 @@ def _keep_to_footprint(
     return kept, {
         "method": "basis.geo.earth_surface (EVAL_REPORT 176), the rule of EVAL_REPORT 154",
         "source": "the aerial 3D surface",
-        "why": "cut" if cut else "larger",
+        "why": "cut" if cut else ("larger" if before > lidar_shell.KEEP_OVER * area else "always"),
         "roof_before_m2": round(before, 1),
         "footprint_m2": round(area, 1),
         "over": lidar_shell.KEEP_OVER,
@@ -785,6 +826,60 @@ def _edge_eave(
     return float(np.median(hh[near]))
 
 
+def roughness(
+    h: NDArray[np.float64], cells: NDArray[np.bool_], half: int = 2
+) -> NDArray[np.float64]:
+    """Each cell's roughness (EVAL_REPORT 185): the root-mean-square residual of a plane fitted
+    by least squares to the heights ``h`` of ``cells`` in the square of ``2 * half + 1`` cells
+    round it (the cell's own included), NaN where fewer than :data:`ROUGH_MIN_CELLS` of them
+    are ``cells`` or the cell is not one. A roof's face is a plane, so its cells read the
+    whole-metre rounding alone (about 0.29 m) and a ridge or a hip a little more; a crown's
+    are a dome, a bump or noise. The planarity test of the lidar shell
+    (:data:`basis.geo.shell.PLANAR_STD_M`, after lasclassify's ``-planar``) on a grid."""
+    out = np.full(h.shape, np.nan)
+    ok = cells & np.isfinite(h)
+    nx, ny = h.shape
+    square = np.meshgrid(np.arange(-half, half + 1), np.arange(-half, half + 1), indexing="ij")
+    di, dj = square[0].ravel(), square[1].ravel()
+    for i, j in zip(*np.nonzero(ok), strict=True):
+        wi, wj = i + di, j + dj
+        inside = (wi >= 0) & (wi < nx) & (wj >= 0) & (wj < ny)
+        wi, wj, oi, oj = wi[inside], wj[inside], di[inside], dj[inside]
+        use = ok[wi, wj]
+        if int(use.sum()) < ROUGH_MIN_CELLS:
+            continue
+        zz = h[wi[use], wj[use]]
+        a = np.column_stack([np.ones(len(zz)), oi[use], oj[use]]).astype(np.float64)
+        coef, *_ = np.linalg.lstsq(a, zz, rcond=None)
+        out[i, j] = float(np.sqrt(np.mean((zz - a @ coef) ** 2)))
+    return out
+
+
+def _robust_fit(
+    fit: RoofFit,
+    xy: NDArray[np.float64],
+    h: NDArray[np.float64],
+    rectangle: Sequence[Point],
+    share: float,
+) -> RoofFit:
+    """A primitive refitted without the cells far off it (EVAL_REPORT 185): the trim a wing
+    of :func:`fit_compound` gets (cells over :data:`TRIM_M` or 2.5 times the residual off the
+    fit left out, up to :data:`TRIMS` times), kept only where at least ``share`` of the cells
+    stay on it (the inlier share of RANSAC; a roof that is mostly something else is not this
+    one: the trim stops before it would leave fewer). Otherwise the first fit, as it was."""
+    best = fit
+    for _ in range(TRIMS):
+        off = np.abs(h - roof_height(best, rectangle, xy))
+        near = off <= max(TRIM_M, 2.5 * best.rms_m)
+        if near.sum() < max(6, share * len(h)) or near.sum() == len(near):
+            break
+        refit = fit_roof(xy[near], h[near], rectangle)
+        if refit is None:
+            break
+        best = refit
+    return best
+
+
 def cut_sides(record: Mapping[str, Any], pin: tuple[float, float] | None = None) -> tuple[str, ...]:
     """The sides of the grid read so far that the building under the pin runs to, for the
     capture to read further (:func:`basis.capture.surface.band`); empty when it does not, or
@@ -806,6 +901,12 @@ def derive(
     rim_cells: int = RIM_CELLS,
     eave_from: EaveFrom = "fit",
     keep_margin_m: float | None = None,
+    snap_m: float = 0.0,
+    rough_m: float | None = None,
+    rough_use: RoughUse = "fit",
+    robust_share: float | None = None,
+    keep_always: bool = False,
+    on_refusal: bool = False,
 ) -> EarthShell:
     """The outside read from a stored grid (module doc). ``pin``: (lat, lon), default the
     grid's target. ``how``: the outline (:func:`_outline`); ``ground``: a plane or one level
@@ -819,8 +920,36 @@ def derive(
     (:data:`RIM_CELLS`; the mesh rounds a roof's edge down, section 176.6, h013);
     ``eave_from``, the eave from the fitted primitive (``fit``) or from the outermost ring of
     raised cells the primitive puts at its eave (``edge``, :func:`_edge_eave`);
-    ``keep_margin_m``, the margin of the footprint rule (default the lidar's 2 m)."""
+    ``keep_margin_m``, the margin of the footprint rule (default the lidar's 2 m).
+
+    The candidates EVAL_REPORT 185 measured against wings and trees, each off at its default:
+    ``snap_m``, cut positions of a compound roof closer than this taken as one
+    (:func:`_snapped`); ``rough_m``, cells rougher than this (:func:`roughness`) left out of
+    the roof's fit (``rough_use="fit"``) or of the building (``"mask"``); ``robust_share``, a
+    single primitive refitted without the cells far off it (as a wing is), kept where at
+    least this share of the cells stays; ``keep_always``, the building kept to the footprint
+    on record whenever there is one; ``on_refusal``, the candidates tried only where the
+    method without them reads the building and refuses its roof (a draft it makes is never
+    changed)."""
     from scipy import ndimage
+
+    candidates = snap_m > 0 or rough_m is not None or robust_share is not None or keep_always
+    if on_refusal and candidates:
+        plain = derive(
+            record,
+            pin,
+            how=how,
+            ground=ground,
+            compound=compound,
+            keep=keep,
+            open_cells=open_cells,
+            raised_m=raised_m,
+            rim_cells=rim_cells,
+            eave_from=eave_from,
+            keep_margin_m=keep_margin_m,
+        )
+        if plain.code is not None or plain.roof_kind is not None:
+            return plain
 
     try:
         grid = grid_of(record, pin)
@@ -882,10 +1011,20 @@ def derive(
     kept: dict[str, Any] | None = None
     if keep:
         found = _keep_to_footprint(
-            grid, record.get("footprint"), raised, mask, margin_m=keep_margin_m
+            grid, record.get("footprint"), raised, mask, margin_m=keep_margin_m, always=keep_always
         )
         if found is not None:
             mask, kept = found
+    rough: NDArray[np.bool_] | None = None
+    if rough_m is not None:
+        final = plane[0] + plane[1] * all_xy[..., 0] + plane[2] * all_xy[..., 1]
+        rough_of = roughness(z - final, raised)
+        rough = np.isfinite(rough_of) & (rough_of > rough_m)
+        if rough_use == "mask":
+            smooth = mask & ~rough
+            start = _seed(grid, smooth)
+            if start is not None:
+                mask = _component(smooth, start)
     if open_cells > 0:
         # Strips under about 1.8 m wide (a fence, a hedge, a wall along the house) are not the
         # roof: opened off with a square (which leaves a rectangle's corners as they are), the
@@ -967,11 +1106,15 @@ def derive(
         np.asarray(ndimage.binary_erosion(mask, iterations=rim_cells), dtype=bool)[ii, jj]
         & has_height
     )
+    if rough is not None and rough_use == "fit":
+        interior &= ~rough[ii, jj]
     fit = fit_roof(seen[interior], h[interior], rectangle) if interior.sum() >= 6 else None
+    if robust_share is not None and fit is not None and fit.rms_m > MAX_FIT_RMS_M:
+        fit = _robust_fit(fit, seen[interior], h[interior], rectangle, robust_share)
     # No one primitive fits: the roof's wings, each its own (an L, a T; section 176.5).
     pieces: list[Piece] | None = None
     if compound and how == "regular" and interior.sum() >= 12:
-        pieces = fit_compound(seen[interior], h[interior], _scaled(traced, first))
+        pieces = fit_compound(seen[interior], h[interior], _scaled(traced, first), snap_m=snap_m)
         if pieces and fit is not None and fit.rms_m <= MAX_FIT_RMS_M:
             # Both fit: the wings only where they explain the heights better for their extra
             # parameters (BIC; a flat block over an L fits within the limit, section 176.5).
