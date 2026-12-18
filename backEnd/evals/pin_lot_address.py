@@ -226,9 +226,23 @@ def site_line(props: Mapping[str, Any], fields: Sequence[str]) -> str:
     return " ".join(parts)
 
 
-def compare(typed: str, site: str) -> dict[str, Any]:
+def _name_and_type(street: str) -> tuple[str, str | None]:
+    """A street in its one spelling as its name and its USPS street type, when it ends in one
+    and has a name before it ("EXAMPLE RD": EXAMPLE, RD; "EXAMPLE": EXAMPLE, None)."""
+    from basis.geo import pin_check as pc
+
+    tokens = street.split()
+    if len(tokens) > 1 and tokens[-1] in set(pc.SUFFIXES.values()):
+        return " ".join(tokens[:-1]), tokens[-1]
+    return street, None
+
+
+def compare(typed: str, site: str, *, type_dropped: bool = False) -> dict[str, Any]:
     """How a lot's site address stands against the typed line (module docstring):
-    ``{"class", "how"}``; ``class`` is ``typed_unusable`` when the typed line has no number."""
+    ``{"class", "how"}``; ``class`` is ``typed_unusable`` when the typed line has no number.
+    ``type_dropped`` is the what-if of section 197.6, not part of the frozen rule: a roll that
+    writes the street without its type ("10 EXAMPLE" for Example Road) is the typed street where
+    exactly one of the two names a type and the names are equal."""
     from basis.geo import pin_check as pc
     from basis.geo import pin_parcel as pp
 
@@ -252,6 +266,15 @@ def compare(typed: str, site: str) -> dict[str, Any]:
         )
         if slip and same_number:
             return {"class": SAME, "how": "close_spelling"}
+        if type_dropped:
+            (typed_name, typed_type), (site_name, site_type) = (
+                _name_and_type(loose_typed),
+                _name_and_type(loose_site),
+            )
+            if typed_name == site_name and (typed_type is None) != (site_type is None):
+                if same_number:
+                    return {"class": SAME, "how": "type_dropped"}
+                return {"class": OTHER_NUMBER, "how": None}
         return {"class": OTHER_STREET, "how": None}
     if same_number:
         return {"class": OTHER_DIRECTION, "how": None}
@@ -345,6 +368,8 @@ def reading(
     at: Sequence[float],
     outline: Sequence[Sequence[float]] | None = None,
     label_at: Sequence[float] | None = None,
+    *,
+    type_dropped: bool = False,
 ) -> dict[str, Any]:
     """The lots a layer returned, read for one named building (pure; module docstring).
 
@@ -361,8 +386,9 @@ def reading(
     share = [_holds(f, samples) / len(samples) for f in lots]
     holds = [_holds(f, [at]) == 1 for f in lots]
     lines = [site_line(f.get("properties") or {}, layer.address_fields) for f in lots]
-    classes = [compare(typed, line)["class"] for line in lines]
-    hows = [compare(typed, line)["how"] for line in lines]
+    compared = [compare(typed, line, type_dropped=type_dropped) for line in lines]
+    classes = [c["class"] for c in compared]
+    hows = [c["how"] for c in compared]
     touched = [s > 0 for s in share]
     under = [c for c, s in zip(classes, share, strict=True) if s >= SHARE]
     if any(c == SAME and t for c, t in zip(classes, touched, strict=True)):
@@ -443,6 +469,8 @@ async def read_lots(
     outline: Sequence[Sequence[float]] | None,
     label_at: Sequence[float] | None,
     timing: dict[str, float],
+    *,
+    type_dropped: bool = False,
 ) -> dict[str, Any]:
     """The reading from the first covering layer that answers with lots; ``silent`` when no
     layer covers the point, none answers, or none has a lot within reach."""
@@ -468,7 +496,7 @@ async def read_lots(
         if not features:
             continue
         lots = [f for f in features if isinstance(f, dict)]
-        got = reading(lots, layer, typed, at, outline, label_at)
+        got = reading(lots, layer, typed, at, outline, label_at, type_dropped=type_dropped)
         props = answer.get("properties")
         got["truncated"] = bool(
             answer.get("exceededTransferLimit")
@@ -590,12 +618,16 @@ async def run_run(args: argparse.Namespace) -> int:
     checks = load_checks(args)
     layers = load_layers(args)
     verdicts, rings = load_verdicts(args, checks)
-    path = args.out / f"rows_{args.half}.json"
+    whatif = getattr(args, "whatif", None)
+    if whatif is not None and not all((args.out / f"rows_{h}.json").is_file() for h in HALVES):
+        print("refused: a what-if is read only after both halves are scored on the frozen rule")
+        return 2
+    path = args.out / (f"rows_{args.half}.json" if whatif is None else f"rows_whatif_{whatif}.json")
     done: dict[str, Any] = _read(path) if path.is_file() and not args.again else {}
     timing_path = args.out / "timing.json"
     timing: dict[str, float] = _read(timing_path) if timing_path.is_file() else {}
     client = pd.disk_client(args.answers)
-    todo = [c for c in checks if args.half == "all" or c["half"] == args.half]
+    todo = [c for c in checks if whatif is not None or args.half in ("all", c["half"])]
     try:
         for n, c in enumerate(todo):
             if c["key"] in done:
@@ -619,7 +651,14 @@ async def run_run(args: argparse.Namespace) -> int:
                 silent(None, "no_point")
                 if at is None
                 else await read_lots(
-                    client, layers, c["line"], at, check.get("outline"), c["label_at"], timing
+                    client,
+                    layers,
+                    c["line"],
+                    at,
+                    check.get("outline"),
+                    c["label_at"],
+                    timing,
+                    type_dropped=whatif == "type_dropped",
                 )
             )
             done[c["key"]] = {**base, "truth": truth_of(c, verdicts, rings), "lot": lot}
@@ -634,8 +673,9 @@ async def run_run(args: argparse.Namespace) -> int:
         _write(timing_path, timing)
     meta_path = args.out / "run_meta.json"
     meta = _read(meta_path) if meta_path.is_file() else {}
-    was = meta.get(args.half, {"asked": 0, "seconds": 0.0})
-    meta[args.half] = {
+    name = args.half if whatif is None else f"whatif_{whatif}"
+    was = meta.get(name, {"asked": 0, "seconds": 0.0})
+    meta[name] = {
         "asked": was["asked"] + asked,
         "seconds": round(was["seconds"] + seconds, 1),
         "checks": len(done),
@@ -839,6 +879,25 @@ def run_report(args: argparse.Namespace) -> int:
     timing_path = args.out / "timing.json"
     doc = summarize(rows, _read(timing_path) if timing_path.is_file() else {})
     doc["frozen"] = _read(args.out / "frozen.json")
+    whatif_path = args.out / "rows_whatif_type_dropped.json"
+    if whatif_path.is_file():
+        after = _read(whatif_path)
+        doc["whatif_type_dropped"] = {
+            "not_frozen": "seen after the held-out half was scored; no fresh house tests it",
+            "tables": summarize(after, {})["tables"],
+            "changed": {
+                key: {
+                    "before": [rows[key]["lot"]["under"], rows[key]["lot"]["elsewhere"]],
+                    "after": [r["lot"]["under"], r["lot"]["elsewhere"]],
+                    "truth": r["truth"]["with_verdicts"],
+                    "flags": [c for c in CANDIDATES if r["lot"]["flags"][c]],
+                }
+                for key, r in sorted(after.items())
+                if r["lot"] is not None
+                and (r["lot"]["under"], r["lot"]["elsewhere"])
+                != (rows[key]["lot"]["under"], rows[key]["lot"]["elsewhere"])
+            },
+        }
     meta_path = args.out / "run_meta.json"
     doc["requests"] = _read(meta_path) if meta_path.is_file() else None
     for key, row in sorted(rows.items()):
@@ -867,6 +926,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("stage", choices=("run", "freeze", "compare", "report"))
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--half", choices=(*HALVES, "all"), default="dev")
+    p.add_argument("--whatif", choices=("type_dropped",), help="section 197.6; not frozen")
     p.add_argument("--checks195", type=Path, help="section 195's checks.json")
     p.add_argument("--cases195", type=Path, help="section 177's cases.json")
     p.add_argument("--checks196", type=Path, help="section 196's checks.json")

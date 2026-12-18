@@ -172,6 +172,47 @@ def test_a_typed_line_without_a_number_is_never_compared() -> None:
     assert ev.compare("Example Farm, Springfield", "12 EXAMPLE RD")["class"] == "typed_unusable"
 
 
+@pytest.mark.parametrize(
+    ("typed", "site", "frozen", "whatif", "how"),
+    [
+        # The h057 spelling: the roll writes the street without its type.
+        ("12 Example Road", "12 EXAMPLE", "other_street", "same", "type_dropped"),
+        ("12 Example Road", "10 EXAMPLE", "other_street", "other_number", None),
+        ("12 Example", "12 EXAMPLE RD", "other_street", "same", "type_dropped"),
+        # Two different types are two streets either way.
+        ("12 Example Road", "12 EXAMPLE ST", "other_street", "other_street", None),
+        ("12 Example Road", "10 EXAMPLE ST", "other_street", "other_street", None),
+        # Neither names a type, or the names differ: nothing is forgiven.
+        ("12 Example", "12 SAMPLE", "other_street", "other_street", None),
+        ("12 Example Road", "12 EXAMPLE RD SPRINGFIELD", "other_street", "other_street", None),
+        ("12 Example Road", "12 OTHER", "other_street", "other_street", None),
+        ("12 Example", "12 EXAMPLE SPRINGFIELD", "other_street", "other_street", None),
+        # A street named by a type word alone has a name: "Park" is Park Avenue's name.
+        ("12 Park Avenue", "12 PARK", "other_street", "same", "type_dropped"),
+        # What already matched, or was already classed, is untouched.
+        ("12 Example Road", "12 EXAMPLE RD", "same", "same", "exact"),
+        ("12 Example Road", "14 EXAMPLE RD", "other_number", "other_number", None),
+        ("12 Example Road", "", "no_address", "no_address", None),
+    ],
+)
+def test_the_what_if_forgives_a_dropped_street_type_and_nothing_else(
+    typed: str, site: str, frozen: str, whatif: str, how: str | None
+) -> None:
+    assert ev.compare(typed, site)["class"] == frozen
+    assert ev.compare(typed, site, type_dropped=True) == {"class": whatif, "how": how}
+
+
+def test_the_what_if_is_not_in_the_frozen_rule() -> None:
+    assert "type_dropped" not in json.dumps(ev.RULE)
+    features = [lot("10 EXAMPLE", *LEFT), lot("12 EXAMPLE", *RIGHT)]
+    frozen = ev.reading(features, LAYER, TYPED, centre(HOUSE), HOUSE)
+    assert (frozen["under"], frozen["elsewhere"]) == ("other_street", 0)
+    assert frozen["flags"] == {**dict.fromkeys(ev.CANDIDATES, False), "differs": True}
+    after = ev.reading(features, LAYER, TYPED, centre(HOUSE), HOUSE, type_dropped=True)
+    assert (after["under"], after["elsewhere"]) == ("other_number", 1)
+    assert all(after["flags"].values())
+
+
 def test_the_lots_under_a_building_as_one_class() -> None:
     assert ev.lot_class([]) == "no_lot"
     assert ev.lot_class(["no_address", "no_address"]) == "no_address"
@@ -878,6 +919,41 @@ def test_a_run_reads_named_checks_only_resumes_and_adds_up_its_requests(
     assert clients[1].asked == 0
     assert json.loads((a.out / "run_meta.json").read_text())["all"]["asked"] == 2
     assert json.loads((a.out / "rows_all.json").read_text()) == rows
+
+
+def test_a_what_if_is_read_only_after_both_halves_and_kept_apart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from evals import pin_dwelling as pd
+
+    a = stored(tmp_path)
+    a.whatif = "type_dropped"
+    a.out.mkdir()
+    (a.out / "frozen.json").write_text(json.dumps({"rule_sha256": ev.rule_hash()}))
+    answers = {
+        f"{LAYER.url}/query": collection(lot("10 EXAMPLE", *LEFT), lot("12 EXAMPLE", *RIGHT))
+    }
+
+    class Client(FakeClient):
+        seconds = 0.0
+
+        async def aclose(self) -> None:
+            return None
+
+    monkeypatch.setattr(pd, "disk_client", lambda path: Client(answers))
+    monkeypatch.setattr(ev, "load_layers", lambda args: [LAYER])
+    assert asyncio.run(ev.run_run(a)) == 2
+    (a.out / "rows_dev.json").write_text("{}")
+    assert asyncio.run(ev.run_run(a)) == 2
+    (a.out / "rows_heldout.json").write_text("{}")
+    assert asyncio.run(ev.run_run(a)) == 0
+    assert json.loads((a.out / "rows_dev.json").read_text()) == {}
+    assert not (a.out / "rows_all.json").exists()
+    rows = json.loads((a.out / "rows_whatif_type_dropped.json").read_text())
+    assert len(rows) == 3
+    assert rows["195:s140:h1:census"]["lot"]["under"] == "other_number"
+    assert rows["195:s140:h1:census"]["lot"]["elsewhere"] == 1
+    assert set(json.loads((a.out / "run_meta.json").read_text())) == {"whatif_type_dropped"}
 
 
 def test_the_two_halves_together_are_held_against_the_repeat(tmp_path: Path) -> None:
