@@ -3,7 +3,9 @@
 A side's count is the largest count of any one of its photos; a photo in a group named for no
 side adds nothing and is named; a side no photo shows is named, never filled; the rule stands
 aside where the groups do not say the sides, and the counted-items rule then counts as
-before.
+before. With image matching (EVAL_REPORT 192, ``COUNTED_SIDES_TIE``) a photo tied to a side
+counts toward it and says so; two sides or a refusal leave it untied; without it the records
+are the rule's, byte for byte.
 """
 
 from __future__ import annotations
@@ -286,3 +288,157 @@ def test_off_is_the_rule_before() -> None:
             for _ in range(rng.randint(0, 8))
         ]
         assert ci.plan(rows, "once", None) == ci.plan(rows, "once")
+
+
+# ------------------------------------------------------------------ tied by image match (192)
+
+KEYS = sorted(ci.OPENINGS)
+PARKING = photo("Parking Lot", "08.jpg", window=4)
+LEFT_DOC = HOUSE[2].document
+
+
+def tied(side: str, score: int = 18, second: int = 5) -> os_.PhotoTie:
+    return os_.PhotoTie(
+        outcome="tied",
+        side=side,
+        score=score,
+        second=second,
+        threshold=14,
+        matched=LEFT_DOC,
+        matched_file="Property Left Side.jpg",
+        spread=0.06,
+    )
+
+
+def test_no_ties_is_byte_for_byte_the_rule_without_them() -> None:
+    """``ties=None`` (the setting off) gives the same records as section 191's rule, with no
+    ``ties`` key and no ``tied_by`` on any photo, whatever else is in the house."""
+    photos = [*HOUSE, PARKING]
+    before = os_.by_side(photos, KEYS)
+    off = os_.by_side(photos, KEYS, None)
+    assert {k: v.record() for k, v in off.counts.items()} == {
+        k: v.record() for k, v in before.counts.items()
+    }
+    for count in off.counts.values():
+        assert "ties" not in count.record()
+        assert all("tied_by" not in p for s in count.record()["sides"] for p in s["photos"])
+        assert os_.TIED_REASON not in " ".join(count.reasons())
+
+
+def test_a_photo_tied_by_image_match_counts_toward_its_side() -> None:
+    found = os_.by_side([*HOUSE, PARKING], KEYS, {PARKING.document: tied("left")})
+    window = found.counts["window"]
+    # The left side's largest photo is now the parking lot's (4 over its own 2).
+    assert [(s.side, s.count) for s in window.sides] == [("front", 4), ("left", 4), ("right", 3)]
+    assert window.count == 11
+    left = window.record()["sides"][1]
+    parking = next(p for p in left["photos"] if p["group"] == "Parking Lot")
+    assert parking["tied_by"] == os_.TIED_BY == "image_match"
+    assert (parking["score"], parking["matched"], parking["matched_file"]) == (
+        18,
+        str(LEFT_DOC),
+        "Property Left Side.jpg",
+    )
+    # A photo tied by its group's name carries no tie fields.
+    assert all("tied_by" not in p for p in left["photos"] if p["group"] != "Parking Lot")
+    # No longer untied (the gas meter still is); the row says which group was tied.
+    assert window.untied == (("Gas Meter", 1),)
+    assert window.reasons() == [
+        "measure:SIDE_NOT_PHOTOGRAPHED:rear",
+        "site:COUNT_UNTIED_VIEWS:Gas Meter",
+        "site:COUNT_VIEW_TIED:Parking Lot -> left",
+    ]
+    assert [code_for_reason(r) for r in window.reasons()] == [
+        "BASIS-ASSETS-026",
+        "BASIS-CHECK-078",
+        "BASIS-CHECK-079",
+    ]
+    assert "left 4 (the largest of 2 photos, 1 tied by image match)" in window.words()
+    (attempt,) = window.record()["ties"]
+    assert attempt["group"] == "Parking Lot" and attempt["outcome"] == "tied"
+    assert attempt["document"] == str(PARKING.document)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        os_.PhotoTie("two_sides", None, 20, 16, 14, LEFT_DOC, "x.jpg", 0.1, ("left", "rear")),
+        os_.PhotoTie("refused", None, 9, 4, 14, LEFT_DOC, "x.jpg", 0.05),
+        os_.PhotoTie("refused", None, 0, 0, 14, note="the photo could not be read"),
+    ],
+)
+def test_two_sides_or_a_refusal_leaves_the_photo_untied_and_kept(answer: os_.PhotoTie) -> None:
+    found = os_.by_side([*HOUSE, PARKING], KEYS, {PARKING.document: answer})
+    window = found.counts["window"]
+    assert window.count == 9  # as without the match
+    assert ("Parking Lot", 4) in window.untied
+    assert not any(r.startswith(os_.TIED_REASON) for r in window.reasons())
+    (attempt,) = window.record()["ties"]
+    assert attempt["outcome"] == answer.outcome and attempt["side"] is None
+    if answer.sides:
+        assert attempt["sides"] == ["left", "rear"]
+    if answer.note:
+        assert attempt["note"] == answer.note
+
+
+def test_only_the_photo_tied_joins_a_side_not_its_whole_group() -> None:
+    other = photo("Parking Lot", "08b.jpg", window=6)
+    found = os_.by_side(
+        [*HOUSE, PARKING, other],
+        KEYS,
+        {
+            PARKING.document: tied("left"),
+            other.document: os_.PhotoTie("refused", None, 3, 2, 14),
+        },
+    )
+    window = found.counts["window"]
+    left = next(s for s in window.sides if s.side == "left")
+    assert [p.file for p in left.photos] == ["08.jpg", "Property Left Side.jpg"]
+    assert ("Parking Lot", 6) in window.untied
+
+
+def test_a_tied_photo_showing_more_than_the_sides_counts_instead_of_standing_aside() -> None:
+    """Untied, a parking-lot photo of 20 windows makes the rule stand aside for the label (it
+    shows more than the sides together); tied to the left, it is the left side's count."""
+    big = photo("Parking Lot", "08.jpg", window=20)
+    assert os_.by_side([*HOUSE, big], KEYS).stood_aside("window") is not None
+    found = os_.by_side([*HOUSE, big], KEYS, {big.document: tied("left")})
+    assert found.stood_aside("window") is None
+    assert found.counts["window"].count == 4 + 20 + 3
+
+
+def test_a_tie_does_not_change_the_order_independence() -> None:
+    photos = [*HOUSE, PARKING]
+    ties = {PARKING.document: tied("left")}
+    first = {k: v.record() for k, v in os_.by_side(photos, KEYS, ties).counts.items()}
+    for seed in range(5):
+        shuffled = list(photos)
+        random.Random(seed).shuffle(shuffled)
+        again = os_.by_side(shuffled, KEYS, ties).counts
+        assert {k: v.record() for k, v in again.items()} == first
+
+
+def test_the_references_are_the_photos_named_for_a_side() -> None:
+    named, loose = os_.references([*HOUSE, PARKING])
+    assert [(side, p.group) for side, p in named] == [
+        ("front", "Property Front"),
+        ("front", "Property Front"),
+        ("left", "Property Left Side"),
+        ("right", "Property Right Side"),
+    ]
+    assert [p.group for p in loose] == ["Gas Meter", "Parking Lot"]
+
+
+def test_a_tied_photo_joins_only_the_labels_it_shows() -> None:
+    """The parking lot shows windows and no door: the door's count, record and reasons are
+    the rule's own, with no tie in them (192.7: on the client the door rows were flagged
+    otherwise)."""
+    ties = {PARKING.document: tied("left")}
+    with_tie = os_.by_side([*HOUSE, PARKING], KEYS, ties)
+    without = os_.by_side([*HOUSE, PARKING], KEYS, None)
+    for key in ("exterior_door", "garage_door"):
+        record = with_tie.counts[key].record()
+        assert record.pop("ties") == []
+        assert record == without.counts[key].record()
+        assert with_tie.counts[key].reasons() == without.counts[key].reasons()
+    assert len(with_tie.counts["window"].record()["ties"]) == 1

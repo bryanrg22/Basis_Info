@@ -1741,6 +1741,14 @@ Behind `COUNTED_SIDES` (off; with `COUNTED_ITEMS=once`). Nothing on screen uses 
   at the rooms review should tie it; that path was not tested in 191.
 * **Dates.** Each photo's `taken` is null (the client's files carry no date) and `uploaded` is
   the upload day: show "uploaded <day>, no date in the file".
+* **Photos tied by image match** (`COUNTED_SIDES_TIE=image_match`, off; EVAL_REPORT 192). A
+  photo of a group named for no side can be tied to a side by matching it against the named
+  photos: in `by_side.sides[].photos[]` it carries `tied_by: image_match`, `score` (inliers)
+  and `matched` / `matched_file`; `by_side.ties` lists every photo asked about with its
+  `outcome` (`tied`, `two_sides`, `refused`). The row is flagged `site:COUNT_VIEW_TIED:<group>
+  -> <side>`. Show the photo beside the one it matched ("Parking Lot matched Property Left
+  Side at 18 points") with "not this side" (the engineer's count on the row
+  answers it today; a per-photo "not this side" choice is not built).
 
 ## Testing
 

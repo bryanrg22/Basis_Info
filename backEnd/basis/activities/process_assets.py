@@ -320,6 +320,7 @@ from basis.evidence.result import concealed_label
 from basis.llm.cost import cost_usd
 from basis.llm.errors import ProviderAccountError
 from basis.llm.provider import Budget
+from basis.storage.base import StorageError
 from basis.vision.rooms import is_room_inventory, is_room_manual
 from basis.workflow.contracts import CorrectionInput, ProcessAssetsInput, ProcessAssetsOutput
 
@@ -424,6 +425,7 @@ class ProcessAssets:
         results: dict[uuid.UUID, ClassificationResult] = {}
         if prepared is not None:
             await _ensure_cost_year(self._deps, prepared)
+            prepared = await _tie_views(self._deps, prepared)
             try:
                 results = await _classify_all(
                     [*prepared.views.values(), *prepared.structure_views.values()],
@@ -538,6 +540,12 @@ class _Prepared:
     # EVAL_REPORT 191 (COUNTED_SIDES=max with COUNTED_ITEMS=once): each opening label's count
     # from outside by side, from the outside photos' own rows; None with the setting off.
     by_side: opening_sides.BySide | None = None
+    # What ``by_side`` was counted from, kept so image matching (COUNTED_SIDES_TIE, EVAL_REPORT
+    # 192) can count it again after the session closes: the outside photos, their files'
+    # storage URIs, and the labels an engineer added an outside row of. Empty when off.
+    side_photos: tuple[opening_sides.SidePhoto, ...] = ()
+    side_uris: Mapping[uuid.UUID, str] = field(default_factory=dict)
+    side_manual: frozenset[str] = frozenset()
 
 
 async def _ensure_cost_year(deps: Deps, prepared: _Prepared) -> None:
@@ -767,6 +775,15 @@ async def _prepare(
         engineer_materials = frozenset(
             c.id for c in components if c.id in by_engineer and c.material is not None
         )
+    side_photos: tuple[opening_sides.SidePhoto, ...] = ()
+    side_uris: dict[uuid.UUID, str] = {}
+    side_manual: frozenset[str] = frozenset()
+    by_side: opening_sides.BySide | None = None
+    if settings.counted_sides == "max" and settings.counted_items == "once":
+        side_photos, side_uris, side_manual = await _side_photos(
+            session, study_id, input.revision, every_row, components, rooms
+        )
+        by_side = _count_by_side(side_photos, side_manual)
     return _Prepared(
         components,
         rooms,
@@ -800,27 +817,27 @@ async def _prepare(
         carriers=carriers,
         engineer_materials=engineer_materials,
         opening_carriers=opening_carriers,
-        by_side=(
-            await _by_side(session, study_id, input.revision, every_row, components, rooms)
-            if settings.counted_sides == "max" and settings.counted_items == "once"
-            else None
-        ),
+        by_side=by_side,
+        side_photos=side_photos,
+        side_uris=side_uris,
+        side_manual=side_manual,
     )
 
 
-async def _by_side(
+async def _side_photos(
     session: AsyncSession,
     study_id: uuid.UUID,
     revision: int,
     every_row: Sequence[Component],
     components: Sequence[Component],
     rooms: Mapping[uuid.UUID, Room],
-) -> opening_sides.BySide:
-    """``COUNTED_SIDES=max`` (EVAL_REPORT 191): each opening label's count from outside by
-    side. Every photo in an outside room (``counted_items.OUTSIDE_ROOMS``) at this revision,
-    the group its room is (``photo_rooms``), its own count of each label (its per-photo rows),
-    its file name and upload day. A label with an outside row an engineer added to a room
-    (no photo counts it) is left to the rule before."""
+) -> tuple[tuple[opening_sides.SidePhoto, ...], dict[uuid.UUID, str], frozenset[str]]:
+    """``COUNTED_SIDES=max`` (EVAL_REPORT 191): what each opening label's count from outside
+    by side is counted from. Every photo in an outside room (``counted_items.OUTSIDE_ROOMS``)
+    at this revision, the group its room is (``photo_rooms``), its own count of each label (its
+    per-photo rows), its file name and upload day; each photo's storage URI (for image
+    matching, EVAL_REPORT 192); and the labels with an outside row an engineer added to a room
+    (no photo counts it), which are left to the rule before (:func:`_count_by_side`)."""
     outside = {
         room_id: room
         for room_id, room in rooms.items()
@@ -848,9 +865,12 @@ async def _by_side(
         ).all()
     }
     photos = []
+    uris: dict[uuid.UUID, str] = {}
     for document_id, room_id in placed.items():
         document = documents.get(document_id)
         uploaded = document.uploaded_at if document is not None else None
+        if document is not None and document.gcs_uri:
+            uris[document_id] = document.gcs_uri
         photos.append(
             opening_sides.SidePhoto(
                 document=document_id,
@@ -860,12 +880,23 @@ async def _by_side(
                 uploaded=uploaded.date() if uploaded is not None else None,
             )
         )
-    found = opening_sides.by_side(photos, sorted(counted_items.OPENINGS))
-    manual = {
+    manual = frozenset(
         takeoff_key(c.label)
         for c in components
         if c.room_id in outside and is_room_manual(c.raw, c.document_id)
-    }
+    )
+    return tuple(photos), uris, manual
+
+
+def _count_by_side(
+    photos: Sequence[opening_sides.SidePhoto],
+    manual: frozenset[str],
+    ties: Mapping[uuid.UUID, opening_sides.PhotoTie] | None = None,
+) -> opening_sides.BySide:
+    """Each opening label's count from outside by side (:func:`opening_sides.by_side`); a
+    label an engineer added an outside row of stands aside. ``ties``: image matching's
+    answers for the photos of groups named for no side (EVAL_REPORT 192)."""
+    found = opening_sides.by_side(photos, sorted(counted_items.OPENINGS), ties)
     if manual and found.aside is None:
         aside = dict(found.aside_keys or {})
         for key in sorted(manual & counted_items.OPENINGS):
@@ -876,6 +907,61 @@ async def _by_side(
             aside_keys=aside or None,
         )
     return found
+
+
+async def _tie_views(deps: Deps, prepared: _Prepared) -> _Prepared:
+    """``COUNTED_SIDES_TIE=image_match`` (EVAL_REPORT 192): each outside photo of a group named
+    for no side that shows an opening is matched against the photos of the groups named for a
+    side (:mod:`basis.vision.view_tie`), and the count by side is counted again with the ones
+    tied. Runs with no database connection held (the files are read from storage and the
+    matching is CPU work, on a thread: about 60 ms a photo and 30 ms a pair, 192.4). A file
+    that cannot be read is not matched (refused, and said in the record). Nothing changes when
+    the setting is off, the side rule is off or stood aside, or no group is named for a side."""
+    if (
+        deps.settings.counted_sides_tie != "image_match"
+        or prepared.by_side is None
+        or prepared.by_side.aside is not None
+    ):
+        return prepared
+    named, loose = opening_sides.references(prepared.side_photos)
+    probes = [p for p in loose if any(p.counts.get(k, 0) > 0 for k in counted_items.OPENINGS)]
+    if not named or not probes:
+        return prepared
+    files: dict[uuid.UUID, bytes | None] = {}
+    for photo in [*(p for _, p in named), *probes]:
+        uri = prepared.side_uris.get(photo.document)
+        try:
+            files[photo.document] = None if uri is None else await deps.storage.read(uri)
+        except StorageError as exc:
+            logger.warning("photo %s could not be read for image matching: %s", uri, exc)
+            files[photo.document] = None
+    # Imported here: OpenCV is loaded only by a worker that runs the setting.
+    from basis.vision import view_tie
+
+    references = [(str(p.document), side, files[p.document]) for side, p in named]
+    found = await asyncio.to_thread(
+        view_tie.tie_photos, {str(p.document): files[p.document] for p in probes}, references
+    )
+    by_file = {str(p.document): p.file for _, p in named}
+    ties = {
+        p.document: opening_sides.PhotoTie(
+            outcome=t.outcome,
+            side=t.side,
+            score=t.score,
+            second=t.second,
+            threshold=t.threshold,
+            matched=None if t.matched is None else uuid.UUID(t.matched),
+            matched_file=None if t.matched is None else by_file.get(t.matched),
+            spread=t.spread,
+            sides=t.sides if t.outcome == "two_sides" else (),
+            note=t.note,
+        )
+        for p in probes
+        for t in (found[str(p.document)],)
+    }
+    return replace(
+        prepared, by_side=_count_by_side(prepared.side_photos, prepared.side_manual, ties)
+    )
 
 
 def property_class_for(intake: StudyIntake | None, settings: Settings) -> tuple[PropertyClass, str]:
