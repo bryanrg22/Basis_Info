@@ -42,6 +42,9 @@ def house(cols: Any, record: Any) -> dict[str, Any]:
 def test_the_triggers_and_todays() -> None:
     assert kt.TRIGGERS == (kt.OUTLINE, kt.GRID, kt.CELLS) and kt.TODAY == kt.OUTLINE
     assert kt.OUTLINES == ("grid", "squared") and kt.TODAY_OUTLINE == "squared"
+    # The setting's values are the two triggers that have one, and today's is its default.
+    assert kt.SETTING == {"outline": kt.OUTLINE, "grid": kt.GRID}
+    assert kt.SETTING[Settings().geo_shell_keep_by] == kt.TODAY
     # The shipped outline is the one the harness calls today's.
     assert Settings().geo_lidar_outline == kt.TODAY_OUTLINE
     assert Settings().geo_shell_keep == "larger" and shell.KEEP_OVER == 1.5
@@ -79,6 +82,7 @@ def test_todays_trigger_chooses_as_the_product_does(cols: Any, kept: bool) -> No
     for outline in kt.OUTLINES:
         row = got[outline]
         assert row["same_as_product"] and row["product_fired"] is kept
+        assert row["same_as_setting"]
         assert row["triggers"][kt.TODAY]["fires"] is kept
         product = shell.derive_kept(
             points(cols()),
@@ -102,6 +106,8 @@ def test_a_house_near_the_line_is_kept_under_the_squared_outline_only() -> None:
     assert [grid[t]["fires"] for t in kt.TRIGGERS] == [False, False, False]
     assert [squared[t]["fires"] for t in kt.TRIGGERS] == [True, False, False]
     assert got["squared"]["same_as_product"] and got["squared"]["product_fired"]
+    # The product with GEO_SHELL_KEEP_BY=grid chooses as the harness's grid-ring trigger.
+    assert got["squared"]["same_as_setting"] and got["grid"]["same_as_setting"]
     assert not got["grid"]["product_fired"]
     # The grid ring and the cells do not move with the outline.
     for t in (kt.GRID, kt.CELLS):
@@ -114,6 +120,7 @@ def test_a_house_near_the_line_is_kept_under_the_squared_outline_only() -> None:
     assert summary["differs_from_measured_rule"][kt.OUTLINE] == ["t1"]
     assert summary["differs_from_measured_rule"][kt.GRID] == []
     assert summary["same_as_product"] and summary["near_line"][0]["house"] == "t1"
+    assert summary["same_as_setting"]
 
 
 @pytest.mark.parametrize("record", [None, {}, {"outline": [], "area_m2": 160.0}])
@@ -124,6 +131,7 @@ def test_without_a_usable_footprint_nothing_fires(record: Any) -> None:
         assert row["reads"]["kept"] is None and row["footprint_m2"] is None
         assert not any(row["triggers"][t]["fires"] for t in kt.TRIGGERS)
         assert row["triggers"][kt.TODAY]["ratio"] is None and row["same_as_product"]
+        assert row["same_as_setting"]
 
 
 def test_a_footprint_that_holds_no_building_keeps_nothing() -> None:
@@ -137,6 +145,7 @@ def test_a_footprint_that_holds_no_building_keeps_nothing() -> None:
         assert row["reads"]["kept"] is None and not row["product_fired"]
         assert not any(row["triggers"][t]["fires"] for t in kt.TRIGGERS)
         assert row["same_as_product"] and not kt.final(got, outline)["kept"]
+        assert row["same_as_setting"]
 
 
 def test_a_read_that_is_not_the_products_is_said_so(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -144,7 +153,9 @@ def test_a_read_that_is_not_the_products_is_said_so(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(shell, "KEEP_MARGIN_M", 3.0)
     got = house(joined, on_record())
     assert not got["grid"]["same_as_product"] and not got["squared"]["same_as_product"]
+    assert not got["grid"]["same_as_setting"] and not got["squared"]["same_as_setting"]
     assert not kt.population_summary({"t1": got})["same_as_product"]
+    assert not kt.population_summary({"t1": got})["same_as_setting"]
 
 
 def test_describe_adds_how_the_outline_was_drawn() -> None:
@@ -218,6 +229,7 @@ def made(
         out[outline] = {
             "footprint_m2": foot,
             "same_as_product": True,
+            "same_as_setting": True,
             "reads": {
                 "first": {**read(ring, roof), "outline_method": outline},
                 "kept": {**read(ring * 0.8, roof * 0.8, 80.0, True), "outline_method": outline},
@@ -278,6 +290,9 @@ def test_the_population_summary_counts_and_ranks() -> None:
     assert near == {"d", "e"}  # ratios 1.48 to 1.7; the others sit at 0.9 to 1.12
     houses["a"]["grid"]["same_as_product"] = False
     assert not kt.population_summary(houses)["same_as_product"]
+    assert kt.population_summary(houses)["same_as_setting"]
+    houses["a"]["squared"]["same_as_setting"] = False
+    assert not kt.population_summary(houses)["same_as_setting"]
 
 
 def test_quantiles_of_nothing_are_none() -> None:
@@ -447,6 +462,9 @@ def test_the_products_checks_on_a_draft_say_whether_it_was_kept() -> None:
     args = (pts, PIN, box_lonlat(), NO_SHIFT, on_record(), Settings(), "squared")
     kept = kt.checks(*args, "larger")  # type: ignore[arg-type]
     plain = kt.checks(*args, "off")  # type: ignore[arg-type]
+    by_grid = kt.checks(*args, "larger", "grid")  # type: ignore[arg-type]
+    assert by_grid["kept_to_footprint"]["by"] == "grid" and "by" not in kept["kept_to_footprint"]
+    assert by_grid["rows"] == kept["rows"]  # two roofs joined are over the line by either area
     assert kept["kept_to_footprint"]["why"] == "larger" and plain["kept_to_footprint"] is None
     assert kept["size_agrees"] is True and plain["size_agrees"] is False
     assert plain["size_ratio"] > float(md.SIZE_AGREES[1]) > kept["size_ratio"]
@@ -510,3 +528,18 @@ def test_two_runs_are_the_same_but_for_their_seconds(tmp_path: Path) -> None:
     assert kt.main(["compare", str(tmp_path / "r1"), str(tmp_path / "r3")]) == 1
     assert kt.main(["compare", str(tmp_path / "r1")]) == 2
     assert kt.main(["population"]) == 2  # no --out
+
+
+def test_the_report_stage_keeps_its_tables_beside_the_run_record(tmp_path: Path) -> None:
+    houses = {"a": made((100.0, 110.0), (104.0, 110.0))}
+    (tmp_path / "p").mkdir()
+    (tmp_path / "p" / "population.json").write_text(
+        json.dumps({"summary": kt.population_summary(houses), "houses": houses})
+    )
+    out = tmp_path / "report"
+    assert kt.main(["report", "--population", str(tmp_path / "p"), "--out", str(out)]) == 0
+    tables = (out / kt.TABLES).read_text(encoding="utf-8")
+    assert tables.startswith("# The keep step's trigger under the grid and the squared outline")
+    # The run record's own report is another file, and neither overwrites the other.
+    assert kt.TABLES != "report.md" and (out / "report.md").read_text() != tables
+    assert json.loads((out / "report.json").read_text())["rule_sha256"] == kt.rule_hash()

@@ -75,7 +75,7 @@ from basis.geo.geometry import geojson_bounds, to_mercator
 from basis.geo.http import PoliteClient, SourceError
 from basis.geo.lidar import OutlineMethod
 from basis.geo.registry import Source
-from basis.geo.shell import KeepWhen, OldClasses, Pieces, WallPlanes
+from basis.geo.shell import KeepBy, KeepWhen, OldClasses, Pieces, WallPlanes
 from basis.geo.store import GatherRow, GeoStore, Incident, ViewRecord
 from basis.pictures import SOURCE_LIDAR, Drawn, Pictures, Where
 from basis.storage import Storage
@@ -119,6 +119,9 @@ class GatherConfig:
     #: ``GEO_SHELL_KEEP`` (EVAL_REPORT 154): a roof over 1.5 times the footprint on record is
     #: read again with its points kept to that footprint. ``off``: the shell as it was.
     shell_keep: KeepWhen = "off"
+    #: ``GEO_SHELL_KEEP_BY`` (EVAL_REPORT 201): ``grid`` puts that line to the cells' own
+    #: outline whichever outline is drawn. ``outline``: the outline drawn, as it was.
+    shell_keep_by: KeepBy = "outline"
     lidar_suffix_year: bool = False
     structure: bool = False
     shell_height_reads: int = 1
@@ -161,6 +164,7 @@ class GatherConfig:
             shell_side_grades=settings.geo_shell_side_grades,
             shell_side_grade_rule=settings.geo_shell_side_grade_rule,
             shell_keep=settings.geo_shell_keep,
+            shell_keep_by=settings.geo_shell_keep_by,
             lidar_suffix_year=settings.geo_lidar_suffix_year,
             structure=settings.geo_structure,
             shell_height_reads=settings.geo_shell_height_reads,
@@ -201,6 +205,9 @@ class GatherConfig:
             "GEO_SHELL_HEIGHT_READS": self.shell_height_reads,
             "GEO_STRUCTURE": self.structure,
             # Written only when on, so a gather made with it off stores the record as before.
+            **(
+                {"GEO_SHELL_KEEP_BY": self.shell_keep_by} if self.shell_keep_by != "outline" else {}
+            ),
             **(
                 {"GEO_SHELL_SIDE_GRADE_RULE": self.shell_side_grade_rule}
                 if self.shell_side_grade_rule != "line"
@@ -1154,6 +1161,7 @@ class Gatherer:
             (x0, y0, x1, y1),
             on_record,
             when=self._config.shell_keep,
+            by=self._config.shell_keep_by,
             seen=seen,
             **how,
         )

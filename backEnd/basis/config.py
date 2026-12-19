@@ -1380,6 +1380,22 @@ class Settings(BaseSettings):
     # building the measured houses' walls come out worse (perimeter 5.8 % to 8.1 % with the
     # footprint as drawn), which is why the rule waits for a roof clearly too large. A second
     # read takes 0.12 s. off: the roof as the lidar gives it, as before.
+    # GEO_SHELL_KEEP_BY (outline; EVAL_REPORT 201; with GEO_SHELL_KEEP): which area of the
+    # first roof GEO_SHELL_KEEP's 1.5 line is put to. outline: the outline drawn, as before.
+    # Section 154 measured the line on the grid outline; the squared outline (the default
+    # since section 194) holds another area for the same roof (0.96 to 1.08 times the grid
+    # outline's on 8 houses in 10, 0.88 to 1.20 at the ends), so a roof near the line is read
+    # again under one outline and not under the other: 4 of 224 stored houses. Two are newly
+    # kept (h001 loses a low roof 3 by 14 m along one side, 11 % of its roof row; h047 five
+    # points), both drafts a reader had found to fit; two of a county's houses are no longer
+    # kept and are drawn 14 % and 8 % over the county's outline instead of 2 % and 3 % off
+    # it. grid: the area of the roof's own grid outline whichever outline is drawn, which
+    # decides as section 154 measured on all 224 (the stored note then carries by=grid and
+    # the lidar settings the setting). It passed a rule frozen before the county's houses
+    # were read; the two coverage houses were seen first. Thin: four houses. With grid h001's
+    # roof row is the squared outline's 2,646 SF against the grid draft's 2,431 and today's
+    # 2,160, and its siding row waits for the engineer (the wall-height re-reads do not
+    # agree). outline: the stored record, the settings and every row as before.
     # GEO_LIDAR_SUFFIX_YEAR (true; EVAL_REPORT 134.2, 154.8): true dates the project names that
     # end in a letter and two digits (AL_SWCentral_1_B22: 2022) and ranks them by that year, so
     # the newest survey is read first where such a name would rank after every dated one. It
@@ -1448,6 +1464,7 @@ class Settings(BaseSettings):
     geo_shell_side_grades: Literal["off", "read"] = "read"
     geo_shell_side_grade_rule: Literal["line", "ramp"] = "line"
     geo_shell_keep: Literal["off", "larger"] = "larger"
+    geo_shell_keep_by: Literal["outline", "grid"] = "outline"
     geo_lidar_suffix_year: bool = True
     geo_shell_height_reads: int = Field(default=9, ge=1, le=25)
     geo_lidar_area: Literal["fixed", "footprint"] = "footprint"

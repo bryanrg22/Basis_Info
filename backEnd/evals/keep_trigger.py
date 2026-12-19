@@ -80,6 +80,10 @@ GRID: Final = "grid ring"
 CELLS: Final = "cells"
 TRIGGERS: Final = (OUTLINE, GRID, CELLS)
 TODAY: Final = OUTLINE
+#: The report stage's own tables, beside the run record's ``report.md``.
+TABLES: Final = "keep_trigger.md"
+#: ``GEO_SHELL_KEEP_BY``'s values and the trigger each is (the cells trigger has no setting).
+SETTING: Final[dict[shell.KeepBy, str]] = {"outline": OUTLINE, "grid": GRID}
 HELD_OUT: Final = ("fairfax", "habs")
 #: A coverage house counts as differing between the outlines past this (section 200's 1 %).
 DIFFERS: Final = 0.01
@@ -224,18 +228,33 @@ def read_outline(
             "fires": fired,
             "final": "kept" if fired else "first",
         }
-    product = shell.derive_kept(
-        points, pin[0], pin[1], box, structure, when=settings.geo_shell_keep, **how
-    )
-    same = describe(product.shell) == _plain(rows[decided[TODAY]["final"]])
+    same: dict[str, bool] = {}
+    fired_by: dict[str, bool] = {}
+    for by, trigger in SETTING.items():
+        product = shell.derive_kept(
+            points, pin[0], pin[1], box, structure, when=settings.geo_shell_keep, by=by, **how
+        )
+        fired_by[trigger] = product.note is not None
+        same[trigger] = (
+            describe(product.shell) == _plain(rows[decided[trigger]["final"]])
+            and fired_by[trigger] is decided[trigger]["fires"]
+            # The note says which area it compared, and only when it is not the outline's.
+            and (product.note or {}).get("by")
+            == (None if by == "outline" or not fired_by[trigger] else by)
+        )
     out = {
         "footprint_m2": footprint_m2,
         "reads": rows,
         "triggers": decided,
-        "product_fired": product.note is not None,
-        "same_as_product": same and (product.note is not None) is decided[TODAY]["fires"],
+        "product_fired": fired_by[TODAY],
+        "same_as_product": same[TODAY],
+        "same_as_setting": same[GRID],
     }
     return out, first
+
+
+def _as_product(house: Mapping[str, Any]) -> bool:
+    return all(house[o]["same_as_product"] and house[o]["same_as_setting"] for o in OUTLINES)
 
 
 def _plain(row: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -381,6 +400,7 @@ def population_summary(
             r["squared"]["reads"]["first"]["outline_method"] == "squared" for r in houses.values()
         ),
         "same_as_product": all(r[o]["same_as_product"] for r in houses.values() for o in OUTLINES),
+        "same_as_setting": all(r[o]["same_as_setting"] for r in houses.values() for o in OUTLINES),
         "cells_roof_ratio": _quantiles(cells),
         "cells_roof_differs": {
             "over_1_pct": sorted(
@@ -675,11 +695,13 @@ def checks(
     settings: Settings,
     outline: lidar.OutlineMethod,
     keep: str,
+    by: shell.KeepBy = "outline",
 ) -> dict[str, Any]:
     """What the product's own checks say of the draft from one read (``keep``: the
-    ``GEO_SHELL_KEEP`` value it is read under): the size check, the shape flag, the flags on
-    each drafted row and what a row says of the keep step."""
-    use = settings.model_copy(update={"geo_shell_keep": keep})
+    ``GEO_SHELL_KEEP`` value it is read under, ``by`` the ``GEO_SHELL_KEEP_BY`` one): the
+    size check, the shape flag, the flags on each drafted row and what a row says of the keep
+    step."""
+    use = settings.model_copy(update={"geo_shell_keep": keep, "geo_shell_keep_by": by})
     rec = dsc.derive_record(points, pin, box_lonlat, shift, structure, outline, use)
     size = md.size_verdict(rec, structure)
     measures = md.shape_measures(rec, structure)
@@ -832,6 +854,10 @@ def run_house(args: argparse.Namespace) -> int:
         for outline in OUTLINES
         for keep in ("larger", "off")
     }
+    for outline in OUTLINES:
+        doc["checks"][f"{outline}, keep larger by grid"] = checks(
+            points, h.pin, box_lonlat, h.shift, h.structure, settings, outline, "larger", "grid"
+        )
     doc["reading_159"] = dsc.readings_159().get(args.house)
     _write(args.out / "house.json", doc)
     for outline in OUTLINES:
@@ -856,17 +882,18 @@ def run_population(args: argparse.Namespace) -> int:
         houses[name] = got
         rec.case(
             name,
-            "passed" if all(got[o]["same_as_product"] for o in OUTLINES) else "failed",
+            "passed" if _as_product(got) else "failed",
             detail={o: got[o]["triggers"][TODAY]["fires"] for o in OUTLINES},
         )
     summary = population_summary(houses, dsc.readings_159())
     _write(args.out / "population.json", {"summary": summary, "houses": houses})
     print(
         f"{summary['drafted_both']} of {summary['houses']} drafted under both outlines; "
-        f"same as the product: {summary['same_as_product']}"
+        f"same as the product: {summary['same_as_product']}; as the product with "
+        f"GEO_SHELL_KEEP_BY=grid: {summary['same_as_setting']}"
     )
     rec.finish({"houses": summary["houses"], "drafted_both": summary["drafted_both"]})
-    return 0 if summary["same_as_product"] else 1
+    return 0 if summary["same_as_product"] and summary["same_as_setting"] else 1
 
 
 def run_freeze(args: argparse.Namespace) -> int:
@@ -918,7 +945,7 @@ def run_sets(args: argparse.Namespace) -> int:
             scores[h.id] = score_set_house(which, h, house)
             rec.case(
                 f"{which} {h.id}",
-                "passed" if all(house[o]["same_as_product"] for o in OUTLINES) else "failed",
+                "passed" if _as_product(house) else "failed",
                 detail={o: house[o]["triggers"][TODAY]["fires"] for o in OUTLINES},
             )
         doc["sets"][which] = {
@@ -927,6 +954,9 @@ def run_sets(args: argparse.Namespace) -> int:
             "tables": {o: set_table(which, scores, o) for o in OUTLINES},
             "same_as_product": all(
                 r[o]["same_as_product"] for r in houses.values() for o in OUTLINES
+            ),
+            "same_as_setting": all(
+                r[o]["same_as_setting"] for r in houses.values() for o in OUTLINES
             ),
         }
         print(f"{which}: {len(houses)} houses")
@@ -946,7 +976,8 @@ def report_markdown(doc: Mapping[str, Any]) -> str:
         "",
         f"Houses read: {p['houses']}; drafted under both outlines: {p['drafted_both']}; the "
         f"squared outline drawn on {p['squared_drawn']}. The harness's choice is the "
-        f"product's on every house: {p['same_as_product']}.",
+        f"product's on every house: {p['same_as_product']}; its grid-ring choice is the "
+        f"product's with GEO_SHELL_KEEP_BY=grid on every house: {p.get('same_as_setting')}.",
         "",
         "## The roof row and the outline, squared over grid",
         "",
@@ -1048,10 +1079,11 @@ def run_report(args: argparse.Namespace) -> int:
         doc["house"] = _read(args.house / "house.json")
         rec.input("house", args.house / "house.json")
     _write(args.out / "report.json", doc)
-    (args.out / "report.md").write_text(report_markdown(doc), encoding="utf-8")
+    # Not report.md: the run record writes its own file of that name when it finishes.
+    (args.out / TABLES).write_text(report_markdown(doc), encoding="utf-8")
     for v in doc.get("verdicts", []):
         rec.case(v["trigger"], "passed", detail={"adopted": v["passes"]})
-    print(f"picked: {doc.get('picked')}: {args.out / 'report.md'}")
+    print(f"picked: {doc.get('picked')}: {args.out / TABLES}")
     rec.finish({"picked": doc.get("picked")})
     return 0
 

@@ -171,6 +171,17 @@ of this building the footprint does not show; a page that draws the outline shou
 kept to the footprint. With the setting on the footprint is asked for before the shell (the
 same one request as before). `off`: the roof as the lidar gives it.
 
+**Which area that line is put to** (`GEO_SHELL_KEEP_BY`, default `outline`; EVAL_REPORT 201):
+`outline` compares the area of the roof outline as drawn (`GEO_LIDAR_OUTLINE`) with 1.5 times
+the footprint, as before. The line was measured on the grid outline, and the squared outline
+(the default since EVAL_REPORT 194) holds another area for the same roof (4 % less to 8 % more
+on 8 houses in 10), so a roof near the line is read again under one outline and not under the
+other: 4 of 218 stored houses, in both directions. `grid` compares the area of the roof's own
+grid outline whichever outline is drawn, so the same roof is kept, or not, under every
+outline. `kept_to_footprint` then also carries `by: "grid"` and its `roof_before_m2` is that
+area; the gather's `settings` carry `GEO_SHELL_KEEP_BY` only when it is `grid`. Nothing else
+in the record changes, and with the default the record is the record it was.
+
 **The building's walls for a wall measured on a photo** (EVAL_REPORT 157, with `GEO_FACADE`):
 `shell.building_walls` is `{gather_id, walls_ft, height_ft, gross_sf, error_pct, from}` when
 this gather's shell is the one the study's exterior drafts use (the pin confirmed, the gather
