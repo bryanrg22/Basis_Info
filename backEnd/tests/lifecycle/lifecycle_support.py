@@ -251,7 +251,12 @@ class Harness:
         completes or a decision arrives. Stopping a worker at this point leaves no task the
         server could hand to the stopping worker's polls; a task handed to them while it
         shuts down is lost until its timeout (a workflow task's 10 s, an activity's
-        heartbeat timeout). Returns the id of the history's last event at that point."""
+        heartbeat timeout). It is also the moment to cancel a study in a test that is not
+        about cancelling work in flight: the status query names a gate (``awaiting``) before
+        the gate's transition has run, and the SDK's test server refuses the cancellation of
+        an activity that finished while the workflow task asking for it was being handled
+        (``ACTIVITY_UNKNOWN``; a real server accepts it), after which the execution never
+        ends. Returns the id of the history's last event at that point."""
         want = {holding} if holding else set()
         events = await self.wait_history(
             handle,

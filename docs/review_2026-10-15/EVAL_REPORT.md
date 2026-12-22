@@ -40135,3 +40135,156 @@ Not verified:
 the section 206 files in `upper_roof/v1/scratch/v3`. Harness: `python -m evals.rough_roofs
 houses --same --out DIR`, `controls --out DIR`, `report --runs DIR DIR --out DIR`. The second
 read adds about 0.2 s on a refused house.
+
+## 210. Two lifecycle tests that failed now and then in CI: a cancellation the test server refuses, and a flag read too early (2026-12-22)
+
+Two tests in `backEnd/tests/lifecycle/` each failed in CI's `backend-test-shard (services)`
+job and passed on a rerun with no code change. Both are faults in the tests, not in the
+product. This section finds the cause of each, forces it on purpose, and changes the tests so
+the order that failed can no longer happen by chance. No workflow code changes.
+
+| | `test_versioning.py::test_fresh_history_records_and_replays[request_origin]` | `test_budget.py::test_budget_exceeded_flags_items_and_the_study_still_completes` |
+|---|---|---|
+| The CI failure | `TimeoutError` after 30 s, twice: run 49940565765 (main, 06fc66bc) and the first attempt of run 50209224829 (PR 286) | `ValueError: not enough values to unpack (expected 1, got 0)` at `[third] = status.flagged_photos`, once: run 50201133272 (main, b8160a73) |
+| Cause | The scenario cancelled the study as soon as the status named the next review, which is before that review's `transition` step has run. The workflow asked to cancel the step, the step finished in the same instant, and the SDK's test server refused the request (`ACTIVITY_UNKNOWN`). The execution then never ends | The appraisal review opens without waiting for the photos (section 27, item 4). The test read the refused photo from the status at that review, so it found none whenever the review opened before the third photo was refused |
+| Is the product affected | No. On a real Temporal server (1.32.0, the local dev server) the same collision ends cancelled in 1.5 s, and the server's source handles the case by name (210.1) | No. The early review is the design; the test assumed an order the workflow does not promise |
+| Forced on purpose, old test | Hangs 5 of 5 | The CI error 10 of 10 (both tests in the file) |
+| Forced on purpose, new test | Ends cancelled 5 of 5, in 2.2 to 2.5 s | Cannot occur: both tests hold the photos themselves and read the flag after them |
+| In a row after the change | 70 of 70 (40 on a quiet machine, 30 with every core busy) | 70 of 70, and 70 of 70 for the second test in the file |
+
+### 210.1 The standard
+
+- **The Temporal server** (`service/history/workflow/mutable_state_impl.go`,
+  `AddActivityTaskCancelRequestedEvent`, read on `main`): a request to cancel an activity the
+  server no longer holds is accepted when that activity's finish is waiting to be written
+  (its comment: "It is possible both started and completed events are buffered for this
+  activity"). So a workflow that cancels an activity which finishes while the workflow's own
+  step is being handled is an expected case there.
+- **The SDK's time-skipping test server** (the Java test server the Python SDK downloads;
+  `TestWorkflowMutableStateImpl.processRequestCancelActivityTask`, read on `main`): the same
+  request for an activity it no longer holds throws `FAILED_PRECONDITION` with
+  `ACTIVITY_UNKNOWN for scheduledEventId=<n>`. The workflow task has already been marked
+  complete in memory at that point and nothing is written to the history, which fits what was
+  observed: the history ends at the started workflow task and no later task or timeout
+  appears.
+- The lifecycle suite already avoids this server's gaps the same way: it waits on the history
+  before a step whose timing the server is strict about (`Harness.wait_settled`, PR 74).
+
+### 210.2 The cancellation the test server refuses
+
+`StudyWorkflow._await_decision` sets `awaiting` before it runs the review's `transition`
+activity, on purpose (a decision sent in that moment is held for the review). The
+`request_origin` scenario waited for `awaiting` to name the review and cancelled at once. If
+the cancellation reached the workflow while `transition` was still open and `transition`
+finished before the workflow's reply reached the server, the reply carried a request to
+cancel an activity the test server had already dropped.
+
+Both CI failures logged it: `Error while completing workflow activation ... ACTIVITY_UNKNOWN
+for scheduledEventId=148` (main) and `=145` (PR 286). In the forced run here whose history
+was printed, the id named (151) was the review's `transition`, the only activity open; the
+two CI ids fall in the range that event takes in this scenario (136 to 160 seen locally),
+which agrees with it and is not proof.
+
+Forced with a throwaway harness (the review's `transition` held, the cancellation sent, the
+step released while a loop in `_stop` kept the workflow's reply back for about a second):
+
+| Server | What happened |
+|---|---|
+| Time-skipping test server | The warning above; the history ends at the started workflow task; no further task and no timeout in 75 s |
+| Real server, 1.32.0 (local `temporal` dev server) | `ACTIVITY_TASK_CANCEL_REQUESTED` written after the step's completion; the study ended cancelled 1.5 s after the cancellation |
+
+Then the scenario before and after the change, five runs each, the review's `transition`
+taking 0.3 s and the reply held back about a second:
+
+| Scenario | Ended cancelled | Hung (30 s) | Seconds |
+|---|---|---|---|
+| As on main | 0 of 5 | 5 of 5 | 30.6 to 33.4 |
+| With the wait | 5 of 5 | 0 of 5 | 2.2 to 2.5 |
+
+On this machine the unchanged scenario never met the collision by chance: 60 of 60 passed,
+and in 40 of 40 histories the cancellation landed after the `transition` had completed.
+
+**The change.** The `request_origin` scenario now waits, on the history, until the review is
+open and no activity or workflow task is in flight (`Harness.wait_settled`), then cancels:
+with nothing in flight the workflow has no activity to cancel. The `cancelled` scenario gets
+the same wait (its cancellation comes at the appraisal review, behind which the photos may
+still be running).
+
+A new test, `test_a_cancelling_scenario_cancels_with_nothing_in_flight`, makes the collision
+certain for each of the two scenarios and shows the wait avoids it. The work a cancellation
+could collide with (the photos behind the appraisal review for `cancelled`, the review's own
+`transition` for `request_origin`) is held by a barrier that only the scenario's own wait
+releases. It checks that at that moment the status already names the review while the held
+work is open, and that the finished history has no `ACTIVITY_TASK_CANCEL_REQUESTED`. Planted
+mistake, once per scenario: the wait removed. Both are caught (the test fails in 6 to 8 s).
+
+### 210.3 The flag read too early
+
+With `photo_concurrency=1` the three photos are analyzed one after another while the
+appraisal is read. The test took the refused photo from the status of the appraisal review.
+That only works when all three photos are done before the review opens, which is the usual
+order on a fast machine and not a rule.
+
+Forced with a barrier (every `analyze_photo` held until the appraisal review is open), the
+old read gave the CI error in 10 of 10 runs, 5 for each test in the file. The second test,
+`test_exhausted_budget_skips_the_activity_entirely`, had the same read and had not failed in
+CI yet.
+
+**The change.** Both tests now hold the photos until the appraisal review is open
+(`PhotosHeld`), assert that nothing is flagged and all three photos are pending at that
+moment, release them, and read the flag and the remaining budget once the photo stage has
+ended (`Harness.wait_photos`). The order that failed in CI is now the order every run takes.
+
+### 210.4 Runs after the change
+
+| Test | Quiet machine | Every core busy (14 `yes` processes, load average 60) |
+|---|---|---|
+| `test_fresh_history_records_and_replays[request_origin]` | 40 of 40 | 30 of 30 |
+| `test_fresh_history_records_and_replays[cancelled]` | 40 of 40 | 30 of 30 |
+| `test_a_cancelling_scenario_cancels_with_nothing_in_flight[request_origin]` | 40 of 40 | 30 of 30 |
+| `test_a_cancelling_scenario_cancels_with_nothing_in_flight[cancelled]` | 40 of 40 | 30 of 30 |
+| `test_budget_exceeded_flags_items_and_the_study_still_completes` | 40 of 40 | 30 of 30 |
+| `test_exhausted_budget_skips_the_activity_entirely` | 40 of 40 | 30 of 30 |
+
+420 of 420, no rerun used. The slowest call was 5.1 s (the first `cancelled` run under load).
+
+Gates on this change: `ruff check`, `ruff format --check`, `mypy` (642 files), the error
+catalogue, the OpenAPI document, the rule fingerprints and the client-data guard pass; the
+unit suite 10,571 passed, 16 skipped (6 min 17 s); the whole of `tests/lifecycle` 155 passed,
+7 skipped (the recorders), no rerun (5 min 4 s).
+
+### 210.5 The same exposure in tests this change does not touch
+
+Eight other places cancel a study right after `wait_awaiting(..., "appraisal_review", 1)`,
+while the photo stage may still be running behind that review: five in
+`test_cancel.py` (`test_cancel_while_waiting_for_review`,
+`test_temporal_cancellation_records_the_outcome`, `test_decisions_after_cancel_are_rejected`,
+`test_decisions_and_retries_after_a_cancellation_request_are_rejected`,
+`test_a_study_cancelled_through_the_api_path_restarts_and_completes`), and one each in
+`test_request_origin.py`, `test_archive_rule.py` and `test_stage_retry.py`
+(`test_a_held_study_can_be_cancelled`, after a held failure). None has been seen to fail. On
+this machine the `cancelled` scenario, which has the same shape, had nothing in flight at the
+cancellation in 40 of 40 runs; the budget failure shows CI does sometimes open the appraisal
+review before the photos end. They are left as they are and listed as a follow-up.
+
+### 210.6 Not verified
+
+- **That CI's two timeouts were this collision and nothing else.** The warning and the event
+  ids agree with it and the forced runs reproduce the same error and the same hang; CI's own
+  histories were not kept.
+- **Why the test server never retries the workflow task.** Read in its source, not proven.
+- **The real server beyond one forced run** on the local dev server (1.32.0).
+- **The eight tests of 210.5.** Not run under a forced collision.
+- **CI itself.** The 420 runs are on this machine; a flake of this kind shows in CI only over
+  many runs.
+- **The rest of the integration and slow suite** (`tests/integration`, `tests/failure`, the
+  contract test) was not run here: only `tests/lifecycle` and the unit suite. CI runs it.
+
+### 210.7 Records
+
+`$BASIS_EVAL_DATA_DIR/verification/lifecycle_flakes/v1/lifecycle_flakes_2026-12-22`: the
+throwaway harness (`test_zz_diag.py`, run from `tests/lifecycle/`; its forced cases need the
+loop in `StudyWorkflow._stop` that its header describes, never committed), the repeat plugin
+(`repeat_plugin.py`, `--count N`), the per-run results (`where_the_cancel_lands.jsonl`,
+`ab.jsonl`, `budget_old_read.jsonl`, `cancelled_exposure.jsonl`), the logs of the 420 runs
+(`final_quiet.log`, `final_loaded.log`), the failed CI logs and a `README.md`. No manifest: these are test runs, not an evaluation run.

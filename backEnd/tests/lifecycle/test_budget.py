@@ -3,16 +3,27 @@
 BUILD_PLAN 6.3 ``test_budget``: remaining LLM activities are skipped, items are flagged
 ``needs_review``, and the workflow still reaches review and completes. ``BudgetExceededError``
 is non-retryable (one attempt).
+
+The appraisal review does not wait for the photo stage (patch ``appraisal-gate-early-v1``), so
+its status says nothing yet about a photo the budget refuses. Both tests hold the photos until
+that review is open (:class:`PhotosHeld`), which is the order that failed in CI when the gate's
+status was read for the flag, and read the flag once the photo stage has ended.
 """
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+
 import pytest
 from lifecycle_support import Harness
 from sqlalchemy import func, select
+from temporalio import activity
 
+from basis.activities.analyze_photo import AnalyzePhoto
 from basis.db.models import Asset
 from basis.db.session import session_scope
+from basis.workflow.contracts import AnalyzePhotoInput, AnalyzePhotoOutput
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio(loop_scope="session")]
 
@@ -22,16 +33,38 @@ pytestmark = [pytest.mark.integration, pytest.mark.asyncio(loop_scope="session")
 PHOTOS = ["living_1.jpg", "bedroom_1.jpg", "living_2.jpg"]
 
 
+class PhotosHeld:
+    """``analyze_photo`` that waits (heartbeating) until the test opens it, so the appraisal
+    review certainly opens while every photo is still waiting to be analyzed."""
+
+    def __init__(self, harness: Harness) -> None:
+        self.real = AnalyzePhoto(harness.deps)
+        self.open = asyncio.Event()
+
+    @activity.defn(name="analyze_photo")
+    async def run(self, input: AnalyzePhotoInput) -> AnalyzePhotoOutput:
+        while not self.open.is_set():
+            activity.heartbeat("held")
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self.open.wait(), 1.0)
+        return await self.real.run(input)
+
+
 async def test_budget_exceeded_flags_items_and_the_study_still_completes(
     harness: Harness,
 ) -> None:
     # 0.025 covers two photos (0.01 each); the third gets 0.005 and the activity refuses it.
     # Assets then need up to 0.008 for the one residual component > 0.005: refused too.
     study = await harness.seed(photos=PHOTOS)
-    async with harness.worker():
+    photos = PhotosHeld(harness)
+    async with harness.worker(analyze_photo=photos.run):
         started = await harness.start(study, budget_usd=0.025, photo_concurrency=1)
         handle = started.handle
+        # The appraisal review is open and no photo has been analyzed: nothing is flagged yet.
         status = await harness.wait_awaiting(handle, "appraisal_review", 1)
+        assert (status.pending_photos, status.flagged_photos) == (len(PHOTOS), ())
+        photos.open.set()
+        status = await harness.wait_photos(handle, len(PHOTOS))
         [third] = status.flagged_photos
         # The photo is re-analyzed from the components review (patch components-gate-v1).
         assert status.needs_review_stages == ("components_review",)
@@ -73,9 +106,13 @@ async def test_budget_exceeded_flags_items_and_the_study_still_completes(
 
 async def test_exhausted_budget_skips_the_activity_entirely(harness: Harness) -> None:
     study = await harness.seed(photos=PHOTOS)
-    async with harness.worker():
+    photos = PhotosHeld(harness)
+    async with harness.worker(analyze_photo=photos.run):
         started = await harness.start(study, budget_usd=0.02, photo_concurrency=1)
         status = await harness.wait_awaiting(started.handle, "appraisal_review", 1)
+        assert (status.pending_photos, status.flagged_photos) == (len(PHOTOS), ())
+        photos.open.set()
+        status = await harness.wait_photos(started.handle, len(PHOTOS))
     [skipped] = status.flagged_photos
     assert status.budget_remaining_usd == pytest.approx(0.0)
     history = await started.handle.fetch_history()
