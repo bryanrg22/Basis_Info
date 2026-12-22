@@ -38991,3 +38991,130 @@ Not verified:
   `product_run2`, `pictures_coverage` (h001, h052, h099, h171) and
   `pictures_county` (ffx03, ffx08, ffx11, ffx19), `explore_dev` (the development pictures
   looked at before the freeze), `planted_mistakes.json`, `record_hashes.json`.
+
+## 203. Starting a study from the app: the files, then the study inputs, then the start (2026-12-21)
+
+On 2026-12-21 a whole study was walked through in the app at human speed, from the start page
+to the signature. The first step failed: the app could not start the study it had just
+uploaded. Every earlier live run had been started by a script, so nobody had pressed the app's
+own button since the API began refusing a start without the study inputs (section 37,
+2026-10-29; `web/FRONTEND_BACKLOG.md` section 1 has listed it since 2026-11-01). This section is the fix
+and how it was checked. It is a change to the web app only: no route, no setting, no model
+call, nothing spent.
+
+### 203.1 What was wrong, reproduced on `main` before anything was changed
+
+`main`'s pages (the local web server, port 3790) were pointed at a throwaway API (203.4) and
+driven with generated files (one PDF, three photographs; no client data):
+
+| Step an engineer takes | What `main` did |
+|---|---|
+| Opens Start a new study | The name fields hold the design's sample names (Harbor House, Harbor Property Partners) |
+| Presses Upload and start | Files upload, then `POST .../start` is refused `422 intake-required`; the page says "The upload stopped" and shows the API's text, which names `PUT /v1/studies/{id}/intake` and a file under `docs/` |
+| Opens the study and presses Start the study | The same text, in a message that is gone after 4.5 seconds |
+| Finds Study inputs, fills it, saves | The page lands on Results of a study that has not started, under a warning about assets that do not exist yet |
+| Goes back and presses Start the study again | Refused again with the same text, although the inputs are now saved: the answer carries `Idempotent-Replayed: true` |
+
+The last row is the worst one: the engineer has done what the message asked and is told the
+same thing. The cause is in the app, not the API. The API keeps the answer to a request under
+its `Idempotency-Key` for 24 hours, deliberate refusals included, and replays it for the same
+key (`basis/api/idempotency.py`; `S1_SPEC.md` section 5). The app kept one start key for the
+whole tab (`L.startKey`) and never gave it up, so a start that had been refused once could only
+ever be refused again until the page was reloaded. The same key was also shared between
+studies, so a second study started from the same tab would have sent the first one's key.
+
+The run also showed one earlier note of the walkthrough to be wrong as written: a new draft
+**is** listed in the firm's studies. It is absent from Home's "Needs attention" list only when
+more than five studies need attention, because that list ranks drafts last (203.6).
+
+### 203.2 What the established practice is
+
+- **Idempotency keys.** Stripe's published behaviour, which `idempotency.py` follows, stores
+  the first answer to a key, errors included, and returns it for every retry with that key;
+  a corrected request is a new request and takes a new key
+  (`docs.stripe.com/api/idempotent_requests`, `docs.stripe.com/error-low-level`). A key is
+  kept only when the outcome is unknown (a lost connection, a 5xx): that is what it is for.
+- **A form in steps.** Each step is checked before the next one opens; an error says what is
+  wrong and how to fix it, in the reader's words, beside the field it is about, and stays
+  until it is fixed (Nielsen Norman Group, "10 Design Guidelines for Reporting Errors in
+  Forms" and "Error-Message Guidelines"; the Visa design system's wizard pattern). A message
+  that disappears by itself, or that names a URL, fails both.
+
+### 203.3 What changed
+
+| Where | Before | Now |
+|---|---|---|
+| Start a new study | Sample names in the fields; button Upload and start | Empty fields; button **Upload and continue**; the page says the study inputs come next |
+| After the upload | A refused start | The **Study inputs** page of the new study opens |
+| Study inputs, before the start | A warning about rebuilding assets; Save, then Results | Says why Basis asks (the appraisal is read only after the start) and that the inputs lock at the start; the land method's own fields are required with it; **Save and start the study** saves, starts, and opens the study page |
+| Study inputs, after the start | An editable form whose Save the API refuses (`409 intake-locked`, section 62) | A locked record of what the study ran on, with no Save |
+| The study's page, before the start | "Finish setting up" and a Start button that could not work | Says which thing is missing: **Add study inputs** (with the fields named), or **Start the study** once they are in, or that the appraisal did not finish uploading. The step bar reads Add inputs, Ready to start or Add files |
+| A refused start | The API's text for 4.5 seconds | A sentence that stays on the page: "Basis cannot start this study yet. It needs the state. Add it in Study inputs, then start again." |
+| The start's key | One per tab, kept for ever | One per study; given up when the API answers (accepted or refused); kept when the outcome is unknown |
+
+The fields a start needs are read from one list in `web/live/intake-view.js`, and a test
+holds that list to the backend's (`basis/domain/intake.py`, `START_REQUIRED`), so the two
+cannot drift apart unnoticed. Mock mode (the design preview) is unchanged.
+
+No setting guards this. The rule that a new behaviour ships behind a setting is about
+behaviour an engineer could have been relying on; the path replaced here could not start a
+study at all, so there is nothing to fall back to.
+
+### 203.4 How it was checked
+
+**A throwaway stack, so that a real start costs nothing.** A second API process on port 8772,
+on a copy of the local database (`basis_startcheck`), with the workflow, capture and
+public-records task queues set to names no worker listens on, the property pictures and
+public records turned off, and no provider key in its environment. A start is accepted by the
+real route and recorded by Temporal, and then nothing runs. The model-call ledger of that
+database ends at the same row as the database it was copied from, hours before the first
+check study, and the real local database (`basis_live8`) was not written to.
+
+| Check | Result |
+|---|---|
+| Web tests (`node --test web/tests/*.test.cjs`) | 751 pass; `main` has 727. 24 new in `web/tests/start-path.test.cjs` |
+| The branch's pages driven in a browser against the real API | 41 of 41 checks |
+| Mistakes planted one at a time in the changed files | 27 of 27 caught by the web tests |
+| The key mistake planted and the pages driven again | The real API replays the refusal (`422`, `Idempotent-Replayed: true`) and the run stops there |
+| A second start of a started study, from a stale page | Accepted as the same run: over all the browser runs 16 studies were started and Temporal holds 16 workflow executions, never two for one study |
+| Mock mode | Sample names and Preview analysis, as before |
+| A study completed before this change | Its pages open with no new console error; its inputs show locked |
+
+What the 41 browser checks cover: the form opens empty; the upload lands on Study inputs and
+sends no start; pressing with nothing typed sends nothing and marks every needed field; a land
+percentage without its source is not accepted; a lower-case state is capitalised; the real
+start is accepted (`202`) and the study is processing with the inputs as typed; nothing was
+refused on the way; a draft left after the upload is in the Library as Finish setting up and
+its page asks for the inputs in plain words, with no Start button; a start refused for missing
+inputs is followed, in the same tab with no reload, by an accepted one; a draft whose inputs
+are saved offers the start; a phone-width page does not scroll sideways.
+
+### 203.5 What was not verified
+
+- **A whole study started this way.** The check stack has no worker, so nothing ran after the
+  start. That the run reads the inputs as saved is covered by the existing workflow tests,
+  not by this section. The next paid study should be started from the app's own button.
+- **Real files at real size.** Four small generated files were uploaded; the 52-photograph
+  upload of the walkthrough was not repeated.
+- **Safari and a real phone.** Chromium only, one phone-width check for sideways scrolling.
+- **Two engineers on one draft at once**, beyond the existing "changed in another session"
+  refusal, which a test exercises with a stub.
+- **A deployed copy.** The changed scripts carry new version tags in `web/index.html` so a
+  browser does not keep the old files; that was checked by reading the page a fresh browser
+  loads, not on a deployed site (nothing is deployed).
+
+### 203.6 Left for the design (written into `web/FRONTEND_BACKLOG.md` section 1)
+
+- Home's "Needs attention" shows five studies with drafts ranked last, so with more than five
+  waiting a study created a minute ago is under "more in the Library".
+- Client name and Property address on the start page are still not saved anywhere (they are
+  labelled so), and the address is typed again on the Property page.
+- Files cannot be added to an existing draft from the app; a draft whose appraisal did not
+  finish uploading says so and can only be started over.
+- The inputs are typed after the upload finishes, not while it runs.
+- "Dwelling-unit income share (0–1)" is the API's wording; a refused save still lists the
+  API's field names when the browser's own checks did not catch the problem first.
+
+Run files: `$BASIS_EVAL_DATA_DIR/verification/upload_start_path/v1/` (`before`, `after`,
+`planted_mistakes`, each with its record; `python -m evals.registry --component
+upload_start_path` lists them). The screenshots there show only generated files.

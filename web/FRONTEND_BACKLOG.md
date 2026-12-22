@@ -29,17 +29,32 @@ of truth. Items are in the order they matter for a first firm.
   app reads them yet. The public form (`web/site/directions/demo.html`, on the landing branch) posts
   to `POST /v1/demo-requests`; on release its `basis-api` meta must name the deployed API.
 
-## 1. Blocking: nothing can start a study
+## 1. Starting a study (built 2026-12-21, EVAL_REPORT 203)
 
-- **Intake form.** `POST /v1/studies/{id}/start` refuses 422 `intake-required` without a
-  complete intake, and the app never sends one (`live-app.js` creates the study with
-  `property_name` only). Required: purchase price, acquisition costs (may be empty), land
-  method and its value (appraisal site value, land appraisal value, or flat percentage
-  with its source), property use (residential rental needs the 80 % dwelling-unit share),
-  placed-in-service date, state. Optional: acquisition date, zip, appraisal effective
-  date, assessor land and improvement values, transient lodging. Contract:
-  `docs/api/STUDY_RESULT.md`, `GET`/`PUT /v1/studies/{id}/intake`. Once the study starts
-  the intake is locked (409 `intake-locked`); changing it means a reopen.
+`POST /v1/studies/{id}/start` refuses 422 `intake-required` without the study inputs, and
+until 2026-12-21 the app never asked for them, so its own button could not start a study.
+Built: Start a new study uploads the files and opens **Study inputs** for the new study;
+saving there starts it; the study's page says what a draft still needs; a refused start reads
+in plain words and stays on the page (`live/intake-view.js`, `live/live-app.js`). Once the
+study starts the inputs are locked (409 `intake-locked`) and the page shows them read-only.
+
+Still open, for the design:
+
+- **A new draft on Home.** "Needs attention" lists five studies and ranks drafts last
+  (`live/firm-model.js` `rank`), so with more than five waiting, the study an engineer created
+  a minute ago is under "more in the Library". It is in "Your activity" and in the Library.
+- **Client name and Property address** on the start page are not saved (no field on
+  `POST /v1/studies`); the address is typed again on the Property page, where the pin is set.
+- **Adding files to a draft.** A draft whose appraisal did not finish uploading says so and
+  cannot be completed from the app (the API side is under Resumable uploads, section 2).
+- **Inputs while the files upload.** The inputs page opens after the last file is confirmed;
+  the upload already runs in the tab's background and could run under that page.
+- **Wording.** "Dwelling-unit income share (0–1)" is the API's phrase for the 80 % test. A
+  save the API refuses for a reason the browser's checks did not catch first (a land value
+  above the price, a placed-in-service date before the acquisition date) still lists the
+  API's field names.
+- **Changing the inputs of a started study** has no route yet (`docs/api/STUDY_RESULT.md`,
+  "Locked once the study starts").
 
 ## 2. Resume and history
 

@@ -183,7 +183,7 @@
    for(const el of root.querySelectorAll('.account .account-role'))el.textContent='Signed in';}
   for(const link of root.querySelectorAll('aside a[href="#admin"]'))if(!link.querySelector('.live-mock-tag'))link.insertAdjacentHTML('beforeend','<span class="live-mock-tag" title="Not connected to the API yet: sample data">Mock</span>');
   // The breadcrumb ends on the page itself, after the study (which links to its progress).
-  const CRUMB_PAGE={appraisal:'Appraisal',rooms:'Rooms',components:'Components',viewer:'Photos',assets:'Assets','asset-detail':'Asset',complete:'Results',report:'Report &amp; sign',files:'Files',history:'History',spend:'Spend',structure:'Building model',intake:'Intake',property:'Property'};
+  const CRUMB_PAGE={appraisal:'Appraisal',rooms:'Rooms',components:'Components',viewer:'Photos',assets:'Assets','asset-detail':'Asset',complete:'Results',report:'Report &amp; sign',files:'Files',history:'History',spend:'Spend',structure:'Building model',intake:'Study inputs',property:'Property'};
   const crumb=root.querySelector('.breadcrumbs .strong');if(crumb&&['appraisal','rooms','components','viewer','assets','asset-detail','complete','report','processing','files','history','spend','structure','intake','property'].includes(state.screen))crumb.innerHTML=!L.study?'Loading study…':state.screen==='processing'?esc(L.study.property_name):`<a class="study-overview-link" href="${Live.route('processing',L.study.id)}" title="Study progress">${esc(L.study.property_name)} ${icon('chevron',12)}</a>${CRUMB_PAGE[state.screen]?`<span class="crumb-page">${CRUMB_PAGE[state.screen]}</span>`:''}`;
   for(const meta of root.querySelectorAll('.topbar .right-meta'))meta.innerHTML=L.study&&L.studyId&&['appraisal','rooms','components','viewer','assets','asset-detail','complete','report','processing','files','history','spend','structure','intake','property'].includes(state.screen)?`<span>Revision ${L.study.revision}</span>${L.study.status==='completed'?(d=>state.screen==='processing'&&d.tone!=='done'?'':d.tone==='done'?`<span class="badge study-delivery complete">${esc(d.label)}</span>`:`<a class="badge study-delivery review" href="${Live.route('report',L.study.id)}" title="Open Report & sign"><span class="dot"></span>${esc(d.label)}</a>`)(Live.delivery(L.study)):statusBadge(L.study.status)}`:'';
   const titles={dashboard:'Home',library:'Library',processing:'Study progress',complete:'Study results',report:'Report & sign',activity:'Activity'};if(titles[state.screen])document.title='Basis · '+titles[state.screen];
@@ -220,7 +220,24 @@
  // Home, the Library and Activity are live/firm-pages.js (Live.screens); their rules are live/firm-model.js.
  archiveStudy=()=>Live.withStudy(s=>{location.replace(Live.route('processing',s.id));return Live.loading()});
 
- /* ---------- start a study: create, signed uploads, start ---------- */
+ /* ---------- start a study: create, signed uploads, then the study inputs, then start ---------- */
+ // The design's sample names and its saved drafts are mock-only (draft-review.js): a live study
+ // starts with an empty form, and the design's draft loader, which runs again whenever the role
+ // changes (after sign-in, on a change of firm), leaves the live form as the engineer has it.
+ Object.assign(state,{propertyName:'',clientName:'',propertyAddress:'',uploadItems:[]});
+ if(typeof loadLocalDraft==='function'){const designLoadDraft=loadLocalDraft;loadLocalDraft=function(){const form={propertyName:state.propertyName,clientName:state.clientName,propertyAddress:state.propertyAddress,uploadItems:state.uploadItems};designLoadDraft();Object.assign(state,form)}}
+ // One idempotency key per study's start. The API keeps an answered refusal (4xx) for 24 hours and
+ // replays it for the same key (basis/api/idempotency.py), so after one the next press gets a new
+ // key: otherwise an engineer who has just added the inputs is told again that they are missing.
+ // A lost connection or a 5xx keeps the key: the outcome is unknown, and the same key cannot
+ // start the study twice.
+ const startKeys=new Map();
+ async function sendStart(id){
+  if(!startKeys.has(id))startKeys.set(id,BasisApi.newKey());
+  try{const answer=await api.start(id,startKeys.get(id));startKeys.delete(id);return answer}
+  catch(e){if(e?.status>=400&&e.status<500)startKeys.delete(id);throw e}
+ }
+ Live.startStudy=sendStart;
  const PHOTO_TYPES={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',heic:'image/heic',heif:'image/heif',webp:'image/webp'};
  const extension=name=>(name.split('.').pop()||'').toLowerCase();
  async function sha256(file){const digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());return [...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,'0')).join('')}
@@ -243,7 +260,7 @@
   const badPhotos=photos.filter(x=>!PHOTO_TYPES[extension(x.item.name)]);if(badPhotos.length)problems.push(`Photos must be JPEG, PNG, HEIC or WebP: ${badPhotos.map(x=>x.item.name).slice(0,3).join(', ')}.`);
   return {appraisals,photos,other,problems};
  }
- async function startStudy(){
+ async function uploadStudy(){
   if(L.upload?.running)return;
   const plan=uploadPlan();if(plan.problems.length){toast(plan.problems.join(' '));return}
   // One upload run per selection: a retry after a failure reuses the study and the files
@@ -279,10 +296,10 @@
    while(next<pending.length&&pending[next].kind==='appraisal')await worker(true);
    const results=await Promise.allSettled(Array.from({length:Math.min(C.uploadConcurrency,pending.length)},worker));
    const failed=results.find(r=>r.status==='rejected');if(failed)throw failed.reason;
-   run.state='starting';paintUpload();
-   await api.start(run.studyId,run.startKey||=BasisApi.newKey());
+   // The files are in. A study starts from its inputs (purchase, land, use), which the API needs
+   // before a start (422 intake-required) and no document carries: that page is the next step.
    Live.invalidate('studies');Live.invalidate('study:'+run.studyId);
-   const id=run.studyId;L.upload=null;state.uploadItems=[];toast('Study started. Basis is reading the appraisal and analyzing the photos.');Live.go('processing',id);
+   const id=run.studyId;L.upload=null;state.uploadItems=[];Object.assign(state,{propertyName:'',clientName:'',propertyAddress:''});toast('Files uploaded. Add the study inputs to start.');Live.go('intake',id);
   }catch(e){run.error=Live.errorText(e);toast('The upload stopped: '+run.error)}
   finally{run.running=false;paintUpload()}
  }
@@ -290,16 +307,16 @@
   const run=L.upload;if(!run)return '';
   const files=[...run.files.values()],done=files.filter(f=>f.state==='done').length,failed=files.filter(f=>f.state==='failed');
   const total=files.reduce((a,f)=>a+(f.state==='done'?1:f.progress||0),0)/Math.max(1,files.length);
-  return `<section class="panel live-upload-progress" aria-live="polite"><div class="panel-head"><h2>${run.running?'Uploading':run.error?'Upload stopped':'Upload'}</h2><span class="small num">${done} of ${files.length} files</span></div><div class="panel-body"><div class="progress"><span style="width:${Math.round(total*100)}%"></span></div>${run.error?`<p class="live-upload-error">${esc(run.error)}</p><button class="button primary small" data-action="preview-analysis">Retry the failed files</button>`:''}${failed.length?`<ul class="live-upload-failed">${failed.slice(0,6).map(f=>`<li>${esc(f.name)}: ${esc(f.error||'failed')}</li>`).join('')}</ul>`:''}<p class="small">${run.state==='starting'?'Starting the study…':'Each file is checked against its SHA-256 after upload.'}</p></div></section>`;
+  return `<section class="panel live-upload-progress" aria-live="polite"><div class="panel-head"><h2>${run.running?'Uploading':run.error?'Upload stopped':'Upload'}</h2><span class="small num">${done} of ${files.length} files</span></div><div class="panel-body"><div class="progress"><span style="width:${Math.round(total*100)}%"></span></div>${run.error?`<p class="live-upload-error">${esc(run.error)}</p><button class="button primary small" data-action="preview-analysis">Retry the failed files</button>`:''}${failed.length?`<ul class="live-upload-failed">${failed.slice(0,6).map(f=>`<li>${esc(f.name)}: ${esc(f.error||'failed')}</li>`).join('')}</ul>`:''}<p class="small">Each file is checked against its SHA-256 after upload.</p></div></section>`;
  }
  function paintUpload(){const slot=root.querySelector('#live-upload-slot');if(slot)slot.innerHTML=uploadSummary()}
  const designUpload=upload;
  upload=function(){
-  const reviews=[['Appraisal review','Check extracted property details against the source.'],['Rooms review','Check room names and group photos into the right rooms.'],['Components review','Inspect photo components and confirm each room’s inventory and counts.'],['Assets review','Review classification, quantities, and costs.']];
+  const reviews=[['Study inputs','Enter the purchase price, land value, use and placed-in-service date. Basis starts after this.'],['Appraisal review','Check extracted property details against the source.'],['Rooms review','Check room names and group photos into the right rooms.'],['Components review','Inspect photo components and confirm each room’s inventory and counts.'],['Assets review','Review classification, quantities, and costs.']];
   const timeline=reviews.map(([title,description],i)=>`<div><span class="check">${i+1}</span><div><strong class="small">${title}</strong><p>${description}</p></div></div>`).join('');
   return designUpload().replace(/<nav class="steps"[^>]*>[\s\S]*?<\/nav>/,Live.steps({components_gate:true,current_stage:'uploading',status:'draft'}))
    .replace(/(<h3>What happens next<\/h3>)<div class="timeline">[\s\S]*?<\/section>/,`$1<div class="timeline">${timeline}</div></section>`)
-   .replace('Design preview. Upload and analysis services are not connected.','Your study starts after all selected files finish uploading.').replace('>Preview analysis<','>Upload and start<')+`<div id="live-upload-slot">${uploadSummary()}</div>`;
+   .replace('Design preview. Upload and analysis services are not connected.','Next: the study inputs. Basis starts after you save them.').replace('>Preview analysis<','>Upload and continue<')+`<div id="live-upload-slot">${uploadSummary()}</div>`;
  };
  Live.afterRender.push(()=>{if(state.screen!=='upload')return;
   // Client name and address have no API field yet: shown, but not sent.
@@ -328,8 +345,11 @@
   return known;
  }
  // A status label's tone, as the step bar shows it (gates.js navigation): done, review, danger, progress or idle.
- const toneOf=status=>({Completed:'done',Signed:'done','Needs review':'review','Update required':'review','Needs signature':'review','Needs details':'review','Add files':'review','Needs attention':'danger',Blocked:'review',// Blocked: the report waits on the engineer (amber, as in the step bar), not a failure
+ const toneOf=status=>({Completed:'done',Signed:'done','Needs review':'review','Update required':'review','Needs signature':'review','Needs details':'review','Add files':'review','Add inputs':'review','Ready to start':'review','Needs attention':'danger',Blocked:'review',// Blocked: the report waits on the engineer (amber, as in the step bar), not a failure
 'In progress':'progress','Checking…':'progress'}[status]||'idle');
+ const SETUP_TITLE={inputs:'Add the study inputs',ready:'Ready to start',files:'The appraisal is missing'};
+ const setupDetail=u=>{const files=`${u.confirmed} of ${u.total} ${u.total===1?'file':'files'} uploaded.`;
+  return u.step==='inputs'?`${files} Basis needs ${BasisIntakeView.needs(u.missing)} before it can start.`:u.step==='ready'?`${files} The study inputs are set. Starting locks them: check them first.`:`${files} The appraisal has not finished uploading, and files cannot be added to a study here yet. Start a new study with its files.`};
  processing=function(){
   return Live.withStudy(s=>{
    // Just reopened a step (live/gate-reopen.js): open its review as soon as it is ready.
@@ -343,14 +363,17 @@
    const failure=globalThis.BasisErrorHelp?BasisErrorHelp.failureState(s,p||{},Live.me?.()?.memberships||[]):{attention:s.status==='failed',canRetry:false};
    const failed=failure.attention,finished=s.status==='completed',archived=s.status==='archived';
    const list=BasisStudyOverview.steps(s,Live.reportStateEntry?.(s)),done=list.filter(step=>step.state==='done').length,person=studyPeople(s);
-   const current=finished?'Every review is approved':archived?'This study is archived':failed?'This study needs attention':gate?`${STAGE[gate]} is ready`:notStarted?'Finish setting up this study':STAGE[s.current_stage]||'Study in progress';
-   const detail=finished?`Review the results and reconciliation, or revisit a step below. Revision ${s.revision}.`:archived?'Completed steps remain available to view.':failed?s.failure_reason||p?.failure||'Retry to continue from the step that stopped.':gate?'Review this step to continue the study.':notStarted?`${confirmed.length} of ${docs.length} documents uploaded.`:s.current_stage==='components_processing'?'Counting room components and preparing photo outlines. You can leave this page while this runs.':'You can leave this page while processing continues.';
-   const action=finished?`<a class="button primary" href="${Live.route('complete',s.id)}">View results ${icon('arrow',16)}</a>`:failed?(failure.canRetry?'<button class="button primary" data-live="retry">Retry processing</button>':'<p class="small">An engineer or admin can resolve this issue.</p>'):gate?`<a class="button primary" href="${Live.route(GATE_SCREEN[gate],s.id)}">Review ${esc(GATE_SCREEN[gate])} ${icon('arrow',16)}</a>`:notStarted&&confirmed.length?'<button class="button primary" data-live="start">Start the study</button>':'';
+   // A study that has not started needs its inputs, then its appraisal, then the start (live/intake-view.js).
+   const setup=s.status==='draft'&&globalThis.BasisIntakeView?BasisIntakeView.startState(s):null;
+   const problem=notStarted&&L.startProblem?.id===s.id?L.startProblem.text:'';
+   const current=finished?'Every review is approved':archived?'This study is archived':failed?'This study needs attention':gate?`${STAGE[gate]} is ready`:setup?SETUP_TITLE[setup.step]:notStarted?'Finish setting up this study':STAGE[s.current_stage]||'Study in progress';
+   const detail=finished?`Review the results and reconciliation, or revisit a step below. Revision ${s.revision}.`:archived?'Completed steps remain available to view.':failed?s.failure_reason||p?.failure||'Retry to continue from the step that stopped.':gate?'Review this step to continue the study.':setup?setupDetail(setup):notStarted?`${confirmed.length} of ${docs.length} documents uploaded.`:s.current_stage==='components_processing'?'Counting room components and preparing photo outlines. You can leave this page while this runs.':'You can leave this page while processing continues.';
+   const action=finished?`<a class="button primary" href="${Live.route('complete',s.id)}">View results ${icon('arrow',16)}</a>`:failed?(failure.canRetry?'<button class="button primary" data-live="retry">Retry processing</button>':'<p class="small">An engineer or admin can resolve this issue.</p>'):gate?`<a class="button primary" href="${Live.route(GATE_SCREEN[gate],s.id)}">Review ${esc(GATE_SCREEN[gate])} ${icon('arrow',16)}</a>`:setup?(setup.step==='inputs'?`<a class="button primary" href="${Live.route('intake',s.id)}">Add study inputs ${icon('arrow',16)}</a>`:setup.step==='ready'?`<div class="row"><a class="button" href="${Live.route('intake',s.id)}">Review study inputs</a><button class="button primary" data-live="start">Start the study</button></div>`:''):notStarted&&confirmed.length?'<button class="button primary" data-live="start">Start the study</button>':'';
    const progressBar=`<nav class="hub-progress" aria-label="Study stages"><ol style="--hub-step-count:${list.length}">${list.map((step,i)=>{
     const content=`<span class="hub-progress-marker" aria-hidden="true">${step.state==='done'?icon('check',13):i+1}</span><span><strong>${esc(step.label)}</strong><small>${esc(step.status)}</small></span>`;
     return `<li class="${step.state==='done'?'is-done':step.state==='active'?'is-current':''} step-tone-${toneOf(step.status)}" ${step.state==='active'?'aria-current="step"':''}>${step.canOpen?`<a class="hub-progress-step" href="${Live.route(step.destination,s.id)}">${content}</a>`:`<span class="hub-progress-step" aria-disabled="true">${content}</span>`}</li>`;
    }).join('')}</ol></nav>`;
-   return `${Live.studyIdentity?Live.studyIdentity(s):''}${Live.studyStatus(s,'processing')}${progressBar}<div class="study-hub">${Live.studyIdentity?'':heading('Study progress','')}<div class="hub-layout"><div class="hub-main">${sent?`<section class="hub-sent" aria-label="Corrections sent"><h2>Sent ${sent.items.length} ${sent.items.length===1?'correction':'corrections'} · rerunning as revision ${sent.revision}</h2><ul>${sent.items.map(i=>`<li><strong>${esc(i.title)}</strong><span>${esc(i.changes)}</span></li>`).join('')}</ul>${sent.comment?`<p>${esc(sent.comment)}</p>`:''}<p class="small">The review opens again with these applied; nothing can be approved while it reruns.</p></section>`:''}${finished?'':`<section class="hub-next ${finished?'is-complete':''}" aria-label="${finished?'Study complete':'Current step'}"><div><span class="hub-eyebrow">${finished?'Completed':archived?'Archived':failed?'Needs attention':gate?'Up next':notStarted?'Getting started':'In progress'}</span><h2>${esc(current)}</h2>${failed&&globalThis.BasisErrorHelp?BasisErrorHelp.html(p?.failure_code,s.failure_reason||p?.failure||detail):`<p>${esc(detail)}</p>`}</div>${action}</section>`}${Live.studyDeliverables?Live.studyDeliverables(s):''}${(finished||archived)&&Live.studyIdentity?'':`<section class="panel hub-steps" aria-label="Study progress steps"><div class="panel-head"><h2>Study steps</h2><span class="small">${done} of ${list.length} complete</span></div><ol>${list.map((step,i)=>{
+   return `${Live.studyIdentity?Live.studyIdentity(s):''}${Live.studyStatus(s,'processing')}${progressBar}<div class="study-hub">${Live.studyIdentity?'':heading('Study progress','')}<div class="hub-layout"><div class="hub-main">${sent?`<section class="hub-sent" aria-label="Corrections sent"><h2>Sent ${sent.items.length} ${sent.items.length===1?'correction':'corrections'} · rerunning as revision ${sent.revision}</h2><ul>${sent.items.map(i=>`<li><strong>${esc(i.title)}</strong><span>${esc(i.changes)}</span></li>`).join('')}</ul>${sent.comment?`<p>${esc(sent.comment)}</p>`:''}<p class="small">The review opens again with these applied; nothing can be approved while it reruns.</p></section>`:''}${finished?'':`<section class="hub-next ${finished?'is-complete':''}" aria-label="${finished?'Study complete':'Current step'}"><div><span class="hub-eyebrow">${finished?'Completed':archived?'Archived':failed?'Needs attention':gate?'Up next':notStarted?'Getting started':'In progress'}</span><h2>${esc(current)}</h2>${failed&&globalThis.BasisErrorHelp?BasisErrorHelp.html(p?.failure_code,s.failure_reason||p?.failure||detail):`<p>${esc(detail)}</p>`}${problem?`<p class="live-upload-error" role="alert">${esc(problem)}</p>`:''}</div>${action}</section>`}${Live.studyDeliverables?Live.studyDeliverables(s):''}${(finished||archived)&&Live.studyIdentity?'':`<section class="panel hub-steps" aria-label="Study progress steps"><div class="panel-head"><h2>Study steps</h2><span class="small">${done} of ${list.length} complete</span></div><ol>${list.map((step,i)=>{
     const content=`<span class="hub-step-marker" aria-hidden="true">${step.state==='done'?icon('check',13):i+1}</span><span class="hub-step-name"><strong>${esc(step.label)}</strong><small>${esc(step.hint)}</small></span><span class="hub-step-status">${esc(step.status)}</span>${step.canOpen?icon('chevron',15):''}`;
     return `<li class="${step.state==='active'?'is-current':''} ${step.state==='done'?'is-done':''} step-tone-${toneOf(step.status)}">${step.canOpen?`<a href="${Live.route(step.destination,s.id)}" ${step.state==='active'?'aria-current="step"':''}>${content}</a>`:`<div ${step.state==='active'?'aria-current="step"':'aria-disabled="true"'}>${content}</div>`}</li>`;
    }).join('')}</ol></section>`}${Live.studyActivity?Live.studyActivity(s):''}${p?.flagged_photos?.length?`<div class="note"><h3>${p.flagged_photos.length} photos need attention</h3><p>These photos remain available in the ${G.componentsGate(s)?'components':'rooms'} review.</p></div>`:''}${Live.studyTools?Live.studyTools(s):''}${w?.error&&w.error.status!==404?`<p class="live-upload-error">Status unavailable: ${esc(Live.errorText(w.error))}. Showing the last confirmed state.</p>`:''}</div><aside class="hub-details">${Live.studyProperty?Live.studyProperty(s):''}${Live.studyDetails?Live.studyDetails(s,person):`<section class="panel panel-body"><h2>Study details</h2><dl><div><dt>Study</dt><dd>${esc(s.property_name)}</dd></div>${person?`<div><dt>Created by</dt><dd>${esc(person.name)}${person.email&&person.email!==person.name?`<small>${esc(person.email)}</small>`:''}</dd></div>`:''}<div><dt>Created</dt><dd>${Live.when(s.created_at)}</dd></div><div><dt>Last update</dt><dd>${Live.when(s.updated_at)}</dd></div><div><dt>Revision</dt><dd>${s.revision}</dd></div></dl></section>`}<section class="panel panel-body"><h2>Source files</h2><div class="hub-file-row"><span>Appraisal</span><strong>${confirmed.some(d=>d.kind==='appraisal')?'Uploaded':'Missing'}</strong></div><div class="hub-file-row"><span>Photos</span><strong>${photos.length}</strong></div><a class="screen-link" href="${Live.route('files',s.id)}">View files ${icon('arrow',14)}</a></section></aside></div>${!finished&&!archived?`<div class="actionbar"><p>${gate?'Decisions apply to revision '+s.revision+'.':notStarted?'Confirm the appraisal and photos before starting.':'Progress updates automatically.'}</p>${!notStarted?'<button class="button quiet danger small" data-live="cancel">Cancel study</button>':''}</div>`:''}</div>`;
@@ -418,7 +441,11 @@
    case 'reload-study':Live.reloadStudy();break;
    case 'open-doc':Live.openDocument(value);break;
    case 'download-doc':{const d=L.study.documents.find(x=>x.id===value);const url=await blobUrl(value);const a=Object.assign(document.createElement('a'),{href:url,download:d.filename});document.body.append(a);a.click();a.remove();break}
-   case 'start':await guarded('start',async()=>{await api.start(L.studyId,L.startKey||=BasisApi.newKey());toast('Study started.');await Live.reloadStudy();startPolling();render()});break;
+   case 'start':await guarded('start',async()=>{
+    const id=L.studyId;L.startProblem=null;
+    // A refusal stays on the page (a toast is gone in a few seconds), in the engineer's words.
+    try{await sendStart(id)}catch(e){L.startProblem={id,text:globalThis.BasisIntakeView?.startRefusal(e)||Live.errorText(e)};if(!apiRefusal(e))reportError(e,{action:'start'});await Live.reloadStudy();render();return}
+    toast('Study started.');Live.invalidate('studies');await Live.reloadStudy();startPolling();render()});break;
    case 'retry':if(!BasisErrorHelp.failureState(L.study,L.workflow?.data?.status||{},Live.me?.()?.memberships||[]).canRetry)break;await guarded('retry',async()=>{const retryContext=JSON.stringify([L.studyId,L.study.revision,L.workflow?.data?.status?.failed_stage,L.workflow?.data?.status?.failure]);if(L.retryContext!==retryContext){L.retryContext=retryContext;L.retryKey=BasisApi.newKey()}const r=await api.retry(L.studyId,L.retryKey);L.retryContext=null;L.retryKey=null;toast(r.already_requested?'A retry was already requested.':`Retrying ${STAGE[r.stage]||r.stage}.`);await Live.reloadStudy();stopPolling();startPolling();render()});break;
    case 'cancel':{const m=modal('Cancel this study?','<p>Processing stops. Documents and decisions so far stay on the study.</p><div class="field"><label for="live-cancel-reason">Reason (optional)</label><input id="live-cancel-reason"></div>',`${closeBtn}<button class="button danger" id="live-confirm-cancel">Cancel study</button>`);m.querySelector('#live-confirm-cancel').onclick=()=>guarded('cancel',async()=>{await api.cancel(L.studyId,m.querySelector('#live-cancel-reason').value.trim()||null);m.remove();toast('Cancellation requested.');await Live.reloadStudy();render()});break}
    default:Live.actions[name]?.(el,value);
@@ -431,7 +458,7 @@
  Live.guarded=guarded;
  root.addEventListener('click',e=>{
   const el=e.target.closest('[data-live]');if(el){e.preventDefault();e.stopImmediatePropagation();act(el.dataset.live,el);return}
-  const design=e.target.closest('[data-action="preview-analysis"]');if(design&&state.screen==='upload'){e.preventDefault();e.stopImmediatePropagation();startStudy()}
+  const design=e.target.closest('[data-action="preview-analysis"]');if(design&&state.screen==='upload'){e.preventDefault();e.stopImmediatePropagation();uploadStudy()}
  },true);
  root.addEventListener('submit',e=>{if(e.target.matches('[data-live-form="email"]')){e.preventDefault();emailSignIn(false)}},true);
 

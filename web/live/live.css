@@ -156,3 +156,5 @@
 #app .workspace[data-screen="report"] .live-report .button,#app .workspace[data-screen="report"] .live-report .button.small{min-height:44px}
 .live-report-actions{flex-wrap:wrap}
 @media(max-width:700px){.live-report-checklist li{flex-wrap:wrap}.live-report-checklist li>div{flex-basis:calc(100% - 34px)}.live-report-checklist li>.button{margin-left:34px}.live-report-actions>.button{justify-content:center}.live-report-signature{overflow-wrap:anywhere}}
+/* Study inputs as the last step of starting a study (live/intake-view.js). */
+.intake-start-note{margin:0 0 16px}.intake-start-note p{max-width:76ch}
