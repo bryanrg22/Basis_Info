@@ -39067,8 +39067,8 @@ on a copy of the local database (`basis_startcheck`), with the workflow, capture
 public-records task queues set to names no worker listens on, the property pictures and
 public records turned off, and no provider key in its environment. A start is accepted by the
 real route and recorded by Temporal, and then nothing runs. The model-call ledger of that
-database has no row from the hours of the check, and the real local database
-(`basis_live8`) was not written to.
+database ends at the same row as the database it was copied from, hours before the first
+check study, and the real local database (`basis_live8`) was not written to.
 
 | Check | Result |
 |---|---|
@@ -39076,7 +39076,7 @@ database has no row from the hours of the check, and the real local database
 | The branch's pages driven in a browser against the real API | 41 of 41 checks |
 | Mistakes planted one at a time in the changed files | 27 of 27 caught by the web tests |
 | The key mistake planted and the pages driven again | The real API replays the refusal (`422`, `Idempotent-Replayed: true`) and the run stops there |
-| A second start of a started study, from a stale page | Accepted as the same run: 13 studies started, 13 workflow executions, never two for one study |
+| A second start of a started study, from a stale page | Accepted as the same run: over all the browser runs 16 studies were started and Temporal holds 16 workflow executions, never two for one study |
 | Mock mode | Sample names and Preview analysis, as before |
 | A study completed before this change | Its pages open with no new console error; its inputs show locked |
 
