@@ -530,7 +530,10 @@ def test_two_runs_are_the_same_but_for_their_seconds(tmp_path: Path) -> None:
     assert kt.main(["population"]) == 2  # no --out
 
 
-def test_the_report_stage_keeps_its_tables_beside_the_run_record(tmp_path: Path) -> None:
+def test_the_report_stage_keeps_its_tables_beside_the_run_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("BASIS_EVAL_DATA_DIR", raising=False)  # no verification-tree link
     houses = {"a": made((100.0, 110.0), (104.0, 110.0))}
     (tmp_path / "p").mkdir()
     (tmp_path / "p" / "population.json").write_text(

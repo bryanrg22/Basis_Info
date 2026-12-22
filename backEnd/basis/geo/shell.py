@@ -208,6 +208,9 @@ KEEP_OVER: Final = 1.5
 #: the squared outline is drawn half a point spacing outward and squares the corners off, so
 #: the same roof can be under the line by one and over it by the other.
 KeepBy = Literal["outline", "grid"]
+#: EVAL_REPORT 202: a point the kept read leaves out counts as beside the kept roof within
+#: this far of one of its points (about two point spacings of a sparse scan).
+LEFT_OUT_BESIDE_M: Final = 1.0
 
 
 # ------------------------------------------------------------------ the points
@@ -995,7 +998,9 @@ class Seen:
     project's building class, or the own classification); ``roof``: the roof points the
     building was found in (grown back at the edge); ``building``: those of them in the
     building's cells; ``hag``: the height above the ground surface, where the own
-    classification measured it; ``classification``: which step 1 used."""
+    classification measured it; ``classification``: which step 1 used; ``plane``: the roof
+    plane each point was fitted to, its place in the shell's ``planes`` (-1: no plane, or not
+    one of the building's points)."""
 
     east: NDArray[np.float64] | None = None
     north: NDArray[np.float64] | None = None
@@ -1006,6 +1011,7 @@ class Seen:
     building: NDArray[np.bool_] | None = None
     hag: NDArray[np.float64] | None = None
     classification: str | None = None
+    plane: NDArray[np.int64] | None = None
 
 
 def derive(
@@ -1301,6 +1307,9 @@ def derive(
     # Step 5: the planes.
     pts = np.column_stack([east[on], north[on], bz])
     planes, plane_of = _planes_on(pts, plane_seed, wall_planes, wall_angle_deg)
+    if seen is not None:
+        seen.plane = np.full(len(east), -1, dtype=np.int64)
+        seen.plane[on] = plane_of
     plane_list: list[Plane] = []
     roof_area: float | None = None
     pitch: float | None = None
@@ -1727,6 +1736,74 @@ def derive_kept(
             **({"by": by} if by != "outline" else {}),
         },
     )
+
+
+def left_out(first: Shell, first_seen: Seen, kept: Shell, kept_seen: Seen) -> dict[str, Any] | None:
+    """What a read kept to the footprint leaves out of the first read's roof (EVAL_REPORT 202):
+    counts and sizes of the roof points the first read gave the building and the kept read did
+    not, for a check to weigh. Nothing here is a quantity a row is drafted from.
+
+    ``points_first`` and ``points_lost``; the two reads' roof cells (``plan_first_m2``,
+    ``plan_kept_m2``); ``planes``: each roof plane of the first read that lost a point, with
+    its slope, the roof cells it covered, its points and how many of them were left out;
+    ``on_planes``: the share of the points left out that lay on one of the first read's
+    planes (a tree's do not); ``height_lost_m`` and ``height_kept_m``: the medians above the
+    kept read's ground; ``long_m`` and ``short_m``: the extent of the points left out along
+    and across their own long direction (5th to 95th percentile); ``beside``: the share of
+    them within 1 m of a point the kept read kept. ``None`` where either read did not say
+    which points were the building's or which plane each lay on."""
+    a, b, plane = first_seen.building, kept_seen.building, first_seen.plane
+    east, north, z = first_seen.east, first_seen.north, first_seen.z
+    if a is None or b is None or plane is None or east is None or north is None or z is None:
+        return None
+    if a.shape != b.shape:
+        return None
+    lost = a & ~b
+    count = int(lost.sum())
+    planes = []
+    for q, p in enumerate(first.planes):
+        on = plane == q
+        gone = int((on & lost).sum())
+        if gone:
+            planes.append(
+                {
+                    "slope_deg": round(p.slope_deg, 1),
+                    "plan_m2": round(p.plan_m2, 2),
+                    "points": int(on.sum()),
+                    "points_lost": gone,
+                }
+            )
+    out: dict[str, Any] = {
+        "points_first": int(a.sum()),
+        "points_lost": count,
+        "plan_first_m2": None if first.roof_plan_m2 is None else round(first.roof_plan_m2, 2),
+        "plan_kept_m2": None if kept.roof_plan_m2 is None else round(kept.roof_plan_m2, 2),
+        "planes": planes,
+    }
+    if count == 0:
+        return out
+    out["on_planes"] = round(float((plane[lost] >= 0).mean()), 3)
+    ground = kept.ground_elevation_m
+    if ground is None:
+        ground = first.ground_elevation_m
+    stays = a & b
+    if ground is not None:
+        out["height_lost_m"] = round(float(np.median(z[lost])) - ground, 2)
+        if stays.any():
+            out["height_kept_m"] = round(float(np.median(z[stays])) - ground, 2)
+    xy = np.column_stack([east[lost], north[lost]])
+    if count >= 3:
+        centred = xy - xy.mean(axis=0)
+        _, _, axes = np.linalg.svd(centred, full_matrices=False)
+        along, across = centred @ axes[0], centred @ axes[1]
+        out["long_m"] = round(float(np.percentile(along, 95) - np.percentile(along, 5)), 2)
+        out["short_m"] = round(float(np.percentile(across, 95) - np.percentile(across, 5)), 2)
+    if stays.any():
+        from scipy.spatial import cKDTree
+
+        near, _ = cKDTree(np.column_stack([east[stays], north[stays]])).query(xy)
+        out["beside"] = round(float((near <= LEFT_OUT_BESIDE_M).mean()), 3)
+    return out
 
 
 @dataclass(frozen=True, slots=True)
