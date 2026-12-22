@@ -560,6 +560,10 @@ def exterior_drafts(
     (``GEO_SHELL_KEEP_LEFT_OUT``, EVAL_REPORT 202), every drafted row also carries
     :data:`KEPT_LEFT_OUT_FLAG` and says what was left out (``inputs["kept_left_out"]``,
     :func:`left_out_text`); the quantities are the ones drafted without the mark.
+
+    A shell found only on the second read with the looser flatness limit
+    (``GEO_SHELL_ROUGH_ROOFS``, EVAL_REPORT 209) says so on every drafted row
+    (``inputs["rough_roof"]``, :func:`rough_text`).
     Where the gather marked a roof that starts a level above the main eave
     (``GEO_SHELL_UPPER_ROOF``, EVAL_REPORT 206), the siding row also carries
     :data:`UPPER_ROOF_FLAG` and says so (``inputs["upper_roof"]``, :func:`upper_roof_text`);
@@ -600,6 +604,7 @@ def exterior_drafts(
         shape_flags = (*shape_flags, OVERHEAD_FLAG)
     kept = kept_text(shell, source.structure)
     left_out = left_out_text(shell) if kept is not None else None
+    rough = rough_text(shell)
     if left_out is not None:
         shape_flags = (*shape_flags, KEPT_LEFT_OUT_FLAG)
     upper = upper_roof_text(shell)
@@ -656,6 +661,8 @@ def exterior_drafts(
             inputs["kept_to_footprint"] = kept
         if left_out is not None:
             inputs["kept_left_out"] = left_out
+        if rough is not None:
+            inputs["rough_roof"] = rough
         if source.dates:
             inputs["source_dates"] = source.dated["source_dates_text"]
         if extra:
@@ -1437,6 +1444,24 @@ def overhead_unchecked(overhead: Mapping[str, Any] | None) -> str:
     return OVERHEAD_UNCHECKED
 
 
+def rough_text(shell: Mapping[str, Any]) -> str | None:
+    """What a drafted row says when the shell is the second read with the looser flatness
+    limit (``GEO_SHELL_ROUGH_ROOFS``, EVAL_REPORT 209): the engineer sees that the usual read
+    found no building here and why this one did. ``None``: the first read stands."""
+    note = shell.get("rough_roof")
+    if not isinstance(note, Mapping):
+        return None
+    limit, usual = _dec(note.get("planar_std_m")), _dec(note.get("usual_m"))
+    if limit is None or usual is None or limit <= usual:
+        return None
+    return (
+        "the lidar's usual read found no building at the pin: this survey's roof points are "
+        f"rougher than its flatness limit allows ({usual.normalize():f} m off a flat roof "
+        f"surface), so the roof was read again with the limit at {limit.normalize():f} m. A "
+        "rougher roof is harder to tell from a tree: check the outline on the picture"
+    )
+
+
 def kept_text(shell: Mapping[str, Any], structure: Mapping[str, Any] | None) -> str | None:
     """What a drafted row says when the shell's roof was kept to the footprint on record
     (``GEO_SHELL_KEEP``, EVAL_REPORT 154): the engineer sees that the lidar first gave a much
@@ -1847,6 +1872,7 @@ __all__ = [
     "StoriesVerdict",
     "stories_verdict",
     "left_out_text",
+    "rough_text",
     "upper_roof_text",
     "SHAPE_RULE",
     "SHAPE_UNCHECKED",

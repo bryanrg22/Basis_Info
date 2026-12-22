@@ -81,6 +81,7 @@ from basis.geo.shell import (
     KeepWhen,
     OldClasses,
     Pieces,
+    RoughRoofs,
     UpperRoofMode,
     WallPlanes,
 )
@@ -138,6 +139,10 @@ class GatherConfig:
     #: of the roof starts a level above the main eave and marks it from a fifth. ``off``: the
     #: record as it was. The shell is the same either way.
     shell_upper_roof: UpperRoofMode = "off"
+    #: ``GEO_SHELL_ROUGH_ROOFS`` (EVAL_REPORT 209): ``retry`` reads a shell that found no
+    #: building once more with a looser flatness limit, and marks the shell it then stores.
+    #: ``off``: the refusal stands, as it was. A shell that found a building is the same either way.
+    shell_rough_roofs: RoughRoofs = "off"
     lidar_suffix_year: bool = False
     structure: bool = False
     shell_height_reads: int = 1
@@ -183,6 +188,7 @@ class GatherConfig:
             shell_keep_by=settings.geo_shell_keep_by,
             shell_keep_left_out=settings.geo_shell_keep_left_out,
             shell_upper_roof=settings.geo_shell_upper_roof,
+            shell_rough_roofs=settings.geo_shell_rough_roofs,
             lidar_suffix_year=settings.geo_lidar_suffix_year,
             structure=settings.geo_structure,
             shell_height_reads=settings.geo_shell_height_reads,
@@ -234,6 +240,11 @@ class GatherConfig:
             **(
                 {"GEO_SHELL_UPPER_ROOF": self.shell_upper_roof}
                 if self.shell_upper_roof != "off"
+                else {}
+            ),
+            **(
+                {"GEO_SHELL_ROUGH_ROOFS": self.shell_rough_roofs}
+                if self.shell_rough_roofs != "off"
                 else {}
             ),
             **(
@@ -863,9 +874,13 @@ class Gatherer:
         else:
             out["code"] = None
         if self._config.shell:
-            if self._config.structure and self._config.shell_keep != "off" and on_record is None:
-                # GEO_SHELL_KEEP (EVAL_REPORT 154): the shell needs the footprint on record,
-                # so the same one request is made before it.
+            needs_footprint = (
+                self._config.shell_keep != "off" or self._config.shell_rough_roofs != "off"
+            )
+            if self._config.structure and needs_footprint and on_record is None:
+                # GEO_SHELL_KEEP (EVAL_REPORT 154) and GEO_SHELL_ROUGH_ROOFS (EVAL_REPORT
+                # 209): the shell needs the footprint on record, so the same one request is
+                # made before it.
                 on_record = await self._structure(row, outcomes)
             out["shell"] = await self._shell(row, box, shift, asked, second, on_record)
             if self._config.structure:
@@ -1191,6 +1206,7 @@ class Gatherer:
             when=self._config.shell_keep,
             by=self._config.shell_keep_by,
             left=self._config.shell_keep_left_out,
+            rough=self._config.shell_rough_roofs,
             seen=seen,
             **how,
         )
@@ -1199,6 +1215,10 @@ class Gatherer:
         record = shell.as_record(got)
         if kept.note is not None:
             record["kept_to_footprint"] = kept.note
+        if kept.rough is not None:
+            # GEO_SHELL_ROUGH_ROOFS (EVAL_REPORT 209): this shell is the second read, made
+            # with the looser flatness limit because the first found no building.
+            record["rough_roof"] = kept.rough
         if self._config.shell_upper_roof == "flag" and got.eave_main_m is not None:
             # GEO_SHELL_UPPER_ROOF (EVAL_REPORT 206): how much of the roof starts a level above
             # the main eave, kept beside the shell; the shell itself is the shell it was.

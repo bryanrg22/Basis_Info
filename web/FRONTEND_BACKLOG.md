@@ -1850,6 +1850,20 @@ Nothing for the pages to do while `MEASURE_DRAFTS_STORIES_CHECK` is off (the def
   be a formula in place of a measurement (EVAL_REPORT 169); the row waits for the engineer's
   height.
 
+## 49. A roof found on the lidar's second read (EVAL_REPORT 209, December 2026)
+
+Nothing for the pages to do while `GEO_SHELL_ROUGH_ROOFS` is off (the default).
+
+* **With `retry`**, a roof, siding or gutter row drafted from a roof the lidar found only on
+  its second read carries `inputs.rough_roof`, a sentence ("the lidar's usual read found no
+  building at the pin ... check the outline on the picture"). No review reason of its own.
+  The pages do not show it: the Measure window shows the row as any unverified draft.
+* **What it wants:** the sentence beside the outline on the aerial picture, where the
+  engineer can compare the two. Two of the five stored houses read this way have an outline
+  larger than the house.
+* **Not offered by the API:** `GET .../property/public` does not return `rough_roof`; the
+  stored gather has it (`lidar.shell.rough_roof`).
+
 ## Testing
 
 `web/tests/firm-pages.test.cjs` renders the firm pages (Home, Library, Activity, Team,

@@ -1431,6 +1431,27 @@ class Settings(BaseSettings):
     # halves (at the line in the development half: 3 of 9). "A whole plane dropped" does not
     # separate them (2 of 6 against 7 of 15). Thin: six wrong drafts. off: the note, the
     # lidar settings and every row as before.
+    # GEO_SHELL_ROUGH_ROOFS (off; EVAL_REPORT 209): a second read for a house the shell says
+    # has no building. Where a project has no building class the shell finds the roof itself:
+    # single returns 2 m or more above the ground whose ten neighbours lie within 0.10 m of a
+    # plane (lasclassify's default). On some surveys a clear roof's points are rougher than
+    # that (0.06 to 0.12 m on five stored houses against 0.02 on 39 others), most of them
+    # fail, and the house is refused (GEO_SHELL_NO_BUILDING): the roof, siding and gutter rows
+    # wait for the engineer. retry: where the first read finds no building and a building
+    # footprint is on record at the pin, the shell is read once more with the limit at 0.15 m
+    # (basis.geo.shell.ROUGH_PLANAR_STD_M); if that finds a building it is the shell stored,
+    # marked (shell.rough_roof), its wall-height re-reads are made the same way, and each row
+    # drafted from it says so (inputs.rough_roof). A shell that found a building is never read
+    # again, so every roof drafted today is the same roof (204 of 204 stored records equal).
+    # With no footprint on record nothing is read again: the draft step's size check needs it
+    # to weigh the roof. Measured on stored points: of 14 houses with no building found, 5
+    # are read (each within 0.5 to 2 times its footprint; the shape check agrees on 3 and
+    # flags 2); the other 9 stay refused (trees over the roof, no structure in the survey,
+    # too few points). The control: 38 tree spots in labelled surveys with the labels taken
+    # off and a made-up footprint; of the 23 the first read refuses, the second read drafts 2
+    # at 0.15 m (the size check refuses one; the other passes it and the shape check flags
+    # it), none at 0.12 m and 4 at 0.20 m. The first read alone already drafts 10 of the 38.
+    # About 0.2 s more on a refused house. off: the refusal, the record and the rows as before.
     # GEO_SHELL_UPPER_ROOF (off; EVAL_REPORT 206): a warning for the engineer when a part of
     # the building may be taller than the wall height the siding row uses. That height is the
     # main eave, read from the eave edges of the roof's outline; a taller block whose own
@@ -1520,6 +1541,7 @@ class Settings(BaseSettings):
     geo_shell_keep_by: Literal["outline", "grid"] = "outline"
     geo_shell_keep_left_out: Literal["off", "flag"] = "off"
     geo_shell_upper_roof: Literal["off", "flag"] = "off"
+    geo_shell_rough_roofs: Literal["off", "retry"] = "off"
     geo_lidar_suffix_year: bool = True
     geo_shell_height_reads: int = Field(default=9, ge=1, le=25)
     geo_lidar_area: Literal["fixed", "footprint"] = "footprint"

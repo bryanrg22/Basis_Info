@@ -584,6 +584,36 @@ async def test_the_shape_check_marks_or_holds_the_rows_by_the_setting(
             assert "MEASURE_DRAFTS_SHAPE_CHECK" not in takeoff.inputs
 
 
+@pytest.mark.parametrize("rough", [False, True])
+async def test_a_roof_from_the_second_read_says_so_on_every_row_and_changes_no_quantity(
+    deps: Deps, analyzed: SeededStudy, activity_env: Env, rough: bool
+) -> None:
+    """GEO_SHELL_ROUGH_ROOFS (EVAL_REPORT 209): a shell the gather found on the second read,
+    with the looser flatness limit, drafts the rows it would draft anyway and each says how
+    the roof was found. A shell without the note says nothing."""
+    note = {"method": "m", "why": "w", "planar_std_m": 0.15, "usual_m": 0.1}
+    record = {**SHELL, "rough_roof": note} if rough else dict(SHELL)
+    await seed_extraction(deps, analyzed, MEASURED_FIELDS)
+    await add_exterior(deps, analyzed)
+    await seed_shell(deps, analyzed, record=record)
+    on = settings_for(deps, measure_drafts_exterior=True, measure_drafts_shape_check="off")
+    await activity_env.run(ProcessAssets(on).run, process(analyzed))
+    rows = await rows_by_label(deps, analyzed.study_id, 1)
+    plain, _ = md.exterior_drafts(md.ShellSource("g", "IA_Test_2020", 2020, SHELL), {}, {})
+    for label in ("roof", "siding", "gutter"):
+        asset, takeoff = rows[label][0]
+        assert takeoff.inputs["quantity_source"] == "draft"
+        assert takeoff.quantity == plain[label].quantity  # nothing in dollars changes
+        assert md.DRAFT_UNVERIFIED in (asset.review_reason or "")
+        if rough:
+            assert str(takeoff.inputs["rough_roof"]).startswith(
+                "the lidar's usual read found no building at the pin"
+            )
+            assert "limit at 0.15 m" in str(takeoff.inputs["rough_roof"])
+        else:
+            assert "rough_roof" not in takeoff.inputs
+
+
 @pytest.mark.parametrize("marked", [None, False, True])
 async def test_a_kept_roof_the_gather_marked_marks_the_rows_and_changes_no_quantity(
     deps: Deps, analyzed: SeededStudy, activity_env: Env, marked: bool | None

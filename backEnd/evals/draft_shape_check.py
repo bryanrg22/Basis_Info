@@ -232,12 +232,15 @@ def derive_record(
         when=settings.geo_shell_keep,
         by=settings.geo_shell_keep_by,
         left=settings.geo_shell_keep_left_out,
+        rough=settings.geo_shell_rough_roofs,
         **how,
     )
     got, how = kept.shell, kept.how
     rec = shell.as_record(got)
     if kept.note is not None:
         rec["kept_to_footprint"] = kept.note
+    if kept.rough is not None:
+        rec["rough_roof"] = kept.rough
     if settings.geo_shell_height_reads > 1 and got.eave_main_m is not None:
         heights = [
             shell.reread_one(pts, pin[0], pin[1], box, k, **how)

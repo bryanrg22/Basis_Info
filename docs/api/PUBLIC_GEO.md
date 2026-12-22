@@ -218,6 +218,22 @@ was. On stored points the mark fell on the study house that showed the case, on 
 houses whose wall height agrees with a drawing, on 5 of 166 stored houses and on 7 of 34
 houses read after the rule was written; a flat-roofed taller block is not seen.
 
+**A roof rougher than the flatness limit** (`GEO_SHELL_ROUGH_ROOFS`, default `off`; EVAL_REPORT
+209): where a project has no building class the shell finds the roof itself, from points whose
+neighbours lie within 0.10 m of a plane. On some surveys a clear roof's points are rougher,
+most fail, and the shell is refused (`BASIS-GEO-018`). With `retry`, where the first read
+finds no building and a footprint is on record at the pin (the footprint is then asked for
+before the shell, the same one request), the shell is read once more with the limit at 0.15 m.
+If that read finds a building it is the shell stored, and it carries `rough_roof`: `method`,
+`why`, `planar_std_m` (0.15) and `usual_m` (0.1); the wall-height re-reads are made with the
+same limit, and each row drafted from it says so (docs/api/MEASURE_DRAFTS.md). A first read
+that finds a building is never read again, and with no footprint on record nothing is: a
+rougher roof is harder to tell from a tree, and the draft step's size check needs the
+footprint. This route returns nothing new. The gather's `settings` carry
+`GEO_SHELL_ROUGH_ROOFS` only when it is `retry`. On stored points 5 of 14 refused houses are
+read and none of 204 drafted records changes; of 23 tree spots given a made-up footprint, 2
+are drafted (one refused by the size check, one flagged by the shape check).
+
 **The building's walls for a wall measured on a photo** (EVAL_REPORT 157, with `GEO_FACADE`):
 `shell.building_walls` is `{gather_id, walls_ft, height_ft, gross_sf, error_pct, from}` when
 this gather's shell is the one the study's exterior drafts use (the pin confirmed, the gather
