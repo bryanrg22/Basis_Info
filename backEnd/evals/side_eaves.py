@@ -476,7 +476,15 @@ def read_house(
     seen = shell.Seen()
     started = time.perf_counter()
     kept = shell.derive_kept(
-        points, pin[0], pin[1], box, structure, when=settings.geo_shell_keep, seen=seen, **how
+        points,
+        pin[0],
+        pin[1],
+        box,
+        structure,
+        when=settings.geo_shell_keep,
+        by=settings.geo_shell_keep_by,
+        seen=seen,
+        **how,
     )
     derive_s = time.perf_counter() - started
     s = kept.shell

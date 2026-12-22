@@ -202,6 +202,12 @@ KeepWhen = Literal["off", "larger", "always"]
 #: The first roof is read again, kept to the footprint, when it holds more than this many
 #: times the footprint's area.
 KEEP_OVER: Final = 1.5
+#: ``GEO_SHELL_KEEP_BY`` (EVAL_REPORT 201): which area of the first roof that line is put to.
+#: ``outline``: the outline drawn (as it was). ``grid``: the cells' own outline whichever
+#: outline is drawn, the area the line was measured on (section 154 drew the grid outline);
+#: the squared outline is drawn half a point spacing outward and squares the corners off, so
+#: the same roof can be under the line by one and over it by the other.
+KeepBy = Literal["outline", "grid"]
 
 
 # ------------------------------------------------------------------ the points
@@ -408,6 +414,9 @@ class Shell:
     # metres east and north that footprint was moved by to sit on the roof the lidar saw.
     kept_to_footprint: bool = False
     footprint_moved_m: tuple[float, float] = (0.0, 0.0)
+    # EVAL_REPORT 201: the area of the cells' own outline (the grid outline), whichever outline
+    # was drawn. :func:`derive_kept` reads it; :func:`as_record` does not store it.
+    cells_outline_m2: float | None = None
 
 
 # ------------------------------------------------------------------ geometry helpers
@@ -1246,6 +1255,7 @@ def derive(
     roof_ring = lidar.simplify_ring(metres, lidar.OUTLINE_TOLERANCE_M)
     if len(roof_ring) < 3 or ring_problem(roof_ring) is not None:
         roof_ring = metres
+    cells_outline_m2 = ring_area(roof_ring) if len(roof_ring) >= 3 else None
     drawn_as = "grid"
     if outline == "alpha":
         alpha = lidar.alpha_ring(east[on], north[on], plan_m2)
@@ -1367,6 +1377,7 @@ def derive(
                 distance_m=distance,
                 outline_method=drawn_as,
                 datum_shift_m=placed,
+                cells_outline_m2=cells_outline_m2,
             )
 
     perimeter = ring_perimeter(walls) if walls is not None else None
@@ -1413,6 +1424,7 @@ def derive(
         datum_shift_m=placed,
         kept_to_footprint=kept is not None,
         footprint_moved_m=moved,
+        cells_outline_m2=cells_outline_m2,
     )
 
 
@@ -1653,6 +1665,7 @@ def derive_kept(
     over: float = KEEP_OVER,
     margin_m: float = KEEP_MARGIN_M,
     align: KeepAlign = KEEP_ALIGN,
+    by: KeepBy = "outline",
     seen: Seen | None = None,
     **how: Any,
 ) -> Kept:
@@ -1662,10 +1675,12 @@ def derive_kept(
     ``footprint`` is the stored footprint (:func:`basis.geo.structures.as_record`: ``outline``
     and ``area_m2``); anything else, or ``when="off"``, is :func:`derive` alone. ``larger``:
     the read is made again when the first roof's outline holds more than ``over`` times the
-    footprint's area; ``always``: on every building with a footprint. The second read
-    replaces the first only when it finds a building; ``note`` then says why it was made, the
-    two areas and how the footprint was moved. ``seen`` is filled with what the kept read
-    worked on (:class:`Seen`)."""
+    footprint's area; ``always``: on every building with a footprint. ``by`` (EVAL_REPORT
+    201) says which outline that is: ``outline`` the one drawn, ``grid`` the cells' own
+    whichever was drawn, so the same roof is kept or not kept under every outline. The second
+    read replaces the first only when it finds a building; ``note`` then says why it was made,
+    the two areas and how the footprint was moved (and ``by`` when it is not the outline
+    drawn). ``seen`` is filled with what the kept read worked on (:class:`Seen`)."""
     first_seen = None if seen is None else Seen()
     first = derive(points, lon, lat, box, seen=first_seen, **how)
 
@@ -1679,6 +1694,8 @@ def derive_kept(
         return keep_first()
     ring, area = on_record
     roof = ring_area(first.roof_outline_m) if len(first.roof_outline_m) >= 3 else first.roof_plan_m2
+    if by == "grid" and first.cells_outline_m2 is not None:
+        roof = first.cells_outline_m2
     why: str | None = None
     if when == "always":
         why = "always"
@@ -1705,6 +1722,9 @@ def derive_kept(
             "margin_m": margin_m,
             "align": align,
             "moved_m": [again.footprint_moved_m[0], again.footprint_moved_m[1]],
+            # Written only when it is not the outline drawn, so a record made as before is
+            # the record it was.
+            **({"by": by} if by != "outline" else {}),
         },
     )
 

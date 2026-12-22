@@ -368,6 +368,110 @@ def test_the_line_is_the_roofs_outline_over_the_footprints_area(over: float, aga
     assert (got.note is not None) is again and got.shell.kept_to_footprint is again
 
 
+# ------------------------------------------------------------------ which area the line is put to
+
+#: EVAL_REPORT 201. A footprint area the lone house's own outline (the grid outline, 187.0 m2)
+#: is under 1.5 times of and its squared outline (190.2 m2, drawn half a point spacing
+#: outward) is over.
+BETWEEN = 125.8
+
+
+def test_the_shell_carries_its_cells_own_outline_area_whichever_outline_is_drawn() -> None:
+    grid, squared = read(alone()), read(alone(), outline="squared")
+    assert (grid.outline_method, squared.outline_method) == ("grid", "squared")
+    assert grid.cells_outline_m2 == shell.ring_area(grid.roof_outline_m) == pytest.approx(187.0)
+    assert squared.cells_outline_m2 == grid.cells_outline_m2
+    assert shell.ring_area(squared.roof_outline_m) == pytest.approx(190.2, abs=0.1)
+    # The keep step reads it; the stored record does not hold it.
+    assert "cells_outline_m2" not in shell.as_record(squared)
+    assert set(shell.as_record(squared)) == set(shell.as_record(grid))
+    assert read(ground()).cells_outline_m2 is None  # no building: no outline
+    # A roof refused for the trees over it has an outline, and its cells' own area with it.
+    crown = tree(np.random.default_rng(9), (0.0, 0.0), 6.0)
+    crown[2] = crown[2] + 3.0
+    under = [read(stack(cloud(), crown), outline=o) for o in ("grid", "squared")]
+    assert [s.code for s in under] == [E.GEO_SHELL_UNDER_TREES] * 2
+    assert under[0].cells_outline_m2 == shell.ring_area(under[0].roof_outline_m) > 150
+    assert under[1].cells_outline_m2 == under[0].cells_outline_m2
+
+
+@pytest.mark.parametrize("outline", ["grid", "squared"])
+def test_by_the_outline_drawn_is_the_default_and_the_read_it_was(outline: str) -> None:
+    for cols, record in (
+        (joined, on_record()),
+        (alone, on_record()),
+        (alone, on_record(area=BETWEEN)),
+    ):
+        plain = kept_of(cols(), record, outline=outline)
+        named = kept_of(cols(), record, outline=outline, by="outline")
+        assert plain == named  # the shell, the keywords of a re-read and the note
+        assert plain.note is None or "by" not in plain.note
+        first = read(cols(), outline=outline)
+        assert (plain.note is not None) is (
+            shell.ring_area(first.roof_outline_m) > 1.5 * record["area_m2"]
+        )
+
+
+def test_a_roof_near_the_line_is_kept_under_one_outline_only_by_the_outline_drawn() -> None:
+    near = on_record(area=BETWEEN)
+    # The grid outline: 187.0 / 125.8 = 1.487, under the line by either area.
+    for by in ("outline", "grid"):
+        assert kept_of(alone(), near, by=by).note is None
+    # The squared outline: 1.512 by the outline drawn, still 1.487 by the cells' own.
+    drawn = kept_of(alone(), near, outline="squared")
+    assert drawn.note is not None and drawn.shell.kept_to_footprint
+    assert drawn.note["roof_before_m2"] == pytest.approx(190.2, abs=0.1)
+    own = kept_of(alone(), near, outline="squared", by="grid")
+    assert own.note is None and not own.shell.kept_to_footprint and "keep_to" not in own.how
+    assert own.shell == read(alone(), outline="squared")
+    # So by the cells' own outline the same roof is kept, or not, under every outline.
+    for record in (near, on_record(), on_record(area=120.0)):
+        kept = {
+            outline: kept_of(alone(), record, outline=outline, by="grid").note is not None
+            for outline in ("grid", "squared", "alpha", "fitted")
+        }
+        assert len(set(kept.values())) == 1, kept
+    assert kept_of(alone(), on_record(area=120.0), outline="squared", by="grid").note is not None
+
+
+def test_by_the_cells_own_outline_joined_roofs_are_still_kept_and_the_note_says_so() -> None:
+    first = read(joined(), outline="squared")
+    drawn = kept_of(joined(), on_record(), outline="squared")
+    got = kept_of(joined(), on_record(), outline="squared", by="grid")
+    assert got.shell == drawn.shell and got.how == drawn.how and "by" not in got.how
+    assert drawn.note is not None and first.cells_outline_m2 is not None
+    assert drawn.note["roof_before_m2"] == round(shell.ring_area(first.roof_outline_m), 1)
+    assert got.note == {
+        **drawn.note,
+        "roof_before_m2": round(first.cells_outline_m2, 1),
+        "by": "grid",
+    }
+    assert got.note["roof_before_m2"] != drawn.note["roof_before_m2"]
+    # The words a drafted row carries name the area the line was put to.
+    record = {**shell.as_record(got.shell), "kept_to_footprint": got.note}
+    said = md.kept_text(record, on_record())
+    assert said is not None and f"({got.note['roof_before_m2']} m2 against 160.0 m2" in said
+    # Every building, kept: the note still says which area it would have compared.
+    always = kept_of(alone(), on_record(), when="always", by="grid")
+    assert always.note is not None and (always.note["why"], always.note["by"]) == ("always", "grid")
+    assert kept_of(joined(), on_record(), when="off", by="grid").note is None
+
+
+def test_a_first_read_without_its_cells_outline_is_put_to_the_outline_drawn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import dataclasses
+
+    real = shell.derive
+
+    def without(*args: Any, **kw: Any) -> shell.Shell:
+        return dataclasses.replace(real(*args, **kw), cells_outline_m2=None)
+
+    monkeypatch.setattr(shell, "derive", without)
+    got = kept_of(alone(), on_record(area=BETWEEN), outline="squared", by="grid")
+    assert got.note is not None and got.note["roof_before_m2"] == pytest.approx(190.2, abs=0.1)
+
+
 def test_always_keeps_a_fitting_roof_to_its_footprint_and_off_never_does() -> None:
     always = kept_of(alone(), on_record(), when="always")
     assert always.note is not None and always.note["why"] == "always"
@@ -511,6 +615,93 @@ async def test_the_gather_keeps_a_joined_roof_to_the_footprint_on_record(
     assert out is not None and out.shell is not None and out.shell.kept_to_footprint is True
 
 
+def alone_at(lon: float, lat: float) -> shell.ShellPoints:
+    """:func:`alone` around a gather's own pin."""
+    from basis.geo.geometry import to_mercator
+
+    e, n, z, cls, rn, nr = alone()
+    k = math.cos(math.radians(lat))
+    cx, cy = to_mercator(lon, lat)
+    return shell.ShellPoints(cx + e / k, cy + n / k, z, cls, rn, nr)
+
+
+def near_feature() -> dict[str, Any]:
+    """A footprint of 127.9 m2 (15.6 x 8.2 m) inside the lone house's walls, so its roof stays
+    whole within 2 m of it. Around a gather's pin the roof's cells fall on the grid so that
+    their own outline holds 194.0 m2 (1.516 times the footprint) and the squared outline
+    190.2 m2 (1.487 times): the two outlines stand on either side of the line the other way
+    round from :data:`BETWEEN`'s house, as on two of the county's houses (EVAL_REPORT 201)."""
+    k = K_LAT * math.cos(math.radians(G_LAT))
+    x0, y0 = G_LON - 7.8 / k, G_LAT - 4.1 / K_LAT
+    x1, y1 = G_LON + 7.8 / k, G_LAT + 4.1 / K_LAT
+    return feature([[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]])
+
+
+async def test_the_gather_puts_the_line_to_the_area_the_setting_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """EVAL_REPORT 201: under the squared outline a roof over the line by its own outline and
+    under it by the squared one is not read again (as it was), and with
+    ``GEO_SHELL_KEEP_BY=grid`` it is."""
+    stored: dict[str, dict[str, Any]] = {}
+    reads: dict[str, int] = {}
+    for name, config in (
+        ("default", {}),
+        ("outline", {"shell_keep_by": "outline"}),
+        ("grid", {"shell_keep_by": "grid"}),
+    ):
+        got, calls, _, _ = await gathered(
+            tmp_path,
+            monkeypatch,
+            alone_at,
+            {"features": [near_feature()]},
+            shell_keep="larger",
+            lidar_outline="squared",
+            **config,
+        )
+        got["shell"].pop("seconds")
+        stored[name], reads[name] = got, len(calls)
+        monkeypatch.undo()
+    assert stored["default"]["structure"]["area_m2"] == pytest.approx(127.9, abs=0.3)
+    # Named or not, the outline drawn is the gather it was, to the member: one read.
+    assert stored["outline"] == stored["default"] and reads["default"] == reads["outline"] == 1
+    assert "kept_to_footprint" not in stored["default"]["shell"]
+    assert "GEO_SHELL_KEEP_BY" not in stored["default"]["settings"]
+    # By the cells' own outline: read again, and the record says which area and which setting.
+    note = stored["grid"]["shell"]["kept_to_footprint"]
+    assert reads["grid"] == 2 and (note["why"], note["by"]) == ("larger", "grid")
+    assert note["roof_before_m2"] == pytest.approx(194.0, abs=0.2)
+    assert note["roof_before_m2"] > 1.5 * note["footprint_m2"] > 190.3
+    assert stored["grid"]["settings"]["GEO_SHELL_KEEP_BY"] == "grid"
+    assert {k: v for k, v in stored["grid"]["settings"].items() if k != "GEO_SHELL_KEEP_BY"} == (
+        stored["default"]["settings"]
+    )
+
+
+async def test_by_the_cells_own_outline_a_joined_roof_is_still_kept_and_marked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    by: dict[str, dict[str, Any]] = {}
+    for name in ("outline", "grid"):
+        got, calls, _, _ = await gathered(
+            tmp_path,
+            monkeypatch,
+            joined_at,
+            {"features": [footprint_feature()]},
+            shell_keep="larger",
+            shell_keep_by=name,
+            shell_height_reads=3,
+        )
+        assert len(calls) == 2 + 3 and all("keep_to" in kw for kw in calls[1:])
+        assert all("by" not in kw for kw in calls)  # the shell's own read is never told
+        got["shell"].pop("seconds")
+        by[name] = got
+        monkeypatch.undo()
+    note = by["grid"]["shell"].pop("kept_to_footprint")
+    assert note == {**by["outline"]["shell"].pop("kept_to_footprint"), "by": "grid"}
+    assert by["grid"]["shell"] == by["outline"]["shell"]  # the grid outline: one area
+
+
 async def test_off_the_same_building_is_stored_as_it_was_and_refused_by_the_size_check(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -590,6 +781,16 @@ def test_the_setting_reaches_the_gather_and_the_example_file_names_it() -> None:
         Settings(_env_file=None, env="test", geo_shell_keep="always")  # type: ignore[arg-type]
     text = (Path(__file__).parents[3] / ".env.example").read_text(encoding="utf-8")
     assert "\nGEO_SHELL_KEEP=\n" in text
+    # EVAL_REPORT 201: the line is put to the outline drawn unless the setting says otherwise.
+    assert (
+        plain.geo_shell_keep_by == "outline" and GatherConfig.of(plain).shell_keep_by == "outline"
+    )
+    assert GatherConfig().shell_keep_by == "outline"
+    by_grid = Settings(_env_file=None, env="test", geo_shell_keep_by="grid")
+    assert GatherConfig.of(by_grid).shell_keep_by == "grid"
+    with pytest.raises(ValueError):
+        Settings(_env_file=None, env="test", geo_shell_keep_by="cells")  # type: ignore[arg-type]
+    assert "\nGEO_SHELL_KEEP_BY=\n" in text
 
 
 # ------------------------------------------------------------------ the drafts

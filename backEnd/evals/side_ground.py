@@ -433,7 +433,14 @@ def read_outline(
     box = lc.mercator_box(box_lonlat)
     how = {"shift_m": shift, **dsc.product_how(settings, outline)}
     kept = shell.derive_kept(
-        points, pin[0], pin[1], box, structure, when=settings.geo_shell_keep, **how
+        points,
+        pin[0],
+        pin[1],
+        box,
+        structure,
+        when=settings.geo_shell_keep,
+        by=settings.geo_shell_keep_by,
+        **how,
     )
     s = kept.shell
     out: dict[str, Any] = {"code": s.code, "outline": s.outline_method}

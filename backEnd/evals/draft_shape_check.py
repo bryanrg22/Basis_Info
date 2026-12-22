@@ -224,7 +224,14 @@ def derive_record(
     box = lc.mercator_box(box_lonlat)
     how = {"shift_m": shift, **product_how(settings, outline)}
     kept = shell.derive_kept(
-        pts, pin[0], pin[1], box, structure, when=settings.geo_shell_keep, **how
+        pts,
+        pin[0],
+        pin[1],
+        box,
+        structure,
+        when=settings.geo_shell_keep,
+        by=settings.geo_shell_keep_by,
+        **how,
     )
     got, how = kept.shell, kept.how
     rec = shell.as_record(got)
