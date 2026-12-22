@@ -636,6 +636,44 @@ async def test_a_kept_roof_the_gather_marked_marks_the_rows_and_changes_no_quant
             assert md.KEPT_LEFT_OUT_FLAG not in reasons and "kept_left_out" not in takeoff.inputs
 
 
+@pytest.mark.parametrize("marked", [None, False, True])
+async def test_a_roof_that_starts_a_level_up_marks_the_siding_row_and_changes_no_quantity(
+    deps: Deps, analyzed: SeededStudy, activity_env: Env, marked: bool | None
+) -> None:
+    """GEO_SHELL_UPPER_ROOF (EVAL_REPORT 206) through ``process_assets``: a stored shell whose
+    upper-roof note is marked puts ``measure:DRAFT_UPPER_ROOF`` and a sentence on the siding
+    row alone, at the quantity drafted without the mark; a note that is not marked, or no note
+    (every record made with the setting off), drafts the rows as before."""
+    record: dict[str, Any] = dict(SHELL)
+    if marked is not None:
+        record["upper_roof"] = {
+            "method": "basis.geo.shell.upper_roof (EVAL_REPORT 206)",
+            "share": 0.2833,
+            "height_m": float(SHELL["eave_main_m"]) + 3.0,
+            "planes": 6,
+            "returns": 797,
+            "marked": marked,
+        }
+    await seed_extraction(deps, analyzed, MEASURED_FIELDS)
+    await add_exterior(deps, analyzed)
+    await seed_shell(deps, analyzed, record=record)
+    on = settings_for(deps, measure_drafts_exterior=True, measure_drafts_shape_check="off")
+    await activity_env.run(ProcessAssets(on).run, process(analyzed))
+    rows = await rows_by_label(deps, analyzed.study_id, 1)
+    plain, _ = md.exterior_drafts(md.ShellSource("g", "IA_Test_2020", 2020, SHELL), {}, {})
+    for label in ("roof", "siding", "gutter"):
+        asset, takeoff = rows[label][0]
+        reasons = asset.review_reason or ""
+        assert takeoff.inputs["quantity_source"] == "draft"
+        assert takeoff.quantity == plain[label].quantity  # nothing in dollars changes
+        assert md.DRAFT_UNVERIFIED in reasons
+        if marked and label == "siding":
+            assert md.UPPER_ROOF_FLAG in reasons
+            assert str(takeoff.inputs["upper_roof"]).startswith("about 28 % of the roof starts")
+        else:
+            assert md.UPPER_ROOF_FLAG not in reasons and "upper_roof" not in takeoff.inputs
+
+
 def _strip_overhead() -> dict[str, Any]:
     """The overhead picture's roof outline: the shell's own roof cut 7 m short on the east, so
     that 7 m of the drafted roof lies where the picture shows no roof (a neighbour's strip)."""

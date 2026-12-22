@@ -75,7 +75,15 @@ from basis.geo.geometry import geojson_bounds, to_mercator
 from basis.geo.http import PoliteClient, SourceError
 from basis.geo.lidar import OutlineMethod
 from basis.geo.registry import Source
-from basis.geo.shell import KeepBy, KeepLeftOut, KeepWhen, OldClasses, Pieces, WallPlanes
+from basis.geo.shell import (
+    KeepBy,
+    KeepLeftOut,
+    KeepWhen,
+    OldClasses,
+    Pieces,
+    UpperRoofMode,
+    WallPlanes,
+)
 from basis.geo.store import GatherRow, GeoStore, Incident, ViewRecord
 from basis.pictures import SOURCE_LIDAR, Drawn, Pictures, Where
 from basis.storage import Storage
@@ -126,6 +134,10 @@ class GatherConfig:
     #: of the first roof, and whether it looks like a part of this building, to the kept
     #: read's note. ``off``: the note as it was. The shell is the same either way.
     shell_keep_left_out: KeepLeftOut = "off"
+    #: ``GEO_SHELL_UPPER_ROOF`` (EVAL_REPORT 206): ``flag`` keeps, beside the shell, how much
+    #: of the roof starts a level above the main eave and marks it from a fifth. ``off``: the
+    #: record as it was. The shell is the same either way.
+    shell_upper_roof: UpperRoofMode = "off"
     lidar_suffix_year: bool = False
     structure: bool = False
     shell_height_reads: int = 1
@@ -170,6 +182,7 @@ class GatherConfig:
             shell_keep=settings.geo_shell_keep,
             shell_keep_by=settings.geo_shell_keep_by,
             shell_keep_left_out=settings.geo_shell_keep_left_out,
+            shell_upper_roof=settings.geo_shell_upper_roof,
             lidar_suffix_year=settings.geo_lidar_suffix_year,
             structure=settings.geo_structure,
             shell_height_reads=settings.geo_shell_height_reads,
@@ -216,6 +229,11 @@ class GatherConfig:
             **(
                 {"GEO_SHELL_KEEP_LEFT_OUT": self.shell_keep_left_out}
                 if self.shell_keep_left_out != "off"
+                else {}
+            ),
+            **(
+                {"GEO_SHELL_UPPER_ROOF": self.shell_upper_roof}
+                if self.shell_upper_roof != "off"
                 else {}
             ),
             **(
@@ -1181,6 +1199,12 @@ class Gatherer:
         record = shell.as_record(got)
         if kept.note is not None:
             record["kept_to_footprint"] = kept.note
+        if self._config.shell_upper_roof == "flag" and got.eave_main_m is not None:
+            # GEO_SHELL_UPPER_ROOF (EVAL_REPORT 206): how much of the roof starts a level above
+            # the main eave, kept beside the shell; the shell itself is the shell it was.
+            upper = await asyncio.to_thread(shell.upper_roof, got, seen, how)
+            if upper is not None:
+                record["upper_roof"] = shell.upper_roof_record(upper)
         if self._config.shell_height_reads > 1 and got.eave_main_m is not None:
             # GEO_SHELL_HEIGHT_READS (EVAL_REPORT 135): the wall height read again, kept
             # beside the one read; the shell itself is the shell it was.
