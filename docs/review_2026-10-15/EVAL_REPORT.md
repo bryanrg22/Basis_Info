@@ -39622,3 +39622,185 @@ returns), `readings.json` (the reader's reading of each marked house), `report`
 look, the dropped signals and the drawings of the marked houses. Harness:
 `python -m evals.upper_roof houses --set measured|population|heldout|folder --out DIR`, then
 `report --runs DIR ... --readings FILE --out DIR`.
+
+## 207. The wall height against the storeys on record: section 206 checked, and a second warning (2026-12-22)
+
+Section 206 left two things open: that its marked houses are taller was one reader's reading,
+and nothing said how many taller houses it misses. This section answers both with a source
+that does not come from the lidar, a county's own dwelling records, and builds the same
+comparison into the draft step with the appraisal as the second source, behind a new setting
+that ships off (`MEASURE_DRAFTS_STORIES_CHECK`, default `off`). Stored points and free public
+records only: no model was called, nothing was spent. No quantity, price or refusal changes,
+on or off.
+
+| | The answer |
+|---|---|
+| The second source | Fairfax County's open data gives every dwelling a style ("2 Story", "1 1/2 Story", "1 Story", "Split Level", "Split Foyer"). Read by the parcel at each house's pin: 36 of 36 houses of section 206's held-out set have one parcel and one dwelling record |
+| How often is a two-storey house drafted on a one-storey wall height | **5 of 27** (19 %) houses on record as two storeys that have a lidar wall height: 3.27, 3.72, 3.89, 4.00 and 4.01 m. The other 22 are drafted at 5.31 to 7.77 m. Nothing lies between 4.01 and 5.31 m |
+| Section 206's seven marks, against the record | **4 confirmed**: on record as two storeys, drafted at 3.3 to 4.0 m, their higher roof starting at 6.0 to 7.0 m (a two-storey eave). 1 is on record as a split level, as it was read. 2 are not settled by a storey count: a storey-and-a-half house (wall height 3.90 m, part of the roof starting at 7.05 m) and a two-storey house drafted at a two-storey height (5.31 m) with a part starting at 8.0 m |
+| What section 206's rule misses | **1 of the 5**: on record as two storeys, drafted at 3.72 m, 16.5 % of its roof starting above (the line is 20 %). Its eaves are low all round under a tall roof (ridge 10.8 m): the upper storey may be inside the roof, in which case the wall height is right. Not settled |
+| The new check | The appraisal's storeys against the storeys the wall height reads as (one under 5 m, two under 8 m: the shell's own `stories_estimate`). Marked when the height reads fewer whole storeys. On the county's record it marks those 5 and no other house |
+| The line | Any line from 4.125 to 5.25 m marks the same 5 houses. 3.75 m loses 3 of them; 5.5 m adds the house drafted at 5.31 m; 6.0 m adds 3 more whose wall height nothing says is wrong |
+| The 7 houses with a drawn wall height (HABS) | **0 of 7** marked. The four two-storey houses are drafted at 5.97 to 7.04 m, the three one-storey houses at 2.81 to 4.00 m |
+| The study house | The appraisal prints 2 storeys; the siding row is drafted on 3.03 m (10.0 ft). With the check on, the product's draft step on the study's stored record marks the row and changes no quantity |
+| How strong is this | One county, 36 houses, and the record is an assessor's style, not a measured wall. It is independent of the lidar, which the reading in section 206 was not |
+| What changed in the product | A setting, off. With it off every row is the row it was, field for field |
+
+### 207.1 The standard
+
+Two searches (no page behind them was opened):
+
+- A storey count times a fixed floor height is the common stand-in for a building's height
+  where no height is measured (the 3D city model literature; one zoning code counts a
+  residential floor as ten feet). One study checked heights estimated as 3.0 m a floor plus
+  1.0 m against airborne lidar: no median bias, 85 % of parts within 3 m, and single-storey
+  parts taller than the rule (median 5 m against 4 m) because of their pitched roofs. So the
+  practice is to compare a storey count with a lidar height at about 3 m a storey, and the
+  comparison is good to about a storey, not to a foot.
+- The residential appraisal form prints the number of storeys; Basis extracts it
+  (`improvements.stories`) and already uses it for the structure model.
+
+That fixes the use: the appraisal's storeys can say that a wall height is a storey out. They
+cannot give the wall height (a formula is not a measurement, section 169), so the check marks
+the row and changes nothing.
+
+The line was already in the code and had no measurement behind it: `STOREY_EAVE_M = (5.0,
+8.0)`, the shell's `stories_estimate` (one storey under 5 m, two under 8 m), stored with every
+shell and read by nothing. A one-storey wall is a ceiling of 2.4 to 3.0 m plus the floor above
+the ground (2.7 to 4.0 m at the eave on the houses here); a two-storey wall adds a floor of
+about 3 m (5.3 to 7.8 m here). Five metres is between the two groups.
+
+### 207.2 The county's record against the lidar
+
+`python -m evals.stories_check county` reads, for each house's pin, the parcel under it and
+then the dwelling table by the parcel's number (four queries a house, half a second apart, no
+key, a generic client name). A point on no parcel or on two is recorded and not compared; a
+parcel with two dwellings is not compared. All 36 houses have one of each. The same records
+came back on a second fetch, member for member.
+
+| On record as | Houses | With a lidar wall height | Wall height read (m) | Read as fewer storeys |
+|---|---|---|---|---|
+| 2 Story | 29 | 27 | 3.27 to 7.77 | **5** |
+| 1 1/2 Story | 3 | 3 | 3.90, 5.23, 5.62 | 0 (a storey and a half counts as one) |
+| 1 Story | 2 | 2 | 2.72, 3.64 | 0 |
+| Split Level, Split Foyer | 2 | 2 | 2.84, 4.38 | not compared: no storey count |
+
+The two houses without a wall height are the two the lidar refuses (section 206).
+
+The five, and section 206's mark:
+
+| House | Wall height drafted (m) | Roof starting a level above | That roof starts at (m) | Section 206 mark |
+|---|---|---|---|---|
+| ffx19 | 3.27 | 64 % | 6.03 | yes |
+| ffx32 | 3.72 | 16 % | 6.24 | **no** |
+| ffx01 | 3.89 | 60 % | 6.80 | yes |
+| ffx04 | 4.00 | 57 % | 7.00 | yes |
+| ffx25 | 4.01 | 72 % | 6.80 | yes |
+
+On the four marked by both, the higher roof starts where a two-storey eave is on the 22 houses
+read at two storeys (5.3 to 7.8 m): the wall height the siding row uses is the lower block's,
+and the taller block's walls are drafted at a little over half their height. That is the
+defect section 206 described, now counted against a record: one two-storey house in five in
+this set.
+
+Section 206's rule alone marks two more houses the storeys check does not: ffx09 (on record as
+a storey and a half, which the check counts as one) and ffx28 (two storeys, drafted at 5.31 m,
+70 % of its roof starting at 8.0 m: a house the storey count cannot speak to, since its wall
+height already reads as two). Its mark on ffx23 is a split level on record. The storeys check
+alone marks ffx32. Neither marks the other 25.
+
+Two storey-and-a-half houses are drafted above 5 m (5.23 and 5.62 m). A wall height over the
+record is not marked: it is what a walk-out basement or a knee wall reads as, and nothing here
+says it is wrong.
+
+### 207.3 The candidates
+
+The line under which a house on record as two storeys counts as read at one:
+
+| Line (m) | A storey and a half at | Two-storey county houses under it (of 27) | Two-storey drawn houses under it (of 4) |
+|---|---|---|---|
+| 3.75 | 2.5 m a storey | 2 (ffx19, ffx32) | 0 |
+| 4.125 | 2.75 m | 5 | 0 |
+| 4.5 | 3.0 m | 5 | 0 |
+| 4.875 | 3.25 m | 5 | 0 |
+| **5.0** (the shell's, the product's) | | **5** | **0** |
+| 5.25 | 3.5 m | 5 | 0 |
+| 5.5 | | 6 (adds ffx28, 5.31 m) | 0 |
+| 6.0 | | 9 (adds 5.66, 5.81, 5.86 m) | 1 (5.97 m, drawn 6.04 m) |
+
+Every line from 4.125 to 5.25 m gives the same houses, so the choice inside that range is not
+decided by these houses. The shell's own 5.0 m is kept: it is the number already stored with
+every shell as `stories_estimate`, so the check and the stored estimate cannot disagree. A
+line at 6.0 m marks a house whose wall height is about 1 % from its drawing.
+
+### 207.4 What was built
+
+- `basis/domain/measure_drafts.py`: `stories_verdict(wall height, storeys)` and
+  `StoriesVerdict` (the appraisal's whole storeys, capped at three, against
+  `shell.stories_at(height)`, the shell module loaded only when a comparison is made, so the
+  API process does not load the lidar reader for it); `exterior_drafts(..., stories_check, stories)` puts
+  `measure:DRAFT_UNDER_STORIES` on the siding row when the verdict is under and writes
+  `inputs["stories_check"]` on every drafted siding row (the comparison, or "not checked: the
+  appraisal gives no number of storeys"). The height compared is the one the row is drafted on
+  (the median of the re-reads under `MEASURE_DRAFTS_WALL_HEIGHT=reread`).
+- `basis/activities/process_assets.py` passes the setting and the appraisal's
+  `improvements.stories`; the setting is recorded on drafted and refused rows only when on.
+- `basis/geo/shell.py`: `stories_at`, the shell's estimate for a caller that holds a height.
+- `MEASURE_DRAFTS_STORIES_CHECK` (`off` | `flag`), `BASIS-MEASURE-017`.
+- `evals/stories_check.py`: the `county` and `report` stages.
+
+Not touched: the main-eave rule, any quantity, the roof and gutter rows, the rows drafted from
+the aerial surface (`MEASURE_DRAFTS_EARTH`, which does not run the check), the wall-photo step
+(`GEO_FACADE`, off), which sizes a wall photograph by the same wall height and would mis-size
+a two-storey wall on these houses.
+
+### 207.5 Checks
+
+- 30 unit tests of the verdict and the rows, 17 of the harness (a scripted county, no
+  network), 7 through `process_assets` on Postgres: all pass.
+- 20 mistakes planted one at a time in the product code (the line moved, the line itself
+  reading as one storey, a storey and a half counted as two, no cap at three, a height over
+  the record marked, never marked, checked or written with the setting off, the flag without
+  the sentence and the sentence without the flag, marked when agreeing, a missing storey count
+  passed over in silence, a storey count that is not a number compared, the setting not
+  recorded, the pricing step not passing the setting or the storeys, the lidar reader loaded
+  with the draft module, the setting shipped on). All 20 are caught. One was not at first (the
+  pricing step leaving the setting off its record for a row it could not draft): it has a
+  test now.
+- The study house: the draft step on the study's stored shell, read from the local database
+  and not written to, with the appraisal's 2 storeys: the siding row is marked, the three
+  quantities are the ones drafted without the check; with 1 storey it is not marked.
+
+### 207.6 What is and is not verified
+
+Verified: the county's record for all 36 houses and the counts above, through the product's
+own verdict; none of the 7 drawn houses is marked; the study house is; off changes no row.
+
+Not verified:
+
+- **That the record is right.** The style is the assessor's. No photograph was opened and no
+  wall was measured on the five houses.
+- **ffx32**, which the storeys check marks and the roof planes do not: a second storey inside
+  a tall roof would make the wall height right and the mark a false one. One house; it would
+  be the engineer's look either way.
+- **More than one county.** 36 houses, one county, built 1925 to 2018.
+- **The appraisal as the source.** In the product the storeys are the appraisal's, read by a
+  model. One appraisal was checked (the study house's). A wrong or missing count gives a wrong
+  mark or none; a missing one is written on the row.
+- **Three storeys.** No house here is on record at three; the 8 m line is tested on numbers
+  only.
+- **A storey and a half, a split level, and a taller block on a house the appraisal calls one
+  storey**: not marked by this check, by design. Section 206's rule is the one that can see
+  them.
+- **A live study.** No study was re-run with the setting on, and no page was changed or
+  looked at; the pages show the reason by its code in words.
+
+### 207.7 Records
+
+`$BASIS_EVAL_DATA_DIR/verification/upper_roof/v1/upper_roof_2026-12-22/`: `county`
+(`county.json`, each house's parcel count, dwelling rows, additions and the county's building
+height; it names parcels and stays private), `county_first_look` (the first fetch, the same
+records), `stories` (`stories_check.md`, `stories_check.json`: every table above, with section
+206's `heldout` and `measured` runs as the lidar side). Harness:
+`python -m evals.stories_check county --out DIR`, then
+`report --county DIR --heldout DIR --measured DIR --out DIR`.

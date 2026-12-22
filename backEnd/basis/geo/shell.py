@@ -1462,6 +1462,13 @@ def _stories(eave_m: float) -> int:
     return 1 if eave_m < STOREY_EAVE_M[0] else 2 if eave_m < STOREY_EAVE_M[1] else 3
 
 
+def stories_at(eave_m: float) -> int:
+    """The storeys a wall height reads as (:data:`STOREY_EAVE_M`): the shell's own
+    ``stories_estimate``, for a caller that holds the height (the draft step's check against
+    the appraisal's storeys, EVAL_REPORT 207)."""
+    return _stories(eave_m)
+
+
 def _weighted_median(pairs: Sequence[tuple[float, float]]) -> float:
     """The value at which half the total weight lies below (pairs are (value, weight))."""
     ordered = sorted(pairs)
@@ -2173,6 +2180,7 @@ __all__ = [
     "UpperRoofMode",
     "upper_roof",
     "upper_roof_of",
+    "stories_at",
     "upper_roof_record",
     "footprint_cells",
     "align_cells",

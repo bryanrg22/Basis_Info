@@ -674,6 +674,86 @@ async def test_a_roof_that_starts_a_level_up_marks_the_siding_row_and_changes_no
             assert md.UPPER_ROOF_FLAG not in reasons and "upper_roof" not in takeoff.inputs
 
 
+@pytest.mark.parametrize(
+    ("setting", "stories", "marked"),
+    [
+        (None, 2, False),
+        ("off", 2, False),
+        ("flag", 2, True),
+        ("flag", 1, False),
+        ("flag", None, False),
+    ],
+)
+async def test_a_wall_height_under_the_appraisal_s_storeys_marks_the_siding_row(
+    deps: Deps,
+    analyzed: SeededStudy,
+    activity_env: Env,
+    setting: str | None,
+    stories: int | None,
+    marked: bool,
+) -> None:
+    """MEASURE_DRAFTS_STORIES_CHECK (EVAL_REPORT 207) through ``process_assets``: the stored
+    shell's wall height is one storey (3 m). With ``flag`` and an appraisal that prints two
+    storeys the siding row carries ``measure:DRAFT_UNDER_STORIES`` and the comparison, at the
+    quantity drafted without the check; one storey, or none printed, is said and not marked;
+    off (the default) writes nothing."""
+    fields = {k: v for k, v in MEASURED_FIELDS.items() if k != "improvements.stories"}
+    if stories is not None:
+        fields["improvements.stories"] = stories
+    await seed_extraction(deps, analyzed, fields)
+    await add_exterior(deps, analyzed)
+    await seed_shell(deps, analyzed, record=dict(SHELL))
+    update: dict[str, Any] = {"measure_drafts_exterior": True, "measure_drafts_shape_check": "off"}
+    if setting is not None:
+        update["measure_drafts_stories_check"] = setting
+    await activity_env.run(ProcessAssets(settings_for(deps, **update)).run, process(analyzed))
+    rows = await rows_by_label(deps, analyzed.study_id, 1)
+    plain, _ = md.exterior_drafts(md.ShellSource("g", "IA_Test_2020", 2020, SHELL), {}, {})
+    on = setting == "flag"
+    for label in ("roof", "siding", "gutter"):
+        asset, takeoff = rows[label][0]
+        reasons = asset.review_reason or ""
+        assert takeoff.inputs["quantity_source"] == "draft"
+        assert takeoff.quantity == plain[label].quantity  # nothing in dollars changes
+        assert md.DRAFT_UNVERIFIED in reasons
+        assert (takeoff.inputs.get("MEASURE_DRAFTS_STORIES_CHECK") == "flag") is on
+        assert (md.STORIES_FLAG in reasons) is (marked and label == "siding")
+        if on and label == "siding":
+            said = str(takeoff.inputs["stories_check"])
+            if stories is None:
+                assert said == md.STORIES_UNCHECKED
+            elif marked:
+                assert said.startswith("the appraisal gives 2 storeys, and the wall height read is")
+            else:
+                assert said.endswith("the appraisal gives 1 storey")
+        else:
+            assert "stories_check" not in takeoff.inputs
+
+
+@pytest.mark.parametrize("setting", [None, "flag"])
+async def test_a_row_the_shell_refused_says_whether_the_storeys_check_was_in_force(
+    deps: Deps, analyzed: SeededStudy, activity_env: Env, setting: str | None
+) -> None:
+    """A row a stored shell could not draft carries the settings it was read under, as a
+    drafted row does (EVAL_REPORT 161); MEASURE_DRAFTS_STORIES_CHECK is one of them when on,
+    and absent when off. The row gets no comparison: there is no wall to compare."""
+    record = copy.deepcopy(SHELL)
+    del record["roof_outline"]  # a shell stored before the outline was kept: no roof drafted
+    await seed_extraction(deps, analyzed, MEASURED_FIELDS)
+    await add_exterior(deps, analyzed)
+    await seed_shell(deps, analyzed, record=record)
+    update: dict[str, Any] = {"measure_drafts_exterior": True}
+    if setting is not None:
+        update["measure_drafts_stories_check"] = setting
+    await activity_env.run(ProcessAssets(settings_for(deps, **update)).run, process(analyzed))
+    rows = await rows_by_label(deps, analyzed.study_id, 1)
+    roof = rows["roof"][0][1]
+    assert roof.inputs["draft_not_used"] == "no roof outline stored with the shell"
+    assert roof.inputs.get("MEASURE_DRAFTS_STORIES_CHECK") == setting
+    assert "stories_check" not in roof.inputs
+    assert rows["siding"][0][1].inputs["quantity_source"] == "draft"
+
+
 def _strip_overhead() -> dict[str, Any]:
     """The overhead picture's roof outline: the shell's own roof cut 7 m short on the east, so
     that 7 m of the drafted roof lies where the picture shows no roof (a neighbour's strip)."""

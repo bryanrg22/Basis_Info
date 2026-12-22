@@ -534,6 +534,7 @@ class E:
     MEASURE_DRAFT_KEPT_LEFT_OUT = "BASIS-MEASURE-015"
     # MEASURE: a roof that starts a level above the wall height drafted (EVAL_REPORT 206)
     MEASURE_DRAFT_UPPER_ROOF = "BASIS-MEASURE-016"
+    MEASURE_DRAFT_UNDER_STORIES = "BASIS-MEASURE-017"
 
     # EARTH: the outside read from Google Earth's 3D surface where there is no lidar
     # (EVAL_REPORT 176; basis.geo.earth_surface, CAPTURE_EARTH_SURFACE, MEASURE_DRAFTS_EARTH)

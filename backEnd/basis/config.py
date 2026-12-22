@@ -842,6 +842,21 @@ class Settings(BaseSettings):
     # 138 kept 1 moves over 10 % and none over 20 %; on the six measured houses the mean error
     # of the wall height goes from 2.3 to 2.0 %. A shell stored without re-reads drafts on its
     # one read and says so. eave: the one read, as before.
+    # MEASURE_DRAFTS_STORIES_CHECK (off; EVAL_REPORT 207): compare the wall height a siding row
+    # is drafted on with the storeys the appraisal prints (improvements.stories), the second
+    # source for that height. The lidar reads a wall height as one storey under 5 m and two
+    # under 8 m (the shell's own stories_estimate). flag: where that is fewer whole storeys
+    # than the appraisal's, the siding row is drafted and priced as before and carries the
+    # review reason measure:DRAFT_UNDER_STORIES; every drafted siding row carries the
+    # comparison (inputs.stories_check), or that the appraisal gives no storeys. Measured
+    # against a county's own dwelling records: of 27 houses on record as two storeys, 5 are
+    # drafted on a one-storey wall height (3.3 to 4.0 m) and marked; the roof planes mark 4 of
+    # those 5 too (GEO_SHELL_UPPER_ROOF: their roofs start at 6.0 to 7.0 m), and the fifth may
+    # have its upper storey in the roof. None of the 22 read at 5.3 m or more is marked, nor
+    # any of the 4 two-storey houses whose wall height agrees with a drawing. Any line from
+    # 4.1 to 5.25 m marks the same five. The study house that showed the case (two storeys in
+    # the appraisal, read at 3.03 m) is marked. A one-storey house is never marked; a split
+    # level has no storey count to compare. off: no comparison, every row as before.
     # MEASURE_DRAFTS_SHAPE_CHECK (flag since EVAL_REPORT 194; EVAL_REPORT 173): compare the
     # drafted roof's outline with the building footprint on record at the pin in shape and
     # place, beyond the size check's area. The footprint is moved onto the roof by up to 4 m
@@ -897,6 +912,7 @@ class Settings(BaseSettings):
     measure_drafts_wall_height: Literal["eave", "reread"] = "reread"
     measure_drafts_shape_check: Literal["off", "flag", "refuse"] = "flag"
     measure_drafts_overhead_check: Literal["off", "flag", "refuse"] = "off"
+    measure_drafts_stories_check: Literal["off", "flag"] = "off"
     measure_drafts_interior: bool = True
     measure_drafts_carry: bool = True
     measure_interior_model: str = "claude-sonnet-5-5"

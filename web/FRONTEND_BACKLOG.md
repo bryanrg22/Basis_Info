@@ -1833,6 +1833,23 @@ Nothing for the pages to do while `GEO_SHELL_UPPER_ROOF` is off (the default).
   wings measured apart). Today the engineer enters one wall height or traces the walls on a
   photo. Whether a row should hold two is a design and a pricing question, not built.
 
+## 48. A wall height under the appraisal's storeys (EVAL_REPORT 207, December 2026)
+
+Nothing for the pages to do while `MEASURE_DRAFTS_STORIES_CHECK` is off (the default).
+
+* **With `flag`**, a siding row drafted on a wall height that reads as fewer storeys than the
+  appraisal prints carries the review reason `measure:DRAFT_UNDER_STORIES` and
+  `inputs.stories_check`, a sentence ("the appraisal gives 2 storeys, and the wall height read
+  is 10.0 ft, which reads as 1 storey ..."). Every other drafted siding row carries the
+  agreeing sentence, or that the appraisal gives no storeys. The pages have no sentence of
+  their own for the reason and show its code in words (`web/live/review-reasons.js`).
+* **The same look as section 47:** the Measure window's Wall height box beside a photo of the
+  house. Where both reasons are on a row (four of the five county houses of section 207), one
+  line saying so would do for both.
+* **Not offered by the API:** a wall height suggested from the appraisal's storeys. That would
+  be a formula in place of a measurement (EVAL_REPORT 169); the row waits for the engineer's
+  height.
+
 ## Testing
 
 `web/tests/firm-pages.test.cjs` renders the firm pages (Home, Library, Activity, Team,
