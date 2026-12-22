@@ -39804,3 +39804,147 @@ records), `stories` (`stories_check.md`, `stories_check.json`: every table above
 206's `heldout` and `measured` runs as the lidar side). Harness:
 `python -m evals.stories_check county --out DIR`, then
 `report --county DIR --heldout DIR --measured DIR --out DIR`.
+
+## 208. Would a wall height read from the roof's planes fix the houses read a storey low? (2026-12-22)
+
+Sections 206 and 207 warn about a wall height that is a storey low; a warning leaves the
+number wrong. Section 206 ended on the question whether the main-eave rule itself should
+change. This section measures it on the stored runs: no points were read again, nothing was
+fetched, nothing was spent. **No product code changes**: the result does not support replacing
+the rule, and the correction that does look right has no measured wall to check it against.
+
+| | The answer |
+|---|---|
+| Replace the main eave with a height read from the roof's planes | **No.** Against the 7 drawn eaves it is worse (mean error 4.4 % against 3.5 %, one house 15 % off; two of the candidates read one two-storey house at its porch, 55 % low). Against the county's storeys it still reads 2 two-storey houses at one storey, one of them a house the main eave gets right. It would move 30 to 34 of the 166 stored houses by more than a tenth, with no truth for any of them |
+| Keep the main eave and correct it only where half or more of the roof starts a level above | Drawn houses: unchanged (none has such a roof). County: the wall height reads as the record's storeys on **28 of 32** houses against 25 today; 4 of the 5 houses read a storey low are read at two storeys (6.0 to 7.0 m). It moves 5 of the 34 county houses and 1 of the 166 stored houses, each of them a house section 206 marks |
+| What is not known about the correction | Its error in metres. No house with a taller block and a lower wing has a drawn or measured wall here. On one-height houses a plane's foot reads 4.3 % above the drawn eave on average (-0.3 to +15 %). And one height for the whole perimeter is wrong on a two-level house whichever height is used: the taller one overstates the wing's walls |
+| The fifth house, and one more | The house section 207's check alone marks (ffx32) is not corrected: 16 % of its roof starts above. One two-storey house drafted at 5.31 m (ffx28) is moved to 8.02 m, a three-storey height on a two-storey record: a walk-out side or a wrong move, not settled |
+| What this means | The correction is the candidate. It needs one or more two-level houses with a measured wall before it changes a quantity, and a decision on one height or two for such a house |
+
+### 208.1 The standard
+
+No new search. The roof-plane literature of section 206.1 holds: a building's height from
+lidar is read from its roof returns against the ground, and a roof plane's lower edge is its
+eave. The main eave is such a read restricted to the outline's eave edges (section 133); the
+candidates here lift that restriction in different ways.
+
+### 208.2 The rules
+
+Sloped planes (10 degrees or steeper) are grouped into levels by their feet, a new level where
+the next foot is 1.5 m or more above the last; a level weighs its returns and its height is
+its median foot by returns (`evals/wall_height_planes.py`).
+
+| Rule | The wall height is |
+|---|---|
+| main eave | today's (`shell.main_eave`) |
+| most roof | the level holding the most returns |
+| highest quarter, third, half | the highest level holding that share of the sloped returns |
+| main eave, corrected | today's, except where 50 % or more of the roof starts a level above (section 206's share): there, where that roof starts (`upper_roof.height_m`) |
+
+### 208.3 Against the drawn eave (HABS, 7 houses, one wall height each)
+
+| Rule | Mean error | Mean, signed | Worst | Houses over 10 % |
+|---|---|---|---|---|
+| main eave | 3.5 % | -1.7 % | -9.2 % | 0 |
+| most roof | 11.9 % | -3.9 % | -54.9 % | 2 |
+| highest quarter | 4.4 % | +4.3 % | +15.0 % | 1 |
+| highest third | 4.4 % | +4.3 % | +15.0 % | 1 |
+| highest half | 11.9 % | -3.9 % | -54.9 % | 2 |
+| main eave, corrected | 3.5 % | -1.7 % | -9.2 % | 0 |
+
+"Most roof" and "highest half" read mo1224, a two-storey house whose lower roofs hold more
+returns than its main roof, at 2.95 m against a drawn 6.54 m. The plane's foot is a higher
+read than the eave edge: +4.3 % on average where the two are the same roof, because the foot
+is the 5th percentile of the plane's returns and the eave edge is the roof at the outline.
+That is the error to expect in "where the higher roof starts" in section 206's sentence, on
+this evidence: a few per cent high, 15 % on one low house.
+
+### 208.4 Against the storeys on record (Fairfax, 32 houses with a wall height and a count)
+
+| Rule | Read as recorded | Read under | Read over |
+|---|---|---|---|
+| main eave | 25 | 5 (ffx01, ffx04, ffx19, ffx25, ffx32) | 2 (ffx13, ffx17) |
+| most roof | 27 | 2 (ffx32, ffx36) | 3 (ffx05, ffx06, ffx28) |
+| highest quarter | 26 | 2 (ffx32, ffx36) | 4 (ffx05, ffx06, ffx09, ffx28) |
+| highest third | 27 | 2 (ffx32, ffx36) | 3 (ffx05, ffx06, ffx28) |
+| highest half | 27 | 2 (ffx32, ffx36) | 3 (ffx05, ffx06, ffx28) |
+| main eave, corrected | **28** | 1 (ffx32) | 3 (ffx13, ffx17, ffx28) |
+
+Every planes rule fixes the four houses whose higher roof is most of the roof (their wall
+height goes from 3.3 to 4.0 m to 6.0 to 7.0 m). The replacements also break things: ffx36, a
+two-storey house read today at 6.91 m, drops to 4.96 m, and two houses read today under 8 m
+pass it. The correction touches only the houses with half their roof above: the four, and
+ffx28.
+
+The houses the correction moves, and by how much the siding would move with them:
+
+| House | On record | Today (m) | Corrected (m) | Siding | Roof starting above |
+|---|---|---|---|---|---|
+| ffx19 | 2 Story | 3.27 | 6.03 | x 1.84 | 64 % |
+| ffx01 | 2 Story | 3.89 | 6.80 | x 1.75 | 60 % |
+| ffx04 | 2 Story | 4.00 | 7.00 | x 1.75 | 57 % |
+| ffx25 | 2 Story | 4.01 | 6.80 | x 1.70 | 72 % |
+| ffx28 | 2 Story | 5.31 | 8.02 | x 1.51 | 70 % |
+| h077 (stored set, no record) | | 5.76 | 9.07 | x 1.57 | 76 % |
+
+The siding of a two-level house is neither figure. With the lower height the main block's
+walls are drafted at a little over half their height; with the higher one the garage's or
+wing's walls are drafted at the main block's height. Which is nearer depends on how much of
+the perimeter each level carries, and no house here has a measured wall to say.
+
+Not corrected, by the 50 % line: the study house (28 % of its roof starts above), ffx09
+(29 %), ffx23 (41 %, a split level on record), and four stored houses at 37 to just under
+50 %.
+
+### 208.5 What a change of rule would touch
+
+Houses whose wall height moves by more than a tenth of today's:
+
+| Rule | 166 stored houses: up, down | 34 county houses: up, down |
+|---|---|---|
+| most roof | 20, 14 | 8, 4 |
+| highest quarter | 22, 8 | 8, 4 |
+| highest third | 22, 10 | 8, 4 |
+| highest half | 20, 14 | 8, 4 |
+| main eave, corrected | 1, 0 | 5, 0 |
+
+### 208.6 What is and is not verified
+
+Verified: the tables above, from the run files of sections 206 and 207 through
+`evals/wall_height_planes.py` (13 unit tests on made-up houses whose answers are known). A
+planes rule as a replacement is worse on the drawings and breaks a house the main eave reads
+right. The correction changes no drawn house and agrees with the county's storeys on three
+more houses than today's rule.
+
+Not verified:
+
+- **The corrected height in metres.** The seven drawn houses have one wall height each, so
+  none is corrected. A storey count says 6 to 7 m is the right storey; it does not say the
+  number is right.
+- **ffx28**, moved to a three-storey height on a two-storey record.
+- **The siding of a two-level house under either height.** No measured wall.
+- **The 50 % line.** It was chosen on these houses, after looking; no set was held out.
+- **Anything in the product.** Nothing was built; the two warnings (off) stand as they were.
+
+What would settle it: two or three houses with a taller block and a lower wing or porch, with
+a drawn or measured wall height for each level (a HABS set chosen for that, or an engineer's
+measurements on studies), read once with the rule as written here.
+
+**The one drawn house of that kind was tried and gives nothing.** md1464 is a two-storey block
+with a wrap-around porch and a one-storey addition, its main eave drawn at 22.26 ft (6.78 m);
+section 103 had no lidar for it. The federal index still has none. The second source
+(section 137) has a 2018 survey over it: 20,610 points in the 80 m box, labelled ground,
+unclassified and noise only, no building class, on a wooded lot. The product's reader refuses
+it (no building at the pin, `BASIS-GEO-018`), so there is no wall height to set against the
+drawing. Reading a roof out of unclassified points by hand would not be the product's read
+and was not done. (The three drawn houses that do have lower wings, mo1224, mo1857 and
+va1914, are read within 1.3 % by the main eave: their taller block's eaves are on the
+outline. The defect is the house whose taller block has none there, not every house with a
+wing.)
+
+### 208.7 Records
+
+`$BASIS_EVAL_DATA_DIR/verification/upper_roof/v1/upper_roof_2026-12-22/wall_height_planes`
+(`wall_height_planes.md`, `wall_height_planes.json`: every house under every rule); the first
+look and the md1464 read (its points and the refusal) are beside it in `scratch/v2`. Harness: `python -m evals.wall_height_planes --measured DIR
+--heldout DIR --stories DIR --population DIR --out DIR`.
