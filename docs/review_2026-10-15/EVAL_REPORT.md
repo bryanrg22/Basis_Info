@@ -39948,3 +39948,190 @@ wing.)
 (`wall_height_planes.md`, `wall_height_planes.json`: every house under every rule); the first
 look and the md1464 read (its points and the refusal) are beside it in `scratch/v2`. Harness: `python -m evals.wall_height_planes --measured DIR
 --heldout DIR --stories DIR --population DIR --out DIR`.
+
+## 209. A house the lidar says has no building: a second read for roofs rougher than the flatness limit (2026-12-22)
+
+On 14 of the 218 stored houses the lidar shell says there is no building at the pin
+(`BASIS-GEO-018`), so the roof, siding and gutter rows wait for the engineer with no draft.
+Five of those are clear roofs in the points: the survey's roof points are rougher than the
+flatness limit the shell uses where a project has no building class. This section measures a
+second read with a looser limit, on stored points only (nothing fetched, nothing spent), and
+builds it behind `GEO_SHELL_ROUGH_ROOFS`, **off by default**.
+
+| | The answer |
+|---|---|
+| Houses with no building found today | 14 of 218. The other 204 have a roof found (198 drafted, 6 refused for another reason: 4 under trees, 2 cut at the edge of the area read) |
+| Read by the second try at 0.15 m | **5 of the 14** (h048, h051, h127, h142, h177). Each is within 0.5 to 2 times the footprint on record (the size check agrees on all 5); the shape check agrees on 3 and flags 2 (h051, h127) |
+| The other 9 | Still refused at 0.12, 0.15 and 0.20 m: 3 have no point 2 m above the ground inside the footprint, the rest are trees over the roof or too few points |
+| The 204 roofs found today | **Unchanged: 204 of 204 stored records are equal** with the setting on. A read that finds a building is never read again |
+| Trees read as a roof (the risk) | 38 tree spots with a made-up footprint. Of the 23 the first read refuses, the second read drafts **2 at 0.15 m, both marked by a check** (one refused by the size check, one flagged by the shape check), 0 at 0.12 m, 4 at 0.20 m |
+| Truth for the 5 roofs | **None measured.** They are judged against the footprint on record and a picture of the points. The one drawn house refused this way (md1464) stays refused at every limit |
+| Default | Off. A roof found this way says so on each row it drafts (`inputs.rough_roof`); the pages do not show that sentence yet |
+
+### 209.1 The standard
+
+- **lasclassify** (LAStools), the tool the shell's own classification follows (section 105):
+  a point is planar when its neighbourhood's standard deviation from a plane is within
+  `-planar`, default **0.1** m. Its README gives `-planar 0.2` as the setting to try on
+  noisier data (marked experimental), and says flight lines that are not aligned "destroy
+  planarity".
+- **USGS Lidar Base Specification**, quality level 2 (most of the surveys read here): smooth
+  surface repeatability within one swath 0.06 m; difference between overlapping swaths
+  0.08 m RMS, **0.16 m at most**.
+- Taken from them: 0.10 m stays the limit of the first read. A looser limit for a noisier
+  survey is the tool's own advice, and 0.15 m is under the largest difference the federal
+  specification allows between two passes over the same roof.
+
+### 209.2 What the refused houses look like
+
+Median distance of a roof point from the plane through its ten neighbours, on points 2 m or
+more above the ground inside the footprint on record:
+
+| | Houses | Median off the plane (m) | Share of roof points within 0.10 m |
+|---|---|---|---|
+| Read today by the shell's own classification | 39 | 0.021 (0.006 to 0.063) | 0.97 (lowest 0.77) |
+| h048 | 1 | 0.118 | 0.19 |
+| h142 | 1 | 0.109 | 0.38 |
+| h051 | 1 | 0.098 | 0.51 |
+| h127 | 1 | 0.060 | 0.67 |
+| h177 | 1 | 0.058 | 0.72 |
+
+The test is per point, so a roof is lost when most of its points fail and what is left is
+too small to be a building (under 20 m2 within 15 m of the pin). Why these surveys are
+rougher is **not established**: two passes that disagree and a noisier sensor would look the
+same here, and the stored points carry no flight-line or time field.
+
+### 209.3 The rule
+
+In `basis.geo.shell.derive_kept`, with `rough="retry"` (`GEO_SHELL_ROUGH_ROOFS=retry`):
+
+1. The first read is made as always.
+2. It is read once more with the flatness limit at 0.15 m (`ROUGH_PLANAR_STD_M`) only when
+   all of these hold: the first read's refusal is "no building" (`BASIS-GEO-018`); a building
+   footprint is on record at the pin; the read was not told to use only the project's
+   building class; and 0.15 m is looser than the limit already in force.
+3. The second read stands only if it finds a building. It is then the shell stored, with
+   `rough_roof` (`method`, `why`, `planar_std_m`, `usual_m`); the wall-height re-reads
+   (section 135) are made with the same limit; the footprint rule (section 154) and every
+   refusal of the shell apply to it as to any read.
+4. Each roof, siding or gutter row drafted from it carries `inputs.rough_roof`, a sentence
+   that says how the roof was found and to check the outline on the picture. The draft
+   step's size check (refuse) and shape check (flag) apply as to any drafted roof.
+
+The gather asks for the footprint before the shell when the setting is on (the same one
+request, made earlier). No quantity, price or refusal of a roof that is found today changes.
+
+**Why a footprint is required.** The first version read again with no footprint too. The
+tree control then drafted a tree spot that nothing could weigh: the size and shape checks
+both need the footprint. With no footprint on record the refusal stands.
+
+### 209.4 The 14 houses, by limit
+
+`python -m evals.rough_roofs houses --same`: each stored house through the product's own
+reader, then the 14 again at each limit.
+
+| Limit (m) | Read again | A roof found | Size agrees | Shape agrees | Shape flags |
+|---|---|---|---|---|---|
+| 0.12 | 14 | 4 | 4 | 3 | 1 |
+| **0.15** | 14 | **5** | 5 | 3 | 2 |
+| 0.20 | 14 | 5 | 5 | 4 | 1 |
+
+The five at 0.15 m (roof against the footprint on record; nine wall-height re-reads):
+
+| House | Roof (m2) | Times the footprint | Shape check | Main eave (m) | Re-reads (m) | Steady | The picture |
+|---|---|---|---|---|---|---|---|
+| h048 | 178.2 | 1.30 | agrees | 4.90 | 4.86 to 4.92 | yes | outline follows the footprint |
+| h142 | 146.5 | 0.92 | agrees | 6.54 | 6.47 to 6.68 | yes | outline follows the footprint |
+| h177 | 112.5 | 0.86 | agrees | 2.56 | 2.40 to 2.58 | yes | outline follows the footprint |
+| h051 | 95.0 | 1.63 | differs (0.565) | 7.30 | 6.51 to 6.90 | yes | outline round the house, larger and shifted |
+| h127 | 118.5 | 1.69 | differs (0.593) | 3.63 | 3.64 to 5.56 | **no** | outline runs west past the footprint |
+
+At 0.12 m h177 is not found, h048 is found in part (85.8 m2, 0.74 of its footprint, one
+re-read finds nothing) and h142's re-reads are not steady (7 of 9). At 0.20 m the same five
+are read and h127's main eave moves to 5.57 m.
+
+### 209.5 The controls
+
+**Every roof found today.** 204 stored houses read with the setting off and on: 204 records
+equal, 0 differ.
+
+**Houses whose survey has a building class, with the labels taken off** (47 houses, classes 3
+to 6 set to unclassified): the shell's own classification finds all 47 with no labels (46
+drafted, 1 refused under trees), roof against the labelled roof 1.01 in the middle (0.69 to
+1.61). None is refused "no building", so none is read again: on these surveys the first read
+is enough, and the control says nothing about the second read on houses.
+
+**Tree spots** (38, in 25 of those 47 surveys: cells dense in points 3 m or more above the
+ground that the project did not label building, no building point within 20 m, each given a
+made-up square footprint of 150 m2, the case of a house on record that the survey does not
+hold). Any roof drafted there is wrong.
+
+| | No building | A roof found, refused by the shell | Drafted | of those: size refuses | size agrees, shape flags | both checks agree |
+|---|---|---|---|---|---|---|
+| First read (today), 38 spots | 23 | 5 | 10 | 1 | 6 | 3 |
+| Second read at 0.12 m, on the 23 | 22 | 1 | 0 | 0 | 0 | 0 |
+| Second read at **0.15 m**, on the 23 | 21 | 0 | **2** | 1 | 1 | **0** |
+| Second read at 0.20 m, on the 23 | 17 | 2 | 4 | 2 | 2 | 0 |
+
+At 0.15 m the second read adds 2 wrong drafts to the 10 the first read already makes on
+these spots, and neither passes both checks.
+
+### 209.6 Why 0.15 m, and why off
+
+- 0.12 m reads four houses, one of them in part; 0.15 m reads five, four with a steady wall
+  height; 0.20 m reads the same five and doubles the trees drafted (4 against 2).
+- 0.15 m is under the federal specification's largest swath difference (0.16 m) and half-way
+  between lasclassify's default and its noisy-data example.
+- Off, because the limit was chosen on these same houses (no set was held out), no recovered
+  roof has a measured truth, two of the five need the engineer's eye, and the sentence that
+  says so is on the row's inputs, which the pages do not show yet.
+
+### 209.7 Found on the way, not built
+
+- **Trees with a footprint on record are drafted by the first read today**: 10 of 38 spots,
+  3 of them with both checks agreeing. With no footprint at the same spots the first read
+  drafts 1. The roof is kept to the footprint (section 154) before the size check weighs it
+  against that same footprint, so the size check is not an independent check there. Rare (a
+  house on record that the survey does not hold, with trees on the lot), and not changed
+  here.
+- **Partial roofs.** Four houses are found today with a roof under 0.6 of the footprint
+  (h053 0.46, h125 0.37, h139 0.17, h195 0.03) and refused by the size check. Read at 0.15 m
+  throughout, h053 becomes 198 m2 (0.78, shape agrees); the others do not change. The
+  second read does not touch them: the first read found a building.
+
+### 209.8 What is and is not verified
+
+Verified: the tables above, from stored points through the product's reader
+(`evals/rough_roofs.py`); 28 unit tests of the rule on made-up roofs (a roof two passes
+disagree on by 0.5 m and a roof with 0.30 m of scatter are refused today and read with the
+setting; a smooth roof, a tree, a cut roof, a project with no ground class and a read with no
+footprint are what they were), one of them through the gather with scripted servers; 2 tests
+through `process_assets` on Postgres (the sentence on all three rows, quantities equal); 9
+tests of the harness. Sixteen deliberate mistakes were planted one at a time (no footprint
+guard, any refusal retried, a found building read again, the default on, the note dropped,
+the re-reads at the usual limit, a refused roof counted as a draft, and nine more): each
+fails a test.
+
+Not verified:
+
+- **That the five roofs are right.** No drawing or measured wall for any of them. md1464, the
+  drawn house section 208 could not read, has a footprint on record and stays refused at
+  0.12, 0.15 and 0.20 m (a wooded lot, about 20,000 points).
+- **The cause of the roughness** (section 209.2).
+- **h051 and h127.** The outline is larger than the house; the shape check flags both, and
+  h127's wall height is not steady. The engineer has to look.
+- **The limit on other houses.** Chosen after looking at these 14.
+- **How often a footprint is on record where the survey holds no building.** The tree
+  control makes that case up; its rate in real addresses is not known.
+- **A live gather with the setting on.** The gather path is tested with scripted servers.
+- **The pages.** They do not show `inputs.rough_roof` (web/FRONTEND_BACKLOG.md section 49).
+
+### 209.9 Records
+
+`$BASIS_EVAL_DATA_DIR/verification/rough_roofs/v1/rough_roofs_2026-12-22`: `houses`
+(`houses.json`, every house and each limit), `controls` (`controls.json`), `report`
+(`rough_roofs.md`); `houses_before_guard` is the same run before the footprint was required
+(218 of 218 rows equal). The pictures of the five roofs and the scatter script are beside
+the section 206 files in `upper_roof/v1/scratch/v3`. Harness: `python -m evals.rough_roofs
+houses --same --out DIR`, `controls --out DIR`, `report --runs DIR DIR --out DIR`. The second
+read adds about 0.2 s on a refused house.

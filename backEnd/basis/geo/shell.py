@@ -177,6 +177,20 @@ RETURNS: Final[Returns] = "single"
 # them, as before, or the one piece that holds the pin's eroded part (EVAL_REPORT 131.1).
 Pieces = Literal["all", "one"]
 OldClasses = Literal["off", "read"]
+#: ``GEO_SHELL_ROUGH_ROOFS`` (EVAL_REPORT 209): what is done when the own classification finds
+#: no building. ``off``: the refusal stands, as before. ``retry``: where a building footprint
+#: is on record at the pin, the read is made once more with the flatness limit at
+#: :data:`ROUGH_PLANAR_STD_M`, and stands only if it finds a building. With no footprint on
+#: record nothing is read again: a rougher roof is harder to tell from a tree, and the draft
+#: step's size check needs that footprint to weigh what was found.
+RoughRoofs = Literal["off", "retry"]
+#: The flatness limit of that second read: a point and its neighbours may lie this far
+#: (standard deviation, metres) off their plane. ``PLANAR_STD_M`` (0.10) is ``lasclassify``'s
+#: default; its documentation raises it for noisier points. The federal specification lets
+#: two overlapping flight lines differ by 0.08 m (root mean square), 0.16 m at most, on top of
+#: 0.06 m within one: 0.15 m is under that maximum. Whether two lines are what makes the
+#: stored roofs rough is not established. EVAL_REPORT 209 has 0.12, 0.15 and 0.20 m compared.
+ROUGH_PLANAR_STD_M: Final = 0.15
 #: ``GEO_SHELL_WALL_PLANES`` (EVAL_REPORT 150): what becomes of a fitted plane steeper than
 #: :data:`WALL_ANGLE_DEG`. ``keep``: it is a roof plane like any other, as before. ``drop``:
 #: it is a wall (or a dormer's cheek, or the edge of a tree), not roof.
@@ -1669,6 +1683,9 @@ class Kept:
     shell: Shell
     how: dict[str, Any]
     note: dict[str, Any] | None = None
+    #: EVAL_REPORT 209: set when the shell is the second read with the looser flatness limit
+    #: (the first found no building); ``None`` when the first read stands.
+    rough: dict[str, Any] | None = None
 
 
 def _footprint_ring(footprint: object) -> tuple[tuple[tuple[float, float], ...], float] | None:
@@ -1704,6 +1721,8 @@ def derive_kept(
     align: KeepAlign = KEEP_ALIGN,
     by: KeepBy = "outline",
     left: KeepLeftOut = "off",
+    rough: RoughRoofs = "off",
+    rough_std_m: float = ROUGH_PLANAR_STD_M,
     seen: Seen | None = None,
     **how: Any,
 ) -> Kept:
@@ -1721,15 +1740,46 @@ def derive_kept(
     drawn). ``left`` (EVAL_REPORT 202): with ``flag`` the note of a kept read also carries
     ``left_out``, what it left out of the first roof (:func:`left_out`) with ``marked``
     (:func:`left_out_marked`) and the rule it was put to; the shell is the same either way.
-    ``seen`` is filled with what the kept read worked on (:class:`Seen`)."""
+    ``seen`` is filled with what the kept read worked on (:class:`Seen`).
+
+    ``rough`` (EVAL_REPORT 209; the default is the read as it was): with ``retry``, a first
+    read that finds no building (``GEO_SHELL_NO_BUILDING``) where ``footprint`` holds a
+    footprint on record is made once more with the flatness limit at ``rough_std_m``. With
+    no footprint on record the refusal stands (nothing would check a tree read as a roof).
+    The second read stands only if it finds a building;
+    everything after (the footprint keep, a re-read of the wall height through ``how``) then
+    works on it, and ``rough`` on the result says so. A first read that found a building is
+    never read again for this, so a roof drafted without the setting is drafted the same
+    with it."""
     watched = seen is not None or left != "off"
     first_seen = Seen() if watched else None
     first = derive(points, lon, lat, box, seen=first_seen, **how)
+    retried: dict[str, Any] | None = None
+    limit = float(how.get("planar_std_m", PLANAR_STD_M))
+    if (
+        rough == "retry"
+        and first.code == E.GEO_SHELL_NO_BUILDING
+        and first.roof_plan_m2 is None
+        and how.get("classification", "auto") != "lidar"
+        and rough_std_m > limit
+        and _footprint_ring(footprint) is not None
+    ):
+        rough_how = {**how, "planar_std_m": rough_std_m}
+        rough_seen = Seen() if watched else None
+        second = derive(points, lon, lat, box, seen=rough_seen, **rough_how)
+        if second.roof_plan_m2 is not None:
+            first, first_seen, how = second, rough_seen, rough_how
+            retried = {
+                "method": "basis.geo.shell.derive_kept (EVAL_REPORT 209)",
+                "why": "no building found with the usual flatness limit",
+                "planar_std_m": rough_std_m,
+                "usual_m": limit,
+            }
 
     def keep_first() -> Kept:
         if seen is not None and first_seen is not None:
             _copy_seen(first_seen, seen)
-        return Kept(first, dict(how))
+        return Kept(first, dict(how), rough=retried)
 
     on_record = None if when == "off" else _footprint_ring(footprint)
     if on_record is None:
@@ -1779,6 +1829,7 @@ def derive_kept(
             # Written only with GEO_SHELL_KEEP_LEFT_OUT, for the same reason.
             **gone,
         },
+        rough=retried,
     )
 
 
@@ -2186,6 +2237,8 @@ __all__ = [
     "align_cells",
     "shift_cells",
     "Kept",
+    "RoughRoofs",
+    "ROUGH_PLANAR_STD_M",
     "KEEP_MARGIN_M",
     "KEEP_OVER",
     "derive",
