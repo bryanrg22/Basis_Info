@@ -38228,3 +38228,359 @@ document say what `wall_height_m` is under it. Nothing priced reads either rule.
   `$BASIS_EVAL_DATA_DIR/verification/side_ground/v1/`: `frozen.json`, `dev_run1` to `dev_run3`,
   `heldout_run1` to `heldout_run3`, `population_run1` to `population_run3`, `report_run1` to
   `report_run3`, `planted_code_mutations.json` and `run.sh`.
+
+## 201. Why one house's roof is 18 % smaller under the squared outline: the keep-to-footprint line and the outline it is put to (2026-12-18)
+
+Section 200 saw that h001's roof holds 18 % less under the squared roof outline than under
+the grid outline, the only such house of the 165 drafted under both, and did not look into
+why. The squared outline has been the default since section 194, so this is a drafted roof
+row on a real house. This section finds the cause, asks which draft is nearer the truth, shows
+the difference on every stored house, and asks whether a check already tells the engineer.
+The same stored points throughout; no model was called, no page was loaded, nothing was
+spent. The cause is not the squaring. It is the keep-to-footprint step of section 154, whose
+1.5 line is put to the area of whichever outline is drawn. One candidate passed a rule frozen
+before the county's houses were read, so it is built behind a new setting that ships off
+(`GEO_SHELL_KEEP_BY`, default `outline`): nothing changes until it is turned on.
+
+| | The answer |
+|---|---|
+| What the squaring does to h001 | It drops nothing. It draws 6 corners where the grid outline has 26, and holds 237.2 m2 where the grid outline holds 217.9 (+8.9 %). That takes the roof from 1.475 times the footprint on record (147.7 m2) to 1.606 times, across the keep step's 1.5 line. The keep step then reads the roof again from the points within 2 m of the footprint and leaves out 81 of the 441 roof points: a strip about 3 m by 14 m along the south-west side |
+| What is in that strip | One plane of 36 m2 at a 7 degree slope, 2.2 m above the ground at the median, against 3.0 m for the roof points that stay and a 16 to 18 degree main roof: a low roof attached to that side. The footprint on record does not show it, and sits about 2 m south-east of the roof the lidar saw |
+| What it does to the rows | Roof 2,431 SF to 2,160 (-11.1 %); the roof's own surface 226.0 m2 to 184.7 (-18.3 %, section 200's figure); siding 1,381 SF to 1,229 (-11.0 %); gutter 137 LF to 184 (+34 %). Every row says it was kept to the footprint |
+| Which is nearer the truth | No stored truth settles it: h001 has no drawing and no county outline. What there is favours the strip being real: a reader found the grid draft to fit the roof (section 159), the stored public-domain overhead picture shows a strip of another roofing along that side, and the points there lie on one plane, not a tree. Whether a low attached roof belongs in the roof row is the engineer's call |
+| Is it only one house | For the roof's own surface, yes: identical on 163 of 165, h001 -18.3 %, h047 -1.0 %. For the drafted roof row, no: the row follows the outline, and between the two outlines it is within 1 % on 31 houses, 5 % on 125, 10 % on 154; 11 differ by more than 10 % (h001 the only one down, ten up, the largest +20.4 %). Section 172.8 measured that already (11 over 10 %) |
+| Does a check flag h001 | No. The size check reads 1.30 (inside 0.5 to 2), the shape flag is not raised, no row carries a flag. The only trace is the "kept to the footprint" words on each row |
+| Is the keep step at fault elsewhere | The line flips on 4 of 224 stored houses, both ways. Two are read again that were not (h001; h047, which loses five points). Two of a county's houses are no longer read again (ffx02, ffx16) and are drawn 14.4 % and 7.5 % over the county's outline instead of 2.4 % over and 3.0 % under |
+| What the frozen rule picked | The area of the roof's own grid outline, whichever outline is drawn: the area section 154 measured the line on. It decides as section 154 did on all 224 houses |
+| What it does to h001 when on | The roof is not read again: roof row 2,646 SF (the squared outline with the strip, 8.9 % over the grid draft), gutter 156 LF, and the siding row waits for the engineer, because the nine wall-height re-reads do not agree (7 within 10 %). The measured street wall goes from 19.2 % short to 4.4 % short under today's side-ground line |
+| How strong is this | Thin. Four houses change. The two coverage houses and their readings were seen before the rule was frozen; the two county houses were not. One of those two is better on every measure, the other is nearer by area and perimeter and overlaps the county's outline less (0.82 against 0.86) |
+| What changed in the product | A setting, off. With it off the stored record, the lidar settings and every row are as before (the records of 30 houses under both outlines, hashed before and after) |
+
+### 201.1 The standard
+
+| Who | What they do | What we take from it |
+|---|---|---|
+| 3DBAG and its reconstruction tool, roofer (as section 154.1 read them; not read again) | Each building is reconstructed from the lidar points inside its footprint from the national register, on every building | The footprint decides which points are the building's. Section 154 measured that on every building and found the measured houses' walls worse (5.8 % to 8.1 %), which is why Basis keeps to the footprint only past a line |
+| Sampath and Shan 2007; Kwak and Habib 2014 (as section 172.1 read them; not read again) | A regularized outline is not the traced one: edges are re-placed on the points and moved out by a share of the point spacing; rectangles are added and taken away | The squared outline is meant to hold another area than the cells' outline. A threshold measured on one outline's area is not measured on the other's |
+| Esri, Regularize Building Footprint (search summary today, the page not opened) | A tolerance: "the maximum distance that the regularized footprint can deviate from the boundary of its originating feature" | Established tools bound how far the regularized outline may move from the original, and do not say what that does to its area |
+| Our own section 154 | The 1.5 line: roofs joined to a neighbour or a tree lie past it, whole houses under it, measured with the grid outline drawn | The line is ours, and the area it was measured on is the grid outline's |
+
+Not found: any published rule for which outline's area a roof-to-footprint ratio should be
+taken on, or a published figure for how much a squared outline's area differs from the traced
+one's. Two web searches were made for this section; only their summaries were read.
+
+### 201.2 What the code does
+
+Read in the code, not assumed.
+
+- `basis.geo.shell.derive` grids the roof's points into 0.5 m cells. Its roof surface
+  (`roof_area_m2`) and plan area (`roof_plan_m2`) are the cells', whatever outline is drawn.
+  The outline is the cells traced and simplified (the grid outline) or, with
+  `GEO_LIDAR_OUTLINE=squared`, rectangles along the building's direction with each edge moved
+  half a point spacing outward (section 172).
+- `basis.geo.shell.derive_kept` (section 154, `GEO_SHELL_KEEP=larger`) reads the roof again,
+  from the points within 2 m of the footprint on record, when the area of the **outline
+  drawn** is over 1.5 times the footprint's area.
+- `basis.domain.measure_drafts` drafts the roof row as the **outline's** plan area times the
+  roof's slope factor. So the row follows the outline, and section 200's "roof area" (the
+  cells' surface) is not the row.
+
+So two things can move a roof row between the outlines: the outline itself (every house), and
+the keep step firing under one outline and not the other (a house near the line).
+
+### 201.3 h001, step by step
+
+The picture (private; path in 201.14) draws the stored points with the datum shift, the
+footprint on record, the grid outline, the squared outline before and after the keep step,
+and the points left out.
+
+| Step | Grid outline | Squared outline |
+|---|---|---|
+| Roof points, cells | 441 points, 217.5 m2 | the same points and cells |
+| Outline drawn | 26 corners, 217.9 m2 | 6 corners, 237.2 m2 (+8.9 %) |
+| Over the footprint on record (147.7 m2; the line is 221.6 m2) | 1.475: not read again | 1.606: read again |
+| After the keep step | (not run) | 81 points left out; cells 176.2 m2 (-41.2); outline 4 corners, 192.0 m2 |
+| Roof surface (the cells') | 226.0 m2 | 184.7 m2 (-18.3 %) |
+| Roof row | 2,430.7 SF | 2,160.1 SF (-11.1 %) |
+| Siding row | 1,381.0 SF | 1,228.7 SF (-11.0 %) |
+| Gutter row | 136.7 LF | 183.7 LF (+34 %) |
+| Main eave | 2.49 m | 2.57 m |
+
+The points left out: 81, along the south-west side, about 3 m by 14 m. Before the keep step
+the roof has six planes: 87.8, 63.5, 36.0, 13.5, 11.2 and 5.5 m2 at 17.7, 16.3, 7.0, 17.1,
+18.5 and 3.7 degrees. After it, four: 80.0, 64.5, 16.2 and 15.5 m2, all at 16 to 19 degrees.
+The 36 m2 plane at 7 degrees is what goes. The points left out stand 2.21 m above the ground
+at the median (1.89 to 2.36 m, 10th to 90th percentile); the points kept, 3.05 m (2.45 to
+3.75 m). The footprint on record was moved 0 m by the keep step's own alignment (it moves a
+footprint only where the move covers a tenth more of the roof); the shape measures put the
+best fit of footprint to roof 2.0 m away under the grid outline.
+
+The squared outline itself drops no part of the building. On this house it holds 9 % more
+than the cells do (237.2 against 217.5 m2 before the keep step, 192.0 against 176.2 after):
+it squares off the stepped edge of a roof that lies at an angle to the grid.
+
+### 201.4 Which draft is nearer the truth for h001
+
+No stored truth settles it. h001 is not one of the 6 measured houses or the 36 with a
+county's roof outline. What is stored:
+
+| Evidence | What it says |
+|---|---|
+| Section 159's reader, on the grid draft | "fits": the outline with the strip follows the roof in the picture |
+| The public-domain overhead picture (2023, 0.6 m a pixel), opened today | a strip of lighter roofing attached along the south-west side of the main roof, where the points left out are |
+| The points left out | one plane, regular, 2.2 m above the ground: a roof, not a tree crown |
+| The footprint on record | drawn from a 2012 picture, six years before the lidar survey; it leaves the strip out and sits about 2 m off the roof |
+| The street-picture wall (section 145, the east side, 3.18 m) | says nothing about the south-west side. Under the squared outline the wall reads -19.2 % with the keep step as it is, -4.4 % with it not firing, -1.9 % under the grid outline |
+
+So the strip is most likely a real low roof attached to the house, which the grid draft
+includes and today's squared draft leaves out. Whether a porch or patio roof belongs in the
+house's roof row is the engineer's call, and the roof's true area is not known: 2,431 SF
+(grid, with the strip), 2,160 SF (today), 2,646 SF (squared, with the strip) are all drafts.
+
+### 201.5 Every stored house: the roof between the two outlines
+
+182 stored coverage houses read under both outlines; 165 drafted under both; the squared
+outline could be drawn on 168. The harness's choice is the product's own on every house.
+
+The roof's own surface (the cells'), squared over grid: identical on 163 of 165; h001 0.817,
+h047 0.990. That is section 200's "only one house", shown.
+
+The drafted roof row, squared over grid:
+
+| Change in the roof row | Houses |
+|---|---|
+| more than 10 % down | 1 (h001) |
+| 5 to 10 % down | 7 |
+| 1 to 5 % down | 46 |
+| within 1 % | 31 |
+| 1 to 5 % up | 48 |
+| 5 to 10 % up | 22 |
+| more than 10 % up | 10 |
+
+Lowest 0.889, 10th percentile 0.962, median 1.008, 90th percentile 1.080, highest 1.204.
+Within 5 % on 125, within 10 % on 154.
+
+| House | Outline, grid to squared (m2) | Roof row | Roof surface | Footprint on record (m2) | Outline over footprint, grid to squared | Read again, grid / squared |
+|---|---|---|---|---|---|---|
+| h001 | 217.9 to 192.0 | -11.1 % | -18.3 % | 147.7 | 1.48 to 1.30 | no / yes |
+| h151 | 91.4 to 84.0 | -8.1 % | same | 73.5 | 1.24 to 1.14 | yes / yes |
+| h093 | 107.6 to 99.4 | -7.7 % | same | 110.2 | 0.98 to 0.90 | no / no |
+| h156 | 218.5 to 202.7 | -7.2 % | same | 218.2 | 1.00 to 0.93 | no / no |
+| h195 | 19.5 to 18.2 | -6.4 % | same | 534.1 | 0.04 to 0.03 | no / no |
+| h168 | 241.1 to 290.4 | +20.4 % | same | 341.6 | 0.71 to 0.85 | no / no |
+| h116 | 66.8 to 77.6 | +16.3 % | same | 99.1 | 0.67 to 0.78 | no / no |
+| h053 | 115.0 to 132.2 | +15.0 % | same | 289.1 | 0.40 to 0.46 | no / no |
+| h065 | 185.1 to 210.6 | +13.8 % | same | 191.3 | 0.97 to 1.10 | no / no |
+| h175 | 64.8 to 73.5 | +13.5 % | same | 85.8 | 0.75 to 0.86 | no / no |
+
+The five largest shrinks and the five largest growths. h001 is the only one where the keep
+step differs; on the other nine the whole change is the outline drawn. The footprint on
+record is the walls from an older picture, not a truth for the roof: it is listed to show the
+scale, and h195 and h053 show a footprint that is another building's size altogether (the
+size check refuses h195). Against a truth, the squared outline is the nearer one on area
+where one exists (the county's 36 houses 13.6 % against 15.5 % at the mean in this run; the
+6 measured houses 6.8 % against 8.6 %), as sections 172 and 194 measured.
+
+The first read's outline over the cells' area: grid 0.940 to 1.090 (0.982 to 1.025 on 8 in
+10); squared 0.879 to 1.219 (0.964 to 1.075 on 8 in 10). The squared outline is the looser
+of the two about the cells' area, in both directions.
+
+### 201.6 The checks on h001
+
+| Draft | Size check (agrees inside 0.5 to 2) | Shape flag | Flags on the rows | Says kept |
+|---|---|---|---|---|
+| Grid outline | 1.47, agrees | not raised | none | no |
+| Squared outline, today | 1.30, agrees | not raised | none | yes, on every row |
+| Squared outline, the keep step off | 1.60, agrees | not raised | none; the siding row is withheld | no |
+
+Nothing tells the engineer the roof lost a piece. The row's words say the roof "was read
+again from the points within 2 m of that footprint: a neighbouring roof or a tree joined to it
+is left out, and so is any part of this building the footprint does not show", which is true
+and does not say how much went. A check that says "the second read left out a plane of the
+roof" is not built here (201.13).
+
+### 201.7 The line under each outline
+
+Three areas the line could be put to: the outline drawn (today), the roof's own grid outline
+whichever outline is drawn, and the cells' area.
+
+| Coverage houses read again (of 182) | Grid outline drawn | Squared outline drawn | Decided differently between the outlines |
+|---|---|---|---|
+| The outline drawn (today) | 30 | 32 | h001, h047 |
+| The roof's own grid outline | 30 | 30 | none |
+| The cells' area | 30 | 30 | none |
+
+Against section 154's rule as it was measured (the grid outline's area): today's rule under
+the squared outline differs on h001 and h047; the grid outline's area on none; the cells'
+area on h013 and h162. 24 coverage houses and 15 of the county's 36 have a ratio between 1.3
+and 1.7, so the line is not a rare place to be.
+
+h047: 164.0 m2 under the grid outline (1.498 times its 109.5 m2 footprint), 167.3 m2 under
+the squared one (1.528). The second read leaves out 5 of 449 points; the roof surface falls
+1.0 %; the gutter row goes from 157 LF to 109.
+
+### 201.8 The rule, and what was seen before it was frozen
+
+A candidate is adopted only if all of these hold, and of those that pass the one nearest
+section 154's rule as measured is picked:
+
+- **County:** on the county's houses the candidate decides differently, its outline is nearer
+  the county's by area on at least as many as farther; the mean area error over all 36 is not
+  more than 0.5 points above today's; no house is more than 10 points worse.
+- **Drawings:** the measured houses' mean perimeter error is not more than 0.5 points above
+  today's.
+- **Readings:** on coverage houses decided differently, a draft section 159 read as "fits"
+  should not be read again and one read as "wrong" should; the candidate is right on more
+  than today's rule.
+- **Steady:** fewer coverage houses are decided differently between the two outlines than
+  under today's rule.
+
+Frozen at commit `4eb1cb64` (rule hash `b39c6a03dae2`), before any county or measured house
+was read under the squared outline with any trigger. Already seen then, and said so in the
+rule: the coverage houses under both outlines, which are read again under each trigger, every
+ratio near the line, the readings of the four houses a trigger decides differently (h001,
+h013, h047 "fits"; h162 "unclear"), h001 and h047 in full, and the overhead picture of h001.
+So the readings and steady lines were known to pass for both candidates when the rule was
+frozen; the county and the drawings were not.
+
+### 201.9 The county's and the measured houses
+
+36 houses with a county's roof outline, under the squared outline:
+
+| The line is put to | Read again | Mean area error | Mean perimeter error | Mean overlap | Decided differently from today |
+|---|---|---|---|---|---|
+| The outline drawn (today) | 8 | 13.60 % | 10.47 % | 0.838 | |
+| The roof's own grid outline | 10 | 13.14 % | 9.97 % | 0.837 | ffx02, ffx16 |
+| The cells' area | 9 | 13.27 % | 10.03 % | 0.837 | ffx02 |
+
+| House | Ratio by the outline drawn | By its own grid outline | Today (not read again): area, perimeter, overlap | Read again: area, perimeter, overlap |
+|---|---|---|---|---|
+| ffx02 | 1.444 | 1.510 | +14.4 %, +19.4 %, 0.856 | +2.4 %, +3.6 %, 0.818 |
+| ffx16 | 1.446 | 1.509 | +7.5 %, +3.8 %, 0.915 | -3.0 %, -1.5 %, 0.918 |
+
+These two go the other way from h001: the squared outline holds less than the grid outline,
+so a roof section 154 read again is no longer read again. ffx16 is better read again on every
+measure. ffx02 is nearer by area and perimeter and overlaps the county's outline less: the
+second read cuts something the county's outline holds as well as something it does not.
+
+Under the grid outline drawn, the same 10 houses are read again by today's rule, the count
+section 154 gave (mean area error over all 36: 15.52 %). The 6 measured houses: none is read again by any trigger
+under either outline, so nothing moves (perimeter 6.49 % under the squared outline).
+
+### 201.10 The verdict, and what was built
+
+| Candidate | County | Drawings | Readings | Steady | Passes | Houses decided differently from section 154's rule |
+|---|---|---|---|---|---|---|
+| The roof's own grid outline | 2 nearer, 0 farther; 13.14 % against 13.60 %; worst 0.0 points | no house differs | right on 2, today's on 0 | 0 against 2 | yes | 0 |
+| The cells' area | 1 nearer, 0 farther; 13.27 %; worst 0.0 | no house differs | right on 2, today's on 1 | 0 against 2 | yes | 2 |
+
+Picked: the roof's own grid outline.
+
+Built: `GEO_SHELL_KEEP_BY` (default `outline`, today's behaviour). With `grid` the keep step
+compares the area of the roof's own grid outline, which the shell now carries
+(`Shell.cells_outline_m2`, not stored in the record), with 1.5 times the footprint. The
+stored note then carries `by: "grid"` and its `roof_before_m2` is that area; the lidar
+settings name `GEO_SHELL_KEEP_BY` only when it is `grid`. The harness checks the product
+under the setting against its own grid-ring choice: the same read on all 182 coverage houses,
+the 36 county houses and the 6 measured houses, under both outlines.
+
+Not built: any check on what the second read leaves out; any change to the 1.5 line, the 2 m
+margin or the footprint's alignment; any change to the squared outline.
+
+### 201.11 What the setting does on the four houses, with the squared outline drawn
+
+| House | Today | With `GEO_SHELL_KEEP_BY=grid` |
+|---|---|---|
+| h001 | read again: roof 2,160.1 SF, siding 1,228.7 SF, gutter 183.7 LF | not read again: roof 2,646.4 SF, gutter 155.7 LF; the siding row is withheld (the wall height read 9 times, 7 within 10 % of their median 2.47 m) |
+| h047 | read again: roof 1,935.4 SF, siding 1,031.9 SF, gutter 108.7 LF | not read again: roof 1,924.4 SF, siding 1,054.0 SF, gutter 156.9 LF |
+| ffx02 | not read again: area +14.4 % against the county's outline | read again: +2.4 % |
+| ffx16 | not read again: +7.5 % | read again: -3.0 % |
+
+On every other stored house the two settings give the same read. The setting does not make
+h001's roof right: it gives the squared outline with the strip, 8.9 % over the grid draft,
+and hands the siding row to the engineer. It makes the keep step decide as it was measured.
+
+Seen and not looked into: the gutter row moves by a third on h001 and h047 between the kept
+and the unkept read of nearly the same roof (section 172.8 already counts 60 gutter rows over
+10 % between the outlines).
+
+### 201.12 Tests, planted mistakes, repeats
+
+- `tests/unit/evals/test_keep_trigger.py` (new, 26 tests, 30 cases): the triggers and today's; firing
+  only strictly over the line; the three areas; today's trigger chooses as the product, and
+  the grid-ring trigger as the product under the setting; a house near the line read again
+  under the squared outline only; no usable footprint; a footprint that holds no building; a
+  read that is not the product's is said so; the roof row is the product's own draft; the
+  population's counts and ranks; the set tables; the frozen rule line by line; the pick; the
+  hash, the refusal before the freeze and the one freeze; the points left out; the product's
+  checks; the picture's colours; the report and its file; repeats.
+- `tests/unit/geo/test_shell_keep.py` (changed, 7 tests added): the shell carries its cells'
+  own outline area under every outline and the record does not store it; the default is the
+  read it was under both outlines; a roof near the line is read again under the squared
+  outline by the outline drawn and not by its own; by its own outline the same roof is kept
+  or not under every outline; joined roofs are still kept and the note and the row's words
+  name the area; the fall back when a read carries no such area; the gather passes the
+  setting, records it only when on, and with the default stores the record it stored.
+- `tests/unit/geo/test_lidar_trace.py` (changed): the setting is recorded by its name, and
+  only when it is not the default.
+- **Planted mistakes.** Harness: 42 planted one at a time in `evals/keep_trigger.py`, 41
+  caught by its tests at first; the one missed (the picture without the kept outline) was
+  planted again after the picture test was tightened and was caught. Product: 19 planted in
+  `shell.py`, `gather.py` and `config.py` (the two areas swapped, the cells' area instead of
+  their outline's, the drawn outline's area carried as the cells', the note always or never
+  saying `by`, the area stored in the record, each default turned on, the gather not passing
+  the setting, the setting always or never recorded, and others), 19 caught.
+- **Repeats.** The population and the sets were each run four times and h001 four times:
+  runs 1 and 2 before the setting was built, run 3 with it, run 4 on the commit. Every value
+  the runs share is the same; the later runs add only the check against the setting.
+- **The default is unchanged.** The stored shell record of 30 coverage houses under both
+  outlines (the kept read and nine wall-height re-reads), hashed before the product change
+  and after it: identical.
+- A first reading of this section's question was wrong and was corrected before anything was
+  recorded: section 200's "roof area" was taken for the roof row. It is the cells' surface;
+  the row follows the outline (201.2).
+
+### 201.13 What is and is not verified
+
+Verified here: the cause on h001, read three ways that agree (a script on the shell's own
+functions, the harness, the product's gather record); the distribution on 165 houses; that no
+check flags h001; that the line flips on 4 of 224 stored houses; that the setting decides as
+section 154's rule on all 224; that the default is unchanged.
+
+Not verified:
+
+* **h001's true roof.** No drawing, no county outline. The reader's "fits" is of the grid
+  draft and is one reading; the overhead picture was looked at by one reader, here.
+* **What the strip is.** A low attached roof on the evidence; a porch, a patio cover or a
+  lean-to cannot be told apart from above.
+* **Whether the setting should be on.** It rests on four houses, two of them seen before the
+  freeze, and on one of the two held-out houses the measures disagree (ffx02). The argument
+  for it is as much that the line was measured on the grid outline's area as that the four
+  houses come out better. Bryan decides.
+* **The 1.5 line itself under the squared outline.** It was not measured again; a line
+  re-measured on the squared outline's area is another candidate, not tried.
+* **A check on what the second read leaves out** (a whole plane, or more than some share of
+  the roof): not built, not measured. It is what would have told the engineer about h001.
+* **The gutter row's move by a third** between the kept and unkept reads (201.11).
+* No gather was run with `grid` against a live source: the gather is tested on synthetic
+  points with the sources faked. A study gathered before the setting is turned on keeps its
+  record until it is gathered again.
+* Commercial buildings (none here). No screen, no live stack, no database.
+
+### 201.14 Records
+
+- **Harness:** `backEnd/evals/keep_trigger.py` (stages `house`, `population`, `freeze`, `sets`,
+  `report`, `compare`). The product mirrors `evals/draft_shape_check.py`,
+  `evals/side_ground.py` and `evals/side_eaves.py` pass the setting.
+- **Product:** `basis/geo/shell.py` (`KeepBy`, `Shell.cells_outline_m2`, `derive_kept`'s
+  `by`), `basis/geo/gather.py`, `basis/config.py`; `.env.example`, `docs/api/PUBLIC_GEO.md`,
+  `tooling/client_data_exceptions.txt`.
+- **Tests:** `backEnd/tests/unit/evals/test_keep_trigger.py` (new); changed:
+  `tests/unit/geo/test_shell_keep.py`, `tests/unit/geo/test_lidar_trace.py`. Rows in
+  `backEnd/tests/LEDGER.md`.
+- **Run files** (private; `evals.registry --component keep_trigger` lists them):
+  `$BASIS_EVAL_DATA_DIR/verification/keep_trigger/v1/`: `frozen.json`, `population_run1` to
+  `population_run4`, `sets_run1` to `sets_run4`, `house_h001_run1` to `house_h001_run4`,
+  `house_h047_run1` and `house_h047_run2`, `report_run1` to `report_run4`,
+  `planted_mistakes.json`, `h001_street_wall.json`. The picture of h001:
+  `house_h001_run4/pictures/h001.png`.
