@@ -38918,8 +38918,10 @@ every one of the 40.
   swapped, a marked row drafted one unit larger, a marked row not drafted), 48 caught at
   first; the one missed (the heights taken above the first read's ground when the kept read
   has its own) was planted again after its test was tightened and was caught.
-- **Repeats.** The development half was measured twice and the two files are the same to the
-  member (`compare`).
+- **Repeats.** Each half was measured twice, and the development half's planted footprints
+  twice: every pair of files is the same to the member (`compare`). The score from the second
+  runs gives the same tally, the same verdicts and the same rule adopted, and the product
+  check run again on the committed code gives the same 13 marks.
 - **The default is unchanged.** The stored shell record of 44 coverage houses under both
   outlines (the 32 the product reads again and 12 others; the kept read and nine wall-height
   re-reads each), hashed on the code before the change and on this branch with the setting
@@ -38983,8 +38985,9 @@ Not verified:
   `tests/unit/evals/test_keep_trigger.py`.
 - **Run files** (private; `evals.registry --component keep_left_out` lists them):
   `$BASIS_EVAL_DATA_DIR/verification/keep_left_out/v1/`: `frozen.json`, `dev_run1` and
-  `dev_run2` (the repeat), `held_run1`, `dev_planted1`, `held_planted1`, `score_dev_run1`
-  (the development half alone, before the freeze), `score_run1` (all four runs: the tables
-  of this section), `product_run1`, `pictures_coverage` (h001, h052, h099, h171) and
+  `dev_run2`, `held_run1` and `held_run2`, `dev_planted1` and `dev_planted2`, `held_planted1`,
+  `score_dev_run1` (the development half alone, before the freeze), `score_run1` (the first
+  runs: the tables of this section) and `score_run2` (the repeats), `product_run1` and
+  `product_run2`, `pictures_coverage` (h001, h052, h099, h171) and
   `pictures_county` (ffx03, ffx08, ffx11, ffx19), `explore_dev` (the development pictures
   looked at before the freeze), `planted_mistakes.json`, `record_hashes.json`.
