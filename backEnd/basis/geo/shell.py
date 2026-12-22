@@ -135,6 +135,10 @@ NECK_M: Final = 1.0  # parts joined by a neck under about 2 m wide are told apar
 GROW_M: Final = 1.0  # the own classification's roof edge is grown back this far
 LEVEL_GAP_M: Final = 1.5  # eave heights this far apart are different levels
 MAIN_LEVEL_SHARE: Final = 0.25  # the main eave's level holds at least this share
+# The roof that starts a level above the main eave (GEO_SHELL_UPPER_ROOF, EVAL_REPORT 206).
+UPPER_ROOF_SLOPE_DEG: Final = 10.0  # a flatter plane is a ridge strip or a hip's flat top
+UPPER_ROOF_FOOT_PCT: Final = 5.0  # where a plane starts: this percentile of its returns' heights
+UPPER_ROOF_SHARE: Final = 0.20  # marked from this share of the roof's planed returns
 # Trees over the roof: refuse when this share of the roof's cells has a first-of-many
 # return more than 0.5 m above the roof (EVAL_REPORT 105.2).
 MAX_CANOPY_SHARE: Final = 0.25
@@ -216,6 +220,7 @@ LEFT_OUT_BESIDE_M: Final = 1.0
 #: (:func:`left_out`) and whether that looks like a part of this building
 #: (:func:`left_out_marked`). Neither changes the shell.
 KeepLeftOut = Literal["off", "flag"]
+UpperRoofMode = Literal["off", "flag"]
 #: What is left out is marked as a possible part of this building when the roof cells lost
 #: are at least ``min_m2``, at least ``min_on_planes`` of the points left out lay on a roof
 #: plane of the first read (a tree's do not), and they are at most ``max_share`` of the first
@@ -1988,6 +1993,92 @@ def side_grades_record(
     }
 
 
+@dataclass(frozen=True, slots=True)
+class UpperRoof:
+    """The roof that starts a level above the main eave (:func:`upper_roof`)."""
+
+    share: float  # of the roof returns on a plane, those on such a plane
+    height_m: float | None  # where those planes start above the ground, the median by returns
+    planes: int  # how many such planes
+    returns: int  # the roof returns on a plane, all of them
+    marked: bool  # share >= UPPER_ROOF_SHARE
+
+
+def upper_roof_of(
+    z_above_ground: NDArray[np.float64],
+    plane_of: NDArray[np.int64],
+    planes: Sequence[tuple[NDArray[np.float64], float]],
+    eave_main_m: float,
+) -> UpperRoof:
+    """How much of the roof starts a level above the main eave. The main eave is read from the
+    outline's eave edges (:func:`main_eave`), so a taller block whose own eaves are not on the
+    outline is not seen by it: a two-storey block inside a wrap-around porch, or one whose
+    eaves end on lower wings and whose outline sides are gable ends. Its roof planes are seen:
+    a sloped plane (:data:`UPPER_ROOF_SLOPE_DEG` or steeper; a flatter one is the strip along a
+    ridge or a hip's flat top) that starts (:data:`UPPER_ROOF_FOOT_PCT` of its returns' heights)
+    :data:`LEVEL_GAP_M` or more above the main eave sits on a wall that is taller than the
+    wall height drafted. ``share`` is those planes' returns over all the returns on a plane.
+    Pure; reads no quantity and changes none."""
+    on_a_plane = plane_of >= 0
+    total = int(on_a_plane.sum())
+    feet: list[tuple[float, float]] = []
+    for k, (normal, _) in enumerate(planes):
+        mine = plane_of == k
+        n = int(mine.sum())
+        if n == 0:
+            continue
+        slope = math.degrees(
+            math.acos(min(1.0, abs(float(normal[2])) / float(np.linalg.norm(normal))))
+        )
+        if slope < UPPER_ROOF_SLOPE_DEG:
+            continue
+        foot = float(np.percentile(z_above_ground[mine], UPPER_ROOF_FOOT_PCT))
+        if foot - eave_main_m >= LEVEL_GAP_M:
+            feet.append((foot, float(n)))
+    upper = int(sum(w for _, w in feet))
+    share = upper / total if total else 0.0
+    return UpperRoof(
+        share=share,
+        height_m=_weighted_median(feet) if feet else None,
+        planes=len(feet),
+        returns=total,
+        marked=share >= UPPER_ROOF_SHARE,
+    )
+
+
+def upper_roof(s: Shell, seen: Seen, how: Mapping[str, Any]) -> UpperRoof | None:
+    """:func:`upper_roof_of` for a derived shell, from what :func:`derive` saw (``seen`` as it
+    filled it; ``how`` the keywords it was called with, so the planes are the shell's own:
+    the same points, seed and wall-plane rule). ``None``: no main eave to compare with."""
+    if s.eave_main_m is None or s.ground_elevation_m is None or seen.building is None:
+        return None
+    if seen.east is None or seen.north is None or seen.z is None:
+        return None
+    on = seen.building
+    pts = np.column_stack([seen.east[on], seen.north[on], seen.z[on]])
+    planes, plane_of = _planes_on(
+        pts,
+        int(how.get("plane_seed", RANSAC_SEED)),
+        how.get("wall_planes", "keep"),
+        float(how.get("wall_angle_deg", WALL_ANGLE_DEG)),
+    )
+    if not planes:
+        return None
+    return upper_roof_of(pts[:, 2] - s.ground_elevation_m, plane_of, planes, s.eave_main_m)
+
+
+def upper_roof_record(u: UpperRoof) -> dict[str, Any]:
+    """The upper roof as the gather stores it beside the shell (``shell["upper_roof"]``)."""
+    return {
+        "method": "basis.geo.shell.upper_roof (EVAL_REPORT 206)",
+        "share": round(u.share, 4),
+        "height_m": None if u.height_m is None else round(u.height_m, 3),
+        "planes": u.planes,
+        "returns": u.returns,
+        "marked": u.marked,
+    }
+
+
 def wall_height_record(w: WallHeight) -> dict[str, Any]:
     """The re-reads as the gather stores them beside the shell (``shell["wall_height"]``)."""
     return {
@@ -2078,6 +2169,11 @@ __all__ = [
     "left_out_marked",
     "LEFT_OUT_PART",
     "KeepLeftOut",
+    "UpperRoof",
+    "UpperRoofMode",
+    "upper_roof",
+    "upper_roof_of",
+    "upper_roof_record",
     "footprint_cells",
     "align_cells",
     "shift_cells",

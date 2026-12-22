@@ -118,6 +118,12 @@ SHAPE_UNCHECKED: Final = "not checked: no building footprint outline on record a
 # (``inputs["kept_left_out"]``) on each drafted row. A record without the note (every record
 # made with the setting off) drafts the rows as before.
 KEPT_LEFT_OUT_FLAG: Final = "measure:DRAFT_KEPT_LEFT_OUT"
+# A roof that starts a level above the wall height drafted (GEO_SHELL_UPPER_ROOF, EVAL_REPORT
+# 206): the gather's record says how much of the roof starts there and marks it
+# (``shell["upper_roof"]``); a marked record puts this flag and a sentence
+# (``inputs["upper_roof"]``) on the siding row, the one row the wall height is in. A record
+# without the note (every record made with the setting off) drafts the row as before.
+UPPER_ROOF_FLAG: Final = "measure:DRAFT_UPPER_ROOF"
 # How far the footprint may be moved onto the drafted roof before they are compared: section
 # 154's move (``GEO_SHELL_KEEP``'s ``clear``, up to 4 m; the footprint sat 3 to 4 m off on about
 # one coverage house in twelve, 154.6).
@@ -245,7 +251,7 @@ class Draft:
     shape: traced.Traced | None = None
     factor: Decimal = Decimal(1)
     #: Review flags of the draft itself beyond ``DRAFT_UNVERIFIED`` (``SHAPE_FLAG``,
-    #: ``OVERHEAD_FLAG``, ``KEPT_LEFT_OUT_FLAG``).
+    #: ``OVERHEAD_FLAG``, ``KEPT_LEFT_OUT_FLAG``, ``UPPER_ROOF_FLAG``).
     flags: tuple[str, ...] = ()
 
     def takeoff(self, method: Literal["count", "area", "perimeter"]) -> Takeoff:
@@ -539,6 +545,10 @@ def exterior_drafts(
     (``GEO_SHELL_KEEP_LEFT_OUT``, EVAL_REPORT 202), every drafted row also carries
     :data:`KEPT_LEFT_OUT_FLAG` and says what was left out (``inputs["kept_left_out"]``,
     :func:`left_out_text`); the quantities are the ones drafted without the mark.
+    Where the gather marked a roof that starts a level above the main eave
+    (``GEO_SHELL_UPPER_ROOF``, EVAL_REPORT 206), the siding row also carries
+    :data:`UPPER_ROOF_FLAG` and says so (``inputs["upper_roof"]``, :func:`upper_roof_text`);
+    its quantity is the one drafted without the mark.
 
     Every drafted row carries the three settings it was drafted under
     (:func:`draft_settings`, EVAL_REPORT 161): on its inputs by their names, and on its record
@@ -575,6 +585,7 @@ def exterior_drafts(
     left_out = left_out_text(shell) if kept is not None else None
     if left_out is not None:
         shape_flags = (*shape_flags, KEPT_LEFT_OUT_FLAG)
+    upper = upper_roof_text(shell)
 
     def done(
         label: str,
@@ -583,6 +594,7 @@ def exterior_drafts(
         reason: str | None,
         what: str,
         extra: Mapping[str, str] | None = None,
+        more_flags: tuple[str, ...] = (),
     ) -> None:
         quantity = _q(shape.quantity * factor)
         error = method.errors[label]
@@ -647,7 +659,7 @@ def exterior_drafts(
             measurement=shape.record(),
             shape=shape,
             factor=factor,
-            flags=shape_flags,
+            flags=(*shape_flags, *more_flags),
         )
 
     refused = {
@@ -698,7 +710,8 @@ def exterior_drafts(
                 factor,
                 f"less {_q(WALL_OPENINGS_SHARE * 100).normalize()} % openings",
                 f"{_fmt(shape.length_ft)} ft of wall x {height:g} ft {height_words}",
-                height_note,
+                height_note if upper is None else {**height_note, "upper_roof": upper},
+                (UPPER_ROOF_FLAG,) if upper is not None else (),
             )
 
     roof_ring = _ring(shell.get("roof_outline"))
@@ -1422,6 +1435,35 @@ def kept_text(shell: Mapping[str, Any], structure: Mapping[str, Any] | None) -> 
     )
 
 
+def _ft(metres: Decimal) -> Decimal:
+    return (metres * FT_PER_M).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+
+
+def upper_roof_text(shell: Mapping[str, Any]) -> str | None:
+    """What the siding row says when the gather marked a roof that starts a level above the
+    main eave (``GEO_SHELL_UPPER_ROOF``, EVAL_REPORT 206): how much of the roof, how high, and
+    what to check. ``None``: no mark (or a record made without the setting)."""
+    note = shell.get("upper_roof")
+    if not isinstance(note, Mapping) or note.get("marked") is not True:
+        return None
+    share, height, eave = (
+        _dec(note.get("share")),
+        _dec(note.get("height_m")),
+        _dec(shell.get("eave_main_m")),
+    )
+    if share is None or height is None or eave is None or share <= 0 or height <= eave:
+        return None
+    pct = (share * 100).quantize(Decimal(1), rounding=ROUND_HALF_UP)
+    return (
+        f"about {pct} % of the roof starts about {_ft(height)} ft above the ground, a "
+        f"storey or more above the {_ft(eave)} ft wall height read at the roof's "
+        "outer edge: a part of this building may be taller than the wall height this row "
+        "uses (a two-storey block behind a porch roof or between lower wings); check the wall "
+        "height against a photo of the house; this row was drafted on the lower height and "
+        "is not changed"
+    )
+
+
 def left_out_text(shell: Mapping[str, Any]) -> str | None:
     """What a drafted row says when the gather marked what the kept read left out as a
     possible part of this building (``GEO_SHELL_KEEP_LEFT_OUT``, EVAL_REPORT 202): how much
@@ -1712,7 +1754,9 @@ __all__ = [
     "SETTINGS",
     "SHAPE_FLAG",
     "KEPT_LEFT_OUT_FLAG",
+    "UPPER_ROOF_FLAG",
     "left_out_text",
+    "upper_roof_text",
     "SHAPE_RULE",
     "SHAPE_UNCHECKED",
     "SHELL_DRAWN_BY",

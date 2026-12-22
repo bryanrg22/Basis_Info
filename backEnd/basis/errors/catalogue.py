@@ -5437,6 +5437,30 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         signal="measure:DRAFT_KEPT_LEFT_OUT",
     ),
     _e(
+        E.MEASURE_DRAFT_UPPER_ROOF,
+        "flag",
+        "process_assets",
+        "basis.domain.measure_drafts",
+        "With `GEO_SHELL_UPPER_ROOF=flag` at the gather, a fifth or more of the lidar roof sits "
+        "on sloped planes that start 1.5 m or more above the wall height the siding row uses "
+        "(EVAL_REPORT 206). That wall height is read from the eave edges of the roof's outline, "
+        "so a taller block whose own eaves are not on the outline is not in it: a two-storey "
+        "block inside a wrap-around porch, or between lower wings with its gable ends on the "
+        "outline. The siding row is drafted and priced as before, on the lower height, and is "
+        "marked for the engineer. On stored houses the mark fell on the study house that "
+        "showed the case, on none of the 7 houses with a measured wall height, on 5 of 166 "
+        "stored houses and on 7 of 34 held-out houses, each of the 7 read as taller.",
+        "`review_reasons` `measure:DRAFT_UPPER_ROOF` on the siding row; "
+        "`takeoff.inputs.upper_roof` says how much of the roof starts higher and where, in "
+        "words, and the gather's lidar record holds the measures (`shell.upper_roof`).",
+        "Open a photo of the house and the siding row in the measure tool at the assets "
+        "review: if a part of the building is taller than the wall height shown, enter the "
+        "wall height (or measure the taller walls apart); if it is one storey with dormers or "
+        "a steep upper roof, verify the row as drafted.",
+        "no",
+        signal="measure:DRAFT_UPPER_ROOF",
+    ),
+    _e(
         E.MEASURE_INTERIOR_BUDGET,
         "error",
         "measure_rooms",

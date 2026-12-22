@@ -201,6 +201,23 @@ or refusal changes, and this route returns nothing new. The gather's `settings` 
 it was. On the stored houses the mark fell on 4 of the 6 second reads that left out 10 m2 or
 more of the building's own roof and on 4 of the 15 that did not.
 
+**A roof that starts a storey above the wall height** (`GEO_SHELL_UPPER_ROOF`, default `off`;
+EVAL_REPORT 206): the wall height (`eave_main_m`) is read from the eave edges of the roof's
+outline, so a taller block whose own eaves are not on the outline is not in it (a two-storey
+block inside a wrap-around porch, or between lower wings with its gable ends on the outline),
+and the re-reads agree on the lower height. With `flag`, `shell` also carries `upper_roof`:
+`share` (of the building's returns that lie on a roof plane, the share on planes of 10 degrees
+or steeper whose foot, the 5th percentile of the plane's heights above the ground, is 1.5 m or
+more above the wall height), `height_m` (where those planes start, the median by returns;
+null when there are none), `planes`, `returns`, `method` and `marked`, true from a share of
+0.20. A marked record puts `measure:DRAFT_UPPER_ROOF` on the siding row drafted from it
+(docs/api/MEASURE_DRAFTS.md). The shell is the same shell either way: no area, height, outline
+or refusal changes, and this route returns nothing new. The gather's `settings` carry
+`GEO_SHELL_UPPER_ROOF` only when it is `flag`; with the default the record is the record it
+was. On stored points the mark fell on the study house that showed the case, on none of the 7
+houses whose wall height agrees with a drawing, on 5 of 166 stored houses and on 7 of 34
+houses read after the rule was written; a flat-roofed taller block is not seen.
+
 **The building's walls for a wall measured on a photo** (EVAL_REPORT 157, with `GEO_FACADE`):
 `shell.building_walls` is `{gather_id, walls_ft, height_ft, gross_sf, error_pct, from}` when
 this gather's shell is the one the study's exterior drafts use (the pin confirmed, the gather

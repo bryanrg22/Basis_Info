@@ -1415,6 +1415,24 @@ class Settings(BaseSettings):
     # halves (at the line in the development half: 3 of 9). "A whole plane dropped" does not
     # separate them (2 of 6 against 7 of 15). Thin: six wrong drafts. off: the note, the
     # lidar settings and every row as before.
+    # GEO_SHELL_UPPER_ROOF (off; EVAL_REPORT 206): a warning for the engineer when a part of
+    # the building may be taller than the wall height the siding row uses. That height is the
+    # main eave, read from the eave edges of the roof's outline; a taller block whose own
+    # eaves are not on the outline (a two-storey block inside a wrap-around porch, or between
+    # lower wings with its gable ends on the outline) is not seen by it, and the nine
+    # re-reads agree on the lower height. flag: the gather also stores how much of the roof
+    # sits on sloped planes (10 degrees or steeper) that start 1.5 m or more above the main
+    # eave, and where they start (shell.upper_roof), and marks it from a fifth of the roof's
+    # returns; the siding row then carries the review reason measure:DRAFT_UPPER_ROOF and a
+    # sentence (inputs.upper_roof). No quantity, price or refusal changes: the row is the row
+    # it was, marked. Measured on stored points: the study house that showed it (two storeys
+    # in the photographs, drafted at 9.97 ft) is marked; none of the 7 measured houses whose
+    # wall height is within 10 % of the drawing is; 5 of 166 stored houses are (3 read as
+    # taller, 2 not told apart); and of 34 Fairfax houses read after the rule was written, 7
+    # are, each read as taller (a two-storey block beside a one-storey wing or addition, or a
+    # split level). A reader's reading of the drawn returns, not a measured wall. A flat
+    # taller block (no sloped plane) is not seen. About 0.1 s a gather. off: the stored
+    # record, the lidar settings and every row as before.
     # GEO_LIDAR_SUFFIX_YEAR (true; EVAL_REPORT 134.2, 154.8): true dates the project names that
     # end in a letter and two digits (AL_SWCentral_1_B22: 2022) and ranks them by that year, so
     # the newest survey is read first where such a name would rank after every dated one. It
@@ -1485,6 +1503,7 @@ class Settings(BaseSettings):
     geo_shell_keep: Literal["off", "larger"] = "larger"
     geo_shell_keep_by: Literal["outline", "grid"] = "outline"
     geo_shell_keep_left_out: Literal["off", "flag"] = "off"
+    geo_shell_upper_roof: Literal["off", "flag"] = "off"
     geo_lidar_suffix_year: bool = True
     geo_shell_height_reads: int = Field(default=9, ge=1, le=25)
     geo_lidar_area: Literal["fixed", "footprint"] = "footprint"

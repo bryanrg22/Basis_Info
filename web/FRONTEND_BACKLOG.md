@@ -1815,6 +1815,24 @@ nothing.
 * On the unconfirmed card, saving the address as it stands still drops the search's point and
   takes no new pictures (as on main; "Take the pictures" brings it back).
 
+## 47. A taller block the wall height does not see (EVAL_REPORT 206, December 2026)
+
+Nothing for the pages to do while `GEO_SHELL_UPPER_ROOF` is off (the default).
+
+* **With `flag`**, a siding row whose lidar roof starts a storey above the wall height the row
+  uses carries the review reason `measure:DRAFT_UPPER_ROOF` and `inputs.upper_roof`, a
+  sentence ("about 28 % of the roof starts about 19.9 ft above the ground, a storey or more
+  above the 10.0 ft wall height read at the roof's outer edge ..."). The pages have no
+  sentence of their own for the reason and show its code in words
+  (`web/live/review-reasons.js`).
+* **What would make the engineer's look quick:** the Measure window's Wall height box beside
+  a photo of the house, with the two heights named (the one read at the outer edge, and where
+  the higher roof starts: `lidar.shell.upper_roof.height_m`, stored with the gather and not
+  returned by `GET .../property/public` yet).
+* **Not offered by the API:** two wall heights on one siding row (a taller block and its
+  wings measured apart). Today the engineer enters one wall height or traces the walls on a
+  photo. Whether a row should hold two is a design and a pricing question, not built.
+
 ## Testing
 
 `web/tests/firm-pages.test.cjs` renders the firm pages (Home, Library, Activity, Team,

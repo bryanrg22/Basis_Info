@@ -39411,3 +39411,214 @@ in a browser).
 **Records.** `$BASIS_EVAL_DATA_DIR/verification/change_address/v1/`: `before`, `after`,
 `planted` (`pages.py`, `planted.py`). The study's steps:
 `$BASIS_EVAL_DATA_DIR/demo/start_run_2026-12-22/clips/` (`r01` to `r05`) and `shots/`.
+
+## 206. A taller block the wall height does not see: a warning on the siding row (2026-12-22)
+
+Section 205 ended on an open item: the study house's siding row was drafted on a wall height
+of 3.03 m (9.97 ft), one storey, steady in 9 of 9 re-reads, while the uploaded photographs
+show two storeys on the main block. This section finds why, measures how often it happens on
+the stored houses, and builds a warning behind a new setting that ships off
+(`GEO_SHELL_UPPER_ROOF`, default `off`). Stored points only: no model was called, no page was
+loaded, nothing was spent. No quantity, price or refusal changes, on or off.
+
+| | The answer |
+|---|---|
+| Why the lidar read one storey | The wall height is the **main eave**: the highest level that holds a quarter of the eave length **of the roof's outline** (section 133, `shell.main_eave`). The two-storey block's own eaves are not on the outline: they end on the porch roof that wraps it, and the outline's long sides at that block are gable ends (rakes), which carry no eave height. Its eave edges: 28.6 m at 2.95 to 3.32 m and 6.4 m at 5.36 to 6.15 m, so the upper level holds 18 % and loses. Nothing is random in it, so section 135's nine re-reads agree |
+| What does see it | The roof planes. On this house 28 % of the roof's returns lie on sloped planes whose lowest returns are 6.07 m above the ground, 3 m above the wall height read. A plane that starts a storey above the wall height sits on a wall that is taller than the row uses |
+| The rule | Marked when a fifth or more of the roof's returns (those on a plane) lie on planes of 10 degrees or steeper whose foot (the 5th percentile of the plane's heights) is 1.5 m or more above the main eave |
+| The 7 houses with a drawn wall height (HABS, sections 131 and 135) | The lidar wall height is within 10 % of the drawing on all 7 (1.1 to 9.2 % off). The rule marks **0 of 7** (the most is 5 % of the roof) |
+| The stored houses (section 159's set) | 166 of 182 have a wall height. The rule marks **5** (3 %). Read on the drawn returns: 3 taller, 2 not told apart, 0 wrongly marked |
+| Houses read after the rule was written (Fairfax, the county set of section 173) | 34 of 36 have a wall height. The rule marks **7** (21 %), every one read as taller: a two-storey block beside a one-storey wing or addition, or a split level. The rule was not changed after |
+| How strong is this | One house with a photograph for truth (the study house). On the other 12 marked houses "taller" is one reader's reading of the drawn returns, not a measured wall. No house is known to be taller and unmarked, because no set here says which houses are taller: how many the rule misses is **not measured** |
+| What it does not see | A taller block with a flat roof (no sloped plane), and a taller block under a fifth of the roof |
+| What it suggests | In the county set one house in five is drafted on the lower of two wall heights. The main-eave rule itself may need a second look (wall height by the roof it carries, or one height a block). Not done here: that changes a default and a quantity, and needs houses with measured walls on both levels, which the seven drawn houses are not |
+| What changed in the product | A setting, off. With it off the gather's stored record is the record it was, member for member, and every row is the row it was |
+
+### 206.1 The standard
+
+Two searches were made (no page behind them was opened); the rest is from sections already in
+this report, as they read their sources.
+
+| Who | What they do | What we take from it |
+|---|---|---|
+| 3DBAG (the Netherlands' national model; section 135.2; the ISPRS paper on its reconstruction, isprs-archives.copernicus.org/articles/XLVIII-4-W4-2022/177/2022; GIM International's article "3DBAG: automatically generated 3D models of 10 million buildings") | No eave height is published: percentiles of the roof surface. Its LoD1.3 model splits a building into parts, each with its own height ("a church with a tower, or a house with a shed attached") | One height for a whole building is the simplification; the standard for a building of two heights is two parts. We keep one height and say when it may not hold |
+| EagleView's Walls report (the sample reports on eagleview.com, as the search summarised them) | A wall area for each wall facet, elevation by elevation, with the top and bottom of the siding on each; areas that need a look on site are shaded | Walls are measured wall by wall, and what is uncertain is marked for a person. A mark, then a person decides |
+| Sections 133 and 135 of this report | The main eave by the share of outline eave length; nine re-reads for the heights that hang on a random fit | The re-read is the check for an unsteady read. This case is steady and wrong, so it needs a different check |
+
+Not found: a published rule for telling, from roof planes, a taller block from a steep upper
+roof or a set-back storey. The rule here is ours, measured below.
+
+### 206.2 What was tried first and dropped
+
+Each on the study house (the one known case) and the stored houses, in a scratch run kept
+under the run folder (`scratch/v1`):
+
+| Signal | Why not |
+|---|---|
+| The share of outline eave length above the main level | The study house has 18 %, but only 5 of the 165 stored houses read then have any eave level above the main one: a taller block whose eaves end on lower roofs has none on the outline at all (4 of the 5 stored houses the rule marks have 0 %) |
+| The height the rakes (gable ends) come down to | On the study house the rakes come down to about 3 m with the porch roof under them: the same as a one-storey gable |
+| A wall step at the plane's foot (the jump from the plane's lowest returns to the roof beside them) | Scored the study house 0: beside the foot of an upper plane lies another upper plane (a valley), not the lower roof |
+| Any plane that starts a level up, flat or not | Marks 8 of the stored houses where the sloped-only rule marks 5. The 3 more were drawn: a wide strip along the ridge of a low-slope gable (h026), the flat top of a hip (h168), and h025, which the slope floor leaves at 19.7 % (section 206.3). Hence the slope floor of 10 degrees |
+
+### 206.3 The rule, and each set
+
+`basis.geo.shell.upper_roof_of`: of the building's returns that lie on a roof plane, the share
+on planes of `UPPER_ROOF_SLOPE_DEG` (10) degrees or steeper whose foot, the
+`UPPER_ROOF_FOOT_PCT` (5th) percentile of the plane's heights above the ground, is
+`LEVEL_GAP_M` (1.5 m, the gap that separates two eave levels in section 133) or more above the
+main eave. Marked from `UPPER_ROOF_SHARE` (0.20). The planes are the shell's own (the same
+points, seed and wall-plane rule).
+
+The constants were chosen after looking at the study house and the stored houses, so those two
+sets are not a test of them. The county set was read after, once, with the rule as written.
+
+| Set | Houses | With a wall height | Marked | Read as taller | Not told apart | Wrongly marked |
+|---|---|---|---|---|---|---|
+| Drawn wall height (HABS) | 8 | 7 | 0 | | | |
+| The study house | 1 | 1 | 1 | 1 (photographs) | | |
+| Stored houses | 182 | 166 | 5 | 3 | 2 | 0 |
+| County set, read after | 36 | 34 | 7 | 7 | 0 | 0 |
+
+The houses with no wall height are the lidar's own refusals, which draft no siding row: no
+building found at the pin (14 stored houses) or trees over more than a quarter of the roof (2
+stored, 2 county, 1 drawn).
+
+The marked houses. "Wall height" is the main eave the siding row uses; "starts at" is the
+median foot of the planes counted, by returns.
+
+| House | Set | Wall height (m) | Ridge (m) | Roof starting above | Starts at (m) | Read | What the drawn returns show |
+|---|---|---|---|---|---|---|---|
+| the study house | the study house | 3.03 | 8.99 | 28 % | 6.07 | taller | the uploaded photographs show two storeys on the main block inside a wrap-around porch; the drawn returns show its roof starting near 6 m |
+| h000 | stored | 6.92 | 12.95 | 46 % | 8.87 | unclear | outline eaves at 6.8 to 8.2 m and a centre starting near 9 m: a complex roof, not told apart |
+| h006 | stored | 2.70 | 7.66 | 37 % | 5.46 | taller | a centre block starting near 5.5 m between two wings at 2.7 m; its eaves end on the wings |
+| h014 | stored | 2.89 | 6.35 | 50 % | 4.79 | taller | a split level: half the roof starts near 4.8 m, half near 2.9 m |
+| h077 | stored | 5.76 | 12.22 | 76 % | 9.07 | taller | three quarters of the roof starts near 9 m between a 5.8 m wing and a 2.8 m wing; the block's eaves end on the wings |
+| h130 | stored | 5.92 | 10.75 | 47 % | 8.30 | unclear | an outer ring of roof starting near 6 m and an inner part near 8 to 9 m: a set-back upper storey or a second, steeper slope of one roof |
+| ffx01 | held out | 3.89 | 10.25 | 60 % | 6.80 | taller | main block starts near 6.8 m; the wall height is the rear addition's 3.9 m |
+| ffx04 | held out | 4.00 | 9.91 | 57 % | 7.00 | taller | main block near 7 m between wings at 4.0 and 1.4 m |
+| ffx09 | held out | 3.90 | 9.10 | 29 % | 7.05 | taller | a centre block near 7 m; the rest at 4 to 5 m |
+| ffx19 | held out | 3.27 | 7.58 | 64 % | 6.03 | taller | centre block near 6 m; wings and porches at 3.1 to 3.3 m |
+| ffx23 | held out | 2.84 | 9.75 | 41 % | 4.66 | taller | a split level: half near 4.6 m, half near 2.8 m |
+| ffx25 | held out | 4.01 | 9.76 | 72 % | 6.80 | taller | main block near 6.8 m; the wall height is the side wing's 4.0 m |
+| ffx28 | held out | 5.31 | 11.08 | 70 % | 8.02 | taller | front eave at 7.8 m, rear roof at 5.3 m; the wall height is the rear's |
+
+Under the line. Of the 166 stored houses 141 have no roof starting above at all and 155 have
+under 5 %; of the 34 county houses 18 and 25. Eight unmarked houses have between 10 % and
+20 %: stored h025 (19.7 %, a hair under the line), h170 (17.6 %), h123, h125, h154 and h198
+(12 to 13 %), and the county's ffx32 (16.5 %) and ffx17 (10.5 %). The three nearest were
+drawn and read: h025 has few returns, with small patches starting
+at 7 to 8.5 m over eaves at 4.9 to 6.6 m, not told apart; h170 is a roof in two halves 1.3 m
+apart (4.0 m and 2.7 m), a step under a level and not a storey; ffx32 has eaves at 3.6 to
+4.2 m all round under a steep roof with one inner facet starting at 6 m, not a taller block on
+this reading. So no house read here is a taller block the line leaves out, on three houses
+read; the other five were not read. The marked houses sit at 28 % and above.
+
+Time: about 0.05 to 0.14 s a house (the most, 0.43 s), on a thread, once a gather.
+
+### 206.4 The candidates
+
+Thirty rules on the same planes: with and without the slope floor, three gaps, five shares.
+Counts of houses marked.
+
+| Slope floor (deg) | Gap (m) | Share | Drawn (of 7) | Study house (of 1) | Stored (of 166) | County (of 34) | |
+|---|---|---|---|---|---|---|---|
+| 0 | 1 | 10 % | 0 | 1 | 17 | 9 |  |
+| 0 | 1 | 15 % | 0 | 1 | 13 | 8 |  |
+| 0 | 1 | 20 % | 0 | 1 | 10 | 8 |  |
+| 0 | 1 | 25 % | 0 | 1 | 10 | 7 |  |
+| 0 | 1 | 30 % | 0 | 1 | 8 | 7 |  |
+| 0 | 1.5 | 10 % | 0 | 1 | 16 | 9 |  |
+| 0 | 1.5 | 15 % | 0 | 1 | 12 | 8 |  |
+| 0 | 1.5 | 20 % | 0 | 1 | 8 | 7 |  |
+| 0 | 1.5 | 25 % | 0 | 1 | 8 | 7 |  |
+| 0 | 1.5 | 30 % | 0 | 1 | 6 | 6 |  |
+| 0 | 2 | 10 % | 0 | 1 | 11 | 7 |  |
+| 0 | 2 | 15 % | 0 | 1 | 8 | 7 |  |
+| 0 | 2 | 20 % | 0 | 1 | 5 | 6 |  |
+| 0 | 2 | 25 % | 0 | 1 | 4 | 6 |  |
+| 0 | 2 | 30 % | 0 | 1 | 3 | 5 |  |
+| 10 | 1 | 10 % | 0 | 1 | 11 | 9 |  |
+| 10 | 1 | 15 % | 0 | 1 | 8 | 8 |  |
+| 10 | 1 | 20 % | 0 | 1 | 7 | 7 |  |
+| 10 | 1 | 25 % | 0 | 1 | 7 | 7 |  |
+| 10 | 1 | 30 % | 0 | 0 | 7 | 7 |  |
+| 10 | 1.5 | 10 % | 0 | 1 | 11 | 9 |  |
+| 10 | 1.5 | 15 % | 0 | 1 | 7 | 8 |  |
+| 10 | 1.5 | 20 % | 0 | 1 | 5 | 7 | the rule built |
+| 10 | 1.5 | 25 % | 0 | 1 | 5 | 7 |  |
+| 10 | 1.5 | 30 % | 0 | 0 | 5 | 6 |  |
+| 10 | 2 | 10 % | 0 | 1 | 7 | 7 |  |
+| 10 | 2 | 15 % | 0 | 1 | 4 | 7 |  |
+| 10 | 2 | 20 % | 0 | 1 | 4 | 6 |  |
+| 10 | 2 | 25 % | 0 | 1 | 3 | 6 |  |
+| 10 | 2 | 30 % | 0 | 0 | 3 | 5 |  |
+
+No candidate marks a drawn house. A share of 30 % with the slope floor loses the study house
+(28 %). Without the slope floor the stored set gains the flat strips of section 206.2. A gap
+of 1.0 m adds two stored houses (h123, not read, and h170, the 1.3 m step above); 2.0 m loses
+h000 (not told apart) and the county's split level ffx23 (read as taller). The rule built is
+the one in the middle: it was not picked by a score, because there is no truth to score
+against beyond one house.
+
+### 206.5 What was built
+
+- `GEO_SHELL_UPPER_ROOF` (`off` | `flag`, default `off`), a gather setting. With `flag` the
+  gather stores `lidar.shell.upper_roof` beside the shell: `share`, `height_m` (where the
+  counted planes start), `planes`, `returns`, `marked`, `method`. The gather's `settings`
+  carry the name only when it is `flag`.
+- At the assets step a marked record puts the review reason `measure:DRAFT_UPPER_ROOF`
+  (BASIS-MEASURE-016) and a sentence (`takeoff.inputs.upper_roof`) on the **siding** row, the
+  one row the wall height is in. The roof and gutter rows are not marked. The sentence, on the
+  study house: "about 28 % of the roof starts about 19.9 ft above the ground, a storey or more
+  above the 10.0 ft wall height read at the roof's outer edge: a part of this building may be
+  taller than the wall height this row uses (a two-storey block behind a porch roof or between
+  lower wings); check the wall height against a photo of the house; this row was drafted on
+  the lower height and is not changed".
+- Nothing else: the quantity, the formula, the price, the refusals and the other rows are the
+  ones drafted without the mark.
+
+Not built: any change to the wall height itself, and any drawing of the taller part on the
+pages (`web/FRONTEND_BACKLOG.md` section 47).
+
+### 206.6 Checks
+
+| Check | Result |
+|---|---|
+| `tests/unit/geo/test_shell_upper_roof.py` (new, 40) | The rule on planes made by hand (the share, the gap at 1.5 m, the slope at 10 degrees, the mark from a fifth, returns on no plane, empty planes); a two-storey block between one-storey wings is drafted on the wings' 3 m and marked, at the block's plan share and 6 m; a one-height house, a block under a level up and a two-storey house read at its own eave are not; the read changes nothing of the shell and is the same twice; the gather stores the member and names the setting only with `flag`, with no read more and the same record otherwise; the setting ships off and is in the example file; a marked record marks the siding row alone and changes no quantity, formula, record or other input; nine records that are not marked or cannot be put in words draft as before |
+| `tests/unit/evals/test_upper_roof.py` (new, 8) | The harness's candidates, counts and tables on made-up rows, and a synthetic house read through the product's function gives the product's own share |
+| `tests/unit/activities/test_measure_drafts_pipeline.py` (3 added) | Through `process_assets` on Postgres: marked, the siding row carries the reason and the sentence at the quantity drafted without it, the roof and gutter rows do not; not marked or no note, every row as before |
+| `tests/unit/geo/test_lidar_trace.py` (changed) | The setting is recorded by its name and only when on |
+| Mistakes planted in the product code, one at a time (15) | Every one failed a test: no slope floor, no level gap, the foot taken at the top of the plane, the share over all returns, the mark above a fifth and not from it, always marked, the gather storing with the setting off, never storing, the setting not recorded, the flag on every row, the flag without the sentence, the sentence without the flag, an unmarked note put in words, a height below the eave put in words, the setting shipping on |
+
+### 206.7 What is and is not verified
+
+Verified: why the study house reads one storey (its eave edges, level by level, from the
+stored points of the gather the study used); the rule marks it; the rule marks none of the
+seven houses whose wall height agrees with a drawing; the counts above; off changes nothing
+(the stored record compared member for member; the rows compared field by field).
+
+Not verified:
+
+- **That the 12 other marked houses are taller.** One reader read the drawn returns; no
+  photograph was opened and no wall was measured. The two not told apart (h000, h130) may be a
+  steep upper roof over one wall height.
+- **How many taller houses the rule misses.** No set here says which houses are taller. The
+  three unmarked houses nearest the line were read and none is one; the houses with little or
+  no roof starting above were not read at all, and a taller block whose roof is one plane with
+  the lower part's would be among them.
+- **A flat-roofed taller block**, which the slope floor leaves out by design.
+- **The rule on a live gather.** The harness reads stored points through the product's
+  function; the gather path is tested on synthetic points. No study was re-run with the
+  setting on, so the study house's siding row does not carry the flag today.
+- **The sentence on the pages.** The pages show a reason without a sentence of its own by its
+  code in words; no page was changed or looked at.
+
+### 206.8 Records
+
+`$BASIS_EVAL_DATA_DIR/verification/upper_roof/v1/upper_roof_2026-12-22/`: `measured`,
+`study_house`, `population`, `heldout` (one `houses.json` each, every plane's foot, slope and
+returns), `readings.json` (the reader's reading of each marked house), `report`
+(`upper_roof.md`, `upper_roof.json`: every table above). Beside it `scratch/v1`: the first
+look, the dropped signals and the drawings of the marked houses. Harness:
+`python -m evals.upper_roof houses --set measured|population|heldout|folder --out DIR`, then
+`report --runs DIR ... --readings FILE --out DIR`.
