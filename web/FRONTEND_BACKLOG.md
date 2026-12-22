@@ -1176,6 +1176,19 @@ Nothing below is built in the app.
   not returned by `GET .../property/public` yet: drawn in a second colour over the lidar outline
   on the same public image it shows the strip or lobe at a glance, which is what the engineer
   is asked to look at.
+* **What the second read left out (EVAL_REPORT 202; `GEO_SHELL_KEEP_LEFT_OUT`, off).** Nothing
+  for the pages to do while it is off. With `flag`, a roof, siding or gutter row drafted from a
+  roof that was read again inside the footprint on record, where that second read may have left
+  out a part of this building (a porch roof, a lean-to, an attached garage, an addition the
+  footprint does not show), carries the review reason `measure:DRAFT_KEPT_LEFT_OUT` and
+  `inputs.kept_left_out`, a sentence saying how much roof was left out. The pages have no
+  sentence of their own for the reason and show its code in words (`web/live/review-reasons.js`).
+  What would make the engineer's look quick is the part itself drawn on the public image: the
+  first read's outline in a second colour beside the kept outline, or the points left out. The
+  gather stores the measures (`lidar.shell.kept_to_footprint.left_out`: points, roof cells,
+  planes, height, extent) but not the first read's outline or the points, and
+  `GET .../property/public` returns none of it yet. The fix is the engineer's: draw or enter the
+  measurement with the part if it is this building's, or verify the row as drafted.
 * **The wall height read again (EVAL_REPORT 135).** A drafted siding row now carries
   `inputs.wall_height`, a sentence saying how many of nine re-reads of the wall height agree
   and what their median is; a siding row whose height did not hold carries the same sentence

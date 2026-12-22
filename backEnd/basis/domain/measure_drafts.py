@@ -112,6 +112,12 @@ SETTINGS: Final = "settings"
 ShapeCheck = Literal["off", "flag", "refuse"]
 SHAPE_FLAG: Final = "measure:DRAFT_SHAPE_DIFFERS"
 SHAPE_UNCHECKED: Final = "not checked: no building footprint outline on record at the pin"
+# A kept read that may have left out a part of this building (GEO_SHELL_KEEP_LEFT_OUT, EVAL_REPORT
+# 202): the gather's record says what the second read left out and marks it
+# (``kept_to_footprint.left_out``); a marked record puts this flag and a sentence
+# (``inputs["kept_left_out"]``) on each drafted row. A record without the note (every record
+# made with the setting off) drafts the rows as before.
+KEPT_LEFT_OUT_FLAG: Final = "measure:DRAFT_KEPT_LEFT_OUT"
 # How far the footprint may be moved onto the drafted roof before they are compared: section
 # 154's move (``GEO_SHELL_KEEP``'s ``clear``, up to 4 m; the footprint sat 3 to 4 m off on about
 # one coverage house in twelve, 154.6).
@@ -238,7 +244,8 @@ class Draft:
     measurement: dict[str, Any] | None = None  # inputs["measurement"] (Traced.record())
     shape: traced.Traced | None = None
     factor: Decimal = Decimal(1)
-    #: Review flags of the draft itself beyond ``DRAFT_UNVERIFIED`` (``SHAPE_FLAG``).
+    #: Review flags of the draft itself beyond ``DRAFT_UNVERIFIED`` (``SHAPE_FLAG``,
+    #: ``OVERHEAD_FLAG``, ``KEPT_LEFT_OUT_FLAG``).
     flags: tuple[str, ...] = ()
 
     def takeoff(self, method: Literal["count", "area", "perimeter"]) -> Takeoff:
@@ -528,6 +535,10 @@ def exterior_drafts(
 
     A shell whose roof was kept to the footprint on record (``GEO_SHELL_KEEP``, EVAL_REPORT
     154) says so on every drafted row (``inputs["kept_to_footprint"]``, :func:`kept_text`).
+    Where the gather marked what that second read left out as a possible part of this building
+    (``GEO_SHELL_KEEP_LEFT_OUT``, EVAL_REPORT 202), every drafted row also carries
+    :data:`KEPT_LEFT_OUT_FLAG` and says what was left out (``inputs["kept_left_out"]``,
+    :func:`left_out_text`); the quantities are the ones drafted without the mark.
 
     Every drafted row carries the three settings it was drafted under
     (:func:`draft_settings`, EVAL_REPORT 161): on its inputs by their names, and on its record
@@ -561,6 +572,9 @@ def exterior_drafts(
     if overhead_check == "flag" and seen is not None and not seen.agrees:
         shape_flags = (*shape_flags, OVERHEAD_FLAG)
     kept = kept_text(shell, source.structure)
+    left_out = left_out_text(shell) if kept is not None else None
+    if left_out is not None:
+        shape_flags = (*shape_flags, KEPT_LEFT_OUT_FLAG)
 
     def done(
         label: str,
@@ -611,6 +625,8 @@ def exterior_drafts(
             )
         if kept is not None:
             inputs["kept_to_footprint"] = kept
+        if left_out is not None:
+            inputs["kept_left_out"] = left_out
         if source.dates:
             inputs["source_dates"] = source.dated["source_dates_text"]
         if extra:
@@ -1406,6 +1422,31 @@ def kept_text(shell: Mapping[str, Any], structure: Mapping[str, Any] | None) -> 
     )
 
 
+def left_out_text(shell: Mapping[str, Any]) -> str | None:
+    """What a drafted row says when the gather marked what the kept read left out as a
+    possible part of this building (``GEO_SHELL_KEEP_LEFT_OUT``, EVAL_REPORT 202): how much
+    roof, and what to look at. ``None``: no mark (or a record made without the setting)."""
+    note = shell.get("kept_to_footprint")
+    left = note.get("left_out") if isinstance(note, Mapping) else None
+    if not isinstance(left, Mapping) or left.get("marked") is not True:
+        return None
+    before, after = _dec(left.get("plan_first_m2")), _dec(left.get("plan_kept_m2"))
+    first, lost = left.get("points_first"), left.get("points_lost")
+    if before is None or after is None or not isinstance(first, int) or not isinstance(lost, int):
+        return None
+    if first <= 0 or lost <= 0:
+        return None
+    area = (before - after).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+    share = (Decimal(lost) * 100 / Decimal(first)).quantize(Decimal(1), rounding=ROUND_HALF_UP)
+    return (
+        f"the second read left out about {area} m2 of roof ({lost} of {first} roof points, "
+        f"{share} %) that lies on roof planes: it may be a part of this building the footprint "
+        "on record does not show (a porch roof, a lean-to, an attached garage, an addition) "
+        "rather than a neighbour's roof or a tree; this row was drafted without it and is not "
+        "changed"
+    )
+
+
 def measured_on(error_source: str) -> str:
     """The sample an expected error was measured on, in words a client's file can carry ("two
     houses", "3 kitchens"): the end of ``error_source`` ("EVAL_REPORT 105.1: roof surface, two
@@ -1670,6 +1711,8 @@ __all__ = [
     "ROW_QUANTITY",
     "SETTINGS",
     "SHAPE_FLAG",
+    "KEPT_LEFT_OUT_FLAG",
+    "left_out_text",
     "SHAPE_RULE",
     "SHAPE_UNCHECKED",
     "SHELL_DRAWN_BY",

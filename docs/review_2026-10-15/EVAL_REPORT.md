@@ -38584,3 +38584,410 @@ Not verified:
   `house_h047_run1` and `house_h047_run2`, `report_run1` to `report_run4`,
   `planted_mistakes.json`, `h001_street_wall.json`. The picture of h001:
   `house_h001_run4/pictures/h001.png`.
+
+## 202. A warning when the keep-to-footprint second read leaves out a part of the building (2026-12-21)
+
+Section 201 ended on a check that was not built: h001's roof row lost 11 % because the
+keep-to-footprint step (section 154, `GEO_SHELL_KEEP`) read the roof again inside a footprint
+that does not show a low attached roof, and nothing told the engineer beyond the sentence
+every kept row carries. This section asks whether a rule on **what the second read leaves
+out** can mark the kept reads that left out the building's own roof and leave the others
+alone. The stored points of the 224 houses of section 201; no model was called, no page was
+loaded, nothing was spent. Thirteen candidate rules were written on one half of the houses and
+frozen with the line a rule must pass; the other half was read after. One rule passed in both
+halves, at the line in the first, so it is built behind a new setting that ships off
+(`GEO_SHELL_KEEP_LEFT_OUT`, default `off`): a flag on the three drafted rows and the measures
+in the stored record, and nothing else. No quantity, price or refusal changes.
+
+| | The answer |
+|---|---|
+| Does "a whole roof plane was dropped" separate them | No. A plane of 10 m2 or more losing nine in ten of its points marks 2 of the 6 kept reads that left out the building's own roof and 7 of the 15 that did not. h001 itself does not qualify: its 36 m2 low roof loses 43 of 64 points (cut, not dropped), because the 2 m margin round the footprint keeps the near edge |
+| What does | One rule of thirteen: the roof cells lost are 10 m2 or more, 8 in 10 of the points left out lay on a roof plane of the first read, and they are 35 % of the first roof's points or less. A part of a building is planar and small; a neighbour's roof joined on is most of the first roof; a tree is not on planes |
+| How well | On the 40 stored houses the keep step fires on, 21 have a known answer. The rule marks 4 of the 6 that left out 10 m2 or more of the building's own roof (ffx08, ffx11, ffx19, h001) and 4 of the 15 that did not (ffx13, ffx27, h052, h099). Development half: 2 of 3 and 3 of 9 (at the line). Held-out half: 2 of 3 and 1 of 6 |
+| The rule that looked best before the held-out half | "A strip no wider than 5 m": 2 of 3 wrong and 0 of 9 good on the development half, 0 of 3 wrong on the held-out half. It would have been chosen without the split |
+| Section 159's known wrong drafts | Four of the houses a reader found wrong have a footprint to read again (h096, h120, h171, h188). Three are not read again at all (under the 1.5 line), so no rule on the second read can see them. The fourth, h171, is a kept read, and this rule does not mark it: 82 % of its points were left out, which is a wrong roof and not a part left out. **This rule marks none of section 159's wrong drafts.** What it marks is another failure: a draft that fits, made short by the second read (h001), and the county's houses where the county's own outline shows the part |
+| Would it have surfaced h001 | Yes: 41.3 m2 of roof left out, 81 of 441 points (18 %), 85 % of them on planes |
+| How strong is this | Thin. Six wrong drafts and fifteen good; on those alone the split is not significant (one-sided Fisher exact p = 0.11). The county's houses the product does not read again, read again here for the purpose, agree (7 of 9 wrong marked, 2 of 12 good), and so do footprints cut short on purpose (149 of 166 marked) |
+| What it costs when on | On the stored houses 13 of the 40 kept reads would be marked (7 of 32 coverage houses, 6 of 8 of the county's): about one kept read in three asks the engineer for a look. Two of the four good drafts it marks are planar things outside the county's outline (ffx13, ffx27: a deck or a carport on the evidence), where a look is not wasted |
+| What changed in the product | A setting, off. With it off the stored record of 44 houses under both outlines hashes identical to the record made by the code before the change, and the gather's settings and every row are as before |
+
+### 202.1 The standard
+
+Read from files already on disk and from one public code repository through the GitHub API;
+no web page was fetched and no search was made.
+
+| Who | What they do | What we take from it |
+|---|---|---|
+| 3DBAG's reconstruction tool, roofer (github.com/3DBAG/roofer, branch `main`: `select_pointcloud`, `PointcloudRasteriser`, `PlaneDetector`, `config.hpp`, `reconstruct_building.hpp`, the attribute docs) | The footprint from the national register decides which points are the building's, on every building. Quality is reported per building as attributes, not as refusals: the share of the footprint with no points and the radius of its largest gap (`rf_nodata_frac`, `rf_nodata_r`; lines of 0.06 and 0.5 m "determined from AHN3 Leiden"), whether two surveys disagree over half the footprint by more than 1.2 m (`rf_is_mutated`), why a point cloud was chosen (`rf_pc_select`), the mode of reconstruction (`rf_extrusion_mode`: standard, a flat fallback, skipped), the roof type including `no points` and `no planes`, the number of planes, the fit error of each level of detail (`rf_rmse_lod12`, `lod13`, `lod22`), and the plane detector counts the points no plane took (`unsegmented_pt_cnt`) | A flag stored with the building, with the numbers behind it, and the model made either way. Points on no plane are counted as a quality signal. Everything roofer checks is **inside** the footprint: nothing in it looks at a roof just outside the footprint, because the register's footprint is taken as the truth |
+| The ISPRS urban benchmark on object detection (Rutzinger, Rottensteiner and Pfeifer 2009; as section 173's research note read it; not read again) | Per-object completeness and correctness against a reference outline | "Left out the building's own roof" is a completeness failure, and it needs a reference. Ours is the county's outline where there is one |
+| Google Solar's roof segments (as the roof-planes research note read them; not read again) | Parts of a roof assigned to no segment are left out of the segments and reported apart | What is left out is reported, not dropped silently |
+| EagleView and Nearmap (as the products-and-practice research note read their public material; not read again) | Small or uncertain features are flagged for field verification; a confidence score per feature; no per-segment error is published | Flag, then a person decides. No published line to borrow |
+| Our own sections 154 and 201 | The second read keeps the points within 2 m of the footprint on record; every kept row says a part the footprint does not show is left out too | The sentence is on every kept row, so it cannot point at the ones that matter |
+
+Not found: any published rule, in these sources, for telling a part of the building apart from
+a neighbour's roof or a tree in what a footprint-constrained read leaves out. The rule here is
+ours, measured below.
+
+### 202.2 What the code does
+
+- `basis.geo.shell.derive_kept` reads the roof once; where the roof's outline holds more than
+  1.5 times the footprint on record it reads it again from the points within 2 m of that
+  footprint, and the second read replaces the first. The stored record keeps a note
+  (`kept_to_footprint`): the two areas and how the footprint was moved. What was left out is
+  not kept.
+- New here, and used only to measure until the setting is on: a read can say which roof plane
+  each point was fitted to (`Seen.plane`), and `basis.geo.shell.left_out` counts what the
+  second read leaves out of the first: the points, the roof cells of each read, each plane of
+  the first read that lost a point (its slope, its cells, its points, how many were left out),
+  the share of the points left out that lay on a plane, their height and the kept roof's above
+  the ground, their extent along and across their own long direction, and the share within
+  1 m of a point that was kept.
+
+### 202.3 The houses, the answers, the split
+
+**Houses.** The 224 of section 201: 182 coverage houses, 36 of a county's with the county's own
+building outline, 6 measured houses with drawings. A second read can be made on 206; 18 have
+no footprint on record or one that holds no building (ffx07, ffx21, h018, h048, h051, h058,
+h069, h079, h080, h094, h127, h142, h166, h169, h177, h186, h187, h189). The product makes the
+second read on 40 (32 coverage, 8 county) under the settings as shipped, the squared outline
+drawn. The harness also makes it on every house with a footprint and marks which the product
+makes; on all 206 the product's own decision and shell are the harness's.
+
+**The answer a rule is scored against.**
+
+| Set | Wrong (the second read left out this building's roof) | Good |
+|---|---|---|
+| County | 10 m2 or more of the roof cells lost lie inside the county's outline of the house or within 0.5 m of it (the eaves): the share of the points left out that lie there, times the cells lost | Under 5 m2. Between 5 and 10: no answer |
+| Coverage, the stored draft a kept read | Section 159's reader found the stored draft wrong | The reader found it to fit. "Unclear": no answer |
+| Coverage, the stored draft a first read that the squared outline now reads again (h001, h047) | The reader found the first read to fit, and the second read leaves out 10 m2 or more of it | It leaves out under 5 m2 |
+| Measured houses | Drawings, no outline: recorded, not scored | |
+
+Of the 40 houses the product reads again, 21 have an answer: 6 wrong, 15 good. The other 19
+are 17 a reader found unclear, one with no reading (h125), and one county house between the
+lines (ffx04, 9.3 m2).
+
+**Two more sets, scored apart and not part of the line.** The county's houses the product does
+not read again (under the 1.5 line) were read again by force: 21 with an answer, 9 wrong.
+And **planted footprints**: on the 105 coverage houses whose first read a reader found to fit
+and the product does not read again, the footprint on record was cut short along its long
+side by 25 % and by 40 % from one end (a footprint drawn before an addition) and the second
+read forced. Everything such a read leaves out is this building's: 210 reads, 166 of them
+losing 10 m2 or more. They can show a rule recognises a part; they hold no good case.
+
+**The split.** A house is in the development half when the first byte of the SHA-256 of its
+id is even, or it is one of the four section 201 read (h001, h047, ffx02, ffx16; all four fall
+there by their id as well). Development: 109 houses, 18 read again by the product. Held out:
+115 houses, 22 read again.
+
+### 202.4 The candidates and the line, frozen
+
+Thirteen rules, each a line or two on the measures of 202.2, all written with the development
+half in view. "Material" is 10 m2 of roof cells; "on planes" is 0.8 or more of the points left
+out lying on a plane of the first read.
+
+| Rule | In words |
+|---|---|
+| `any` | every kept read (what the sentence on the row says today) |
+| `area` | a material area is lost |
+| `share` | a tenth or more of the roof's points is left out |
+| `plane_whole` | a plane of material size loses nine in ten of its points or more |
+| `plane_half` | a plane of material size loses half its points or more |
+| `cut` | planes cut through (each losing 10 to 90 % of its points) lose a material area |
+| `one_plane` | a material loss, six in ten of the points left out on one plane |
+| `low` | a material loss on planes, 1.5 m or more below the kept roof at the median |
+| `roof_level` | a material loss on planes, within 1.5 m of the kept roof's height |
+| `strip` | a material loss on planes, no wider than 5 m across |
+| `part` | a material loss on planes that is 35 % of the roof's points or less |
+| `near_line` | a material loss where the first roof was under 1.7 times the footprint |
+| `part_near_line` | `part` and `near_line` together |
+
+**The line.** On the houses the product reads again that have an answer, coverage and county
+together, in the development half and in the held-out half each: a rule passes when it marks
+two in three or more of the wrong and one in three or fewer of the good, with at least two of
+each in the half. Of the rules that pass both halves, the widest margin (share of wrong marked
+less share of good marked, both halves together) is taken; `any` is never taken. If none
+passes, the negative result is recorded and nothing is built.
+
+The candidates, the answers, the line and the commit were frozen (`frozen.json`, rule hash
+`072fe39d73b5`, commit `5ca6c29e`) before the held-out half was measured; `measure`, `planted`
+and `score` refuse the held-out half without the freeze and refuse a run made under another
+rule. **Seen before the freeze:** the development half in full (every measure, the readings,
+the county's outline, the planted footprints, the stored overhead picture of fourteen
+development houses with the points left out drawn on it), and of the held-out half only which
+coverage houses the product reads again (section 201's list). One thing more, said for the
+record: an exploration script run before the harness existed wrote the early measures of all
+32 coverage houses the product reads again, held-out ones among them, to a scratch file. Only
+the development rows of that file were printed or read; the file was not opened again.
+
+### 202.5 Every rule, both halves
+
+The houses the product reads again that have an answer. "Wrong marked" is out of 3 in each
+half; "good marked" out of 9 (development) and 6 (held out).
+
+| Rule | Development: wrong marked | Development: good marked | Held out: wrong marked | Held out: good marked | Passes both | Margin |
+|---|---|---|---|---|---|---|
+| `any` | 3 of 3 | 9 of 9 | 3 of 3 | 6 of 6 | no | 0.00 |
+| `area` | 3 of 3 | 8 of 9 | 3 of 3 | 6 of 6 | no | +0.07 |
+| `share` | 3 of 3 | 7 of 9 | 3 of 3 | 5 of 6 | no | +0.20 |
+| `plane_whole` | 1 of 3 | 2 of 9 | 1 of 3 | 5 of 6 | no | -0.13 |
+| `plane_half` | 3 of 3 | 4 of 9 | 2 of 3 | 5 of 6 | no | +0.23 |
+| `cut` | 3 of 3 | 5 of 9 | 3 of 3 | 5 of 6 | no | +0.33 |
+| `one_plane` | 0 of 3 | 1 of 9 | 0 of 3 | 0 of 6 | no | -0.07 |
+| `low` | 1 of 3 | 2 of 9 | 2 of 3 | 1 of 6 | no | +0.30 |
+| `roof_level` | 1 of 3 | 2 of 9 | 1 of 3 | 4 of 6 | no | -0.07 |
+| `strip` | 2 of 3 | 0 of 9 | 0 of 3 | 0 of 6 | no | +0.33 |
+| **`part`** | **2 of 3** | **3 of 9** | **2 of 3** | **1 of 6** | **yes** | **+0.40** |
+| `near_line` | 2 of 3 | 3 of 9 | 1 of 3 | 2 of 6 | no | +0.17 |
+| `part_near_line` | 2 of 3 | 3 of 9 | 1 of 3 | 1 of 6 | no | +0.23 |
+
+The houses, by id. Wrong: development ffx03, ffx11, h001; held out ffx08, ffx19, h171. Good:
+development ffx13, ffx27, h014, h039, h047, h078, h087, h099, h161; held out ffx17, h020, h037,
+h052, h108, h151.
+
+| Rule | Wrong marked | Wrong missed | Good marked |
+|---|---|---|---|
+| `any` | all six | none | all fifteen |
+| `area` | all six | none | all but h047 |
+| `share` | all six | none | ffx13, ffx27, h039, h078, h087, h099, h161; ffx17, h020, h037, h108, h151 |
+| `plane_whole` | ffx03, h171 | ffx11, h001, ffx08, ffx19 | h039, h087; ffx17, h020, h037, h108, h151 |
+| `plane_half` | ffx03, ffx11, h001, ffx19, h171 | ffx08 | ffx27, h039, h087, h099; ffx17, h020, h037, h108, h151 |
+| `cut` | all six | none | ffx13, ffx27, h039, h087, h099; ffx17, h037, h052, h108, h151 |
+| `one_plane` | none | all six | ffx13 |
+| `low` | ffx11, ffx08, ffx19 | ffx03, h001, h171 | ffx13, ffx27; ffx17 |
+| `roof_level` | h001, h171 | ffx03, ffx11, ffx08, ffx19 | h039, h099; h037, h052, h108, h151 |
+| `strip` | ffx11, h001 | ffx03, ffx08, ffx19, h171 | none |
+| **`part`** | **ffx11, h001, ffx08, ffx19** | **ffx03, h171** | **ffx13, ffx27, h099; h052** |
+| `near_line` | ffx11, h001, ffx19 | ffx03, ffx08, h171 | ffx13, ffx27, h099; h020, h052 |
+| `part_near_line` | ffx11, h001, ffx19 | ffx03, ffx08, h171 | ffx13, ffx27, h099; h052 |
+
+`part` also marks five kept reads with no answer: h137, h162 (development), ffx04, h113, h130
+(held out).
+
+### 202.6 The six wrong and the four good it marks, one by one
+
+| House | Answer | First roof over footprint | Left out: points | Roof cells lost | On planes | Below the kept roof | Across by along | What the answer rests on |
+|---|---|---|---|---|---|---|---|---|
+| h001 | wrong, marked | 1.61 | 81 of 441 (18 %) | 41.3 m2 | 0.85 | 0.8 m | 3.3 by 14.6 m | A reader found the first read to fit (section 159); the overhead picture shows a lighter roof along that side under the points left out |
+| ffx11 | wrong, marked | 1.62 | 634 of 3,486 (18 %) | 44.3 m2 | 0.97 | 3.8 m | 4.3 by 7.8 m | 84 % of the points left out lie inside the county's outline: 37.0 m2 of the house. Against the county the draft goes from 18.2 % over to 6.1 % under, and overlaps it less (0.81 to 0.75) |
+| ffx08 | wrong, marked | 2.00 | 310 of 2,010 (15 %) | 34.8 m2 | 0.97 | 2.9 m | 10.3 by 17.8 m | 85 % inside the county's outline: 29.5 m2. 11.2 % over to 7.5 % under |
+| ffx19 | wrong, marked | 1.55 | 319 of 2,875 (11 %) | 27.0 m2 | 1.00 | 3.0 m | 5.6 by 15.3 m | 94 % inside the county's outline: 25.3 m2. 10.9 % over to 0.3 % under: the area comes out right only because the roof overhangs the county's wall outline elsewhere; the overlap with it falls (0.874 to 0.856) |
+| ffx03 | wrong, missed | 1.81 | 1,089 of 9,072 (12 %) | 92.0 m2 | 0.55 | 0.9 m | 6.5 by 30.6 m | 13 % inside the county's outline: 12.1 m2 of the house, with 80 m2 that is not. Mostly not on planes (trees, on the evidence), so not marked. The kept read is the better draft by every measure (overlap 0.63 to 0.80) |
+| h171 | wrong, missed | 7.52 | 27,248 of 33,402 (82 %) | 1,509.5 m2 | 0.91 | 0.2 m | 42 by 56 m | A reader found the kept draft wrong. The first roof was seven times the footprint: another failure than a part left out |
+| ffx13 | good, marked | 1.67 | 723 of 3,118 (23 %) | 62.0 m2 | 0.98 | 1.9 m | 7.6 by 19.3 m | None of it inside the county's outline. Planar and low: a deck, a carport or a neighbour's low roof; the county's outline is of the walls and leaves decks out |
+| ffx27 | good, marked | 1.54 | 1,050 of 5,451 (19 %) | 68.5 m2 | 0.95 | 5.6 m | 9.4 by 22.8 m | None of it inside the county's outline. The same |
+| h099 | good, marked | 1.64 | 131 of 742 (18 %) | 50.3 m2 | 0.86 | 0.9 m | 6.2 by 25.7 m | A reader found the kept draft to fit. The footprint was moved 3.5 m before the roof was kept to it, and on the overhead picture what was left out looks like the end of this roof; the picture is dark and this is one look, not a finding |
+| h052 | good, marked | 1.55 | 696 of 8,242 (8 %) | 26.3 m2 | 0.99 | at roof level | 5.2 by 9.6 m | A reader found the kept draft to fit |
+
+The picture of each (the stored overhead picture, the footprint on record, the kept outline,
+the county's outline where there is one, the points kept and the points left out) is private;
+paths in 202.12. Two were opened for this section: h001's points left out lie on the lighter
+roof beside the kept outline, and ffx19's lie inside the county's outline where the footprint
+on record, a rotated rectangle, does not reach.
+
+### 202.7 Section 159's wrong drafts, and what this rule is for
+
+The request was to count, for each rule, the known wrong drafts of section 159 it marks. The
+honest count is small. Of the houses a reader found wrong, four have a footprint a second read
+can use: h096, h120 and h188 are not read again (their first roofs are 0.69, 1.33 and 0.80
+times the footprint, under the 1.5 line), so a rule on the second read never sees them; h171
+is read again. The twelve kept reads a reader found to fit are h014, h020, h037, h039, h047,
+h052, h078, h087, h099, h108, h151, h161 (h047 is a first read in the stored drafts and a
+kept read today).
+
+| Rule | Marks h171 (159's wrong kept read) | Marks h001 (fits; cut by the second read) | Of the 12 a reader found to fit, marked |
+|---|---|---|---|
+| `any` | yes | yes | 12 |
+| `area` | yes | yes | 11 |
+| `share` | yes | yes | 9 |
+| `plane_whole` | yes | no | 6 |
+| `plane_half` | yes | yes | 7 |
+| `cut` | yes | yes | 7 |
+| `one_plane` | no | no | 0 |
+| `low` | no | no | 0 |
+| `roof_level` | yes | yes | 6 |
+| `strip` | no | yes | 0 |
+| **`part`** | **no** | **yes** | **2 (h052, h099)** |
+| `near_line` | no | yes | 3 |
+| `part_near_line` | no | yes | 2 |
+
+So the rules that mark h171 are the ones that mark most good kept reads too: h171 is a large
+loss like the good ones (a neighbour's roof and trees left out), and only the reader's eye
+says the draft that remained is the wrong roof. That failure belongs to the shape check and
+the overhead check (sections 173 and 175), not to this one. What this rule is for is the
+opposite case: the second read working as designed on a footprint that is short of the
+building.
+
+### 202.8 The two sets scored apart
+
+**The county's houses the product does not read again, read again by force.** Wrong:
+development ffx02, ffx10, ffx16, ffx26, ffx32; held out ffx09, ffx12, ffx18, ffx36. Good:
+development ffx05, ffx14, ffx20, ffx22, ffx31, ffx33; held out ffx01, ffx06, ffx23, ffx24,
+ffx29, ffx35.
+
+| Rule | Wrong marked (of 9) | Good marked (of 12) |
+|---|---|---|
+| `any` | 9 | 12 |
+| `area` | 9 | 3 |
+| `share` | 1 | 2 |
+| `plane_whole` | 0 | 0 |
+| `plane_half` | 3 | 2 |
+| `cut` | 5 | 3 |
+| `one_plane` | 2 | 2 |
+| `low` | 5 | 2 |
+| `roof_level` | 2 | 0 |
+| `strip` | 2 | 0 |
+| **`part`** | **7 (misses ffx26, ffx32: 0.78 and 0.79 on planes)** | **2 (ffx05, ffx06)** |
+| `near_line` | 9 | 3 |
+| `part_near_line` | 7 | 2 |
+
+These are reads the product does not make, so they are not what the engineer sees today; they
+say what keeping to the footprint would do to a county's houses if the 1.5 line were lower (9
+of 21 would lose 10 m2 or more of the house), and that the rule tells those apart. With the
+40 fired houses' answers: 11 of 15 wrong marked, 6 of 27 good (one-sided Fisher exact p =
+0.002). The line was frozen on the fired houses alone.
+
+**Planted footprints.** Of the 166 forced reads on a footprint cut short that lose 10 m2 or
+more, `part` marks 149: 74 of 80 in the development half, 75 of 86 held out; by the cut, 66 of
+70 at 25 % and 83 of 96 at 40 %. The 17 it misses: 9 where a 40 % cut leaves out more than
+35 % of the roof's points (a footprint that short looks like a neighbour's roof joined on),
+7 where under 0.8 of the points left out were on planes, 1 both. `area` and `any` mark all
+166; `plane_whole` 35; `strip` 66. No planted read has a good answer, so this says the rule
+recognises a part of the building and nothing about false marks.
+
+### 202.9 What was built
+
+`GEO_SHELL_KEEP_LEFT_OUT` (default `off`; `flag`). A gather setting, like `GEO_SHELL_KEEP`.
+
+- **Off:** `derive_kept` reads as before. The stored record, the lidar settings and every row
+  are the ones they were.
+- **Flag:** the kept read's stored note also carries `left_out`: the measures of 202.2, the
+  rule's three lines, and `marked` (true when the rule holds). The shell is the same shell:
+  the measures are taken from the two reads the step already makes, and no read is added. The
+  gather's settings name the setting.
+- **The rows.** A record whose note is marked puts the review reason
+  `measure:DRAFT_KEPT_LEFT_OUT` (`BASIS-MEASURE-015`) on the roof, siding and gutter rows
+  drafted from it, beside `measure:DRAFT_UNVERIFIED` and any other check's flag, with one
+  sentence (`inputs.kept_left_out`): "the second read left out about 41.3 m2 of roof (81 of
+  441 roof points, 18 %) that lies on roof planes: it may be a part of this building the
+  footprint on record does not show (a porch roof, a lean-to, an attached garage, an addition)
+  rather than a neighbour's roof or a tree; this row was drafted without it and is not
+  changed". The quantity, the formula, the record and every other input of the row are the
+  ones drafted without the mark; nothing is refused and no blocker is added. The rows read the
+  record, so a record made with the setting off drafts as before whatever the setting is
+  later.
+- **No substitute.** The rule does not add the part back, and does not pick the first read
+  over the second: which is this building's roof is the engineer's call, and section 201's
+  setting is the one that decides whether the second read is made.
+- **No screen.** The pages show a reason they have no sentence for by its code in words. What
+  would make the look quick (the first read's outline or the points left out, drawn beside
+  the kept outline) is written into `web/FRONTEND_BACKLOG.md`; the route returns nothing new.
+
+h001's rows, drafted from the record the gather would store with the setting off and with
+`flag`: roof 2,160.12 SF, siding 1,228.65 SF, gutter 183.66 LF both times; with `flag` each
+carries the reason and the sentence above.
+
+With the setting on, on the stored houses: 13 of the 40 kept reads are marked (h001, h052,
+h099, h113, h130, h137, h162; ffx04, ffx08, ffx11, ffx13, ffx19, ffx27). The harness's
+`product` stage put all 224 houses through the product's own keep step with the setting off
+and on: off, no note carries the member and the shell and note are the ones they were; on,
+the shell is the same, the measures are the harness's, and the mark is the frozen rule's on
+every one of the 40.
+
+### 202.10 Checks
+
+- `tests/unit/evals/test_keep_left_out.py` (new, 48 tests) and
+  `tests/unit/geo/test_shell_left_out.py` (new, 53 tests): rows in `backEnd/tests/LEDGER.md`.
+  `tests/unit/activities/test_measure_drafts_pipeline.py` (3 cases added, on Postgres): a
+  marked note through `process_assets` marks the three rows at the quantities drafted without
+  it; an unmarked note, or none, drafts as before. `tests/unit/geo/test_lidar_trace.py`: the
+  setting is recorded by its name and only when on.
+- **Planted mistakes.** Harness: 89 planted one at a time in `evals/keep_left_out.py`
+  (the halves swapped, each threshold moved or dropped, each answer turned round, the eaves
+  left out of the county's outline, the forced read made as the product's, the footprint cut
+  from the other end or with a signed area, the groups mixed, the line at a half, one half
+  enough, the pick among failing rules, each refusal removed, the picture's points not drawn,
+  and others); 85 caught by its tests at first. The four missed (a house read before
+  not forced into the development half, a product decision always reported as the harness's,
+  and the line taking a half of the wrong or allowing a half of the good) were planted again
+  after tests were added and were caught. Product: 49 planted in `shell.py`,
+  `gather.py`, `config.py`, `measure_drafts.py` and the catalogue (a point's plane one off,
+  the points left out taken the other way, each measure swapped, each line of the rule moved,
+  dropped or made strict, every kept read marked, the member written with the setting off,
+  each default turned on, the gather not passing or not recording the setting, an unmarked
+  record flagging the row, the flag replacing another check's, the sentence's numbers
+  swapped, a marked row drafted one unit larger, a marked row not drafted), 48 caught at
+  first; the one missed (the heights taken above the first read's ground when the kept read
+  has its own) was planted again after its test was tightened and was caught.
+- **Repeats.** Each half was measured twice, and the development half's planted footprints
+  twice: every pair of files is the same to the member (`compare`). The score from the second
+  runs gives the same tally, the same verdicts and the same rule adopted, and the product
+  check run again on the committed code gives the same 13 marks.
+- **The default is unchanged.** The stored shell record of 44 coverage houses under both
+  outlines (the 32 the product reads again and 12 others; the kept read and nine wall-height
+  re-reads each), hashed on the code before the change and on this branch with the setting
+  off: 88 of 88 identical. With `flag`, the same 88 records with the `left_out` member taken
+  out: 88 of 88 identical (62 carry the member, 13 of them marked).
+- **Two mistakes made here, found and fixed before anything was recorded.** The planted
+  footprints at first produced no kept read at all: the stored footprints run clockwise, the
+  ring's area came out negative and the keep step refused it. And the tests left links to
+  their temporary folders in the private verification tree; they were removed and the tests
+  no longer write there (the keep-trigger harness's report test, from section 201, had the
+  same leak and is fixed too).
+
+### 202.11 What is and is not verified
+
+Verified here: the measures on 206 stored houses; that the product's keep decision is the
+harness's on all of them; each candidate's marks in both halves; that one rule passes the
+frozen line; that the product's mark is that rule on every stored house; that with the
+setting off the stored record is unchanged; that a marked row's quantity is the unmarked
+row's.
+
+Not verified:
+
+* **That the rule is right, beyond these 21 houses.** Six wrong drafts. The development half
+  passed at the line (3 of 9 good marked: one more and it fails). On the fired houses alone
+  the split is not statistically significant; the forced reads and the planted footprints are
+  what make it more than a coincidence, and neither is the product's own behaviour.
+* **The answers themselves.** The county's outline is of the walls and is the county's, not
+  ours: "10 m2 inside it" is a roof over the house's own walls, and a deck or a porch outside
+  them counts as good. Section 159's readings are one reader's look at a 0.6 m picture, and
+  were of the grid-outline drafts. h099, counted good, may be a wrong one (202.6).
+* **h001's true roof**, as in 201.13: no drawing, no county outline.
+* **Whether the setting should be on.** A flag one kept read in three carries is a cost to
+  the engineer; four of fifteen good drafts are marked. Bryan decides.
+* **The three lines (10 m2, 0.8, 35 %)** were written on the development half and not swept;
+  two of the county's wrong forced reads sit at 0.78 and 0.79 on planes.
+* **The aerial-surface drafts** (`MEASURE_DRAFTS_EARTH`, section 176) keep to the footprint
+  too and carry no such note: not built, not measured.
+* **Section 159's wrong drafts that are not read again** (h096, h120, h188) and the wrong
+  kept read h171: this rule does not mark them and was not built to (202.7).
+* No gather was run with `flag` against a live source: the gather is tested on synthetic
+  points with the sources faked, and the stored houses went through the keep step, not a
+  gather. A study gathered before the setting is turned on keeps its record until it is
+  gathered again.
+* No screen was built or looked at. No live stack, no database but the test one. Commercial
+  buildings: none here.
+
+### 202.12 Records
+
+- **Harness:** `backEnd/evals/keep_left_out.py` (stages `measure`, `planted`, `freeze`,
+  `score`, `picture`, `compare`, `product`). `evals/draft_shape_check.py`'s record builder
+  passes the setting.
+- **Product:** `basis/geo/shell.py` (`Seen.plane`, `left_out`, `left_out_marked`,
+  `LEFT_OUT_PART`, `derive_kept`'s `left`), `basis/geo/gather.py`, `basis/config.py`,
+  `basis/domain/measure_drafts.py` (`KEPT_LEFT_OUT_FLAG`, `left_out_text`),
+  `basis/errors/codes.py` and `catalogue.py` (`BASIS-MEASURE-015`); `.env.example`,
+  `docs/api/PUBLIC_GEO.md`, `docs/api/MEASURE_DRAFTS.md`, `docs/api/REVIEW_RULES.md`,
+  `docs/ERROR_CODES.md`, `web/FRONTEND_BACKLOG.md`, `tooling/client_data_exceptions.txt`.
+- **Tests:** `backEnd/tests/unit/evals/test_keep_left_out.py` and
+  `backEnd/tests/unit/geo/test_shell_left_out.py` (new); changed:
+  `tests/unit/activities/test_measure_drafts_pipeline.py`, `tests/unit/geo/test_lidar_trace.py`,
+  `tests/unit/evals/test_keep_trigger.py`.
+- **Run files** (private; `evals.registry --component keep_left_out` lists them):
+  `$BASIS_EVAL_DATA_DIR/verification/keep_left_out/v1/`: `frozen.json`, `dev_run1` and
+  `dev_run2`, `held_run1` and `held_run2`, `dev_planted1` and `dev_planted2`, `held_planted1`,
+  `score_dev_run1` (the development half alone, before the freeze), `score_run1` (the first
+  runs: the tables of this section) and `score_run2` (the repeats), `product_run1` and
+  `product_run2`, `pictures_coverage` (h001, h052, h099, h171) and
+  `pictures_county` (ffx03, ffx08, ffx11, ffx19), `explore_dev` (the development pictures
+  looked at before the freeze), `planted_mistakes.json`, `record_hashes.json`.

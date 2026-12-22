@@ -208,6 +208,25 @@ KEEP_OVER: Final = 1.5
 #: the squared outline is drawn half a point spacing outward and squares the corners off, so
 #: the same roof can be under the line by one and over it by the other.
 KeepBy = Literal["outline", "grid"]
+#: EVAL_REPORT 202: a point the kept read leaves out counts as beside the kept roof within
+#: this far of one of its points (about two point spacings of a sparse scan).
+LEFT_OUT_BESIDE_M: Final = 1.0
+#: ``GEO_SHELL_KEEP_LEFT_OUT`` (EVAL_REPORT 202). ``off``: the kept read's note as it was.
+#: ``flag``: the note also says what the kept read left out of the first roof
+#: (:func:`left_out`) and whether that looks like a part of this building
+#: (:func:`left_out_marked`). Neither changes the shell.
+KeepLeftOut = Literal["off", "flag"]
+#: What is left out is marked as a possible part of this building when the roof cells lost
+#: are at least ``min_m2``, at least ``min_on_planes`` of the points left out lay on a roof
+#: plane of the first read (a tree's do not), and they are at most ``max_share`` of the first
+#: roof's points (a neighbour's roof joined on is more). Measured (EVAL_REPORT 202) on the
+#: kept reads with a known answer: marked 4 of the 6 that left out this building's roof and
+#: 4 of the 15 that did not; a rule frozen before half the houses were read.
+LEFT_OUT_PART: Final[Mapping[str, float]] = {
+    "min_m2": 10.0,
+    "min_on_planes": 0.8,
+    "max_share": 0.35,
+}
 
 
 # ------------------------------------------------------------------ the points
@@ -995,7 +1014,9 @@ class Seen:
     project's building class, or the own classification); ``roof``: the roof points the
     building was found in (grown back at the edge); ``building``: those of them in the
     building's cells; ``hag``: the height above the ground surface, where the own
-    classification measured it; ``classification``: which step 1 used."""
+    classification measured it; ``classification``: which step 1 used; ``plane``: the roof
+    plane each point was fitted to, its place in the shell's ``planes`` (-1: no plane, or not
+    one of the building's points)."""
 
     east: NDArray[np.float64] | None = None
     north: NDArray[np.float64] | None = None
@@ -1006,6 +1027,7 @@ class Seen:
     building: NDArray[np.bool_] | None = None
     hag: NDArray[np.float64] | None = None
     classification: str | None = None
+    plane: NDArray[np.int64] | None = None
 
 
 def derive(
@@ -1301,6 +1323,9 @@ def derive(
     # Step 5: the planes.
     pts = np.column_stack([east[on], north[on], bz])
     planes, plane_of = _planes_on(pts, plane_seed, wall_planes, wall_angle_deg)
+    if seen is not None:
+        seen.plane = np.full(len(east), -1, dtype=np.int64)
+        seen.plane[on] = plane_of
     plane_list: list[Plane] = []
     roof_area: float | None = None
     pitch: float | None = None
@@ -1666,6 +1691,7 @@ def derive_kept(
     margin_m: float = KEEP_MARGIN_M,
     align: KeepAlign = KEEP_ALIGN,
     by: KeepBy = "outline",
+    left: KeepLeftOut = "off",
     seen: Seen | None = None,
     **how: Any,
 ) -> Kept:
@@ -1680,8 +1706,12 @@ def derive_kept(
     whichever was drawn, so the same roof is kept or not kept under every outline. The second
     read replaces the first only when it finds a building; ``note`` then says why it was made,
     the two areas and how the footprint was moved (and ``by`` when it is not the outline
-    drawn). ``seen`` is filled with what the kept read worked on (:class:`Seen`)."""
-    first_seen = None if seen is None else Seen()
+    drawn). ``left`` (EVAL_REPORT 202): with ``flag`` the note of a kept read also carries
+    ``left_out``, what it left out of the first roof (:func:`left_out`) with ``marked``
+    (:func:`left_out_marked`) and the rule it was put to; the shell is the same either way.
+    ``seen`` is filled with what the kept read worked on (:class:`Seen`)."""
+    watched = seen is not None or left != "off"
+    first_seen = Seen() if watched else None
     first = derive(points, lon, lat, box, seen=first_seen, **how)
 
     def keep_first() -> Kept:
@@ -1704,12 +1734,21 @@ def derive_kept(
     if why is None:
         return keep_first()
     kept_how = {**how, "keep_to": ring, "keep_margin_m": margin_m, "keep_align": align}
-    again_seen = None if seen is None else Seen()
+    again_seen = Seen() if watched else None
     again = derive(points, lon, lat, box, seen=again_seen, **kept_how)
     if again.roof_plan_m2 is None or not again.kept_to_footprint:
         return keep_first()
     if seen is not None and again_seen is not None:
         _copy_seen(again_seen, seen)
+    gone: dict[str, Any] = {}
+    if left != "off" and first_seen is not None and again_seen is not None:
+        measured = left_out(first, first_seen, again, again_seen)
+        if measured is not None:
+            gone["left_out"] = {
+                **measured,
+                "marked": left_out_marked(measured),
+                "rule": {"method": "EVAL_REPORT 202", **LEFT_OUT_PART},
+            }
     return Kept(
         again,
         kept_how,
@@ -1725,7 +1764,95 @@ def derive_kept(
             # Written only when it is not the outline drawn, so a record made as before is
             # the record it was.
             **({"by": by} if by != "outline" else {}),
+            # Written only with GEO_SHELL_KEEP_LEFT_OUT, for the same reason.
+            **gone,
         },
+    )
+
+
+def left_out(first: Shell, first_seen: Seen, kept: Shell, kept_seen: Seen) -> dict[str, Any] | None:
+    """What a read kept to the footprint leaves out of the first read's roof (EVAL_REPORT 202):
+    counts and sizes of the roof points the first read gave the building and the kept read did
+    not, for a check to weigh. Nothing here is a quantity a row is drafted from.
+
+    ``points_first`` and ``points_lost``; the two reads' roof cells (``plan_first_m2``,
+    ``plan_kept_m2``); ``planes``: each roof plane of the first read that lost a point, with
+    its slope, the roof cells it covered, its points and how many of them were left out;
+    ``on_planes``: the share of the points left out that lay on one of the first read's
+    planes (a tree's do not); ``height_lost_m`` and ``height_kept_m``: the medians above the
+    kept read's ground; ``long_m`` and ``short_m``: the extent of the points left out along
+    and across their own long direction (5th to 95th percentile); ``beside``: the share of
+    them within 1 m of a point the kept read kept. ``None`` where either read did not say
+    which points were the building's or which plane each lay on."""
+    a, b, plane = first_seen.building, kept_seen.building, first_seen.plane
+    east, north, z = first_seen.east, first_seen.north, first_seen.z
+    if a is None or b is None or plane is None or east is None or north is None or z is None:
+        return None
+    if a.shape != b.shape:
+        return None
+    lost = a & ~b
+    count = int(lost.sum())
+    planes = []
+    for q, p in enumerate(first.planes):
+        on = plane == q
+        gone = int((on & lost).sum())
+        if gone:
+            planes.append(
+                {
+                    "slope_deg": round(p.slope_deg, 1),
+                    "plan_m2": round(p.plan_m2, 2),
+                    "points": int(on.sum()),
+                    "points_lost": gone,
+                }
+            )
+    out: dict[str, Any] = {
+        "points_first": int(a.sum()),
+        "points_lost": count,
+        "plan_first_m2": None if first.roof_plan_m2 is None else round(first.roof_plan_m2, 2),
+        "plan_kept_m2": None if kept.roof_plan_m2 is None else round(kept.roof_plan_m2, 2),
+        "planes": planes,
+    }
+    if count == 0:
+        return out
+    out["on_planes"] = round(float((plane[lost] >= 0).mean()), 3)
+    ground = kept.ground_elevation_m
+    if ground is None:
+        ground = first.ground_elevation_m
+    stays = a & b
+    if ground is not None:
+        out["height_lost_m"] = round(float(np.median(z[lost])) - ground, 2)
+        if stays.any():
+            out["height_kept_m"] = round(float(np.median(z[stays])) - ground, 2)
+    xy = np.column_stack([east[lost], north[lost]])
+    if count >= 3:
+        centred = xy - xy.mean(axis=0)
+        _, _, axes = np.linalg.svd(centred, full_matrices=False)
+        along, across = centred @ axes[0], centred @ axes[1]
+        out["long_m"] = round(float(np.percentile(along, 95) - np.percentile(along, 5)), 2)
+        out["short_m"] = round(float(np.percentile(across, 95) - np.percentile(across, 5)), 2)
+    if stays.any():
+        from scipy.spatial import cKDTree
+
+        near, _ = cKDTree(np.column_stack([east[stays], north[stays]])).query(xy)
+        out["beside"] = round(float((near <= LEFT_OUT_BESIDE_M).mean()), 3)
+    return out
+
+
+def left_out_marked(left: Mapping[str, Any] | None) -> bool:
+    """Whether what a kept read left out (:func:`left_out`) looks like a part of this building
+    the footprint on record does not show, by :data:`LEFT_OUT_PART` (EVAL_REPORT 202): a
+    material area of roof cells lost, the points left out lying on roof planes, and no more
+    than a part of the first roof. A mark for the engineer; no quantity follows from it."""
+    if not isinstance(left, Mapping):
+        return False
+    first, lost = left.get("points_first"), left.get("points_lost")
+    before, after, on = left.get("plan_first_m2"), left.get("plan_kept_m2"), left.get("on_planes")
+    if not first or not lost or before is None or after is None or on is None:
+        return False
+    return (
+        float(before) - float(after) >= LEFT_OUT_PART["min_m2"]
+        and float(on) >= LEFT_OUT_PART["min_on_planes"]
+        and int(lost) / int(first) <= LEFT_OUT_PART["max_share"]
     )
 
 
@@ -1947,6 +2074,10 @@ __all__ = [
     "weigh_rereads",
     "decode_laz_returns",
     "derive_kept",
+    "left_out",
+    "left_out_marked",
+    "LEFT_OUT_PART",
+    "KeepLeftOut",
     "footprint_cells",
     "align_cells",
     "shift_cells",
