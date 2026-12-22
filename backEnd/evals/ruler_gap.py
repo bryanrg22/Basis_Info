@@ -43,6 +43,7 @@ Usage (from ``backEnd/``)::
     uv run python -m evals.ruler_gap --part dev --out OUT --replay <a recorded M3 run>
     uv run python -m evals.ruler_gap --part held --out OUT
     uv run python -m evals.ruler_gap --part dev --exact-height --out OUT
+    uv run python -m evals.ruler_gap --part dev --noise-px 1 --out OUT
     uv run python -m evals.ruler_gap --dry-run --out OUT    # one invented house, no data
 """
 
@@ -263,6 +264,7 @@ def drawn(
     houses: Mapping[str, Mapping[str, tuple[float, float]]],
     part: str,
     errors: Sequence[float] = HEIGHT_ERRORS_PCT,
+    noise_px: float = NOISE_PX,
 ) -> Iterable[tuple[Placed, Case]]:
     """Each side of each house photographed at every lens, turn and pitch (module doc), with
     its porch-post case. The noise and the height's error depend on the house, the side and
@@ -288,7 +290,7 @@ def drawn(
                             rng: random.Random = rng,
                         ) -> tuple[float, float]:
                             px, py = at(x, y)
-                            return px + rng.gauss(0, NOISE_PX), py + rng.gauss(0, NOISE_PX)
+                            return px + rng.gauss(0, noise_px), py + rng.gauss(0, noise_px)
 
                         L, H = width_ft * FT_M, true_ft * FT_M
                         quad = fc.Quad(corner(0, 0), corner(L, 0), corner(L, H), corner(0, H))
@@ -316,9 +318,10 @@ def drawn_cases(
     houses: Mapping[str, Mapping[str, tuple[float, float]]],
     part: str,
     errors: Sequence[float] = HEIGHT_ERRORS_PCT,
+    noise_px: float = NOISE_PX,
 ) -> list[Case]:
     out: list[Case] = []
-    for p, post in drawn(houses, part, errors):
+    for p, post in drawn(houses, part, errors, noise_px):
         rows = cases_of(p)
         # The side's own lidar width is the length the wall was drawn with; give it the error
         # such a width has (109.4) instead.
@@ -606,6 +609,9 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="the drawn photographs only, the wall's height given without the lidar's error",
     )
+    parser.add_argument(
+        "--noise-px", type=float, default=NOISE_PX, help="the drawn photographs' corner noise"
+    )
     parser.add_argument("--dry-run", action="store_true")
     return parser.parse_args(argv)
 
@@ -621,9 +627,9 @@ def run(args: argparse.Namespace) -> int:
     rec.dataset(args.rule, name="ruler_gap/frozen")
     errors = (0.0,) if args.exact_height else HEIGHT_ERRORS_PCT
     if args.dry_run:
-        cases = drawn_cases(DRY_HOUSE, f"drawn {args.part}", errors)
+        cases = drawn_cases(DRY_HOUSE, f"drawn {args.part}", errors, args.noise_px)
     else:
-        cases = drawn_cases(shell_sides(args.part), f"drawn {args.part}", errors)
+        cases = drawn_cases(shell_sides(args.part), f"drawn {args.part}", errors, args.noise_px)
         if args.part == "dev" and not args.exact_height:
             if args.replay is not None:
                 rec.input("m3_replay", args.replay / mf.OUTCOMES_FILE)

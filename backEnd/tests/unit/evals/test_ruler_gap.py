@@ -254,15 +254,12 @@ def test_the_height_given_is_wrong_by_the_measured_errors() -> None:
     assert all(abs(g - (100 / 0.808 - 100)) < 7 for g in low)
 
 
-def test_the_post_is_taken_where_it_stands_against_the_wall(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_the_post_is_taken_where_it_stands_against_the_wall() -> None:
     """Worked out by hand for a level camera: the sight line past a post 2 m in front of the
     wall's end meets the wall ``2 x (eye - end) / (eye's distance - 2)`` short of the end."""
-    monkeypatch.setattr(rg, "NOISE_PX", 0.0)
     got = {
         c.photo: c
-        for c in rg.drawn_cases(rg.DRY_HOUSE, "drawn dev", (0.0,))
+        for c in rg.drawn_cases(rg.DRY_HOUSE, "drawn dev", (0.0,), 0.0)
         if c.kind == "porch post" and c.wall == "invented-north"
     }
     L, w, h = 40 * FT, 1024, 768
@@ -389,6 +386,33 @@ def test_the_dry_run_writes_its_tables(tmp_path: Path) -> None:
     text = (out / "ruler_gap.md").read_text(encoding="utf-8")
     assert "| 10 % |" in text and "26 mm, turn 45" in text
     assert not math.isnan(doc["scored"]["drawn dev"]["right_gap_abs_pct"]["worst"])
+
+
+def test_the_command_passes_on_the_noise_and_the_height_it_is_given(tmp_path: Path) -> None:
+    def worst(*more: str) -> float:
+        out = tmp_path / ("run" + "".join(more))
+        assert rg.main(["--dry-run", "--out", str(out), *more]) == 0
+        doc = json.loads((out / "ruler_gap.json").read_text(encoding="utf-8"))
+        return float(doc["scored"]["drawn dev"]["right_gap_abs_pct"]["worst"])
+
+    assert worst("--exact-height", "--noise-px", "0") == pytest.approx(0.0, abs=1e-6)
+    assert worst("--noise-px", "0") == pytest.approx(100 / 0.808 - 100, abs=1e-6)
+    assert worst("--exact-height") > 1
+
+
+def test_the_held_out_run_reads_the_held_out_houses_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[str] = []
+    monkeypatch.setattr(rg, "frozen_ok", lambda _: True)
+    monkeypatch.setattr(rg, "real", lambda *_: pytest.fail("the real placings are development"))
+    monkeypatch.setattr(rg, "shell_sides", lambda split: asked.append(split) or rg.DRY_HOUSE)
+    out = tmp_path / "held"
+    args = ["--part", "held", "--exact-height", "--noise-px", "0", "--out", str(out)]
+    assert rg.main(args) == 0 and asked == ["held"]
+    scored = json.loads((out / "ruler_gap.json").read_text(encoding="utf-8"))["scored"]
+    assert list(scored) == ["drawn held"]
+    assert scored["drawn held"]["right_gap_abs_pct"]["worst"] == pytest.approx(0.0, abs=1e-6)
 
 
 def test_a_real_placing_needs_a_lens_a_wall_and_a_lidar_height(
