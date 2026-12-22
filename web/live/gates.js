@@ -52,16 +52,24 @@
   return [...labels.map(([,label,screen],i)=>({label,screen,state:i<index||done?'done':i===index?'active':''})),{label:'Report & sign',screen:'report',state:done?(completion(study,reportEntry).complete?'done':'active'):''}];
  }
  // Location and workflow progress are independent: a completed step can be viewed.
+ // What a study that has not started waits on, for its Upload step: its inputs, its appraisal, or
+ // the start (live/intake-view.js startState decides; without it, the files, as before).
+ const SETUP_STATUS=['Add files','Add inputs','Ready to start'];
+ function setupStatus(study){
+  const I=typeof module==='object'&&module.exports?require('./intake-view.js'):scope.BasisIntakeView;
+  if(!I||study.status!=='draft')return 'Add files';
+  return {inputs:'Add inputs',ready:'Ready to start',files:'Add files'}[I.startState(study).step];
+ }
  function navigation(study,view,reportEntry){
   const list=steps(study,reportEntry),current=list.findIndex(step=>step.state==='active');
   const selected=view==='files'?'Upload':view==='upload'?'Upload':view==='viewer'?(componentsGate(study)?'Components':'Rooms'):view==='asset-detail'?'Assets':null;
   return list.map((step,i)=>{
    const isCurrent=i===current,complete=step.state==='done',report=step.screen==='report';
-   const status=report?completion(study,reportEntry).status:complete?'Completed':!isCurrent?'Not started':study.status==='waiting_review'?'Needs review':['failed','stalled'].includes(study.status)?'Needs attention':study.status==='archived'?'Archived':study.current_stage==='uploading'?'Add files':'In progress';
+   const status=report?completion(study,reportEntry).status:complete?'Completed':!isCurrent?'Not started':study.status==='waiting_review'?'Needs review':['failed','stalled'].includes(study.status)?'Needs attention':study.status==='archived'?'Archived':study.current_stage==='uploading'?setupStatus(study):'In progress';
    const destination=report?'report':i===0?(complete?'files':'processing'):isCurrent&&study.status!=='waiting_review'?'processing':step.screen;
    const viewing=selected?step.label===selected:view==='processing'?isCurrent:step.screen===view;
    // How the status reads at a glance: done, needs the engineer, needs attention, running, not yet.
-   const tone=report?completion(study,reportEntry).tone==='complete'?'done':step.state==='active'||completion(study,reportEntry).tone==='attention'?'review':'idle':complete?'done':!isCurrent?'idle':status==='Needs review'||status==='Add files'?'review':status==='Needs attention'?'danger':status==='Archived'?'idle':'progress';
+   const tone=report?completion(study,reportEntry).tone==='complete'?'done':step.state==='active'||completion(study,reportEntry).tone==='attention'?'review':'idle':complete?'done':!isCurrent?'idle':status==='Needs review'||SETUP_STATUS.includes(status)?'review':status==='Needs attention'?'danger':status==='Archived'?'idle':'progress';
    return {...step,selected:viewing,status,tone,destination,available:complete||isCurrent||viewing};
   });
  }

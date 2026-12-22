@@ -22,6 +22,9 @@
   'BASIS-COST-010':'The material you set on a row of this item is not the one priced: another row carries the item’s quantity.',
   'BASIS-CORRECT-050':'A same-item link in these corrections cannot be applied: it names the row itself, a row of another revision or of the building, a row removed in the same send, or a chain that comes back to the row.',
  };
+ // Starting a study (web/live/intake-view.js): the catalogue's fix names the API route; the app has a page for it.
+ WHAT['BASIS-STUDY-001']='This study cannot start yet: its study inputs are not complete.';
+ FIX['BASIS-STUDY-001']='Open Study inputs, add the purchase price, land value, property use, placed-in-service date and state, then start again.';
  FIX['BASIS-CORRECT-050']='Choose another row with Same item as…, or undo the link on that row, and send again.';
  Object.assign(FIX,{
   'BASIS-CHECK-068':'Answer the question about this row: Yes if it is the same item, No if it is its own.',

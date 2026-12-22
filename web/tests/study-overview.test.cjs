@@ -33,14 +33,14 @@ test('creator attribution matches IDs and never substitutes the viewer for anoth
 });
 function boot(rows=[]){
  const events={};const root={innerHTML:'',addEventListener(name,handler){events[name]=handler},querySelector:()=>null,querySelectorAll:()=>[],insertAdjacentHTML(){}};
- const globals={BasisErrorHelp:require('../live/error-help.js'),BasisStudyOverview:H,BasisGates:G,BASIS_CONFIG:{mode:'live',apiBase:'http://localhost:8000',firebase:{}},BasisApi:{createClient:()=>({}),pollWorkflow:()=>({stop(){}})},BasisAuth:{init:()=>new Promise(()=>{}),onChange(){}},root,document:{documentElement:{dataset:{}}},state:{screen:'dashboard'},location:{hash:'#dashboard',href:'http://localhost:3100/?mode=live#dashboard'},sessionStorage:{getItem:()=>null,setItem(){},removeItem(){}},URL,Intl,esc:s=>String(s??'').replaceAll('<','&lt;').replaceAll('"','&quot;'),icon:()=>'',heading:(t,d='',a='')=>`<h1>${t}</h1><p>${d}</p>${a}`,statusBadge:s=>s,deskStatus:s=>s.status,toast(){}};
+ const globals={BasisErrorHelp:require('../live/error-help.js'),BasisIntakeView:require('../live/intake-view.js'),BasisStudyOverview:H,BasisGates:G,BASIS_CONFIG:{mode:'live',apiBase:'http://localhost:8000',firebase:{}},BasisApi:{createClient:()=>({}),pollWorkflow:()=>({stop(){}})},BasisAuth:{init:()=>new Promise(()=>{}),onChange(){}},root,document:{documentElement:{dataset:{}}},state:{screen:'dashboard'},location:{hash:'#dashboard',href:'http://localhost:3100/?mode=live#dashboard'},sessionStorage:{getItem:()=>null,setItem(){},removeItem(){}},URL,Intl,esc:s=>String(s??'').replaceAll('<','&lt;').replaceAll('"','&quot;'),icon:()=>'',heading:(t,d='',a='')=>`<h1>${t}</h1><p>${d}</p>${a}`,statusBadge:s=>s,deskStatus:s=>s.status,toast(){}};
  for(const name of ['render','reviewbar','hasUnsavedDraft','presence','login','dashboard','studyLibrary','archiveStudy','upload','processing','studyFiles','activity'])globals[name]=()=>'';
  vm.createContext(globals);vm.runInContext(fs.readFileSync(path.join(__dirname,'../live/live-app.js'),'utf8'),globals);
  const live=globals.BasisLive;live.me=()=>({memberships:[{org_id:'firm',role:'engineer'}]});live.state.cache.set('studies',{done:true,data:rows});return {ctx:globals,live,events};
 }
 test('progress renders a compact status bar and detailed list, preserving actions and gate access',()=>{
  const {ctx,live}=boot();
- for(const [status,stage,action] of [['completed','completed','Report & sign'],['waiting_review','rooms_review','Review rooms'],['processing','components_processing','Cancel study'],['failed','assets_processing','Retry processing'],['draft','uploading','Start the study'],['archived','rooms_review','This study is archived']]){
+ for(const [status,stage,action] of [['completed','completed','Report & sign'],['waiting_review','rooms_review','Review rooms'],['processing','components_processing','Cancel study'],['failed','assets_processing','Retry processing'],['draft','uploading','Add study inputs'],['archived','rooms_review','This study is archived']]){
   const s={...study(status,stage),org_id:'firm'};s.documents=[{id:'doc',kind:'appraisal',uploaded_at:'now'}];
   live.state.studyId=s.id;live.state.cache.set('study:'+s.id,{done:true,data:s});
   const html=ctx.processing();assert.match(html,new RegExp(action));assert.doesNotMatch(html,/class="steps|>Workflow<|Property photos|processing budget/);

@@ -76,7 +76,8 @@
   if(s.status==='archived')return {label:'Archived',tone:'idle',screen:'processing',action:false};
   // A failure names the step it stopped at, as the strip does.
   if(s.status==='failed'||s.status==='stalled'){const at=strip(s).find(x=>x.state==='current');return {label:s.status==='failed'?`Failed at ${at?at.label:'a step'} · retry`:'Needs attention',tone:'danger',screen:'processing',action:true}}
-  if(s.status==='draft')return {label:'Finish uploading',tone:'review',screen:'processing',action:true};
+  // A draft waits on its files, its inputs or its start: its page says which (live/intake-view.js).
+  if(s.status==='draft')return {label:'Finish setting up',tone:'review',screen:'processing',action:true};
   if(s.status==='waiting_review'&&gate)return {label:`Review ${gate[0].toLowerCase()}`,tone:'review',screen:gate[1],action:true};
   if(s.status==='processing')return {label:WORKING[s.current_stage]||'Processing',tone:'progress',screen:'processing',action:false};
   if(s.status==='completed'){
