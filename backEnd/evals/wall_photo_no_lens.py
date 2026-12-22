@@ -308,11 +308,12 @@ def photographed(
     pitch_deg: float,
     focal_35mm: float,
     frame: tuple[int, int] = SWEEP_FRAME,
-) -> tuple[Callable[[float, float], tuple[float, float]], fc.Camera]:
+) -> tuple[Callable[..., tuple[float, float]], fc.Camera]:
     """A pinhole camera aimed at the middle of a ``length_m`` x ``height_m`` wall, turned
     ``yaw_deg`` from its normal and pitched up ``pitch_deg``, far enough back that the wall
     fills about 70 % of the frame's width: the function taking a point of the wall (metres from
-    its bottom-left corner) to the photo's pixels, and the camera with its field of view."""
+    its bottom-left corner, and ``z`` metres in front of it: a porch post, EVAL_REPORT 204) to
+    the photo's pixels, and the camera with its field of view."""
     w, h = frame
     hfov = 2 * math.degrees(
         math.atan(w / math.hypot(w, h) * fc.FRAME_35MM_DIAGONAL_MM / 2 / focal_35mm)
@@ -338,8 +339,8 @@ def photographed(
         fwd[0] * right[1] - fwd[1] * right[0],
     ]
 
-    def project(x: float, y: float) -> tuple[float, float]:
-        d = (x - eye[0], y - eye[1], -eye[2])
+    def project(x: float, y: float, z: float = 0.0) -> tuple[float, float]:
+        d = (x - eye[0], y - eye[1], z - eye[2])
         px, py, pz = (
             sum(a * b for a, b in zip(axis, d, strict=True)) for axis in (right, down, fwd)
         )

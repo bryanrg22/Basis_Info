@@ -1,0 +1,41 @@
+{
+ "what": "The candidate lines on ruler_gap_pct and what one must do to be built (EVAL_REPORT 204). Written on the development part; committed before the held-out part was read.",
+ "development": "Every recorded placing on a photo with a lens (the engineer's 8 and three models'), which section 152 had already printed, and the drawn photographs of the houses whose id's SHA-256 starts with an even byte.",
+ "held_out": "The drawn (synthetic) photographs of the other houses. The real placings are 8 on 4 walls of 2 houses, 7 of them on one house: they cannot carry a held-out half of their own.",
+ "right": "The photographed wall's own length with the lidar's wall height.",
+ "wrong": "The length of each other side of the same house, from its lidar shell, with the same height. Every other side counts, the opposite side of a rectangular house too, although its length is the right one.",
+ "decides": "A line is built only if it passes on the engineer's placings, on the drawn development half and on the drawn held-out half. The models' placings, the misplaced corners and the misread lens are reported and do not decide.",
+ "reported_beside_it": "The wrong walls whose length is over 10 % from the right one, and those within 10 %. Written down here so that it is not chosen after the held-out half is read; it does not decide.",
+ "seen_on_development": "No candidate passes on the drawn half: the nearest marks 9.9 % of the right walls and 63.4 % of the wrong ones. The best line of any size does no better than 63.7 %. The held-out half is read to check that, not to rescue a line.",
+ "candidates": {
+  "5 %": {
+   "over_pct": 5
+  },
+  "7.5 %": {
+   "over_pct": 7.5
+  },
+  "10 %": {
+   "over_pct": 10
+  },
+  "12.5 %": {
+   "over_pct": 12.5
+  },
+  "15 %": {
+   "over_pct": 15
+  },
+  "20 %": {
+   "over_pct": 20
+  },
+  "30 %": {
+   "over_pct": 30
+  },
+  "10 % or twice the corners' error": {
+   "over_pct": 10,
+   "or_corners_times": 2
+  }
+ },
+ "pass": {
+  "right_marked_at_most": 0.1,
+  "wrong_marked_at_least": 0.6666666666666666
+ }
+}
