@@ -28,6 +28,12 @@ unless the same request confirms it; an unchanged document writes nothing. `If-M
 otherwise; `*` only over a saved pin. Each write records `property.pin_set` (engineer, before
 and after) on the timeline.
 
+**The wrong property.** The app's "Change the address" on a confirmed house (EVAL_REPORT 205)
+is this route with the new address and no point: the point, `place_label`, `placement_check`
+and the confirmation go, the old views and the old public records read `stale`, and the next
+capture is a new one. Rows already measured at the old place keep their quantity until the
+engineer measures them again; the API does not flag them (open, section 205.6).
+
 The capture's search fills a pin that has only an address: `source: search`,
 `place_label` (what the search matched), `confirmed: false`, version + 1, and the
 `property.pin_placed` event. It never moves a point that is already there.

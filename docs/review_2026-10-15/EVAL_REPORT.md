@@ -39266,3 +39266,148 @@ the measurement refuses it).
 **Records.** `$BASIS_EVAL_DATA_DIR/verification/ruler_gap/v1/`: `dev_run1`, `dev_run2`,
 `held_run1`, `held_run2`, `dev_exact_height`, `held_exact_height`, `dev_noise_1px`,
 `held_noise_1px`, `planted_mistakes`. Harness: `backEnd/evals/ruler_gap.py`.
+
+## 205. A confirmed house that is the wrong property: Change the address (2026-12-22)
+
+Section 203 let the app start a study. On 2026-12-21 one paid study was run from the app's own
+buttons to prove it (205.1). The start worked the first time. The run then found something
+else: the Property card offered the address read from the appraisal, the pictures taken at it
+were confirmed with one press, and they were of another building. Once a house is confirmed
+the app had no way to say "this is the wrong property". This section is that fix and how it
+was checked. It is a change to the web app only: no route, no setting, no model call.
+
+### 205.1 The run that found it
+
+One live study on `main` (975c2f3f), started in the app: Upload and continue, the study inputs
+typed, Save and start the study. Private files: `$BASIS_EVAL_DATA_DIR/demo/start_run_2026-12-22/`
+(one recorded clip per step, `RUN_NOTES.md`).
+
+| Step | Result |
+|---|---|
+| Start page, 53 files (the appraisal and 52 photographs) | uploaded; Study inputs opened by itself |
+| Save and start the study | accepted the first time, no refusal; `processing/extracting` |
+| The saved inputs against the inputs typed | equal, 19 of 19 fields; the basis worksheet equal to the reference study's, 14 of 14 fields |
+| Appraisal, rooms, components, assets reviews | approved in the app; assets at revision 4 after 105 unpriced rows were removed with reasons |
+| Results | reconciled (gap 6 % of the building basis, 10 % allowed); report withheld for two measurements (siding, landscaping) |
+| Model calls | 362, $3.63 (revision 1 $3.06, revision 2 $0.57, revisions 3 to 5 $0) |
+
+**The mistake in the run.** The appraisal in this set prints an address that is not the
+building in the photographs (the two are about 2,600 km apart). The Property card pre-filled
+that address, the capture searched it, and the recorded step pressed "Yes, this is the house"
+without the pictures being looked at. The address-to-building check had refused the point
+(`BASIS-GEO-030`, "the nearest building is 3 m from the point"), which the card does not show.
+The roof and gutter drafts and the driveway trace of that study were therefore of the wrong
+building. Nothing in Basis compares the building in the pictures with the appraisal or the
+photographs; the engineer's look is the check, and here it was skipped.
+
+### 205.2 What the established tools do
+
+Roof-measurement vendors tie a report to one structure, ask for the structure to be confirmed
+on the picture before measuring, and close an order placed on the wrong structure ("Wrong
+House" is one of the listed closing reasons of the largest vendor's orders, in an integrator's
+help pages) so that it is ordered again; nothing measured on the wrong structure is carried
+over. Basis already had the first two (the pin, "Is this the right house?"). The third was
+missing after confirmation.
+
+### 205.3 What was built
+
+* **`web/live/property.js`.** The confirmed house's card ("The house") has a closed "Change the
+  address" under "Move the pin", for engineers only. Opened, it says what happens (Basis
+  searches the new address, takes new pictures, asks for the house to be confirmed again, and
+  the public records are gathered again after that), names every row measured at the old
+  address, and holds the address box with one button, "Change the address and take new
+  pictures".
+* **The write.** The page sends the new address alone (`PUT .../property/pin`). The server's
+  rule is unchanged: an address with no point drops the point, the search's label and check
+  and the confirmation; the old pictures and public records read as taken elsewhere; drafts
+  are refused until the new point is confirmed and gathered for (section 162). The page then
+  asks for pictures (`POST .../property/captures`, not forced).
+* **The same address is not a change.** On a confirmed house, an address that differs only in
+  case, spacing, commas or full stops writes nothing and says so. Without this, saving the
+  address as it stands would drop the pin and the confirmation for nothing.
+* **`web/live/property-model.js`.** `measuredAtPlace`: rows whose stored measurement is in
+  longitude and latitude (an aerial trace, a lidar draft, verified or not) or on a wall photo
+  sized by the building's lidar side. A trace on an uploaded plan with its own scale and a
+  typed number do not depend on the address and are not named. `sameAddress`.
+* **`tests/api/test_property_capture.py`.** The server rule the page relies on had no test of
+  its own; it has one now, for a point the search placed and a point an engineer placed.
+
+The unconfirmed card ("Is this the right house?") is untouched, wording and behaviour.
+
+### 205.4 Checks
+
+| Check | Result |
+|---|---|
+| The gap on `main`'s pages against the real API (a throwaway copy, 205.5) | reproduced: a confirmed house offers "Move the pin" and nothing for the address (4 of 4 observations) |
+| Web tests (`node --test web/tests/*.test.cjs`) | 760 pass (751 on `main`, 9 new) |
+| Planted mistakes in the page and the model, one at a time | 23 of 23 caught, suite clean before and after |
+| The server rule (`tests/api/test_property_capture.py`, Postgres) | 15 pass (13 on `main`, the new one in two cases) |
+| Planted mistakes in the server rule | 5 of 5 caught. A sixth edit changed nothing (a second line withdraws the confirmation as well), so both lines were broken together: that is the fifth |
+| The branch's pages against the real API (throwaway copy of the study of 205.1) | 19 of 19 |
+
+What the 19 cover: the card closed until asked for; the explanation; the three measured rows
+named (driveway, gutter, roof, equal to the database's own list); the button's words; the box
+starting from the stored address; the same address typed in capitals with stray spaces and a
+full stop writing nothing; a new address sending one pin write and one capture request; the
+stored pin afterwards (the new address, no point, not confirmed, the search's check cleared,
+version + 1); a capture queued for the new pin version; the page asking where the property is
+again and saying the public records were gathered around an earlier pin; the same after a
+reload; the study page no longer calling the house confirmed; a signed study offering the
+option as it offers Move the pin, and not written to; the opened option fitting a 390-pixel
+screen; no error answer and no console error.
+
+### 205.5 How it was checked without spending or loading a picture page
+
+A copy of the local database, a second API on another port with its three task queues named
+so that no worker reads them and no provider key set, the two studies' stored pictures copied
+into its own storage folder, and the branch's web folder served on a third port (the recipe of
+section 203.4). A queued capture there never runs. Afterwards the two queued workflows were
+terminated, the API stopped, the copy dropped and its files removed.
+
+### 205.6 The study of 205.1 corrected with the option, and what is still open
+
+The branch's pages were then pointed at the local stack's own API (the change is web only) and
+the study of 205.1 was corrected as an engineer would, each step recorded:
+
+| Step | Result |
+|---|---|
+| Change the address (the card named Driveway, Roof, Gutter) | pin written once, version 3 to 4, point and confirmation gone; 11 new views in 6 min 33 s |
+| The new close aerial against the reference study's and against the uploaded exterior photographs | the same house; looked at before confirming |
+| Yes, this is the house | confirmed; public records gathered (`BASIS-GEO-014`) around the new pin |
+| Assets, revision 5: the roof row's old correction | Reset to Basis AI |
+| Driveway, traced again on the April 2017 picture (the leaf-on pictures hide most of it) | 3,297.32 SF, 11 corners, marked verified (974.95 SF before, a strip beside the house) |
+| Landscaping, the front yard traced on the same picture | 4,337.17 SF |
+| Review & send 3 corrections | revision 6: 290 of 290 rows priced; roof, gutter and siding drafted from the new lidar shell |
+| The roof draft against the picture | the outline is the house's roof; 3,487.19 SF in plan x 1.2357 = 4,309.12 SF, marked verified, sent: revision 7 |
+| Every outside measurement at revision 7 against the pin | driveway, gutter, landscaping, roof and siding start 9 to 40 m from the pin; the three drafts name the newest gather |
+| Model calls after the change | none (362 calls, $3.63, as before it) |
+
+The study waits at the assets review, revision 7, for one measurement: the siding.
+
+**Open, found by this run:**
+
+1. **A measurement made at another place is not flagged by the API.** The Property card names
+   the rows before the address changes. After it, nothing marks them: the Assets page showed
+   the driveway's 974.95 SF as "Traced by an engineer" until it was traced again, and an
+   engineer who changed the address and went straight to approval would have priced the other
+   building's roof and driveway. The same holds after "Move the pin". A rule is needed for
+   when a stored measurement is of another place (its points against the pin's parcel or a
+   distance; the picture or gather it names against the pin's point), with the row unpriced
+   or the report withheld. Not built: it changes what reaches dollars, so it is a setting and
+   a measured rule of its own.
+2. **The siding draft's wall height.** The lidar reads the eave at 3.03 m in 9 of 9 re-reads
+   ("steady"), one storey, ridge 8.99 m; the draft is the perimeter (308 ft 9 in) x 9.97 ft less
+   15 % openings = 2,616.51 SF. The uploaded photographs show two storeys on the main block.
+   The draft was left unverified here; the reference study of section 203 verified the same
+   draft. Whether the height is right is the engineer's call on the Measure window's Wall
+   height box, and section 135's re-read does not see this case (every read agrees).
+3. **The driveway of the reference study** is the 974.95 SF strip (a rectangle beside the
+   house); the fuller trace here is 3,297.32 SF.
+
+**Not verified:** Safari and a real phone (the 390-pixel check is Chromium); a viewer on the
+real page (the test covers it); two engineers changing one pin (the 412 is tested, not raced
+in a browser).
+
+**Records.** `$BASIS_EVAL_DATA_DIR/verification/change_address/v1/`: `before`, `after`,
+`planted` (`pages.py`, `planted.py`). The study's steps:
+`$BASIS_EVAL_DATA_DIR/demo/start_run_2026-12-22/clips/` (`r01` to `r05`) and `shots/`.

@@ -237,6 +237,72 @@ async def test_starting_a_capture(
         assert kinds.count("capture.requested") == 2 and "property.pin_set" in kinds
 
 
+@pytest.mark.parametrize("placed_by", ["search", "engineer"])
+async def test_a_new_address_on_a_confirmed_house_starts_the_property_over(
+    on: Api,
+    starter: FakeStarter,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    placed_by: str,
+) -> None:
+    """The Property page's "Change the address" on a confirmed house (EVAL_REPORT 205) sends
+    the new address alone. The point, the search's label and check, and the confirmation go
+    with the old address; the old pictures read as taken elsewhere; and the next capture is a
+    new one, not the recent one handed back."""
+    sid = (await on.create_study("alice"))["id"]
+    path = f"/v1/studies/{sid}/property/captures"
+    await put_pin(on, "alice", sid, {"address": "1 Main St"})
+    capture = (await on.post("alice", path, {})).json()
+    async with session_scope(sessionmaker) as session:
+        row = await session.get(PropertyCapture, uuid.UUID(capture["id"]))
+        pin = await session.get(PropertyPin, uuid.UUID(sid))
+        assert row is not None and pin is not None
+        row.status, row.finished_at = "succeeded", datetime.now(UTC)
+        pin.lat, pin.lon, pin.source = 41.60, -93.60, placed_by
+        if placed_by == "search":
+            pin.place_label = "1 Main St, Anytown (match)"
+            pin.placement_check = {
+                "status": "refused",
+                "by": None,
+                "applied": False,
+                "searched": [-93.60, 41.60],
+                "point": None,
+                "moved_m": None,
+                "building": None,
+                "address_point": None,
+                "why": "the nearest building is 3 m from the point",
+                "code": E.GEO_PIN_AMBIGUOUS,
+                "disagreement": None,
+            }
+        session.add(view_row(sid, capture["id"], lat=41.60, lon=-93.60))
+    tag = (await on.get("alice", f"/v1/studies/{sid}/property")).headers["ETag"]
+    body = {"address": "1 Main St", "lat": 41.60, "lon": -93.60, "confirmed": True}
+    confirmed = await put_pin(on, "alice", sid, body, **{"If-Match": tag})
+    assert confirmed.status_code == 200 and confirmed.json()["confirmed"] is True
+    before = (await on.get("alice", f"/v1/studies/{sid}/property")).json()
+    assert [v["stale"] for v in before["capture"]["views"]] == [False]
+
+    changed = await put_pin(
+        on, "alice", sid, {"address": "9 Other Rd"}, **{"If-Match": confirmed.headers["ETag"]}
+    )
+    assert changed.status_code == 200, changed.text
+    after = changed.json()
+    assert (after["address"], after["lat"], after["lon"]) == ("9 Other Rd", None, None)
+    assert (after["confirmed"], after["confirmed_at"], after["place_label"]) == (False, None, None)
+    assert after["version"] == confirmed.json()["version"] + 1
+    async with session_scope(sessionmaker) as session:
+        pin = await session.get(PropertyPin, uuid.UUID(sid))
+        assert pin is not None
+        assert (pin.confirmed_by, pin.placement_check) == (None, None)
+    shown = (await on.get("alice", f"/v1/studies/{sid}/property")).json()
+    assert [v["stale"] for v in shown["capture"]["views"]] == [True]
+    fresh = await on.post("alice", path, {})
+    assert fresh.status_code == 202 and fresh.json()["id"] != capture["id"]
+    assert len(starter.started) == 2
+    # Nothing can be confirmed until the new address has a point.
+    early = await put_pin(on, "alice", sid, {"address": "9 Other Rd", "confirmed": True})
+    assert early.status_code == 422
+
+
 async def test_a_start_that_fails_leaves_the_capture_failed(
     on: Api, starter: FakeStarter, sessionmaker: async_sessionmaker[AsyncSession]
 ) -> None:

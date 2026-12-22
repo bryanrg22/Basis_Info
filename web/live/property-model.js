@@ -292,6 +292,19 @@
   return {...n,aerial:n.offer,photo,photoNeeded,any:n.offer||photo,anyNeeded:n.needed||photoNeeded,stored};
  }
 
+ // The rows whose quantity was measured at the property's place: traced or drafted in
+ // longitude and latitude (an aerial picture, the lidar shell) or on a wall photo sized by the
+ // building's lidar side (`facade`). A trace on an uploaded plan with its own scale (`image`)
+ // and a typed number do not depend on where the pin is. When the address changes these rows
+ // describe the old place until they are measured again (EVAL_REPORT 205).
+ const PLACE_SPACES=['lonlat','facade'];
+ function measuredAtPlace(items){
+  return (items||[]).filter(a=>PLACE_SPACES.includes(measureOffer(a).stored?.space)).map(a=>({id:a.id,label:a.label||null,category:a.category||null}));
+ }
+ // Two spellings of one address (case, spaces, a trailing comma or full stop) are the same address.
+ const addressKey=t=>String(t??'').toLowerCase().replace(/[\s,.]+/g,' ').trim();
+ const sameAddress=(a,b)=>addressKey(a)===addressKey(b);
+
  /* ---------- capture status (docs/api/PROPERTY_CAPTURE.md section 2; basis/capture/messages.py) ---------- */
  const CAPTURE_FAILED={'BASIS-CAPTURE-006':'The address did not lead to a place. Check the address or drop the pin on the house, then take the pictures again.','BASIS-CAPTURE-005':'The pictures came out blank. Take them again later.','BASIS-CAPTURE-007':'Taking the pictures took too long. Take them again later.','BASIS-CAPTURE-008':'Taking the pictures stopped unexpectedly. Take them again later.','BASIS-CAPTURE-011':'Property pictures stayed paused too long and stopped. Take them again later.','BASIS-CAPTURE-017':'Property pictures could not start. Take them again in a minute.'};
  const CAPTURE_PART={'BASIS-CAPTURE-018':'Earlier pictures of the property could not be taken this time; today’s pictures are ready.','BASIS-CAPTURE-019':'There are no street-level pictures near this property.','BASIS-CAPTURE-020':'Street-level pictures are not available yet.','BASIS-CAPTURE-021':'The date of some pictures could not be read; they are marked undated.'};
@@ -1108,7 +1121,7 @@
  const api={FT_PER_M,radii,round2,measure,problems,formula,reviewFlags,expectedErrorPct,MeasurementError,georef,measurable,toMercator,fromMercator,
   frameOf,scaleFeetPerPx,segmentFt,viewCentre,scrollToCentre,boxMeetsCircle,boxesMeet,boxMeetsPolygon,segmentMeetsBox,segmentsCross,leaderFor,furnitureObstacles,placeName,placeEdgeLabel,turnedBox,clearOfPin,pointsBox,buildingOnView,scaleBar,measuredOnView,diagramModel,DIAGRAM_COLOURS,DIAGRAM_GROUND,angleAt,isSquare,RIGHT_TOL_DEG,edgeLengths,ftIn,ftInWords,parseLength,areaText,lfText,edgeLabels,labelPoint,shapeSummary,movePoint,insertPoint,removePoint,minPoints,setEdgeLength,snapPoint,nearestOnSegment,ringSegments,onPicture,
   remember,undoTrace,redoTrace,snapshotOf,bodyOfRecord,pixelShapes,drawnByText,withProvenance,sameShapes,viewRef,imageBody,KNOWN_LENGTHS,edgeComparison,lonlatPathFt,shoelace,insideOrOn,
-  needsMeasurement,measureOffer,measureUnit,captureStatus,gatherStatus,noteText,clock,viewsOf,historyStrip,defaultMeasureView,leafText,dateText,yearOnly,dateOf,SIDE_TEXT,LOOKING,compass,
+  needsMeasurement,measureOffer,measuredAtPlace,sameAddress,measureUnit,captureStatus,gatherStatus,noteText,clock,viewsOf,historyStrip,defaultMeasureView,leafText,dateText,yearOnly,dateOf,SIDE_TEXT,LOOKING,compass,
   publicSeries,creditLine,measurementBody,imageOf,parcelRings,siteCheckText,lidarFacts,bracket,withBracket,caps,anyProperty,isVisitorPano,normHeading,bearingDeg,distanceM,awayText,streetViewBody,streetOffer,streetViewsFor,fovOfZoom,streetThumbUrl,monthText,ringProblem,CAPTURE_FAILED,CAPTURE_PART,
   facadeMeasure,hfovFrom35,orderQuad,squareToQuad,toWall,isConvex,FACADE_TEXT,FACADE_ERR,FC};
  if(typeof module==='object'&&module.exports)module.exports=api;else scope.BasisPropertyModel=api;
