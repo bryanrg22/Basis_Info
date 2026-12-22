@@ -21,6 +21,12 @@ FT = rg.FT_M
 SIDES = {"north": 40.0, "east": 25.0, "south": 40.0, "west": 25.0}
 
 
+@pytest.fixture(autouse=True)
+def _no_verification_tree_link(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A test's run leaves no link in a developer's private verification tree."""
+    monkeypatch.delenv("BASIS_EVAL_DATA_DIR", raising=False)
+
+
 def placed(turn: float = 0.0, *, height_ft: float = 10.0, **over: Any) -> rg.Placed:
     """A 40 x 10 ft wall photographed with no noise; ``height_ft`` is the height given."""
     L, H = 40.0 * FT, 10.0 * FT

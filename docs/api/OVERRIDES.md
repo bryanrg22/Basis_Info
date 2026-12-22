@@ -421,7 +421,8 @@ with both rulers and no opening has none (`expected_error_pct` "0.00": its face 
 numbers given). The formula names what was given and what was measured: "a wall 34.92 ft long
 (measured on the photo) x 18.2 ft high (the lidar shell's eave (2021 lidar))". A record sized by
 the length alone has none of the three members and is what it was. Nothing is flagged for
-review from `ruler_gap_pct` (open: it would be a new review reason).
+review from `ruler_gap_pct`: EVAL_REPORT 204 measured lines from 5 to 30 % and none told a right
+wall from a wrong one well enough.
 
 **The rest of the building** (`facade.building`, EVAL_REPORT 157). A facade is one wall; the
 siding row is the whole building's. With `building` the quantity is

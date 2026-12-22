@@ -714,8 +714,10 @@ the length. What the tool can do with it:
   is the server's rule. Two sides of the same width both match: the length says the size agrees,
   not which of them it is.
 * With both given, send no lens question to the engineer for a photo that has none (no lens is
-  needed), and show `ruler_gap_pct` when there is one: over about 10 % the length is probably
-  another wall's.
+  needed), and show `ruler_gap_pct` when there is one, as a number to look at and not as an
+  alarm: EVAL_REPORT 204 found no line that marks two in three wrong walls and at most one right
+  wall in ten (opposite sides of a house are about as long as each other, and the gap cannot
+  tell them apart).
 * The browser's port (`live/property-model.js`) measures by the length only; the height and
   both are the server's until the port follows (`web/tests/fixtures/facade-reference.json`
   holds length-only walls, unchanged).
