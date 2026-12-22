@@ -27078,7 +27078,8 @@ Not verified, or open:
 * No client photo was measured; no paid call was made; no model was asked to place corners
   with the height in its prompt.
 * `ruler_gap_pct` is recorded and written in the sentence but raises no review flag (that would
-  be a new review reason in the catalogue and the app).
+  be a new review reason in the catalogue and the app). Section 204 measured whether a line on
+  it tells a right wall from a wrong one: no line passed, so there is still no flag.
 * The browser's port measures by the length only.
 
 **Records.** `$BASIS_EVAL_DATA_DIR/verification/measure_facade_rulers/v1/rulers_2026-12-15`
@@ -39118,3 +39119,150 @@ are saved offers the start; a phone-width page does not scroll sideways.
 Run files: `$BASIS_EVAL_DATA_DIR/verification/upload_start_path/v1/` (`before`, `after`,
 `planted_mistakes`, each with its record; `python -m evals.registry --component
 upload_start_path` lists them). The screenshots there show only generated files.
+
+## 204. Does the gap between a wall photo's two rulers tell the right wall from a wrong one? (2026-12-21)
+
+When an engineer gives both the length and the height of a photographed wall and the lens is
+known, `basis.geo.facade` records `ruler_gap_pct` (section 152): how far the height the photo
+gives that length is from the height given. A length read off the wrong wall, or corners put in
+the wrong place, should show there, and nothing marks it today. This section asks whether a line
+on the gap can mark the wrong walls and leave the right ones alone. **No line passed, so nothing
+was built**: no setting, no code, no change to any row. No model was called, no page was loaded,
+nothing was spent.
+
+| | The answer |
+|---|---|
+| The line to pass, set before the held-out half was read | At least two in three wrong walls marked and at most one in ten right walls, in each of three parts: the recorded engineer's placings, drawn photographs of one half of the houses, drawn photographs of the other half |
+| Did a line pass | No. On the drawn photographs all eight candidates fail in both halves. 10 % (the figure in the frontend backlog) marks 13.1 % of the right walls and 65.8 % of the wrong ones on the development half, 13.2 % and 63.8 % on the held-out half |
+| The nearest candidate | "10 % or twice the corners' own error": 9.9 % and 63.4 %, then 9.5 % and 61.0 %. The right walls are few enough, the wrong ones are not |
+| Could another line do it | Not in this form. The best line of any size that keeps to one right wall in ten marks 63.7 % of the wrong walls on the development half and 61.8 % on the held-out half (picked on each half itself, so flattering) |
+| Why | Opposite sides of a house are about the same length. 38.5 % of the development half's wrong lengths and 42.1 % of the held-out half's are within 10 % of the right one, and there is nothing in the gap to see. Where the wrong length is more than 10 % off, the 10 % line marks 94.3 % and 94.5 % |
+| The real placings | 0 of 8 right and 21 of 24 wrong at 10 %: every candidate passes there. It is 8 placings on 4 walls of 2 houses, 7 of them on one house, placed by a separate reader playing the engineer (section 109), not a firm's engineer. It is too small to outvote the drawn photographs |
+
+### 204.1 The standard
+
+Section 152.1 has the sources (`REMOTE_INSPECTION_AND_MEASUREMENT.md` and the research notes of
+2026-12-15): the photo-measuring tools scale by one known dimension and ask for a second as a
+check, and none of those read there publishes a line at which the second one means "wrong wall". The
+10 % in Basis's own code (`SIDE_MATCH_PCT`, section 152.4) says which lidar side a photo's length
+agrees with; it was never measured as an alarm.
+
+### 204.2 The set
+
+| Part | What it is | Size |
+|---|---|---|
+| Real, engineer | The recorded corners of section 152 on photos whose lens is known, with the wall's length from the drawing and the height from the lidar | 8 placings, 4 walls, 2 houses (of 13 recorded photos, 3 had no wall placed and 2 have no lens) |
+| Real, three models | The same for the models' recorded corners. Reported; does not decide | 18 placings each, 5 walls, 3 houses |
+| Drawn, development | **Synthetic** photographs: a pinhole camera looking at a flat wall with the length and height of a stored house's lidar side. 13, 26 and 50 mm lenses, turned 0 to 60 degrees, level and tilted 8 degrees, 3 pixels of corner noise | 9,690 placings of 323 walls, 81 houses |
+| Drawn, held out | The same for the other houses (a house's half is the parity of its id's SHA-256) | 11,280 placings of 376 walls, 94 houses |
+
+The real placings cannot carry a held-out half, so the held-out part is synthetic. In the drawn
+photographs the height given is wrong by an error taken at random from the sixteen main walls of
+section 199.4, because the lidar's height is what an engineer would use. A right wall is given its
+own length. A wrong wall is given the length of each **other** side of the same house, the
+opposite side included. The candidate lines, the pass line and these definitions are in
+`evals/fixtures/ruler_gap/frozen_v1.json`, committed before the held-out half was read; the
+harness refuses that half while the file is uncommitted or changed.
+
+### 204.3 The lines
+
+* **Right marked**: right walls the line would mark. Lower is better; at most 10 % passes.
+* **Wrong marked**: wrong walls it would mark. Higher is better; at least 66.7 % passes.
+
+| Line on the gap | Real, engineer (8 / 24) | Drawn, development: right / wrong | Drawn, held out: right / wrong | Passes everywhere |
+|---|---|---|---|---|
+| 5 % | 0 / 87.5 % | 34.3 / 79.9 % | 34.9 / 79.2 % | no |
+| 7.5 % | 0 / 87.5 % | 19.8 / 72.0 % | 20.0 / 70.5 % | no |
+| 10 % | 0 / 87.5 % | 13.1 / 65.8 % | 13.2 / 63.8 % | no |
+| 12.5 % | 0 / 87.5 % | 9.7 / 60.5 % | 10.0 / 58.4 % | no |
+| 15 % | 0 / 87.5 % | 8.2 / 55.7 % | 8.3 / 54.0 % | no |
+| 20 % | 0 / 87.5 % | 6.4 / 47.3 % | 6.2 / 46.6 % | no |
+| 30 % | 0 / 83.3 % | 0.5 / 33.5 % | 0.6 / 35.2 % | no |
+| 10 %, or twice the corners' own error if larger | 0 / 87.5 % | 9.9 / 63.4 % | 9.5 / 61.0 % | no |
+
+(At 12.5 % the held-out half marks 1,119 of 11,161 right walls, 10.03 %.) Drawing the houses again
+at random moves the 10 % line's figures on the held-out half by 11.9 to 14.5 % (right) and 59.2 to
+67.9 % (wrong).
+
+The models' corners at 10 %: gpt-6.1-sol 2 of 18 right and 47 of 54 wrong; claude-opus-5-5 4 of 17
+and 47 of 51; gpt-6-luna 5 of 14 and 38 of 42. Looser corners mark right walls too often.
+
+### 204.4 What the gap does and does not see (the 10 % line)
+
+| Case | Real, engineer | Drawn, development | Drawn, held out |
+|---|---|---|---|
+| Wrong length, more than 10 % off | 21 of 21 | 94.3 % | 94.5 % |
+| Wrong length, within 10 % | 0 of 3 | 20.2 % | 21.6 % |
+| The whole side's length given for a wing | 5 of 5 | not drawn | not drawn |
+| One end placed in by 10 % of the wall | 2 of 8 | 71 % | 70.3 % |
+| One end placed in by 20 % | 8 of 8 | 98.5 % | 98.3 % |
+| Eave corners low by 10 % | 6 of 8 | 43 % | 42.9 % |
+| Eave corners low by 20 % | 8 of 8 | 92 % | 91.6 % |
+| A porch post 2 m in front taken for the wall's end | not drawn | 42.9 % | 41.1 % |
+| Right wall, lens read a tenth too long / too short | 0 / 0 of 8 | 17 to 21 % | 17.0 / 20.5 % |
+
+A length within 10 % of the right one moves the face by less than 10 % too, so the wrong walls
+the gap misses are mostly the ones that cost least. It is still a wrong wall under the definition
+frozen here, and the definition was not changed after the numbers were seen.
+
+### 204.5 How much the answer rests on the drawing's assumptions
+
+Two settings of the drawn photographs were varied. Neither decides: the first was planned before
+the held-out half was read, the second was added after it. Both are assumptions about people and
+lidar that no stored data settles.
+
+| Drawn photographs | 7.5 %: right / wrong, development | 7.5 %: held out | 10 %: development | 10 %: held out |
+|---|---|---|---|---|
+| As frozen: 3 px corners, the lidar's height errors | 19.8 / 72.0 % | 20.0 / 70.5 % | 13.1 / 65.8 % | 13.2 / 63.8 % |
+| The height given exactly right, 3 px corners | 8.4 / 69.3 % | 9.6 / 67.8 % | 4.5 / 63.3 % | 5.3 / 61.1 % |
+| Corners within 1 px, the lidar's height errors | 9.8 / 69.6 % | 9.3 / 67.9 % | 7.1 / 64.0 % | 6.8 / 61.5 % |
+
+So **a 7.5 % line would pass both drawn halves, narrowly, if the heights were exact or the corners
+three times tidier**. The 10 % line passes under none of them. This is a reason to measure how
+engineers really place corners, not a pass: 7.5 % failed as frozen. One height error of the
+sixteen (-19.2 %) is most of what is left at the higher lines: it alone marks one right wall in
+sixteen.
+
+### 204.6 Verdict, and what would change it
+
+Nothing is built. `ruler_gap_pct` stays recorded and shown in the record's sentence, unflagged.
+What would change the answer:
+
+* **A set of real placings with a lens**, by engineers, on ten houses or more, with the wall each
+  one is of. It would replace the two assumptions of 204.5.
+* **Counting only wrong lengths that move the quantity.** Defined as "more than 10 % off", the
+  nearest candidate marks 92.6 % of them in each half with 9.9 % and 9.5 % of the right walls. That
+  is a different question, to be frozen and read on new data, since these halves have been read.
+* **Something other than size to tell opposite sides apart**: the side the engineer picks, or the
+  photo's compass heading. The gap cannot.
+* **A lens.** The gap needs one, and the client study's photos carry none in their files, so even
+  a passing rule would have been silent on that study unless the lens was typed.
+
+### 204.7 Verified, and not
+
+Verified: both halves run twice with identical files; the harness on walls worked out by hand (31
+tests); 33 mistakes planted in the harness one at a time, 30 caught at first, the three missed (a
+rule file git ignores, a short length counted as near, the noise option ignored on real houses)
+caught after the tests were tightened; `backEnd/basis` unchanged by this section, so every stored
+record, row and price is as before.
+
+An error of the harness found on the way, before anything was committed: the porch post was first
+drawn against the wrong plane and looked like a right wall (14 %). Worked out by hand it is 43 %.
+
+Not verified:
+
+* **Any firm's engineer.** The real set is 8 placings on 2 houses, by a reader playing one.
+* **Real photographs as the held-out part.** It is synthetic: flat walls, no lens distortion, no
+  trees, corner errors that are independent and the same size on every photo.
+* The heights' errors come from the 16 main walls of the drawn houses; the drawn walls include
+  sides where the lidar may do worse.
+* The case that a length is of a wing, a bay or a neighbour's wall in the drawn photographs.
+* The web app: it measures by the length only today and sends no second ruler.
+
+Seen and not changed: one stored house has a lidar side whose ground reads above its eave, so
+`measure_drafts.side_rulers` offers a side with a height below zero (the harness leaves it out;
+the measurement refuses it).
+
+**Records.** `$BASIS_EVAL_DATA_DIR/verification/ruler_gap/v1/`: `dev_run1`, `dev_run2`,
+`held_run1`, `held_run2`, `dev_exact_height`, `held_exact_height`, `dev_noise_1px`,
+`held_noise_1px`, `planted_mistakes`. Harness: `backEnd/evals/ruler_gap.py`.
