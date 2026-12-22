@@ -2235,6 +2235,7 @@ class TakeoffPlan:
                     settings.measure_drafts_wall_height,
                     settings.measure_drafts_shape_check,
                     settings.measure_drafts_overhead_check,
+                    settings.measure_drafts_stories_check,
                 )
                 drafts, not_used = md.exterior_drafts(
                     exterior,
@@ -2245,6 +2246,12 @@ class TakeoffPlan:
                     wall_height=settings.measure_drafts_wall_height,
                     shape_check=settings.measure_drafts_shape_check,
                     overhead_check=settings.measure_drafts_overhead_check,
+                    stories_check=settings.measure_drafts_stories_check,
+                    stories=(
+                        None
+                        if measurements is None or measurements.stories is None
+                        else measurements.stories.value
+                    ),
                 )
                 # A drafted row is the draft's: today's formula is kept on its record only.
                 quantities = {k: v for k, v in quantities.items() if k not in drafts}

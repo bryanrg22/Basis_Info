@@ -124,6 +124,16 @@ KEPT_LEFT_OUT_FLAG: Final = "measure:DRAFT_KEPT_LEFT_OUT"
 # (``inputs["upper_roof"]``) on the siding row, the one row the wall height is in. A record
 # without the note (every record made with the setting off) drafts the row as before.
 UPPER_ROOF_FLAG: Final = "measure:DRAFT_UPPER_ROOF"
+# The wall height against the appraisal's storeys (MEASURE_DRAFTS_STORIES_CHECK, EVAL_REPORT
+# 207): the second source for the one number the siding row hangs on. The lidar reads a wall
+# height as one storey under 5 m and two under 8 m (the shell's own ``stories_estimate``,
+# :func:`basis.geo.shell.stories_at`); where that is fewer whole storeys than the appraisal
+# prints, the row carries this flag. ``flag`` also writes the comparison on every drafted
+# siding row (``inputs["stories_check"]``), or that there was nothing to compare with. No
+# quantity changes: the row is drafted on the height read, marked.
+StoriesCheck = Literal["off", "flag"]
+STORIES_FLAG: Final = "measure:DRAFT_UNDER_STORIES"
+STORIES_UNCHECKED: Final = "not checked: the appraisal gives no number of storeys"
 # How far the footprint may be moved onto the drafted roof before they are compared: section
 # 154's move (``GEO_SHELL_KEEP``'s ``clear``, up to 4 m; the footprint sat 3 to 4 m off on about
 # one coverage house in twelve, 154.6).
@@ -147,6 +157,7 @@ def draft_settings(
     wall_height: WallHeightUse,
     shape_check: ShapeCheck = "off",
     overhead_check: OverheadCheck = "off",
+    stories_check: StoriesCheck = "off",
 ) -> dict[str, str]:
     """The three settings that decide what a shell drafts, by the name ``config.py`` documents
     each under (EVAL_REPORT 161). Written on every row :func:`exterior_drafts` drafted or
@@ -164,6 +175,8 @@ def draft_settings(
         out["MEASURE_DRAFTS_SHAPE_CHECK"] = shape_check
     if overhead_check != "off":
         out["MEASURE_DRAFTS_OVERHEAD_CHECK"] = overhead_check
+    if stories_check != "off":
+        out["MEASURE_DRAFTS_STORIES_CHECK"] = stories_check
     return out
 
 
@@ -502,6 +515,8 @@ def exterior_drafts(
     overhead_rule: OverheadRule | None = None,
     method: DraftMethod = LIDAR,
     settings: Mapping[str, str] | None = None,
+    stories_check: StoriesCheck = "off",
+    stories: Decimal | None = None,
 ) -> tuple[dict[str, Draft], dict[str, str]]:
     """``(drafts by label, why each label was not drafted)`` from a stored shell. ``replaced``:
     today's derived quantity per label; ``missing``: the missing input of a label today's
@@ -559,7 +574,9 @@ def exterior_drafts(
     aerial surface's ``MEASURE_DRAFTS_EARTH``, :func:`earth_drafts`)."""
     shell = source.shell
     in_force = {
-        **draft_settings(cut_roof, size_check, wall_height, shape_check, overhead_check),
+        **draft_settings(
+            cut_roof, size_check, wall_height, shape_check, overhead_check, stories_check
+        ),
         **(settings or {}),
     }
     pixel = method.pixel_size_m
@@ -691,6 +708,7 @@ def exterior_drafts(
         )
     else:
         height = float(_q(eave * FT_PER_M))
+        told = stories_verdict(eave, stories) if stories_check != "off" else None
         body = _shape_body(
             "SF",
             [{"kind": "line", "path": [*walls, walls[0]]}],
@@ -710,8 +728,19 @@ def exterior_drafts(
                 factor,
                 f"less {_q(WALL_OPENINGS_SHARE * 100).normalize()} % openings",
                 f"{_fmt(shape.length_ft)} ft of wall x {height:g} ft {height_words}",
-                height_note if upper is None else {**height_note, "upper_roof": upper},
-                (UPPER_ROOF_FLAG,) if upper is not None else (),
+                {
+                    **height_note,
+                    **({} if upper is None else {"upper_roof": upper}),
+                    **(
+                        {}
+                        if stories_check == "off"
+                        else {"stories_check": STORIES_UNCHECKED if told is None else told.text}
+                    ),
+                },
+                (
+                    *((UPPER_ROOF_FLAG,) if upper is not None else ()),
+                    *((STORIES_FLAG,) if told is not None and not told.agrees else ()),
+                ),
             )
 
     roof_ring = _ring(shell.get("roof_outline"))
@@ -1439,6 +1468,63 @@ def _ft(metres: Decimal) -> Decimal:
     return (metres * FT_PER_M).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
 
 
+@dataclass(frozen=True, slots=True)
+class StoriesVerdict:
+    """The wall height a siding row uses against the appraisal's storeys (EVAL_REPORT 207)."""
+
+    stories: Decimal  # as the appraisal prints them
+    height_m: Decimal  # the wall height the row is drafted on
+    reads: int  # the storeys that height reads as (1, 2 or 3)
+    #: The appraisal's whole storeys, as far as a wall height can tell them apart (3).
+    whole: int
+    #: The wall height from which ``whole`` storeys are read (None for one storey).
+    line_m: Decimal | None
+
+    @property
+    def agrees(self) -> bool:
+        return self.reads >= self.whole
+
+    @property
+    def text(self) -> str:
+        count = format(self.stories.normalize(), "f")
+        said = f"the appraisal gives {count} {_storeys(self.stories)}"
+        read = f"{_ft(self.height_m)} ft, which reads as {self.reads} {_storeys(self.reads)}"
+        if self.agrees or self.line_m is None:
+            return f"the wall height read is {read}; {said}"
+        return (
+            f"{said}, and the wall height read is {read} ({self.whole} storeys read from "
+            f"{_ft(self.line_m)} ft): the lidar may have read the edge of a porch roof or a "
+            "lower wing and not the main walls; check the wall height against a photo of the "
+            "house; this row was drafted on the height read and is not changed"
+        )
+
+
+def _storeys(count: Decimal | int) -> str:
+    return "storey" if count == 1 else "storeys"
+
+
+def stories_verdict(eave_m: Decimal | None, stories: Decimal | None) -> StoriesVerdict | None:
+    """The wall height against the appraisal's storeys, or None when there is nothing to
+    compare: no storeys printed (or under one, or not a number), or no wall height. The lines
+    are the shell's own (:data:`basis.geo.shell.STOREY_EAVE_M`), read where they are used so
+    this module does not load the lidar reader for a caller that never asks."""
+    if eave_m is None or eave_m <= 0 or stories is None:
+        return None
+    if not stories.is_finite() or stories < 1:
+        return None
+    from basis.geo import shell
+
+    lines = shell.STOREY_EAVE_M
+    whole = min(int(stories), len(lines) + 1)
+    return StoriesVerdict(
+        stories=stories,
+        height_m=eave_m,
+        reads=shell.stories_at(float(eave_m)),
+        whole=whole,
+        line_m=None if whole < 2 else Decimal(str(lines[whole - 2])),
+    )
+
+
 def upper_roof_text(shell: Mapping[str, Any]) -> str | None:
     """What the siding row says when the gather marked a roof that starts a level above the
     main eave (``GEO_SHELL_UPPER_ROOF``, EVAL_REPORT 206): how much of the roof, how high, and
@@ -1754,7 +1840,12 @@ __all__ = [
     "SETTINGS",
     "SHAPE_FLAG",
     "KEPT_LEFT_OUT_FLAG",
+    "STORIES_FLAG",
+    "STORIES_UNCHECKED",
     "UPPER_ROOF_FLAG",
+    "StoriesCheck",
+    "StoriesVerdict",
+    "stories_verdict",
     "left_out_text",
     "upper_roof_text",
     "SHAPE_RULE",

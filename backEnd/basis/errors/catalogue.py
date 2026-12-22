@@ -5461,6 +5461,32 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         signal="measure:DRAFT_UPPER_ROOF",
     ),
     _e(
+        E.MEASURE_DRAFT_UNDER_STORIES,
+        "flag",
+        "process_assets",
+        "basis.domain.measure_drafts",
+        "With `MEASURE_DRAFTS_STORIES_CHECK=flag`: the wall height the siding row is drafted "
+        "on reads as fewer storeys than the appraisal prints (EVAL_REPORT 207). The lidar "
+        "reads a wall height as one storey under 5 m and two under 8 m; the appraisal's "
+        "storeys are the second source. The usual cause is a wall height read at the edge of "
+        "a porch roof, a garage or a lower wing, where the taller block has no roof edge of "
+        "its own on the outline (EVAL_REPORT 206). The siding row is drafted and priced as "
+        "before, on the height read, and is marked for the engineer. Against a county's own "
+        "dwelling records the mark fell on 5 of 27 houses on record as two storeys, each "
+        "drafted on a wall height of 3.3 to 4.0 m, and on none of the 22 drafted at 5.3 m or "
+        "more; the roof planes mark 4 of the 5 as well.",
+        "`review_reasons` `measure:DRAFT_UNDER_STORIES` on the siding row; "
+        "`takeoff.inputs.stories_check` gives the appraisal's storeys, the wall height read "
+        "and the storeys it reads as, in words.",
+        "Open a photo of the house and the siding row in the measure tool at the assets "
+        "review: if the main walls are taller than the wall height shown, enter the wall "
+        "height (or measure the taller walls apart); if the upper storey is inside the roof "
+        "(dormers over a low eave), or the appraisal's storey count is wrong, verify the row "
+        "as drafted.",
+        "no",
+        signal="measure:DRAFT_UNDER_STORIES",
+    ),
+    _e(
         E.MEASURE_INTERIOR_BUDGET,
         "error",
         "measure_rooms",
