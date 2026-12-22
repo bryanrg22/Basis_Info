@@ -231,6 +231,7 @@ def derive_record(
         structure,
         when=settings.geo_shell_keep,
         by=settings.geo_shell_keep_by,
+        left=settings.geo_shell_keep_left_out,
         **how,
     )
     got, how = kept.shell, kept.how

@@ -40,9 +40,13 @@ is even, or it was read before this harness existed (:data:`SEEN_BEFORE`); the r
 out. ``measure`` and ``planted`` refuse the held-out half until ``freeze`` has written
 :data:`RULE` (the candidates, the labels, the line a rule must pass) and the commit.
 
-Stages: ``measure``, ``planted``, ``freeze``, ``score``, ``picture``, ``compare``. Stored
-points only: no network, no paid call. The houses are private homes: every file this writes
-goes under the private data directory.
+``product`` puts every measured house through the product's own keep step with
+``GEO_SHELL_KEEP_LEFT_OUT`` off and on: off must be the read it was, on the same shell with
+these measures and the adopted candidate's mark (:data:`ADOPTED`).
+
+Stages: ``measure``, ``planted``, ``freeze``, ``score``, ``picture``, ``compare``,
+``product``. Stored points only: no network, no paid call. The houses are private homes: every
+file this writes goes under the private data directory.
 
 Usage (from ``backEnd/``)::
 
@@ -53,6 +57,7 @@ Usage (from ``backEnd/``)::
     uv run python -m evals.keep_left_out planted --split held --out OUT
     uv run python -m evals.keep_left_out score --runs RUN [RUN ...] --out OUT
     uv run python -m evals.keep_left_out picture --set coverage --house h001 --out OUT
+    uv run python -m evals.keep_left_out product --runs RUN [RUN ...] --out OUT
 """
 
 from __future__ import annotations
@@ -1014,12 +1019,132 @@ def run_compare(args: argparse.Namespace) -> int:
     return 0 if same else 1
 
 
+# ------------------------------------------------------------------ the product's mark
+
+#: The candidate the frozen rule adopted (EVAL_REPORT 202.7): the product's mark
+#: (``GEO_SHELL_KEEP_LEFT_OUT=flag``, :func:`basis.geo.shell.left_out_marked`) must be it.
+ADOPTED: Final = "part"
+
+
+def _without_left_out(note: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    return None if note is None else {k: v for k, v in note.items() if k != "left_out"}
+
+
+def product_case(c: Case, settings: Settings, row: Mapping[str, Any]) -> dict[str, Any]:
+    """One house through the product's own keep step with ``GEO_SHELL_KEEP_LEFT_OUT`` off and
+    on, against ``row`` (what ``measure`` stored of it): off must be the read it was, on must
+    be the same shell with the harness's measures and the adopted candidate's mark."""
+    how = {"shift_m": c.shift, **dsc.product_how(settings, OUTLINE)}
+
+    def keep(left: shell.KeepLeftOut) -> shell.Kept:
+        return shell.derive_kept(
+            c.points,
+            c.pin[0],
+            c.pin[1],
+            c.box,
+            c.structure,
+            when=settings.geo_shell_keep,
+            by=settings.geo_shell_keep_by,
+            left=left,
+            **how,
+        )
+
+    off, on = keep("off"), keep("flag")
+    out: dict[str, Any] = {
+        "fires": on.note is not None,
+        "fires_as_measured": (on.note is not None) == bool(row.get("fires")),
+        "off_has_no_member": off.note is None or "left_out" not in off.note,
+        "same_shell": shell.as_record(off.shell) == shell.as_record(on.shell),
+        "same_note_but_for_it": _without_left_out(on.note) == off.note,
+    }
+    if on.note is not None:
+        left = on.note.get("left_out")
+        measures = (
+            {k: v for k, v in left.items() if k not in ("marked", "rule")}
+            if isinstance(left, Mapping)
+            else None
+        )
+        out["same_measures"] = measures == row.get("left_out")
+        out["marked"] = None if not isinstance(left, Mapping) else left.get("marked")
+        out["rule_marks"] = flags(ADOPTED, derived(row.get("left_out")), row.get("ratio"))
+    out["ok"] = (
+        out["fires_as_measured"]
+        and out["off_has_no_member"]
+        and out["same_shell"]
+        and out["same_note_but_for_it"]
+        and (
+            on.note is None
+            or (out["same_measures"] and out["marked"] is not None)
+            and out["marked"] == out["rule_marks"]
+        )
+    )
+    return out
+
+
+def run_product(args: argparse.Namespace) -> int:
+    """Every measured house through the product's keep step with the setting off and on."""
+    rows: dict[str, Any] = {}
+    for run in args.runs:
+        doc = _read(Path(run) / "houses.json")
+        if doc["rule_sha256"] != rule_hash():
+            print(f"refused: {run} was measured under another rule")
+            return 2
+        if doc["split"] != "dev" and not frozen_ok(args.root):
+            print("refused: the held-out half is read only after `freeze`")
+            return 2
+        rows.update({k: v for k, v in doc["houses"].items() if not v.get("planted")})
+    if not rows:
+        print("product needs --runs: the measure runs to check against")
+        return 2
+    rec = record.EvalRun.begin(
+        args.out, harness=__name__, args=args, component=COMPONENT, version=VERSION
+    )
+    settings = Settings()
+    houses: dict[str, Any] = {}
+    for which in args.sets:
+        for c in cases(which, args, "all"):
+            if c.name not in rows:
+                continue
+            got = product_case(c, settings, rows[c.name])
+            houses[c.name] = got
+            rec.case(f"{which} {c.name}", "passed" if got["ok"] else "failed", detail=got)
+            print(f"{which} {c.name}: {'ok' if got['ok'] else 'DIFFERENT'}")
+    missing = sorted(set(rows) - set(houses))
+    doc = {
+        "rule_sha256": rule_hash(),
+        "adopted": ADOPTED,
+        "product_rule": dict(shell.LEFT_OUT_PART),
+        "houses": houses,
+        "not_read": missing,
+        "all_ok": not missing and all(h["ok"] for h in houses.values()),
+        "fires": sorted(k for k, h in houses.items() if h["fires"]),
+        "marked": sorted(k for k, h in houses.items() if h.get("marked")),
+    }
+    _write(args.out / "product.json", doc)
+    rec.finish(
+        {
+            "houses": len(houses),
+            "fires": len(doc["fires"]),
+            "marked": len(doc["marked"]),
+            "all_ok": doc["all_ok"],
+        }
+    )
+    print(
+        f"{len(houses)} houses, {len(doc['fires'])} kept, {len(doc['marked'])} marked; "
+        f"the product is the harness on every house: {doc['all_ok']}"
+    )
+    return 0 if doc["all_ok"] else 1
+
+
 # ------------------------------------------------------------------ the command
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
-    p.add_argument("stage", choices=("measure", "planted", "freeze", "score", "picture", "compare"))
+    p.add_argument(
+        "stage",
+        choices=("measure", "planted", "freeze", "score", "picture", "compare", "product"),
+    )
     p.add_argument("--out", type=Path, default=None)
     p.add_argument("--root", type=Path, default=ROOT, help="where frozen.json is kept")
     p.add_argument("--split", choices=("dev", "held", "all"), default="dev")
@@ -1054,6 +1179,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return run_planted(args)
         if args.stage == "score":
             return run_score(args)
+        if args.stage == "product":
+            return run_product(args)
         return run_picture(args)
     except BaseException as exc:
         record.finish_pending(args, exit_code=None, error=exc)

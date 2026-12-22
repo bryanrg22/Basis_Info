@@ -5414,6 +5414,29 @@ ENTRIES: Final[tuple[Entry, ...]] = (
         signal="measure:DRAFT_OVERHEAD_DIFFERS",
     ),
     _e(
+        E.MEASURE_DRAFT_KEPT_LEFT_OUT,
+        "flag",
+        "process_assets",
+        "basis.domain.measure_drafts",
+        "With `GEO_SHELL_KEEP_LEFT_OUT=flag` at the gather, the lidar roof was read a second "
+        "time from the points within 2 m of the building footprint on record (`GEO_SHELL_KEEP`) "
+        "and what that second read left out looks like a part of this building and not a "
+        "neighbour's roof or a tree: 10 m2 or more of roof, lying on roof planes, and no more "
+        "than 35 % of the first roof's points (EVAL_REPORT 202). A footprint that does not show "
+        "a porch roof, a lean-to, an attached garage or an addition leaves it out. The roof, "
+        "siding and gutter rows are drafted and priced as before, without that part, and each "
+        "is marked for the engineer. On the stored houses the mark fell on 4 of the 6 second "
+        "reads that left out the building's own roof and on 4 of the 15 that did not.",
+        "`review_reasons` `measure:DRAFT_KEPT_LEFT_OUT` on the roof, siding and gutter rows; "
+        "`takeoff.inputs.kept_left_out` says how much roof was left out, in words, and the "
+        "gather's lidar record holds the measures (`shell.kept_to_footprint.left_out`).",
+        "Open the roof outline on the picture in the measure tool at the assets review: if the "
+        "roof beside the outline is this building's, draw or enter the measurement with it; if "
+        "it is a neighbour's, a tree or a deck, verify the row as drafted.",
+        "no",
+        signal="measure:DRAFT_KEPT_LEFT_OUT",
+    ),
+    _e(
         E.MEASURE_INTERIOR_BUDGET,
         "error",
         "measure_rooms",

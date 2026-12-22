@@ -182,6 +182,25 @@ outline. `kept_to_footprint` then also carries `by: "grid"` and its `roof_before
 area; the gather's `settings` carry `GEO_SHELL_KEEP_BY` only when it is `grid`. Nothing else
 in the record changes, and with the default the record is the record it was.
 
+**What the second read left out** (`GEO_SHELL_KEEP_LEFT_OUT`, default `off`; EVAL_REPORT 202):
+with `flag`, `kept_to_footprint` also carries `left_out`: `points_first` and `points_lost` (the
+first roof's points and how many the second read left out), `plan_first_m2` and `plan_kept_m2`
+(the roof cells of each read), `planes` (each roof plane of the first read that lost a point:
+`slope_deg`, `plan_m2`, `points`, `points_lost`), `on_planes` (the share of the points left out
+that lay on a roof plane; a tree's do not), `height_lost_m` and `height_kept_m` (medians above
+the ground), `long_m` and `short_m` (the extent of what was left out along and across its own
+long direction), `beside` (the share within 1 m of a point that was kept), `rule` (the three
+lines below) and `marked`. `marked` is true when the roof cells lost are 10 m2 or more, 0.8 or
+more of the points left out lay on a roof plane, and they are 35 % of the first roof's points
+or less: what a footprint that does not show a porch roof, a lean-to, an attached garage or an
+addition leaves out, where a neighbour's roof joined on is more of the roof and a tree is not
+on planes. A marked record puts `measure:DRAFT_KEPT_LEFT_OUT` on the rows drafted from it
+(docs/api/MEASURE_DRAFTS.md). The shell is the same shell either way: no area, height, outline
+or refusal changes, and this route returns nothing new. The gather's `settings` carry
+`GEO_SHELL_KEEP_LEFT_OUT` only when it is `flag`; with the default the record is the record
+it was. On the stored houses the mark fell on 4 of the 6 second reads that left out 10 m2 or
+more of the building's own roof and on 4 of the 15 that did not.
+
 **The building's walls for a wall measured on a photo** (EVAL_REPORT 157, with `GEO_FACADE`):
 `shell.building_walls` is `{gather_id, walls_ft, height_ft, gross_sf, error_pct, from}` when
 this gather's shell is the one the study's exterior drafts use (the pin confirmed, the gather

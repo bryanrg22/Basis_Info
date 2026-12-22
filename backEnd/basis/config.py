@@ -1396,6 +1396,25 @@ class Settings(BaseSettings):
     # roof row is the squared outline's 2,646 SF against the grid draft's 2,431 and today's
     # 2,160, and its siding row waits for the engineer (the wall-height re-reads do not
     # agree). outline: the stored record, the settings and every row as before.
+    # GEO_SHELL_KEEP_LEFT_OUT (off; EVAL_REPORT 202; with GEO_SHELL_KEEP): a warning for the
+    # engineer when the second read may have left out a part of this building. The second
+    # read keeps the roof points within 2 m of the footprint on record; where that footprint
+    # does not show a porch roof, a lean-to, an attached garage or an addition, the part is
+    # left out with the neighbour's roof and the tree, and the roof, siding and gutter rows
+    # come out short (h001: 11 % of the roof row, section 201). flag: the kept read's stored
+    # note also says what was left out (the points, the roof cells, the planes they lay on,
+    # their height and extent: kept_to_footprint.left_out) and marks it when the roof cells
+    # lost are 10 m2 or more, 8 in 10 of the points left out lay on a roof plane, and they
+    # are no more than 35 % of the first roof's points; the three drafted rows then carry
+    # the review reason measure:DRAFT_KEPT_LEFT_OUT and a sentence (inputs.kept_left_out).
+    # No quantity, price or refusal changes: the rows are the rows they were, marked.
+    # Measured on 224 stored houses, 13 candidate rules, the rule frozen before the held-out
+    # half was read: of the kept reads with a known answer this one marked 4 of the 6 that
+    # left out 10 m2 or more of the building's own roof (h001 among them) and 4 of the 15
+    # that did not, and it is the only rule that held two in three and one in three in both
+    # halves (at the line in the development half: 3 of 9). "A whole plane dropped" does not
+    # separate them (2 of 6 against 7 of 15). Thin: six wrong drafts. off: the note, the
+    # lidar settings and every row as before.
     # GEO_LIDAR_SUFFIX_YEAR (true; EVAL_REPORT 134.2, 154.8): true dates the project names that
     # end in a letter and two digits (AL_SWCentral_1_B22: 2022) and ranks them by that year, so
     # the newest survey is read first where such a name would rank after every dated one. It
@@ -1465,6 +1484,7 @@ class Settings(BaseSettings):
     geo_shell_side_grade_rule: Literal["line", "ramp"] = "line"
     geo_shell_keep: Literal["off", "larger"] = "larger"
     geo_shell_keep_by: Literal["outline", "grid"] = "outline"
+    geo_shell_keep_left_out: Literal["off", "flag"] = "off"
     geo_lidar_suffix_year: bool = True
     geo_shell_height_reads: int = Field(default=9, ge=1, le=25)
     geo_lidar_area: Literal["fixed", "footprint"] = "footprint"

@@ -584,6 +584,58 @@ async def test_the_shape_check_marks_or_holds_the_rows_by_the_setting(
             assert "MEASURE_DRAFTS_SHAPE_CHECK" not in takeoff.inputs
 
 
+@pytest.mark.parametrize("marked", [None, False, True])
+async def test_a_kept_roof_the_gather_marked_marks_the_rows_and_changes_no_quantity(
+    deps: Deps, analyzed: SeededStudy, activity_env: Env, marked: bool | None
+) -> None:
+    """GEO_SHELL_KEEP_LEFT_OUT (EVAL_REPORT 202) through ``process_assets``: a stored shell
+    whose kept read's note marks what was left out puts ``measure:DRAFT_KEPT_LEFT_OUT`` and a
+    sentence on the three drafted rows, at the quantities drafted without the mark; a note
+    that is not marked, or has no such member (every record made with the setting off),
+    drafts the rows as before."""
+    note: dict[str, Any] = {
+        "method": "basis.geo.shell.derive_kept (EVAL_REPORT 154)",
+        "why": "larger",
+        "roof_before_m2": 300.0,
+        "footprint_m2": 170.0,
+        "over": 1.5,
+        "margin_m": 2.0,
+        "align": "clear",
+        "moved_m": [0.0, 0.0],
+    }
+    if marked is not None:
+        note["left_out"] = {
+            "points_first": 1000,
+            "points_lost": 180,
+            "plan_first_m2": 230.0,
+            "plan_kept_m2": 190.0,
+            "planes": [],
+            "on_planes": 0.95,
+            "marked": marked,
+        }
+    record = {**SHELL, "kept_to_footprint": note}
+    await seed_extraction(deps, analyzed, MEASURED_FIELDS)
+    await add_exterior(deps, analyzed)
+    await seed_shell(deps, analyzed, record=record)
+    on = settings_for(deps, measure_drafts_exterior=True, measure_drafts_shape_check="off")
+    await activity_env.run(ProcessAssets(on).run, process(analyzed))
+    rows = await rows_by_label(deps, analyzed.study_id, 1)
+    plain, _ = md.exterior_drafts(md.ShellSource("g", "IA_Test_2020", 2020, SHELL), {}, {})
+    for label in ("roof", "siding", "gutter"):
+        asset, takeoff = rows[label][0]
+        reasons = asset.review_reason or ""
+        assert takeoff.inputs["quantity_source"] == "draft"
+        assert takeoff.quantity == plain[label].quantity  # nothing in dollars changes
+        assert md.DRAFT_UNVERIFIED in reasons and "kept_to_footprint" in takeoff.inputs
+        if marked:
+            assert md.KEPT_LEFT_OUT_FLAG in reasons
+            assert str(takeoff.inputs["kept_left_out"]).startswith(
+                "the second read left out about 40.0 m2 of roof (180 of 1000 roof points, 18 %)"
+            )
+        else:
+            assert md.KEPT_LEFT_OUT_FLAG not in reasons and "kept_left_out" not in takeoff.inputs
+
+
 def _strip_overhead() -> dict[str, Any]:
     """The overhead picture's roof outline: the shell's own roof cut 7 m short on the east, so
     that 7 m of the drafted roof lies where the picture shows no roof (a neighbour's strip)."""

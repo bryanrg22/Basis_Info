@@ -209,15 +209,19 @@ def test_every_lidar_setting_of_the_configuration_is_recorded_by_its_name() -> N
     assert "GEO_SHELL_SIDE_GRADE_RULE" not in GatherConfig().lidar_settings()
     # GEO_SHELL_KEEP_BY (EVAL_REPORT 201) only while it is not the outline drawn.
     assert "GEO_SHELL_KEEP_BY" not in GatherConfig().lidar_settings()
+    # GEO_SHELL_KEEP_LEFT_OUT (EVAL_REPORT 202) only while it is on.
+    assert "GEO_SHELL_KEEP_LEFT_OUT" not in GatherConfig().lidar_settings()
     recorded = GatherConfig(
         overhead=True,
         source_dates=True,
         overhead_segmenter="sam3",
         shell_side_grade_rule="ramp",
         shell_keep_by="grid",
+        shell_keep_left_out="flag",
     ).lidar_settings()
     assert recorded["GEO_SHELL_SIDE_GRADE_RULE"] == "ramp"
     assert recorded["GEO_SHELL_KEEP_BY"] == "grid"
+    assert recorded["GEO_SHELL_KEEP_LEFT_OUT"] == "flag"
     # by the name config.py documents: the environment variable of a Settings field
     assert all(name == name.upper() and name.lower() in Settings.model_fields for name in recorded)
     not_lidar = {"extent_m", "max_px", "history", "tolerance_pct"}  # the views and the site check

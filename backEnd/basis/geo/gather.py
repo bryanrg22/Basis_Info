@@ -75,7 +75,7 @@ from basis.geo.geometry import geojson_bounds, to_mercator
 from basis.geo.http import PoliteClient, SourceError
 from basis.geo.lidar import OutlineMethod
 from basis.geo.registry import Source
-from basis.geo.shell import KeepBy, KeepWhen, OldClasses, Pieces, WallPlanes
+from basis.geo.shell import KeepBy, KeepLeftOut, KeepWhen, OldClasses, Pieces, WallPlanes
 from basis.geo.store import GatherRow, GeoStore, Incident, ViewRecord
 from basis.pictures import SOURCE_LIDAR, Drawn, Pictures, Where
 from basis.storage import Storage
@@ -122,6 +122,10 @@ class GatherConfig:
     #: ``GEO_SHELL_KEEP_BY`` (EVAL_REPORT 201): ``grid`` puts that line to the cells' own
     #: outline whichever outline is drawn. ``outline``: the outline drawn, as it was.
     shell_keep_by: KeepBy = "outline"
+    #: ``GEO_SHELL_KEEP_LEFT_OUT`` (EVAL_REPORT 202): ``flag`` adds what a kept read left out
+    #: of the first roof, and whether it looks like a part of this building, to the kept
+    #: read's note. ``off``: the note as it was. The shell is the same either way.
+    shell_keep_left_out: KeepLeftOut = "off"
     lidar_suffix_year: bool = False
     structure: bool = False
     shell_height_reads: int = 1
@@ -165,6 +169,7 @@ class GatherConfig:
             shell_side_grade_rule=settings.geo_shell_side_grade_rule,
             shell_keep=settings.geo_shell_keep,
             shell_keep_by=settings.geo_shell_keep_by,
+            shell_keep_left_out=settings.geo_shell_keep_left_out,
             lidar_suffix_year=settings.geo_lidar_suffix_year,
             structure=settings.geo_structure,
             shell_height_reads=settings.geo_shell_height_reads,
@@ -207,6 +212,11 @@ class GatherConfig:
             # Written only when on, so a gather made with it off stores the record as before.
             **(
                 {"GEO_SHELL_KEEP_BY": self.shell_keep_by} if self.shell_keep_by != "outline" else {}
+            ),
+            **(
+                {"GEO_SHELL_KEEP_LEFT_OUT": self.shell_keep_left_out}
+                if self.shell_keep_left_out != "off"
+                else {}
             ),
             **(
                 {"GEO_SHELL_SIDE_GRADE_RULE": self.shell_side_grade_rule}
@@ -1162,6 +1172,7 @@ class Gatherer:
             on_record,
             when=self._config.shell_keep,
             by=self._config.shell_keep_by,
+            left=self._config.shell_keep_left_out,
             seen=seen,
             **how,
         )

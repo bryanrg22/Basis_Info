@@ -79,6 +79,14 @@ def test_a_house_is_in_one_half_by_its_id_and_the_houses_read_before_are_develop
     assert 60 < dev < 122  # about half
 
 
+def test_a_house_read_before_is_development_whatever_its_id_says(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert hashlib.sha256(b"h005").digest()[0] % 2 == 1 and klo.split_of("h005") == "held"
+    monkeypatch.setattr(klo, "SEEN_BEFORE", frozenset({"h005"}))
+    assert klo.split_of("h005") == "dev"
+
+
 def test_the_rule_hash_moves_with_a_threshold_a_label_or_the_line(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -272,6 +280,26 @@ def test_a_house_alone_is_not_kept_by_the_product_and_the_forced_read_leaves_not
     assert klo.derived(out["left_out"])["lost_m2"] == pytest.approx(0.0, abs=1.0)  # type: ignore[index]
 
 
+def test_a_product_that_decides_otherwise_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    real = shell.derive_kept
+
+    def never_kept(*args: Any, **kw: Any) -> shell.Kept:
+        # The forced read as it is; the product's own read as if the setting were off.
+        return real(*args, **{**kw, "when": "always" if kw["when"] == "always" else "off"})
+
+    monkeypatch.setattr(shell, "derive_kept", never_kept)
+    got = reads(joined(), on_record())
+    assert got is not None and not got.fires and got.same_as_product  # says so: not kept
+    monkeypatch.undo()
+
+    def kept_wider(*args: Any, **kw: Any) -> shell.Kept:
+        return real(*args, **({**kw, "margin_m": 12.0} if kw["when"] != "always" else kw))
+
+    monkeypatch.setattr(shell, "derive_kept", kept_wider)
+    got = reads(joined(), on_record())
+    assert got is not None and got.fires and not got.same_as_product
+
+
 def test_joined_roofs_are_kept_by_the_product_and_the_neighbours_half_is_left_out() -> None:
     got = reads(joined(), on_record())
     assert got is not None and got.fires and got.same_as_product
@@ -421,6 +449,18 @@ def test_a_rule_passes_only_when_both_halves_hold_the_line() -> None:
         good_half, [("wrong", True), ("wrong", False), ("wrong", False), *good_half[3:]]
     )
     assert not klo.verdict(klo.tally(rows, "strip"))["passes"]
+    # The line is two in three and one in three, not a half: three of five wrong caught fails,
+    # and so does two of five good flagged.
+    wrong, good = [("wrong", True)] * 3 + [("wrong", False)] * 2, [("good", False)] * 5
+    v = klo.verdict(klo.tally(rows_for(good_half, wrong + good), "strip"))
+    assert v["halves"]["held"]["wrong"] == [3, 5] and not v["halves"]["held"]["passes"]
+    wrong, good = [("wrong", True)] * 5, [("good", True)] * 2 + [("good", False)] * 3
+    v = klo.verdict(klo.tally(rows_for(good_half, wrong + good), "strip"))
+    assert v["halves"]["held"]["good"] == [2, 5] and not v["halves"]["held"]["passes"]
+    # At the line itself a half passes: four of six wrong, two of six good.
+    wrong, good = [("wrong", True)] * 4 + [("wrong", False)] * 2, [("good", True)] * 2
+    v = klo.verdict(klo.tally(rows_for(good_half, wrong + good + [("good", False)] * 4), "strip"))
+    assert v["halves"]["held"]["passes"]
 
 
 def test_a_half_with_too_few_answers_cannot_pass() -> None:
@@ -633,3 +673,99 @@ def test_the_picture_draws_what_is_kept_and_what_is_left_out(tmp_path: Path) -> 
     assert not (
         (left_panel[..., 0] > 240) & (left_panel[..., 1] < 60) & (left_panel[..., 2] < 60)
     ).any()
+
+
+# ------------------------------------------------------------------ the product's mark
+
+
+def test_the_products_rule_is_the_candidate_the_frozen_rule_adopted() -> None:
+    rule = klo.CANDIDATES[klo.ADOPTED]
+    assert klo.ADOPTED == "part" and set(rule) == {"what", *shell.LEFT_OUT_PART}
+    assert {k: rule[k] for k in shell.LEFT_OUT_PART} == dict(shell.LEFT_OUT_PART)
+    # And the two say the same of every record round each of the three lines.
+    marks = set()
+    for lost_m2 in (9.9, 10.0, 50.0):
+        for on in (0.79, 0.8, 1.0):
+            for lost in (10, 140, 141, 300):
+                rec = left(points_lost=lost, plan_kept_m2=230.0 - lost_m2, on_planes=on)
+                mark = shell.left_out_marked(rec)
+                assert klo.flags(klo.ADOPTED, klo.derived(rec), 1.6) is mark
+                marks.add(mark)
+    assert marks == {True, False}
+
+
+def case_of(cols: Any, record: Any) -> klo.Case:
+    return klo.Case("coverage", "t001", points(cols), PIN, box_m(40), NO_SHIFT, record)
+
+
+#: The default house with a footprint on record 6 m short at the east end: a part of this
+#: building the footprint does not show.
+SHORT = (-8.0, -5.0, 2.0, 5.0)
+
+
+@pytest.mark.parametrize(
+    ("cols", "record", "fires", "marked"),
+    [
+        (joined, on_record(), True, False),  # a neighbour's roof: too much of the roof
+        (alone, on_record(), False, None),  # not read again: no note to carry a mark
+        (alone, on_record(*SHORT), True, True),  # a part of this building
+    ],
+)
+def test_the_product_with_the_setting_on_is_the_harness_and_off_is_the_read_it_was(
+    cols: Any, record: Any, fires: bool, marked: bool | None
+) -> None:
+    measured = klo.house_row(reads(cols(), record))
+    got = klo.product_case(case_of(cols(), record), Settings(), measured)
+    assert got["ok"] and got["fires"] is fires and got.get("marked") is marked
+    assert got["off_has_no_member"] and got["same_shell"] and got["same_note_but_for_it"]
+    if fires:
+        assert got["same_measures"] and got["rule_marks"] is marked
+
+
+def test_a_product_that_differs_from_the_harness_is_not_ok(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    measured = klo.house_row(reads(alone(), on_record(*SHORT)))
+    case = case_of(alone(), on_record(*SHORT))
+    # Other measures than the harness stored.
+    other = {**measured, "left_out": {**measured["left_out"], "points_lost": 1}}
+    got = klo.product_case(case, Settings(), other)
+    assert not got["same_measures"] and not got["ok"]
+    # A house the harness measured as not kept.
+    got = klo.product_case(case, Settings(), {**measured, "fires": False})
+    assert not got["fires_as_measured"] and not got["ok"]
+    # A product whose mark is not the adopted candidate's.
+    monkeypatch.setattr(shell, "left_out_marked", lambda _left: False)
+    got = klo.product_case(case, Settings(), measured)
+    assert got["marked"] is False and got["rule_marks"] is True and not got["ok"]
+    monkeypatch.undo()
+    # A product that writes the member with the setting off, or reads another shell with it on.
+    real = shell.derive_kept
+
+    def always_says(*args: Any, **kw: Any) -> shell.Kept:
+        return real(*args, **{**kw, "left": "flag"})
+
+    monkeypatch.setattr(shell, "derive_kept", always_says)
+    got = klo.product_case(case, Settings(), measured)
+    assert not got["off_has_no_member"] and not got["ok"]
+    monkeypatch.undo()
+
+    def wider_when_on(*args: Any, **kw: Any) -> shell.Kept:
+        return real(*args, **({**kw, "margin_m": 3.0} if kw["left"] == "flag" else kw))
+
+    monkeypatch.setattr(shell, "derive_kept", wider_when_on)
+    got = klo.product_case(case, Settings(), measured)
+    assert not got["same_shell"] and not got["same_note_but_for_it"] and not got["ok"]
+
+
+def test_the_product_stage_needs_runs_of_this_rule_and_the_freeze(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    base = ["product", "--root", str(tmp_path / "root"), "--out", str(tmp_path / "o")]
+    assert klo.main(base) == 2 and "needs --runs" in capsys.readouterr().out
+    other = write_run(tmp_path / "other", "dev", {}, sha="0" * 64)
+    assert klo.main([*base, "--runs", str(other)]) == 2
+    assert "another rule" in capsys.readouterr().out
+    held = write_run(tmp_path / "held", "held", {"h005": row()})
+    assert klo.main([*base, "--runs", str(held)]) == 2
+    assert "only after `freeze`" in capsys.readouterr().out and not (tmp_path / "o").exists()
