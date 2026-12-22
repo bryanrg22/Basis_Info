@@ -118,7 +118,16 @@
   if(u.mode==='pin')return `<section class="pa-card is-active"><h2>Move the pin</h2><p>Click the house on the picture. ${u.candidate?'Then save the new point.':''}</p>${u.candidate?`<p class="pa-mono">${fmt(u.candidate[1],6)}, ${fmt(u.candidate[0],6)}</p><div class="row wrap"><button class="button primary" data-live="pa-pin-save">Save the pin here</button><button class="button" data-live="pa-pin-cancel">Cancel</button></div><p class="pa-muted">Saving confirms this is the house. The pictures were taken around the old point; take them again afterwards.</p>`:`<button class="button" data-live="pa-pin-cancel">Cancel</button>`}</section>`;
   const canMove=!!stage&&!!PM.georef(stage);
   if(!p.confirmed)return `<section class="pa-card is-ask"><h2>Is this the right house?</h2><p>${where}</p><p class="pa-address">${esc(p.address||'')}</p>${engineer&&p.lat!=null?`<div class="row wrap"><button class="button primary" data-live="pa-pin-confirm">Yes, this is the house</button>${canMove?'<button class="button" data-live="pa-pin-move">No, move the pin</button>':''}</div><p class="pa-muted">Nothing is measured on these pictures until the pin is confirmed.</p>`:''}${engineer?`<details class="pa-more"><summary>Change the address</summary>${addressForm(s,p)}</details>`:''}</section>`;
-  return `<section class="pa-card"><h2>The house</h2><p class="pa-address">${esc(p.address||'')}</p><p class="pa-muted">${icon('check',14)} Confirmed${p.confirmed_at?' '+esc(Live.when(p.confirmed_at)):''} · ${p.source==='search'?'found by the address search':'placed by an engineer'}</p>${engineer&&canMove?'<button class="button small" data-live="pa-pin-move">Move the pin</button>':''}</section>`;
+  return `<section class="pa-card"><h2>The house</h2><p class="pa-address">${esc(p.address||'')}</p><p class="pa-muted">${icon('check',14)} Confirmed${p.confirmed_at?' '+esc(Live.when(p.confirmed_at)):''} · ${p.source==='search'?'found by the address search':'placed by an engineer'}</p>${engineer&&canMove?'<button class="button small" data-live="pa-pin-move">Move the pin</button>':''}${engineer?changeAddress(s,p):''}</section>`;
+ }
+ // A confirmed house that is the wrong property (the appraisal printed another address, or the
+ // search found another place): the engineer gives the right address. The server drops the
+ // point and the confirmation with it (PUT .../property/pin), new pictures are taken, and the
+ // house is confirmed again before anything is measured. Rows already measured at the old
+ // place are named, because they keep that quantity until they are measured again.
+ function changeAddress(s,p){
+  const rows=PM.measuredAtPlace(assetsEntry(s).data?.items),names=rows.map(a=>a.label?name(a.label):a.category).filter(Boolean);
+  return `<details class="pa-more pa-change-address"><summary>Change the address</summary><p>Use this when the pictures show the wrong property. Basis searches the new address, takes new pictures, and asks you to confirm the house again. The public records are gathered again after that.</p>${names.length?`<div class="pa-flags" role="note"><p><strong>${names.length===1?'One row was':names.length+' rows were'} measured at this address: ${esc(names.join(', '))}.</strong> ${names.length===1?'It keeps':'They keep'} that quantity until you measure ${names.length===1?'it':'them'} again on the new pictures.</p></div>`:''}${addressForm(s,p,'Change the address and take new pictures')}</details>`;
  }
  // The address the appraisal gives: the study's `summary` where the API returns one (the sample's
  // proposed member), else the extracted subject fields (GET .../fields, the appraisal review's own
@@ -131,9 +140,9 @@
   const v=k=>it.find(x=>x.key===k)?.value_text||'';
   return join(v('subject.property_address'),v('subject.city'),v('subject.state'),v('subject.zip'));
  }
- function addressForm(s,p){
+ function addressForm(s,p,action){
   const guess=p?.address||appraisalAddress(s);
-  return `<form class="pa-address-form" data-pa-form="address"><label for="pa-address">Address</label><input id="pa-address" name="address" maxlength="300" value="${esc(guess||'')}" autocomplete="street-address" required><button class="button ${p?'':'primary'}" type="submit">${p?'Save the address':'Save and take pictures'}</button></form>`;
+  return `<form class="pa-address-form" data-pa-form="address"><label for="pa-address">Address</label><input id="pa-address" name="address" maxlength="300" value="${esc(guess||'')}" autocomplete="street-address" required><button class="button ${p?'':'primary'}" type="submit">${action||(p?'Save the address':'Save and take pictures')}</button></form>`;
  }
 
  // The stage: one view, with the parcel, the pin and the tracing drawn over it in its pixels.
@@ -1381,6 +1390,9 @@ ${noViews?'':`<section class="pa-history" aria-label="Dated views">${strips(s,ca
   if(f.dataset.paForm==='address')Live.guarded('pa-address',async()=>{
    const address=f.elements.address.value.trim();if(!address){toast('Give the address.');return}
    const p=propEntry(s).data?.pin;
+   // A confirmed house keeps its point unless the address really changes: sending the same
+   // address with no point would drop the pin and the confirmation for nothing.
+   if(p?.confirmed&&PM.sameAddress(p.address,address)){toast('That is already the address of this study. Nothing was changed.');return}
    if(!(await putPin(s,{address})))return;
    if(!p||p.address!==address){await capture(false)}else reload(s);
   });

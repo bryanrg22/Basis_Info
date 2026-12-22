@@ -1795,6 +1795,26 @@ floor in front (`web/room-order.js`: `BasisRoomOrder.sort`, `.title`, `.floorLab
 * **Design is open:** the floor is plain text in the title ("Basement · Bed 2"). A heading
   per floor, or a chip, is a design choice left for Bryan.
 
+## 46. The wrong property (EVAL_REPORT 205, December 2026)
+
+**Built:** "Change the address" on the confirmed house's card (`live/property.js`), under
+"Move the pin": what it does, the rows measured at the old address by name, the address box,
+and "Change the address and take new pictures". The same address typed another way writes
+nothing.
+
+**Open, for the design:**
+
+* The address-to-building check's answer is not on the card. On the run of 205.1 it had
+  refused the point ("the nearest building is 3 m from the point") and the card read only
+  "Placed by the address search". `GET .../property` returns it (`pin.placement_check`).
+* The first set of pictures is confirmed with one press. A side-by-side of the aerial and one
+  of the uploaded exterior photographs at that moment would have caught the wrong building.
+* After the address changes, the Assets page does not mark the rows measured at the old
+  address; only the Property card named them, before the change. The API does not flag them
+  either (EVAL_REPORT 205.6).
+* On the unconfirmed card, saving the address as it stands still drops the search's point and
+  takes no new pictures (as on main; "Take the pictures" brings it back).
+
 ## Testing
 
 `web/tests/firm-pages.test.cjs` renders the firm pages (Home, Library, Activity, Team,

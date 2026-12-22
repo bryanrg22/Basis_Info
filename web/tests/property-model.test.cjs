@@ -258,3 +258,19 @@ test('a row the takeoff could not size is measured in the unit the cost table pr
  // no row in the cost table at all: there is no unit to measure in, so no Measure (its price is the fix)
  const porch=M.measureOffer(row('porch',null,'cross:COST_ROW_MISSING'));assert.deepEqual([porch.unit,porch.any],[null,false]);
 });
+
+test('measuredAtPlace: the rows whose quantity depends on where the pin is (EVAL_REPORT 205)',()=>{
+ const row=(id,label,measurement,extra={})=>({id,label,category:'Site',takeoff:{quantity:1,unit:'SF',inputs:{...(measurement===undefined?{}:{measurement}),...extra}}});
+ const shapes=[{kind:'area',ring:[[0,0],[1,0],[1,1]]}];
+ const items=[row('a','roof',{space:'lonlat',shapes,drawn_by:'model:lidar-shell@v1',verified:false}),row('b','driveway',{space:'lonlat',shapes}),row('c','siding',{space:'facade',shapes}),
+  row('d','patio',{space:'image',shapes}),row('e','fence',undefined),row('f','deck',[{space:'lonlat',shapes}]),row('g','walk',{space:'lonlat'}),row('h','pool','lonlat'),{id:'i',label:'gutter'},null];
+ assert.deepEqual(M.measuredAtPlace(items).map(a=>a.id),['a','b','c'],'aerial traces, lidar drafts (verified or not) and wall photos; not a plan, a typed number, or a malformed record');
+ assert.deepEqual(M.measuredAtPlace(items)[0],{id:'a',label:'roof',category:'Site'});
+ assert.deepEqual(M.measuredAtPlace(null),[]);assert.deepEqual(M.measuredAtPlace([]),[]);
+});
+test('sameAddress: case, spacing and trailing punctuation do not make a new address; a different number or street does',()=>{
+ const a='1200 Harbor Blvd, Ventura, CA 93001';
+ for(const b of [a,' 1200 harbor blvd,ventura, ca 93001 ','1200 HARBOR BLVD VENTURA CA 93001.','1200  Harbor  Blvd , Ventura , CA  93001'])assert.equal(M.sameAddress(a,b),true,b);
+ for(const b of ['1201 Harbor Blvd, Ventura, CA 93001','1200 Harbor Ave, Ventura, CA 93001','1200 Harbor Blvd, Ventura, CA 93003','1200 Harbor Blvd','',null,undefined])assert.equal(M.sameAddress(a,b),false,String(b));
+ assert.equal(M.sameAddress('',''),true);assert.equal(M.sameAddress(null,''),true);
+});

@@ -155,3 +155,100 @@ test('confirming the house starts the public records; a busy service does not bl
  const off=[],none=await boot({caps:{property_capture:true,traced_measurement:true},intercept:(p,init)=>{if(init.method==='POST'&&p.endsWith('/property/public'))off.push(1);return null}});
  await none.page();await none.Live.actions['pa-pin-confirm']();assert.equal(off.length,0);
 });
+
+/* ---------- Change the address of a confirmed house (EVAL_REPORT 205) ---------- */
+// The submit listener a browser calls, with the form the page rendered.
+const submitAddress=(x,value)=>{const form={dataset:{paForm:'address'},elements:{address:{value}}},ev={target:{closest:sel=>sel==='form[data-pa-form]'?form:null},preventDefault(){},stopPropagation(){}};for(const fn of x.listeners.submit)fn(ev)};
+const settle=()=>new Promise(r=>setImmediate(r));
+// Every write the page sends, in order.
+const writes=()=>{const sent=[];return {sent,intercept:(p,init)=>{if(init.method&&init.method!=='GET')sent.push({method:init.method,path:p.replace(/^.*\/property/,'/property'),body:init.body?JSON.parse(init.body):null,ifMatch:init.headers?.['If-Match']||null});return null}}};
+
+test('a confirmed house offers Change the address to an engineer, with what it does; a viewer is not offered it',async()=>{
+ const x=await boot({variant:'confirmed'}),html=await x.page(),t=text(html);
+ assert.match(t,/The house/);assert.match(t,/Confirmed/);
+ assert.match(html,/<details class="pa-more pa-change-address"><summary>Change the address<\/summary>/);
+ assert.match(t,/Use this when the pictures show the wrong property\. Basis searches the new address, takes new pictures, and asks you to confirm the house again\. The public records are gathered again after that\./);
+ assert.match(html,/data-pa-form="address"/);assert.match(html,/type="submit">Change the address and take new pictures<\/button>/);
+ assert.match(html,/id="pa-address"[^>]*value="1200 Harbor Boulevard, Ventura, CA 93001"/,'the form starts from the address on record');
+ assert.match(html,/data-live="pa-pin-move"/,'Move the pin stays');
+ const v=await boot({variant:'confirmed'});v.Live.me=()=>({memberships:[{org_id:v.study.org_id,role:'viewer'}]});
+ const vh=await v.page();assert.doesNotMatch(vh,/pa-change-address/);assert.doesNotMatch(vh,/data-pa-form="address"/);
+});
+
+test('the unconfirmed house keeps its own Change the address, worded as before',async()=>{
+ const html=await (await boot()).page();
+ assert.match(html,/<details class="pa-more"><summary>Change the address<\/summary><form class="pa-address-form"/);
+ assert.match(html,/type="submit">Save the address<\/button>/);assert.doesNotMatch(html,/pa-change-address/);
+ assert.doesNotMatch(html,/Change the address and take new pictures/);
+});
+
+test('a new address on a confirmed house: the pin is written with the address alone, pictures are taken, and the house is asked about again',async()=>{
+ const w=writes(),x=await boot({variant:'confirmed',intercept:w.intercept});await x.page();
+ const before=(await x.api.request('GET',`/v1/studies/${x.study.id}/property`)).pin;
+ assert.equal(before.confirmed,true);assert.notEqual(before.lat,null);
+ submitAddress(x,'  44 Other Road, Ojai, CA 93023 ');await settle();await settle();
+ assert.deepEqual(w.sent.map(s=>[s.method,s.path]),[['PUT','/property/pin'],['POST','/property/captures']]);
+ assert.deepEqual(w.sent[0].body,{address:'44 Other Road, Ojai, CA 93023'},'no point and no confirmation are sent: the server drops both');
+ assert.equal(w.sent[0].ifMatch,`"${before.version}"`);
+ assert.deepEqual(w.sent[1].body,{},'not forced: the pin is new, so the pictures are new');
+ const after=(await x.api.request('GET',`/v1/studies/${x.study.id}/property`)).pin;
+ assert.equal(after.address,'44 Other Road, Ojai, CA 93023');assert.equal(after.confirmed,false,'the old confirmation is gone');assert.equal(after.confirmed_at,null);
+ assert.equal(after.version,before.version+1);
+ const t=text(await x.page());assert.doesNotMatch(t,/The house Confirmed/);assert.doesNotMatch(t,/Change the address and take new pictures/);
+});
+
+test('the same address on a confirmed house changes nothing, however it is typed',async()=>{
+ for(const typed of ['1200 Harbor Boulevard, Ventura, CA 93001','  1200 harbor boulevard,  ventura, ca 93001. ','1200 HARBOR BOULEVARD VENTURA CA 93001']){
+  const w=writes(),x=await boot({variant:'confirmed',intercept:w.intercept});await x.page();
+  const before=(await x.api.request('GET',`/v1/studies/${x.study.id}/property`)).pin;
+  assert.ok(PM.sameAddress(before.address,typed),`the sample address is ${before.address}`);
+  submitAddress(x,typed);await settle();await settle();
+  assert.deepEqual(w.sent,[],`nothing is sent for ${JSON.stringify(typed)}`);
+  assert.match(x.toasts.at(-1),/That is already the address of this study\. Nothing was changed\./);
+  assert.deepEqual((await x.api.request('GET',`/v1/studies/${x.study.id}/property`)).pin,before,'the point and the confirmation stand');
+ }
+});
+
+test('an unconfirmed pin saves its address as before (the same-address rule is the confirmed house’s only); an empty address is refused',async()=>{
+ const w=writes(),x=await boot({intercept:w.intercept});await x.page();
+ const before=(await x.api.request('GET',`/v1/studies/${x.study.id}/property`)).pin;assert.equal(before.confirmed,false);
+ submitAddress(x,before.address);await settle();await settle();
+ assert.deepEqual(w.sent.map(s=>[s.method,s.path,s.body]),[['PUT','/property/pin',{address:before.address}]],'as on main: the write is sent, no capture for an unchanged address');
+ const e=writes(),y=await boot({variant:'confirmed',intercept:e.intercept});await y.page();
+ submitAddress(y,'   ');await settle();assert.deepEqual(e.sent,[]);assert.match(y.toasts.at(-1),/Give the address\./);
+});
+
+test('a change that lost the race (412) takes no pictures and says so',async()=>{
+ const posts=[];
+ const x=await boot({variant:'confirmed',intercept:(p,init)=>{
+  if(init.method==='PUT'&&p.endsWith('/property/pin'))return new Response(JSON.stringify({type:'https://basis.invalid/problems/precondition-failed',title:'Precondition Failed',status:412,detail:'changed',code:'BASIS-CAPTURE-016'}),{status:412,headers:{'content-type':'application/problem+json',etag:'"9"'}});
+  if(init.method==='POST')posts.push(p);return null}});
+ await x.page();submitAddress(x,'44 Other Road, Ojai, CA 93023');await settle();await settle();
+ assert.deepEqual(posts,[],'no capture after a refused write');
+ assert.match(x.toasts.at(-1),/Someone changed the pin since this page loaded/);
+ assert.equal((await x.api.request('GET',`/v1/studies/${x.study.id}/property`)).pin.confirmed,true);
+});
+
+test('rows measured at the old address are named before the address is changed',async()=>{
+ // The page's own asset list, with a measurement stored on chosen rows.
+ async function bootWith(marks){
+  const x=await boot({variant:'confirmed'}),real=x.Live.api.assets.bind(x.Live.api);
+  x.Live.api.assets=async(...a)=>{const r=await real(...a),out=JSON.parse(JSON.stringify(r));let i=0;
+   for(const it of out.items){if(!it.label||i>=marks.length)continue;const m=marks[i++];if(m)it.takeoff={...(it.takeoff||{}),inputs:{...(it.takeoff?.inputs||{}),measurement:m}}}
+   x.marked=out.items.filter(it=>it.takeoff?.inputs?.measurement).map(it=>({label:it.label,space:it.takeoff.inputs.measurement.space}));return out};
+  return x;
+ }
+ const lonlat={space:'lonlat',unit:'SF',shapes:[{kind:'area',ring:[[0,0],[1,0],[1,1]]}]},facade={space:'facade',unit:'SF',shapes:[{kind:'area',ring:[[0,0],[1,0],[1,1]]}]},plan={space:'image',unit:'SF',shapes:[{kind:'area',ring:[[0,0],[1,0],[1,1]]}]};
+ const none=await bootWith([]),t0=text(await none.page());
+ assert.match(t0,/Change the address/);assert.doesNotMatch(t0,/measured at this address/,'no row measured at the place: no warning');
+ const one=await bootWith([lonlat]),t1=text(await one.page());
+ assert.equal(one.marked.length,1);
+ assert.match(t1,new RegExp(`One row was measured at this address: ${one.Live.labelName(one.marked[0].label)}\\. It keeps that quantity until you measure it again on the new pictures\\.`));
+ const three=await bootWith([lonlat,plan,facade]),t3=text(await three.page());
+ const named=three.marked.filter(m=>m.space!=='image').map(m=>three.Live.labelName(m.label));assert.equal(named.length,2);
+ assert.match(t3,new RegExp(`2 rows were measured at this address: ${named.join(', ')}\\. They keep that quantity until you measure them again on the new pictures\\.`),'a trace on an uploaded plan does not depend on the address');
+ // measuring switched off on the server: rows a draft measured are still named (the page reads the asset list either way)
+ async function bootOff(marks){const x=await boot({variant:'confirmed',caps:{property_capture:true,public_geo:true}}),real=x.Live.api.assets.bind(x.Live.api);
+  x.Live.api.assets=async(...a)=>{const out=JSON.parse(JSON.stringify(await real(...a)));const it=out.items.find(i=>i.label);it.takeoff={...(it.takeoff||{}),inputs:{...(it.takeoff?.inputs||{}),measurement:marks}};x.label=it.label;return out};return x}
+ const off=await bootOff(lonlat),to=text(await off.page());assert.match(to,new RegExp(`One row was measured at this address: ${off.Live.labelName(off.label)}\\.`));
+});
