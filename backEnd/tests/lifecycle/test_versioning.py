@@ -23,10 +23,16 @@ alone with ``-k "record_histories and request_origin"``. The replayer has the wo
 interceptor, as the worker does (each scheduled activity gets the origin header).
 
 Histories hold synthetic data only (random ids, ``kitchen_1.jpg``-style file names).
+
+The two scenarios that cancel do it at a quiet gate (``Harness.wait_settled``): the SDK's test
+server refuses a cancellation whose activity finished meanwhile, and the execution then never
+ends (``test_a_cancelling_scenario_cancels_with_nothing_in_flight`` makes the collision certain).
 """
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
 import os
 from collections.abc import Awaitable, Callable
@@ -34,10 +40,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from lifecycle_support import Harness, Started
+from lifecycle_support import Harness, Started, open_tasks
 from reordered_workflow import ReorderedStudyWorkflow
 from sqlalchemy import select
-from temporalio.client import WorkflowFailureError, WorkflowHistory
+from temporalio import activity
+from temporalio.client import WorkflowFailureError, WorkflowHandle, WorkflowHistory
 from temporalio.contrib.pydantic import pydantic_data_converter
 from temporalio.worker import (
     Interceptor,
@@ -49,11 +56,18 @@ from temporalio.worker import (
 )
 from temporalio.workflow import NondeterminismError
 
+from basis.activities.analyze_photo import AnalyzePhoto
+from basis.activities.transition import Transition
 from basis.db.models import Component, Room
 from basis.db.session import session_scope
 from basis.temporal.service import TemporalWorkflowService
 from basis.worker.interceptors import LoggingInterceptor
-from basis.workflow.contracts import CorrectionInput
+from basis.workflow.contracts import (
+    AnalyzePhotoInput,
+    AnalyzePhotoOutput,
+    CorrectionInput,
+    TransitionInput,
+)
 from basis.workflow.origin import HEADER, Origin
 from basis.workflow.study_workflow import (
     COMPONENTS_GATE_PATCH,
@@ -103,6 +117,9 @@ async def appraisal_reject_path(harness: Harness) -> Started:
 async def cancelled_path(harness: Harness) -> Started:
     started = await harness.start()
     await harness.wait_awaiting(started.handle, "appraisal_review", 1)
+    # The photo stage runs behind this gate (patch appraisal-gate-early-v1): cancel once it
+    # has ended, so no activity can finish while the cancellation is being handled.
+    await harness.wait_settled(started.handle, stage="appraisal_review")
     await started.handle.signal(StudyWorkflow.cancel_study, "recorded cancel")
     await harness.result(started.handle)
     return started
@@ -209,11 +226,17 @@ async def request_origin_path(harness: Harness) -> Started:
             update={"request_id": f"req-{stage}"}
         )
         await harness.decide(handle, decision)
-    await harness.wait_for(
+    status = await harness.wait_for(
         handle,
         lambda s: s.awaiting in ("components_review", "assets_review"),
         "the gate after the rooms review",
     )
+    assert status.awaiting is not None
+    # ``awaiting`` names the gate before its transition has run. Cancelled then, the
+    # workflow asks to cancel a transition that finishes meanwhile, which the SDK's test
+    # server refuses (ACTIVITY_UNKNOWN; a real server accepts it) and the execution never
+    # ends. So: cancel once the history shows the gate open and nothing in flight.
+    await harness.wait_settled(handle, stage=status.awaiting)
     service = TemporalWorkflowService(harness.client, task_queue=harness.task_queue)
     await service.cancel(handle.id, "withdrawn", Origin.of("req-cancel", owner))
     with pytest.raises(WorkflowFailureError):
@@ -254,6 +277,72 @@ async def test_fresh_history_records_and_replays(harness: Harness, name: str) ->
     history = await started.handle.fetch_history()
     restored = WorkflowHistory.from_json(history.workflow_id, history.to_json())
     await replayer().replay_workflow(restored)
+
+
+# What each cancelling scenario could collide with: the review it cancels at, and the
+# activity that may still be open when the status names that review.
+CANCELS_AT: dict[str, tuple[str, str]] = {
+    "cancelled": ("appraisal_review", "analyze_photo:"),
+    "request_origin": ("components_review", "transition:components_review:"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(CANCELS_AT))
+async def test_a_cancelling_scenario_cancels_with_nothing_in_flight(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """The collision made certain, and the scenario's wait shown to avoid it. The work a
+    cancellation could collide with (the photos behind the appraisal review for
+    ``cancelled``, the review's own transition for ``request_origin``) is held until the
+    scenario waits for the history. At that moment the status already names the review, which
+    is all the ``request_origin`` scenario used to wait for, and the held work is open. The
+    wait lets it finish, so the cancellation has no activity to cancel; a scenario that did not
+    wait would leave it held and cancel it."""
+    gate, colliding = CANCELS_AT[name]
+    release = asyncio.Event()
+    transition, photo = Transition(harness.deps), AnalyzePhoto(harness.deps)
+
+    async def hold() -> None:
+        while not release.is_set():
+            activity.heartbeat("held")
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(release.wait(), 1.0)
+
+    @activity.defn(name="transition")
+    async def held_transition(input: TransitionInput) -> None:
+        if name == "request_origin" and input.to_stage == gate:
+            await hold()
+        await transition.run(input)
+
+    @activity.defn(name="analyze_photo")
+    async def held_photo(input: AnalyzePhotoInput) -> AnalyzePhotoOutput:
+        if name == "cancelled":
+            await hold()
+        return await photo.run(input)
+
+    seen: list[tuple[str | None, set[str]]] = []
+    wait_settled = harness.wait_settled
+
+    async def releasing(handle: WorkflowHandle[Any, Any], **kwargs: Any) -> int:
+        status = await harness.status(handle)
+        seen.append((status.awaiting, open_tasks((await handle.fetch_history()).events)))
+        release.set()
+        return await wait_settled(handle, **kwargs)
+
+    monkeypatch.setattr(harness, "wait_settled", releasing)
+    try:
+        async with harness.worker(transition=held_transition, analyze_photo=held_photo):
+            started = await SCENARIOS[name](harness)
+    finally:
+        release.set()
+    assert len(seen) == 1, "the scenario cancelled without waiting for the history"
+    [(awaiting, in_flight)] = seen
+    assert awaiting == gate
+    assert any(activity_id.startswith(colliding) for activity_id in in_flight), in_flight
+    history = await started.handle.fetch_history()
+    assert not any(
+        e.HasField("activity_task_cancel_requested_event_attributes") for e in history.events
+    )
 
 
 def patch_markers(history: WorkflowHistory) -> list[str]:
